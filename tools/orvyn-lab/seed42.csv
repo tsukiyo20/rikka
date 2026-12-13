@@ -1,0 +1,16 @@
+seed,profile,mode,age_p99_ms,max_age_ms,max_gap_ms,peak_queue,settle_ms,end_error,applied
+42,Clean,OrderedFifo,1,1,1,1,1,0,10000
+42,Clean,OrderedLatest,1,1,1,1,1,0,10000
+42,Clean,DatagramLatest,1,1,1,1,1,0,10000
+42,Wireless,OrderedFifo,20,20,12,18,20,0,10000
+42,Wireless,OrderedLatest,20,20,18,1,4,0,3090
+42,Wireless,DatagramLatest,8,10,7,1,4,0,4255
+42,Burst,OrderedFifo,51,51,51,51,51,0,10000
+42,Burst,OrderedLatest,1,51,51,1,1,0,9950
+42,Burst,DatagramLatest,1,51,51,1,1,0,9950
+42,SlowSink,OrderedFifo,4950,5000,2,5000,10000,0,10000
+42,SlowSink,OrderedLatest,2,2,2,1,2,0,5001
+42,SlowSink,DatagramLatest,2,2,2,1,2,0,5001
+42,LastLost,OrderedFifo,1,1,20,1,20,0,10000
+42,LastLost,OrderedLatest,1,1,20,1,20,0,10000
+42,LastLost,DatagramLatest,1,1,20,1,20,0,10000
