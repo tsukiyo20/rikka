@@ -1,0 +1,9 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+dest="${1:?Supply an absolute output directory}"
+mkdir -p "$dest"
+cargo build -p orvyn-link --locked --release
+CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc cargo build -p orvyn-link --locked --release --target x86_64-pc-windows-gnu
+cp target/release/orvyn-link target/x86_64-pc-windows-gnu/release/orvyn-link.exe tools/orvyn-link/Start-Mac.command "$dest"
+awk '{sub(/\r$/,"");printf "%s\r\n",$0}' tools/orvyn-link/Start-Windows.cmd > "$dest/Start-Windows.cmd"

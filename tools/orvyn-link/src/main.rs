@@ -1,0 +1,89 @@
+mod bench;
+mod wire;
+use quinn::{ClientConfig, Endpoint, ServerConfig};
+use rustls::{
+    RootCertStore,
+    pki_types::{CertificateDer, PrivatePkcs8KeyDer},
+};
+use std::{net::SocketAddr, path::Path, sync::Arc, time::Duration};
+use tokio::time::timeout;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+const NAME: &str = "orvyn.test";
+
+fn host(addr: SocketAddr) -> Result<(Endpoint, Vec<u8>)> {
+    let cert = rcgen::generate_simple_self_signed(vec![NAME.into()])?;
+    let key = PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der());
+    let der = cert.cert.der().clone();
+    let config = ServerConfig::with_single_cert(vec![der.clone()], key.into())?;
+    Ok((Endpoint::server(config, addr)?, der.to_vec()))
+}
+
+async fn serve(ep: Endpoint) -> Result<()> {
+    let incoming = timeout(Duration::from_secs(600), ep.accept())
+        .await?
+        .ok_or("endpoint closed")?;
+    let conn = timeout(Duration::from_secs(15), incoming).await??;
+    timeout(Duration::from_secs(90), bench::run(&conn, false)).await??;
+    drop(conn);
+    ep.wait_idle().await;
+    Ok(())
+}
+
+async fn connect(addr: SocketAddr, cert: Vec<u8>) -> Result<()> {
+    let mut roots = RootCertStore::empty();
+    roots.add(CertificateDer::from(cert))?;
+    let mut ep = Endpoint::client("0.0.0.0:0".parse()?)?;
+    ep.set_default_client_config(ClientConfig::with_root_certificates(Arc::new(roots))?);
+    let conn = timeout(Duration::from_secs(15), ep.connect(addr, NAME)?).await??;
+    timeout(Duration::from_secs(90), bench::run(&conn, true)).await??;
+    drop(conn);
+    ep.wait_idle().await;
+    Ok(())
+}
+
+async fn loopback() -> Result<()> {
+    let (ep, cert) = host("127.0.0.1:0".parse()?)?;
+    let addr = ep.local_addr()?;
+    tokio::try_join!(serve(ep), connect(addr, cert))?;
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [mode] if mode == "loopback" => loopback().await,
+        [mode, addr, path] if mode == "host" => {
+            let (ep, cert) = host(addr.parse()?)?;
+            let dir = Path::new(path);
+            std::fs::create_dir_all(dir)?;
+            std::fs::write(dir.join("server.der"), cert)?;
+            std::fs::write(dir.join("address.txt"), ep.local_addr()?.to_string())?;
+            println!(
+                "Listening on {} for one synthetic test (10 minute limit)",
+                ep.local_addr()?
+            );
+            serve(ep).await
+        }
+        [mode, path] if mode == "join" => {
+            let dir = Path::new(path);
+            let addr = std::fs::read_to_string(dir.join("address.txt"))?
+                .trim()
+                .parse()?;
+            connect(addr, std::fs::read(dir.join("server.der"))?).await
+        }
+        _ => Err(
+            "usage: orvyn-link loopback | host <IPv4:port> <session-dir> | join <session-dir>"
+                .into(),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    #[ignore = "runs an 8-second local QUIC exchange"]
+    async fn local_quic() {
+        super::loopback().await.unwrap();
+    }
+}
