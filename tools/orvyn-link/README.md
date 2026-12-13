@@ -43,6 +43,8 @@ The first stage runs the same 4 ms Tokio interval as the sender for 1,000 ticks,
 
 Compare the timer rate with the loopback and LAN sending rates on the same machine. A slow timer alone shows that the timing problem can occur without Wi-Fi. A slow loopback alone calls for inspecting runtime and transport work. Repeat under similar load before drawing conclusions. These tests measure synthetic packet pacing, not physical mouse polling.
 
+See the [Windows timer diagnostics](windows-timer-diagnostics.md) for the timer resolution experiment and frequency sweep.
+
 ## Local checks and packaging
 
 For a single-machine check, run the following command from the repository root. Both endpoints print to the same terminal.
