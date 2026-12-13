@@ -1,20 +1,61 @@
-# Orvyn Link · 双向 QUIC 合成测试
+# Orvyn Link
 
-仅用于受信任局域网内的短时测试。主机每次生成新的 TLS 证书，私钥只在内存中，客户端用随包的公开证书校验主机。主机只接受一次连接，不认证客户端身份。无系统级键鼠、剪贴板或屏幕访问，不用于真实控制。测试包仅供本次连接，不要公开分发。
+Orvyn Link tests a QUIC connection in both directions using a fixed synthetic input trace. It does not read or control your keyboard, mouse, clipboard, or displays.
 
-## 运行
+Use a trusted LAN. The client verifies the host using a fresh public certificate. The host keeps the private key in memory, accepts one connection, and does not authenticate the client. Share the session files only with the intended tester.
 
-- 单机回环使用 `cargo run --locked --release -p orvyn-link -- loopback`。两个端点都向终端输出。
-- 分开运行时，主机用 `orvyn-link host <本机IPv4>:0 <新目录>`。将本次生成的 address.txt、server.der 复制到客户端目录，在客户端运行 `orvyn-link join <目录>`。
-- 在 Apple Silicon Mac 上用 `tools/orvyn-link/package-mac.sh /绝对路径/Orvyn-Link` 生成套件。需安装 x86_64-pc-windows-gnu Rust 目标和 MinGW-w64。输出目录放在仓库外。
-- 双击套件中的 Start-Mac.command，默认使用主网络接口。多网卡时可在套件目录执行 `ORVYN_IP=本机局域网IPv4 ./Start-Mac.command`。仅在本机选定地址监听一个动态 UDP 端口，等待连接最多 10 分钟。
-- 保持窗口开启。将自动选中的 Orvyn-Windows-x64.zip 通过可信渠道转到同一局域网的 Windows x64，完整解压到可写文件夹，双击 Start-Windows.cmd。客户端不需要安装 Rust 或管理员权限。测试构建未签名，若系统策略阻止运行，保留提示并停止。
-- 完成后主机的 Session-*/Mac-results.txt 包含双向摘要，客户端的 Windows-results.txt 可用于排查连接失败。重新运行主机时必须重新传包。
+## Test a Mac and a Windows PC
 
-## 测量口径
+### With the Mac test kit
 
-每向先做 100 次串行可靠流回显，再以目标 250 Hz 发送 1000 条累计位移数据报。可靠流另载 8 次按钮转换、8 次按键转换和停手后 25 ms 发送的终态。接收端只接受内置轨迹，验证按钮坐标、按键状态和终态，按方向回传数值。PASS 代表功能校验通过，不要求数据报全部到达。缺失计数可能包括终态之后才到达的数据报。
+1. On the Mac, double-click `Start-Mac.command` and keep its window open. If prompted, enter the Mac's LAN IPv4 address. The host listens on a dynamic UDP port for up to ten minutes.
+2. Transfer the selected `Orvyn-Windows-x64.zip` to the Windows PC using a trusted channel. Extract the entire archive into a writable folder.
+3. Double-click `Start-Windows.cmd`. The client requires neither Rust nor administrator privileges. The test build is unsigned. If local policy blocks execution, stop and record the message.
+4. Look for `PASS | synthetic input only`. The Mac saves both directions in `Session-*/Mac-results.txt`. The Windows client saves `Windows-results.txt` in the extracted folder.
 
-- stream_echo_rtt_ms 是独立回显阶段的应用层往返时间，不能当成移动数据报单程延迟。
-- actual_hz 与 max_send_gap_ms 按发送端本地时钟计算。max_update_gap_ms 为接收端应用位置之间的最大间隔，包含调度等待。两端未校时，不应把最大值直接相减推算网络抖动。
-- 本轮未测试 1000 Hz、原生输入、网络整形、休眠或自动重连。回环结果不代表 Windows 真机表现。
+Every host launch creates a new certificate and address. Use the new archive each time. If a VPN or multiple adapters affect interface selection, run `ORVYN_IP=192.168.1.20 ./Start-Mac.command` from the kit directory, replacing the example address with the Mac's LAN IPv4 address.
+
+### With Rust installed on both machines
+
+Run from the repository root on each machine. On the Mac, substitute its LAN IPv4 address and choose a new session directory outside the checkout.
+
+```sh
+cargo run --locked --release -p orvyn-link -- host 192.168.1.20:0 /tmp/orvyn-session
+```
+
+Copy only `address.txt` and `server.der` from that session to a new folder on Windows. In PowerShell, point the client at the folder containing both files.
+
+```powershell
+cargo run --locked --release -p orvyn-link -- join "$HOME\Downloads\orvyn-session"
+```
+
+You can build the Windows client in advance with `cargo build --locked --release -p orvyn-link`. If the host times out, restart it and copy the new session files.
+
+## Local checks and packaging
+
+For a single-machine check, run the following command from the repository root. Both endpoints print to the same terminal.
+
+```sh
+cargo run --locked --release -p orvyn-link -- loopback
+```
+
+To build the kit on an Apple Silicon Mac, install the Rust target `x86_64-pc-windows-gnu` and MinGW-w64. Choose an absolute output path outside the checkout.
+
+```sh
+tools/orvyn-link/package-mac.sh "$HOME/Downloads/Orvyn-Link"
+```
+
+## Reading the results
+
+In each direction, the sender runs 100 sequential stream echoes, then sends 1,000 cumulative motion datagrams at a target rate of 250 Hz. A reliable stream carries eight button transitions, eight key transitions, and a final snapshot 25 ms after motion stops.
+
+The receiver verifies the built-in trace, button coordinates, key state, and final position. A pass confirms the functional checks. It allows some datagrams to be lost or to arrive after the final snapshot.
+
+| Field | Meaning |
+|---|---|
+| `stream_echo_rtt_ms` | Application round-trip time during the separate echo phase. It does not measure one-way pointer latency. |
+| `actual_hz`, `max_send_gap_ms` | Actual sending rate and longest send interval on the sender's clock. |
+| `max_update_gap_ms` | Longest gap between applied positions on the receiver, including scheduling delays. |
+| `end_error` | Final synthetic position error. A passing run requires zero. |
+
+The clocks are independent and the longest gaps may occur at different times. Subtracting the two maxima cannot isolate network jitter. This test does not cover 1,000 Hz operation, native input, display latency, traffic shaping, sleep, or automatic reconnection.

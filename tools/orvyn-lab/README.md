@@ -1,38 +1,50 @@
-# 指针传输对照实验
+# Orvyn Lab
 
-在仓库根目录运行 `cargo run --release --locked -p orvyn-lab -- 42`，最后一个参数是随机种子，默认 42。输出 CSV。每次运行生成 5 个场景 × 3 种策略。同一场景共用一份轨迹和到达时间表。
+Compare three pointer delivery strategies under five simulated conditions. Each strategy sees the same movement trace and packet arrival schedule for a given scenario.
 
-## 怎么读数据
+Run from the repository root. The optional integer seed defaults to 42. The program writes [CSV](seed42.csv) to standard output.
 
-每轮模拟 10 秒，每毫秒产生一条带累计位置的样本，水平和垂直方向周期性反转。每个时刻先收包，再消费，最后观察位置。默认每毫秒最多注入一次。
+```sh
+cargo run --release --locked -p orvyn-lab -- 42
+```
 
-- `age_p99_ms` 和 `max_age_ms` 是移动期间每毫秒观察到的最新已应用样本年龄的 P99 和最大值。未收到数据时以起点为基准。停顿期间也计入，采样结束后的恢复单独统计。
-- `max_gap_ms` 是两次实际更新之间的最大间隔，包括最后一次恢复，不含启动等待。
-- `peak_queue` 是交付给应用后、消费前的移动队列峰值，不包括传输层缓冲。
-- `settle_ms` 是从最后一次采集到终态生效的时间。`end_error` 是最终 X、Y 绝对误差之和，单位为模拟位移计数。`applied` 是实际注入次数。
+## Simulation
 
-## 三种策略
+Each run covers ten seconds of motion. The source generates one cumulative position per millisecond and periodically reverses direction on each axis. At each tick, the receiver processes arrivals, applies at most one update if ready, and records the resulting position.
 
-| 策略 | 接收顺序 | 注入队列 |
+| Strategy | Delivery | Application queue |
 |---|---|---|
-| OrderedFifo | 等待缺失样本，按序交付 | 逐条处理 |
-| OrderedLatest | 同上 | 每次仅处理最新位置 |
-| DatagramLatest | 独立到达，丢弃过期样本 | 每次仅处理最新位置 |
+| OrderedFifo | Wait for missing samples and deliver in order | Apply every sample in sequence |
+| OrderedLatest | Wait for missing samples and deliver in order | Keep only the newest delivered position |
+| DatagramLatest | Accept independent arrivals and reject stale samples | Keep only the newest position |
 
-有序模式假设丢失样本在采集后 20 ms 恢复，断网期间推迟到链路恢复。数据报模式假设停止移动 10 ms 后发送可靠快照，另需 10 ms 送达。模型未模拟真实拥塞控制、系统调度和屏幕刷新。数值只适合比较这些假设下的策略。
+Ordered delivery assumes recovery 20 ms after capture, delayed until connectivity returns during an outage. The datagram model sends a reliable final snapshot after 10 ms of inactivity and allows 10 ms for delivery. The simulation omits congestion control, OS scheduling, and display refresh.
 
-## 结果
+## Reading the CSV
 
-种子 0–99 的 Wireless 每轮独立计算，再取各轮中位数。其余场景无随机性。可用 `cargo build --release -p orvyn-lab` 后依次运行 `target/release/orvyn-lab 0` 到 `target/release/orvyn-lab 99` 复现。
+| Field | Definition |
+|---|---|
+| `age_p99_ms`, `max_age_ms` | P99 and maximum age of the last applied sample, observed every millisecond during movement. The initial position has timestamp zero. Stalls count even when no updates arrive. |
+| `max_gap_ms` | Longest interval between applied updates, including final recovery and excluding startup. |
+| `peak_queue` | Largest application queue before consumption, excluding transport buffers. |
+| `settle_ms` | Time from the last capture until the receiver applies the final position. |
+| `end_error` | Sum of absolute final X and Y errors in simulated motion counts. |
+| `applied` | Number of position updates applied. |
 
-| 场景与指标 | OrderedFifo | OrderedLatest | DatagramLatest |
+## Reference results
+
+Wireless values are medians of per-run statistics over seeds 0 through 99. The other scenarios are deterministic. To reproduce the sweep, run `cargo build --release --locked -p orvyn-lab`, then run `target/release/orvyn-lab` once with each seed as its first argument.
+
+| Scenario and metric | OrderedFifo | OrderedLatest | DatagramLatest |
 |---|---:|---:|---:|
-| Clean，固定 1 ms 单程，P99 年龄 | 1 ms | 1 ms | 1 ms |
-| Wireless，3% 独立丢包，单程 3–9 ms，P99 年龄 | 20 ms | 20 ms | 8 ms |
-| Wireless，最长更新间隔 | 12 ms | 18 ms | 7 ms |
-| Burst，连续丢 50 条，最长更新间隔 | 51 ms | 51 ms | 51 ms |
-| SlowSink，每 2 ms 消费一次，队列峰值 | 5000 | 1 | 1 |
-| SlowSink，停手后到达终态 | 10000 ms | 2 ms | 2 ms |
-| LastLost，仅丢最后一条，停手后到达终态 | 20 ms | 20 ms | 20 ms |
+| Clean, fixed 1 ms one-way delay, P99 age | 1 ms | 1 ms | 1 ms |
+| Wireless, 3% independent loss, 3–9 ms one-way delay, P99 age | 20 ms | 20 ms | 8 ms |
+| Wireless, longest update gap | 12 ms | 18 ms | 7 ms |
+| Burst, 50 consecutive losses, longest update gap | 51 ms | 51 ms | 51 ms |
+| SlowSink, one update every 2 ms, peak queue | 5000 | 1 | 1 |
+| SlowSink, time to settle | 10000 ms | 2 ms | 2 ms |
+| LastLost, only the final sample lost, time to settle | 20 ms | 20 ms | 20 ms |
 
-所有轮次最终净位移误差为零。普通队列能用旧数据填补更新间隔，画面持续变化仍可能严重落后。单槽可消除这种积压，但有序传输等待缺包时仍会停顿。链路完全中断时，三种策略都得等新数据到达。真实体验需通过双机测量验证。
+All runs ended at the intended position. A FIFO can keep the cursor moving with old samples even while it lags behind the source. A single pending position prevents that backlog. Ordered delivery can still stall while waiting for a missing sample. All three strategies had to wait through the full outage.
+
+Use [Orvyn Link](../orvyn-link/README.md) to test a real network with synthetic input.
