@@ -1,4 +1,5 @@
 mod bench;
+mod timing;
 mod wire;
 use quinn::{ClientConfig, Endpoint, ServerConfig};
 use rustls::{
@@ -52,6 +53,11 @@ async fn loopback() -> Result<()> {
 async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [mode] if mode == "diagnose" => {
+            timing::baseline().await;
+            println!("QUIC loopback | both endpoints are on this machine");
+            loopback().await
+        }
         [mode] if mode == "loopback" => loopback().await,
         [mode, addr, path] if mode == "host" => {
             let (ep, cert) = host(addr.parse()?)?;
@@ -73,7 +79,7 @@ async fn main() -> Result<()> {
             connect(addr, std::fs::read(dir.join("server.der"))?).await
         }
         _ => Err(
-            "usage: orvyn-link loopback | host <IPv4:port> <session-dir> | join <session-dir>"
+            "usage: orvyn-link diagnose | loopback | host <IPv4:port> <session-dir> | join <session-dir>"
                 .into(),
         ),
     }

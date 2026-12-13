@@ -8,7 +8,6 @@ use orvyn_core::{
 };
 use quinn::{Connection, RecvStream, SendStream};
 use std::time::{Duration, Instant};
-use tokio::time::{MissedTickBehavior, interval};
 
 const PINGS: usize = 100;
 const RECORD: usize = SIZE + 1;
@@ -115,8 +114,7 @@ async fn send(
         }
     }
     times.sort_unstable();
-    let mut clock = interval(Duration::from_millis(4));
-    clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut clock = crate::timing::clock();
     let mut reliable = records(trace);
     let mut first = None;
     let mut prev = None;

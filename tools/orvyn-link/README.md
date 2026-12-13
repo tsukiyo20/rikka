@@ -31,6 +31,18 @@ cargo run --locked --release -p orvyn-link -- join "$HOME\Downloads\orvyn-sessio
 
 You can build the Windows client in advance with `cargo build --locked --release -p orvyn-link`. If the host times out, restart it and copy the new session files.
 
+## Isolate sender timing
+
+Run this on one computer without starting the other endpoint.
+
+```sh
+cargo run --locked --release -p orvyn-link -- diagnose
+```
+
+The first stage runs the same 4 ms Tokio interval as the sender for 1,000 ticks, with no network traffic. It reports the achieved rate, intervals longer than 8 ms, and wake-up delays relative to each scheduled tick. The second stage runs both QUIC endpoints on the same computer using loopback. The two endpoints print overlapping copies of the same statistics.
+
+Compare the timer rate with the loopback and LAN sending rates on the same machine. A slow timer alone shows that the timing problem can occur without Wi-Fi. A slow loopback alone calls for inspecting runtime and transport work. Repeat under similar load before drawing conclusions. These tests measure synthetic packet pacing, not physical mouse polling.
+
 ## Local checks and packaging
 
 For a single-machine check, run the following command from the repository root. Both endpoints print to the same terminal.
