@@ -59,7 +59,23 @@ To build the kit on an Apple Silicon Mac, install the Rust target `x86_64-pc-win
 tools/orvyn-link/package-mac.sh "$HOME/Downloads/Orvyn-Link"
 ```
 
-## Reading the results
+## Optional 8 kHz comparison
+
+Run the two release tests in sequence on an idle machine. Each sends 80,000 synthetic motion samples per direction, with 640 button and 640 key transitions per direction. Each direction takes about ten seconds at the target rate. The target is capped at 8,000 Hz. No physical mouse is required.
+
+```sh
+cargo run --locked --release -p orvyn-link -- --8k-tokio loopback
+cargo run --locked --release -p orvyn-link -- --8k loopback
+```
+
+- `--8k-tokio` uses a 125 microsecond Tokio interval with the existing delay policy. During transmission on Windows it requests 1 ms timer resolution and releases it afterwards.
+- `--8k` waits for absolute deadlines and resets the schedule after a full period of lateness. It can occupy one CPU core during transmission. This is a short benchmark mode only. The default 250 Hz run is unchanged.
+- For Windows loopback, place `Compare-8k-Windows.cmd` beside the matching executable and run it. Both runs write to `Orvyn-8k-results.txt`.
+- For a LAN test, run `Start-8k-Mac.command` and transfer its fresh `Orvyn-8k-Windows-x64.zip` as above. Both endpoints use the deadline mode. With the CLI, put the same flag before both `host` and `join`.
+
+Compare `Enqueued` (before the QUIC API call) with `Applied` (when the receiver advances the simulated position). Both report their own count, elapsed time, average Hz, and P50, P99, and maximum interval in microseconds. The mean rate uses the time between the first and last event. `short_pct` counts gaps below 62.5 microseconds and `long_pct` counts gaps above 250 microseconds. A high mean rate can hide bursty delivery. A received datagram may be superseded before its motion is applied. Peer lines repeat the remote summary. Neither timing series measures physical mouse polling or screen latency.
+
+## Reading the default results
 
 In each direction, the sender runs 100 sequential stream echoes, then sends 1,000 cumulative motion datagrams at a target rate of 250 Hz. A reliable stream carries eight button transitions, eight key transitions, and a final snapshot 25 ms after motion stops.
 
@@ -72,4 +88,4 @@ The receiver verifies the built-in trace, button coordinates, key state, and fin
 | `max_update_gap_ms` | Longest gap between applied positions on the receiver, including scheduling delays. |
 | `end_error` | Final synthetic position error. A passing run requires zero. |
 
-The clocks are independent and the longest gaps may occur at different times. Subtracting the two maxima cannot isolate network jitter. This test does not cover 1,000 Hz operation, native input, display latency, traffic shaping, sleep, or automatic reconnection.
+The clocks are independent and the longest gaps may occur at different times. Subtracting the two maxima cannot isolate network jitter. These tests do not cover native input, display latency, traffic shaping, sleep, or automatic reconnection.

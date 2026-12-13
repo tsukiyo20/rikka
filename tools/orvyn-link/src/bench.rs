@@ -1,6 +1,7 @@
 use crate::{
     Result,
-    wire::{self, COUNT, Frame, SIZE},
+    rate::{self, Gaps, Mode},
+    wire::{self, Frame, SIZE},
 };
 use orvyn_core::{
     InputState,
@@ -18,7 +19,7 @@ fn records(trace: &[Frame]) -> impl Iterator<Item = [u8; RECORD]> + '_ {
             if b.down { 1 } else { 2 }
         } else if let Some(down) = f.key {
             if down { 3 } else { 4 }
-        } else if f.position.motion.seq == COUNT {
+        } else if f.position.motion.seq == trace.len() as u64 {
             5
         } else {
             return None;
@@ -36,6 +37,7 @@ struct Sink {
     keys: InputState,
     pos: (i64, i64),
     received: u64,
+    gaps: Gaps,
     applied: u64,
     previous: Option<Instant>,
     max_gap: u64,
@@ -50,6 +52,7 @@ impl Sink {
             self.pos.1 += s.delta.1;
             self.applied += 1;
             let now = Instant::now();
+            self.gaps.mark(now);
             if let Some(prev) = self.previous.replace(now) {
                 self.max_gap = self.max_gap.max((now - prev).as_micros() as u64);
             }
@@ -61,7 +64,9 @@ impl Sink {
     }
     fn datagram(&mut self, bytes: &[u8], trace: &[Frame]) -> Result<()> {
         let s = wire::decode(bytes)?;
-        if !(1..=COUNT).contains(&s.motion.seq) || trace[s.motion.seq as usize - 1].position != s {
+        if !(1..=trace.len() as u64).contains(&s.motion.seq)
+            || trace[s.motion.seq as usize - 1].position != s
+        {
             return Err("unexpected synthetic sample".into());
         }
         self.received += 1;
@@ -96,12 +101,85 @@ impl Sink {
     }
 }
 
+async fn exchange(
+    tx: &mut SendStream,
+    rx: &mut RecvStream,
+    label: &str,
+    local: Option<[u64; 7]>,
+) -> Result<()> {
+    let stats = if let Some(stats) = local {
+        for n in stats {
+            tx.write_all(&n.to_be_bytes()).await?;
+        }
+        stats
+    } else {
+        let mut stats = [0; 7];
+        for n in &mut stats {
+            let mut word = [0; 8];
+            rx.read_exact(&mut word).await?;
+            *n = u64::from_be_bytes(word);
+        }
+        stats
+    };
+    rate::print(label, stats);
+    Ok(())
+}
+
+async fn transmit(
+    c: &Connection,
+    tx: &mut SendStream,
+    trace: &[Frame],
+    mode: Mode,
+) -> Result<[u64; 7]> {
+    #[cfg(windows)]
+    let _resolution = if mode == Mode::Tokio8k {
+        Some(rate::Resolution::request()?)
+    } else {
+        None
+    };
+    let mut gaps = Gaps::new(trace.len());
+    let mut clock = if mode == Mode::Tokio8k {
+        let mut t = tokio::time::interval(rate::PERIOD);
+        t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        t
+    } else {
+        crate::timing::clock()
+    };
+    let mut reliable = records(trace);
+    let mut due = Instant::now();
+    let stop = due + Duration::from_secs(35);
+    for f in trace {
+        let bytes = wire::encode(f.position).to_vec().into();
+        if mode == Mode::Deadline8k {
+            while Instant::now() < due {
+                std::hint::spin_loop();
+            }
+        } else {
+            clock.tick().await;
+        }
+        let now = Instant::now();
+        if now > stop {
+            return Err("sender exceeded 35 seconds".into());
+        }
+        gaps.mark(now);
+        c.send_datagram(bytes)?;
+        due = rate::next_due(due, now);
+        if f.button.is_some() || f.key.is_some() {
+            tx.write_all(&reliable.next().unwrap()).await?;
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(25)).await;
+    tx.write_all(&reliable.next().unwrap()).await?;
+    Ok(gaps.summary())
+}
+
 async fn send(
     c: &Connection,
     tx: &mut SendStream,
     rx: &mut RecvStream,
     trace: &[Frame],
-) -> Result<[u64; 4]> {
+    mode: Mode,
+) -> Result<([u64; 4], [u64; 7])> {
     let mut times = [0u64; PINGS];
     for (i, t) in times.iter_mut().enumerate() {
         let mut reply = [0];
@@ -114,42 +192,31 @@ async fn send(
         }
     }
     times.sort_unstable();
-    let mut clock = crate::timing::clock();
-    let mut reliable = records(trace);
-    let mut first = None;
-    let mut prev = None;
-    let mut max_gap = 0;
-    for f in trace {
-        clock.tick().await;
-        let now = Instant::now();
-        first.get_or_insert(now);
-        if let Some(last) = prev.replace(now) {
-            max_gap = max_gap.max((now - last).as_micros() as u64);
-        }
-        c.send_datagram(wire::encode(f.position).to_vec().into())?;
-        if f.button.is_some() || f.key.is_some() {
-            tx.write_all(&reliable.next().unwrap()).await?;
-        }
-    }
-    tokio::time::sleep(Duration::from_millis(25)).await;
-    tx.write_all(&reliable.next().unwrap()).await?;
+    let stats = if mode == Mode::Deadline8k {
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(transmit(c, tx, trace, mode))
+        })?
+    } else {
+        transmit(c, tx, trace, mode).await?
+    };
     let mut ack = [0; 17];
     rx.read_exact(&mut ack).await?;
     if ack[0] != 1 {
         return Err("missing end confirmation".into());
     }
     println!(
-        "Peer RX datagrams={}/{} max_update_gap_ms={:.3} buttons=8 keys=8 end_error=0",
+        "Peer RX datagrams={}/{} max_update_gap_ms={:.3} end_error=0",
         u64::from_be_bytes(ack[1..9].try_into()?),
-        COUNT,
+        trace.len(),
         u64::from_be_bytes(ack[9..].try_into()?) as f64 / 1000.
     );
-    Ok([
-        times[49],
-        times[98],
-        max_gap,
-        (prev.unwrap() - first.unwrap()).as_micros() as u64,
-    ])
+    if mode != Mode::Normal {
+        exchange(tx, rx, "Peer applied", None).await?;
+    }
+    Ok((
+        [times[49], times[98], stats[4] / 1000, stats[1] / 1000],
+        stats,
+    ))
 }
 
 async fn receive(
@@ -163,7 +230,10 @@ async fn receive(
         rx.read_exact(&mut echo).await?;
         tx.write_all(&echo).await?;
     }
-    let mut sink = Sink::default();
+    let mut sink = Sink {
+        gaps: Gaps::new(trace.len()),
+        ..Default::default()
+    };
     for expected in records(trace) {
         let mut record = [0; RECORD];
         {
@@ -183,8 +253,8 @@ async fn receive(
         sink.reliable(&record, trace)?;
     }
     if sink.received == 0
-        || sink.buttons != 8
-        || sink.transitions != 8
+        || sink.buttons != trace.len() as u64 / 125
+        || sink.transitions != trace.len() as u64 / 125
         || !sink.keys.advance(1).unwrap().is_empty()
     {
         return Err("incomplete input path".into());
@@ -192,7 +262,7 @@ async fn receive(
     println!(
         "RX datagrams={}/{} applied={} max_update_gap_ms={:.3} buttons={} keys={} end_error=0",
         sink.received,
-        COUNT,
+        trace.len(),
         sink.applied,
         sink.max_gap as f64 / 1000.,
         sink.buttons,
@@ -201,16 +271,28 @@ async fn receive(
     tx.write_all(&[1]).await?;
     tx.write_all(&sink.received.to_be_bytes()).await?;
     tx.write_all(&sink.max_gap.to_be_bytes()).await?;
+    if trace.len() as u64 != wire::COUNT {
+        exchange(tx, rx, "Applied", Some(sink.gaps.summary())).await?;
+    }
     Ok(())
 }
 
-pub async fn run(c: &Connection, client: bool) -> Result<()> {
+pub async fn run(c: &Connection, client: bool, mode: Mode) -> Result<()> {
     let (mut tx, mut rx) = if client {
         c.open_bi().await?
     } else {
         c.accept_bi().await?
     };
-    let trace = wire::trace();
+    if mode != Mode::Normal {
+        let marker = [0x8f, mode.tag()];
+        tx.write_all(&marker).await?;
+        let mut other = [0; 2];
+        rx.read_exact(&mut other).await?;
+        if marker != other {
+            return Err("use the same 8k option on both endpoints".into());
+        }
+    }
+    let trace = wire::trace(mode.count());
     for first in [true, false] {
         println!(
             "{}",
@@ -221,10 +303,13 @@ pub async fn run(c: &Connection, client: bool) -> Result<()> {
             }
         );
         if first == client {
-            let stats = send(c, &mut tx, &mut rx, &trace).await?;
-            report("TX", stats);
+            let (stats, gaps) = send(c, &mut tx, &mut rx, &trace, mode).await?;
+            report("TX", stats, mode.count());
             for n in stats {
                 tx.write_all(&n.to_be_bytes()).await?;
+            }
+            if mode != Mode::Normal {
+                exchange(&mut tx, &mut rx, "Enqueued", Some(gaps)).await?;
             }
         } else {
             receive(c, &mut tx, &mut rx, &trace).await?;
@@ -234,7 +319,10 @@ pub async fn run(c: &Connection, client: bool) -> Result<()> {
                 rx.read_exact(&mut word).await?;
                 *n = u64::from_be_bytes(word);
             }
-            report("Peer TX", stats);
+            report("Peer TX", stats, mode.count());
+            if mode != Mode::Normal {
+                exchange(&mut tx, &mut rx, "Peer enqueued", None).await?;
+            }
         }
     }
     tx.finish()?;
@@ -246,12 +334,12 @@ pub async fn run(c: &Connection, client: bool) -> Result<()> {
     }
 }
 
-fn report(label: &str, [p50, p99, gap, elapsed]: [u64; 4]) {
+fn report(label: &str, [p50, p99, gap, elapsed]: [u64; 4], count: u64) {
     println!(
         "{label} stream_echo_rtt_ms p50={:.3} p99={:.3} max_send_gap_ms={:.3} actual_hz={:.1}",
         p50 as f64 / 1000.,
         p99 as f64 / 1000.,
         gap as f64 / 1000.,
-        (COUNT - 1) as f64 * 1e6 / elapsed.max(1) as f64
+        (count - 1) as f64 * 1e6 / elapsed.max(1) as f64
     );
 }

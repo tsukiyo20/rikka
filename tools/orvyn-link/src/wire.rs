@@ -43,9 +43,9 @@ pub struct Frame {
     pub key: Option<bool>,
 }
 
-pub fn trace() -> Vec<Frame> {
+pub fn trace(count: u64) -> Vec<Frame> {
     let mut source = Source::default();
-    (1..=COUNT)
+    (1..=count)
         .map(|i| {
             let position = source
                 .sample(
@@ -82,7 +82,7 @@ mod tests {
     use super::*;
     #[test]
     fn roundtrip() {
-        for f in trace() {
+        for f in trace(COUNT) {
             assert_eq!(decode(&encode(f.position)).unwrap(), f.position);
         }
         assert!(decode(&[0; 31]).is_err());
