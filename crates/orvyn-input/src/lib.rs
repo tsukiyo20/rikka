@@ -1,0 +1,14 @@
+//! Shared pointer wire protocol, edge-crossing state, and platform capture/injection.
+pub mod config;
+pub mod protocol;
+
+#[cfg(target_os = "macos")]
+pub mod mac;
+#[cfg(windows)]
+pub mod windows;
+
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
+pub type Result<T> = std::result::Result<T, Error>;
+
+pub use config::{Edge, INJECTED_TAG, ShareConfig, StopHandle};
+pub use protocol::{DOWN, ENTER, EXIT, Frame, Gate, LEN, MOVE, REST, Screen, UP, WHEEL};

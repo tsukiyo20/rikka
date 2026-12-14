@@ -2578,6 +2578,18 @@ name = "orvyn-core"
 version = "0.1.0"
 
 [[package]]
+name = "orvyn-input"
+version = "0.1.0"
+dependencies = [
+ "core-foundation",
+ "core-graphics",
+ "orvyn-core",
+ "quinn",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "orvyn-lab"
 version = "0.1.0"
 dependencies = [
@@ -2602,14 +2614,12 @@ dependencies = [
 name = "orvyn-pointer"
 version = "0.1.0"
 dependencies = [
- "core-foundation",
- "core-graphics",
  "orvyn-core",
+ "orvyn-input",
  "quinn",
  "rcgen",
  "rustls",
  "tokio",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -1,24 +1,23 @@
-use super::Result;
-use orvyn_core::pointer::Snapshot;
-#[cfg(any(windows, test))]
+use crate::Result;
 use orvyn_core::{
     Motion,
-    pointer::{Boundary, Button, Receiver},
+    pointer::{Boundary, Button, Receiver, Snapshot},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Screen {
     pub width: i32,
     pub height: i32,
 }
+
 impl Screen {
-    #[cfg(any(windows, test))]
     pub fn bytes(self) -> [u8; 8] {
         let mut out = [0; 8];
         out[..4].copy_from_slice(&self.width.to_be_bytes());
         out[4..].copy_from_slice(&self.height.to_be_bytes());
         out
     }
+
     pub fn decode(bytes: [u8; 8]) -> Result<Self> {
         let width = i32::from_be_bytes(bytes[..4].try_into()?);
         let height = i32::from_be_bytes(bytes[4..].try_into()?);
@@ -27,7 +26,7 @@ impl Screen {
         }
         Ok(Self { width, height })
     }
-    #[cfg(any(target_os = "macos", test))]
+
     pub fn step(
         self,
         at: (i32, i32),
@@ -54,14 +53,15 @@ pub const DOWN: u8 = 4;
 pub const UP: u8 = 5;
 pub const WHEEL: u8 = 6;
 pub const LEN: usize = 37;
-#[derive(Clone, Copy, Debug, PartialEq)]
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub kind: u8,
     pub at: Snapshot,
     pub value: i32,
 }
+
 impl Frame {
-    #[cfg(any(target_os = "macos", test))]
     pub fn bytes(self) -> [u8; LEN] {
         let m = self.at.motion;
         let mut b = [0; LEN];
@@ -74,7 +74,7 @@ impl Frame {
         b[33..].copy_from_slice(&self.value.to_be_bytes());
         b
     }
-    #[cfg(any(windows, test))]
+
     pub fn parse(b: &[u8], screen: Screen, datagram: bool) -> Result<Self> {
         if b.len() != LEN || (b[0] == MOVE) != datagram {
             return Err("wrong pointer channel or length".into());
@@ -115,15 +115,18 @@ impl Frame {
     }
 }
 
-#[cfg(any(windows, test))]
 #[derive(Default)]
 pub struct Gate {
     epoch: u64,
     active: bool,
     receiver: Receiver,
 }
-#[cfg(any(windows, test))]
+
 impl Gate {
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
     pub fn apply(&mut self, f: Frame, mut inject: impl FnMut(Frame) -> Result<()>) -> Result<()> {
         let epoch = f.at.motion.epoch;
         if f.kind == ENTER {
@@ -176,10 +179,12 @@ impl Gate {
 mod tests {
     use super::*;
     use orvyn_core::pointer::Source;
+
     const SCREEN: Screen = Screen {
         width: 1920,
         height: 1080,
     };
+
     #[test]
     fn edges_and_drag() {
         assert_eq!(Screen::decode(SCREEN.bytes()).unwrap(), SCREEN);
@@ -187,6 +192,7 @@ mod tests {
         assert_eq!(SCREEN.step((1919, 5), (1, 0), true, false), None);
         assert_eq!(SCREEN.step((0, 0), (-1, 4), false, true), Some((0, 4)));
     }
+
     #[test]
     fn reordered_drag_and_exit() -> Result<()> {
         let mut src = Source::new(1);
@@ -237,6 +243,7 @@ mod tests {
             })?;
         }
         assert_eq!(seen, [(ENTER, 2), (DOWN, 2), (MOVE, 14), (UP, 14)]);
+        assert!(!gate.is_active());
         assert!(Frame::parse(&down.bytes(), SCREEN, true).is_err());
         assert!(Frame::parse(&[], SCREEN, false).is_err());
         Ok(())

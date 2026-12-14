@@ -1,4 +1,15 @@
-use super::{Duration, Result, pointer::*};
+use crate::{
+    Result,
+    config::{INJECTED_TAG, StopHandle},
+    protocol::*,
+};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 use windows_sys::Win32::UI::{
     HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
     Input::KeyboardAndMouse::*,
@@ -38,7 +49,7 @@ fn send(flags: u32, dx: i32, dy: i32, data: i32) -> Result<()> {
                 mouseData: data as u32,
                 dwFlags: flags,
                 time: 0,
-                dwExtraInfo: 0,
+                dwExtraInfo: INJECTED_TAG as usize,
             },
         },
     };
@@ -53,6 +64,7 @@ struct Mouse {
     screen: Screen,
     held: [bool; 3],
 }
+
 impl Mouse {
     fn inject(&mut self, f: Frame) -> Result<()> {
         let m = f.at.motion;
@@ -79,6 +91,7 @@ impl Mouse {
         Ok(())
     }
 }
+
 impl Drop for Mouse {
     fn drop(&mut self) {
         for (held, flag) in self.held.iter().zip(RELEASE) {
@@ -89,11 +102,21 @@ impl Drop for Mouse {
     }
 }
 
-pub async fn run(
+pub async fn run_inject(
     conn: &quinn::Connection,
     mut rx: quinn::RecvStream,
     screen: Screen,
+    receiving: Arc<AtomicBool>,
+    stop: StopHandle,
 ) -> Result<()> {
+    struct Reset(Arc<AtomicBool>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+    let _reset = Reset(receiving.clone());
+
     let mut mouse = Mouse {
         screen,
         held: [false; 3],
@@ -105,24 +128,28 @@ pub async fn run(
     loop {
         let f = tokio::select! {
             biased;
-            _=tick.tick()=>{
+            _ = stop.cancelled() => return Ok(()),
+            _ = tick.tick() => {
                 // SAFETY: only the local emergency key is queried.
-                if unsafe{GetAsyncKeyState(VK_ESCAPE.into())}<0{return Ok(())}
-                continue
+                if unsafe { GetAsyncKeyState(VK_ESCAPE.into()) } < 0 {
+                    return Ok(());
+                }
+                continue;
             }
             // read is cancellation safe; keep a partial frame across datagrams.
-            n=rx.read(&mut bytes[used..])=>{
-                let Some(n)=n? else{return Ok(())};
-                used+=n;
-                if used<LEN{continue}
-                used=0;
-                Frame::parse(&bytes,screen,false)?
+            n = rx.read(&mut bytes[used..]) => {
+                let Some(n) = n? else { return Ok(()) };
+                used += n;
+                if used < LEN { continue }
+                used = 0;
+                Frame::parse(&bytes, screen, false)?
             }
-            packet=conn.read_datagram()=>Frame::parse(&packet?,screen,true)?
+            packet = conn.read_datagram() => Frame::parse(&packet?, screen, true)?
         };
         if f.kind == EXIT && mouse.held.contains(&true) {
             return Err("exit during drag".into());
         }
         gate.apply(f, |event| mouse.inject(event))?;
+        receiving.store(gate.is_active(), Ordering::SeqCst);
     }
 }

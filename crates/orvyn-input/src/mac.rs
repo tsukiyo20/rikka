@@ -1,4 +1,8 @@
-use super::{Duration, Result, pointer::*};
+use crate::{
+    Result,
+    config::{INJECTED_TAG, ShareConfig, StopHandle},
+    protocol::*,
+};
 use core_foundation::{
     base::TCFType,
     mach_port::{CFMachPort, CFMachPortInvalidate, CFMachPortRef},
@@ -10,13 +14,22 @@ use core_graphics::{
     geometry::CGPoint,
 };
 use orvyn_core::pointer::{Button, Source};
-use std::{ffi::c_void, ptr::null_mut, time::Instant};
+use std::{
+    ffi::c_void,
+    ptr::null_mut,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 use tokio::sync::mpsc::Sender;
 
 // The high-level event tap wrapper passes through events on None. An active
 // filter must return a null event to suppress a mouse action on the Mac.
 type Event = *mut c_void;
 type Callback = unsafe extern "C" fn(*mut c_void, u32, Event, *mut c_void) -> Event;
+
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventTapCreate(
@@ -38,12 +51,24 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn AXIsProcessTrusted() -> bool;
 }
+
 pub fn preflight() -> Result<()> {
     // SAFETY: this call only reads the process permission.
     if !unsafe { AXIsProcessTrusted() } {
-        return Err("Allow your terminal in System Settings > Privacy & Security > Accessibility, then quit and reopen the terminal.".into());
+        return Err(
+            "请在“系统设置 → 隐私与安全性 → 辅助功能”中允许 Orvyn，然后重新打开应用。".into(),
+        );
     }
     Ok(())
+}
+
+pub fn screen() -> Result<Screen> {
+    let size = CGDisplay::main().bounds().size;
+    let screen = Screen {
+        width: size.width.round() as i32,
+        height: size.height.round() as i32,
+    };
+    Screen::decode(screen.bytes())
 }
 
 struct Capture {
@@ -53,6 +78,7 @@ struct Capture {
     left: bool,
     width: f64,
     height: f64,
+    receiving: Arc<AtomicBool>,
     remote: bool,
     hidden: bool,
     failed: bool,
@@ -64,6 +90,7 @@ struct Capture {
     dirty: bool,
     rest: Option<Instant>,
 }
+
 impl Capture {
     fn frame(&self, kind: u8, value: i32) -> Frame {
         Frame {
@@ -72,6 +99,7 @@ impl Capture {
             value,
         }
     }
+
     fn ordered(&mut self, kind: u8, value: i32) -> Result<()> {
         let frame = self.frame(kind, value);
         if matches!(kind, DOWN | UP | WHEEL) {
@@ -87,6 +115,7 @@ impl Capture {
         self.out.try_send(frame)?;
         Ok(())
     }
+
     fn flush(&mut self, now: Instant) -> Result<()> {
         if self.rest.is_some_and(|at| now >= at) {
             self.ordered(REST, 0)?;
@@ -99,6 +128,7 @@ impl Capture {
         }
         Ok(())
     }
+
     fn enter(&mut self, y: f64) -> Result<()> {
         self.epoch += 1;
         self.source = Source::new(self.epoch);
@@ -112,6 +142,7 @@ impl Capture {
         self.hidden = CGDisplay::main().hide_cursor().is_ok();
         Ok(())
     }
+
     fn restore(&mut self) {
         if self.remote {
             self.remote = false;
@@ -125,11 +156,19 @@ impl Capture {
             self.hidden = false;
         }
     }
+
     fn event(&mut self, t: u32, e: Event) -> Result<bool> {
         // SAFETY: Core Graphics owns this non-null event for this callback.
+        let user_data = unsafe { CGEventGetIntegerValueField(e, Field::EVENT_SOURCE_USER_DATA) };
+        if user_data as u64 == INJECTED_TAG {
+            return Ok(false);
+        }
         let field = |id| unsafe { CGEventGetIntegerValueField(e, id) } as i32;
         let dx = field(Field::MOUSE_EVENT_DELTA_X);
         if !self.remote {
+            if self.receiving.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
             if t == E::MouseMoved as u32 {
                 let p = unsafe { CGEventGetLocation(e) };
                 if (self.left && p.x <= 0. && dx < 0)
@@ -187,6 +226,7 @@ impl Capture {
         Ok(true)
     }
 }
+
 impl Drop for Capture {
     fn drop(&mut self) {
         self.restore()
@@ -211,28 +251,30 @@ unsafe extern "C" fn callback(_proxy: *mut c_void, t: u32, e: Event, info: *mut 
     }
 }
 
-pub fn run(
+pub fn run_capture(
     conn: quinn::Connection,
     out: Sender<Frame>,
     screen: Screen,
-    hz: u32,
-    left: bool,
+    config: ShareConfig,
+    receiving: Arc<AtomicBool>,
+    stop: StopHandle,
 ) -> Result<()> {
     let size = CGDisplay::main().bounds().size;
     let mut state = Capture {
         conn,
         out,
         screen,
-        left,
+        left: config.edge.is_left(),
         width: size.width,
         height: size.height,
+        receiving,
         remote: false,
         hidden: false,
         failed: false,
         held: 0,
         epoch: 0,
         source: Source::default(),
-        period: Duration::from_secs_f64(1. / hz as f64),
+        period: Duration::from_secs_f64(1. / config.hz as f64),
         next: Instant::now(),
         dirty: false,
         rest: None,
@@ -255,10 +297,7 @@ pub fn run(
     // SAFETY: session tap, head insert, active filtering. No keyboard events.
     let raw = unsafe { CGEventTapCreate(1, 0, 0, mask, callback, (&raw mut state).cast()) };
     if raw.is_null() {
-        return Err(
-            "Enable Accessibility for the launching terminal in System Settings, then restart."
-                .into(),
-        );
+        return Err("无法创建鼠标事件拦截器，请检查系统设置中的辅助功能权限后重试。".into());
     }
     let port = unsafe { CFMachPort::wrap_under_create_rule(raw) };
     let source = port
@@ -274,10 +313,19 @@ pub fn run(
         if state.failed {
             break Err("mouse tap or transport stopped".into());
         }
+        if stop.is_stopped() {
+            if state.remote {
+                let _ = state.ordered(EXIT, 0);
+            }
+            break Ok(());
+        }
         if now >= check {
             if state.conn.close_reason().is_some()
                 || unsafe { CGEventSourceKeyState(0, KeyCode::ESCAPE) }
             {
+                if state.remote {
+                    let _ = state.ordered(EXIT, 0);
+                }
                 break Ok(());
             }
             if !unsafe { CGEventTapIsEnabled(raw) } {

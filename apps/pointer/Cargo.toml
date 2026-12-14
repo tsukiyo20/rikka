@@ -5,14 +5,8 @@ edition = "2024"
 
 [dependencies]
 orvyn-core = { workspace = true }
+orvyn-input = { workspace = true }
 quinn = { workspace = true }
 rcgen = { workspace = true }
 rustls = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sync", "signal", "net", "io-util"] }
-
-[target.'cfg(target_os="macos")'.dependencies]
-core-graphics = "0.24"
-core-foundation = "0.10"
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi"] }

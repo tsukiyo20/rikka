@@ -132,8 +132,8 @@ async fn pairing_and_pointer_over_quic() -> Result<()> {
     for role in [b"mac".as_slice(), b"windows"] {
         assert_eq!(digits(&a, role)?, digits(&b, role)?);
     }
-    use crate::pointer::*;
     use orvyn_core::pointer::Source;
+    use orvyn_input::*;
     let screen = Screen {
         width: 1440,
         height: 900,

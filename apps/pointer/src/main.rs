@@ -1,30 +1,28 @@
 //! One interactive session. Never reuse a benchmark endpoint for input.
-#[cfg(target_os = "macos")]
-mod mac;
 mod pair;
-mod pointer;
-#[cfg(windows)]
-mod windows;
-use std::time::Duration;
+
+use orvyn_input::{Edge, Frame, Screen, ShareConfig, StopHandle};
+use std::{
+    sync::{Arc, atomic::AtomicBool},
+    time::Duration,
+};
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const PORT: u16 = 49752;
 
 #[cfg(any(target_os = "macos", test))]
-fn settings(args: &[String]) -> Result<(u32, bool)> {
-    let mut hz = 500;
-    let mut left = false;
+fn settings(args: &[String]) -> Result<ShareConfig> {
+    let mut hz = orvyn_input::config::DEFAULT_HZ;
+    let mut edge = Edge::Right;
     let mut args = args.iter();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--hz" => hz = args.next().ok_or("missing Hz")?.parse()?,
-            "--left" => left = true,
+            "--left" => edge = Edge::Left,
             _ => return Err("usage: orvyn-pointer [--hz 125..8000] [--left]".into()),
         }
     }
-    if !(125..=8000).contains(&hz) {
-        return Err("expected 125..8000 Hz".into());
-    }
-    Ok((hz, left))
+    ShareConfig::new(edge, hz)
 }
 
 #[tokio::main]
@@ -32,17 +30,24 @@ async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     #[cfg(target_os = "macos")]
     {
-        let (hz, left) = settings(&args)?;
-        mac::preflight()?;
+        let config = settings(&args)?;
+        orvyn_input::mac::preflight()?;
         let (endpoint, conn, mut tx, mut rx) = pair::host(PORT).await?;
         let mut size = [0; 8];
         tokio::time::timeout(Duration::from_secs(10), rx.read_exact(&mut size)).await??;
-        let screen = pointer::Screen::decode(size)?;
+        let screen = Screen::decode(size)?;
         println!(
-            "Paired. Windows on the {} at up to {hz} Hz. Esc stops sharing.",
-            if left { "left" } else { "right" }
+            "Paired. Windows on the {} at up to {} Hz. Esc stops sharing.",
+            if config.edge.is_left() {
+                "left"
+            } else {
+                "right"
+            },
+            config.hz
         );
-        let (out, mut events) = tokio::sync::mpsc::channel::<pointer::Frame>(64);
+        let (out, mut events) = tokio::sync::mpsc::channel::<Frame>(64);
+        let stop = StopHandle::new();
+        let stop_writer = stop.clone();
         let link = conn.clone();
         tokio::spawn(async move {
             let write = async {
@@ -51,10 +56,23 @@ async fn main() -> Result<()> {
                 }
                 Ok::<_, quinn::WriteError>(())
             };
-            tokio::select! {_=write=>{},_=tokio::signal::ctrl_c()=>{},_=link.closed()=>{}}
+            tokio::select! {
+                _ = write => {},
+                _ = tokio::signal::ctrl_c() => { stop_writer.stop(); },
+                _ = link.closed() => { stop_writer.stop(); },
+            }
             link.close(0u32.into(), b"stopped");
         });
-        let result = mac::run(conn.clone(), out, screen, hz, left);
+        let receiving = Arc::new(AtomicBool::new(false));
+        let result = orvyn_input::mac::run_capture(
+            conn.clone(),
+            out,
+            screen,
+            config,
+            receiving,
+            stop.clone(),
+        );
+        stop.stop();
         conn.close(0u32.into(), b"stopped");
         endpoint.wait_idle().await;
         result
@@ -66,12 +84,17 @@ async fn main() -> Result<()> {
         };
         let (ep, conn, mut tx, rx) =
             pair::join((ip.parse::<std::net::Ipv4Addr>()?, PORT).into()).await?;
-        let screen = windows::screen()?;
+        let screen = orvyn_input::windows::screen()?;
         tx.write_all(&screen.bytes()).await?;
         println!("Mouse sharing active. Press Esc to disconnect.");
+        let stop = StopHandle::new();
+        let receiving = Arc::new(AtomicBool::new(false));
         let result = tokio::select! {
-            r=windows::run(&conn,rx,screen)=>r,
-            _=tokio::signal::ctrl_c()=>Ok(())
+            r = orvyn_input::windows::run_inject(&conn, rx, screen, receiving, stop.clone()) => r,
+            _ = tokio::signal::ctrl_c() => {
+                stop.stop();
+                Ok(())
+            }
         };
         conn.close(0u32.into(), b"stopped");
         ep.wait_idle().await;
@@ -86,10 +109,19 @@ async fn main() -> Result<()> {
 
 #[test]
 fn rate_limits() {
-    assert_eq!(settings(&[]).unwrap(), (500, false));
+    assert_eq!(
+        settings(&[]).unwrap(),
+        ShareConfig {
+            edge: Edge::Right,
+            hz: 500
+        }
+    );
     assert_eq!(
         settings(&["--left".into(), "--hz".into(), "8000".into()]).unwrap(),
-        (8000, true)
+        ShareConfig {
+            edge: Edge::Left,
+            hz: 8000
+        }
     );
     assert!(settings(&["--hz".into(), "0".into()]).is_err());
 }
