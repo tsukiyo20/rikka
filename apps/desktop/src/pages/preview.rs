@@ -3,7 +3,7 @@ use nsh_base::button;
 use nsh_core::prelude::*;
 use orvyn_core::{Host, Scene};
 
-pub fn preview() -> impl IntoElement {
+pub fn page() -> impl IntoElement {
     let scene = signal(Scene::Split);
     let display = move |index: usize| {
         view()

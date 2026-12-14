@@ -86,10 +86,10 @@ pub fn dot(online: bool) -> View {
 pub fn nav(
     label: &'static str,
     mark: &'static str,
-    selected: bool,
+    selected: impl Fn() -> bool + 'static,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    let mut b = button()
+    button()
         .accessibility_label(label)
         .on_press(press)
         .flex_row()
@@ -100,16 +100,20 @@ pub fn nav(
         .rounded(px(9.))
         .transition_colors()
         .duration(120.)
-        .active(|s| s.opacity(0.72));
-    if selected {
-        b = b.bg(theme::nav_selected_bg());
-    } else {
-        b = b.hover(|s| s.bg(theme::nav_hover_bg()));
-    }
-    b.child(glyph(mark, 18., theme::accent())).child(
-        text(label)
-            .text_size(px(13.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(theme::ink()),
-    )
+        .bg(move || {
+            if selected() {
+                theme::nav_selected_bg()
+            } else {
+                theme::sidebar_bg()
+            }
+        })
+        .hover(|s| s.opacity(0.86))
+        .active(|s| s.opacity(0.72))
+        .child(glyph(mark, 18., theme::accent()))
+        .child(
+            text(label)
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::ink()),
+        )
 }

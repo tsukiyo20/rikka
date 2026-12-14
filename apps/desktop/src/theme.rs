@@ -68,10 +68,6 @@ pub fn nav_selected_bg() -> AdaptiveColor {
     adaptive(0xd5e6fc, 0x243f61)
 }
 
-pub fn nav_hover_bg() -> AdaptiveColor {
-    adaptive(0xe1e3e9, 0x39393d)
-}
-
 pub fn status_online() -> AdaptiveColor {
     adaptive(0x28b55a, 0x30d158)
 }
