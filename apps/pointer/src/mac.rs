@@ -1,0 +1,304 @@
+use super::{Duration, Result, pointer::*};
+use core_foundation::{
+    base::TCFType,
+    mach_port::{CFMachPort, CFMachPortInvalidate, CFMachPortRef},
+    runloop::{CFRunLoop, kCFRunLoopDefaultMode},
+};
+use core_graphics::{
+    display::CGDisplay,
+    event::{CGEventType as E, EventField as Field, KeyCode},
+    geometry::CGPoint,
+};
+use orvyn_core::pointer::{Button, Source};
+use std::{ffi::c_void, ptr::null_mut, time::Instant};
+use tokio::sync::mpsc::Sender;
+
+// The high-level event tap wrapper passes through events on None. An active
+// filter must return a null event to suppress a mouse action on the Mac.
+type Event = *mut c_void;
+type Callback = unsafe extern "C" fn(*mut c_void, u32, Event, *mut c_void) -> Event;
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventTapCreate(
+        location: u32,
+        place: u32,
+        options: u32,
+        mask: u64,
+        callback: Callback,
+        info: *mut c_void,
+    ) -> CFMachPortRef;
+    fn CGEventTapEnable(port: CFMachPortRef, enable: bool);
+    fn CGEventTapIsEnabled(port: CFMachPortRef) -> bool;
+    fn CGEventGetLocation(event: Event) -> CGPoint;
+    fn CGEventGetIntegerValueField(event: Event, field: u32) -> i64;
+    fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
+}
+
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn AXIsProcessTrusted() -> bool;
+}
+pub fn preflight() -> Result<()> {
+    // SAFETY: this call only reads the process permission.
+    if !unsafe { AXIsProcessTrusted() } {
+        return Err("Allow your terminal in System Settings > Privacy & Security > Accessibility, then quit and reopen the terminal.".into());
+    }
+    Ok(())
+}
+
+struct Capture {
+    conn: quinn::Connection,
+    out: Sender<Frame>,
+    screen: Screen,
+    left: bool,
+    width: f64,
+    height: f64,
+    remote: bool,
+    hidden: bool,
+    failed: bool,
+    held: u8,
+    epoch: u64,
+    source: Source,
+    period: Duration,
+    next: Instant,
+    dirty: bool,
+    rest: Option<Instant>,
+}
+impl Capture {
+    fn frame(&self, kind: u8, value: i32) -> Frame {
+        Frame {
+            at: self.source.snapshot(),
+            kind,
+            value,
+        }
+    }
+    fn ordered(&mut self, kind: u8, value: i32) -> Result<()> {
+        let frame = self.frame(kind, value);
+        if matches!(kind, DOWN | UP | WHEEL) {
+            self.source
+                .button(Button {
+                    usage: if kind == WHEEL { 3 } else { value as u16 },
+                    down: kind == DOWN,
+                })
+                .ok_or("button overflow")?;
+        }
+        self.dirty = false;
+        self.rest = None;
+        self.out.try_send(frame)?;
+        Ok(())
+    }
+    fn flush(&mut self, now: Instant) -> Result<()> {
+        if self.rest.is_some_and(|at| now >= at) {
+            self.ordered(REST, 0)?;
+        }
+        if self.dirty && now >= self.next {
+            let b = self.frame(MOVE, 0).bytes();
+            self.conn.send_datagram(b.to_vec().into())?;
+            self.next = now + self.period;
+            self.dirty = false;
+        }
+        Ok(())
+    }
+    fn enter(&mut self, y: f64) -> Result<()> {
+        self.epoch += 1;
+        self.source = Source::new(self.epoch);
+        let x = if self.left { self.screen.width - 3 } else { 2 };
+        let y = (y * self.screen.height as f64 / self.height) as i32;
+        self.source
+            .sample(x, y.clamp(0, self.screen.height - 1))
+            .ok_or("invalid entry")?;
+        self.ordered(ENTER, 0)?;
+        self.remote = true;
+        self.hidden = CGDisplay::main().hide_cursor().is_ok();
+        Ok(())
+    }
+    fn restore(&mut self) {
+        if self.remote {
+            self.remote = false;
+            let x = if self.left { 6. } else { self.width - 7. };
+            let y =
+                self.source.snapshot().motion.y as f64 * self.height / self.screen.height as f64;
+            let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(x, y.min(self.height - 1.)));
+        }
+        if self.hidden {
+            let _ = CGDisplay::main().show_cursor();
+            self.hidden = false;
+        }
+    }
+    fn event(&mut self, t: u32, e: Event) -> Result<bool> {
+        // SAFETY: Core Graphics owns this non-null event for this callback.
+        let field = |id| unsafe { CGEventGetIntegerValueField(e, id) } as i32;
+        let dx = field(Field::MOUSE_EVENT_DELTA_X);
+        if !self.remote {
+            if t == E::MouseMoved as u32 {
+                let p = unsafe { CGEventGetLocation(e) };
+                if (self.left && p.x <= 0. && dx < 0)
+                    || (!self.left && p.x >= self.width - 1. && dx > 0)
+                {
+                    self.enter(p.y)?;
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+        match t {
+            5 | 6 | 7 | 27 => {
+                let m = self.source.snapshot().motion;
+                let at = (m.x as i32, m.y as i32);
+                let delta = (dx, field(Field::MOUSE_EVENT_DELTA_Y));
+                if let Some((x, y)) = self.screen.step(at, delta, self.left, self.held != 0) {
+                    if (x, y) != at {
+                        self.source
+                            .sample(x - at.0, y - at.1)
+                            .ok_or("motion overflow")?;
+                        let now = Instant::now();
+                        self.dirty = true;
+                        self.rest = Some(now + Duration::from_millis(18));
+                        self.flush(now)?;
+                    }
+                } else {
+                    self.ordered(EXIT, 0)?;
+                    self.restore();
+                }
+            }
+            1..=4 | 25 | 26 => {
+                let i = field(Field::MOUSE_EVENT_BUTTON_NUMBER);
+                if (0..=2).contains(&i) {
+                    let down = matches!(t, 1 | 3 | 25);
+                    if down != (self.held & (1 << i) != 0) {
+                        self.held ^= 1 << i;
+                        self.ordered(if down { DOWN } else { UP }, i)?;
+                    }
+                }
+            }
+            22 => {
+                let lines = field(Field::SCROLL_WHEEL_EVENT_DELTA_AXIS_1);
+                let amount = if lines != 0 {
+                    lines.saturating_mul(120)
+                } else {
+                    field(Field::SCROLL_WHEEL_EVENT_POINT_DELTA_AXIS_1).saturating_mul(4)
+                };
+                if amount != 0 {
+                    self.ordered(WHEEL, amount.clamp(-12000, 12000))?;
+                }
+            }
+            _ => {}
+        }
+        Ok(true)
+    }
+}
+impl Drop for Capture {
+    fn drop(&mut self) {
+        self.restore()
+    }
+}
+
+unsafe extern "C" fn callback(_proxy: *mut c_void, t: u32, e: Event, info: *mut c_void) -> Event {
+    // SAFETY: run owns the capture until the tap is invalidated. Callbacks
+    // execute synchronously on this thread inside CFRunLoopRunInMode.
+    let state = unsafe { &mut *info.cast::<Capture>() };
+    if t >= 0xffff_fffe || e.is_null() || state.failed {
+        state.failed = true;
+        return e;
+    }
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| state.event(t, e))) {
+        Ok(Ok(true)) => null_mut(),
+        Ok(Ok(false)) => e,
+        _ => {
+            state.failed = true;
+            null_mut()
+        }
+    }
+}
+
+pub fn run(
+    conn: quinn::Connection,
+    out: Sender<Frame>,
+    screen: Screen,
+    hz: u32,
+    left: bool,
+) -> Result<()> {
+    let size = CGDisplay::main().bounds().size;
+    let mut state = Capture {
+        conn,
+        out,
+        screen,
+        left,
+        width: size.width,
+        height: size.height,
+        remote: false,
+        hidden: false,
+        failed: false,
+        held: 0,
+        epoch: 0,
+        source: Source::default(),
+        period: Duration::from_secs_f64(1. / hz as f64),
+        next: Instant::now(),
+        dirty: false,
+        rest: None,
+    };
+    let mask = [
+        E::LeftMouseDown,
+        E::LeftMouseUp,
+        E::RightMouseDown,
+        E::RightMouseUp,
+        E::MouseMoved,
+        E::LeftMouseDragged,
+        E::RightMouseDragged,
+        E::ScrollWheel,
+        E::OtherMouseDown,
+        E::OtherMouseUp,
+        E::OtherMouseDragged,
+    ]
+    .iter()
+    .fold(0u64, |m, e| m | (1 << (*e as u32)));
+    // SAFETY: session tap, head insert, active filtering. No keyboard events.
+    let raw = unsafe { CGEventTapCreate(1, 0, 0, mask, callback, (&raw mut state).cast()) };
+    if raw.is_null() {
+        return Err(
+            "Enable Accessibility for the launching terminal in System Settings, then restart."
+                .into(),
+        );
+    }
+    let port = unsafe { CFMachPort::wrap_under_create_rule(raw) };
+    let source = port
+        .create_runloop_source(0)
+        .map_err(|_| "run loop unavailable")?;
+    let current = CFRunLoop::get_current();
+    let mode = unsafe { kCFRunLoopDefaultMode };
+    current.add_source(&source, mode);
+    unsafe { CGEventTapEnable(raw, true) };
+    let mut check = Instant::now();
+    let result = loop {
+        let now = Instant::now();
+        if state.failed {
+            break Err("mouse tap or transport stopped".into());
+        }
+        if now >= check {
+            if state.conn.close_reason().is_some()
+                || unsafe { CGEventSourceKeyState(0, KeyCode::ESCAPE) }
+            {
+                break Ok(());
+            }
+            if !unsafe { CGEventTapIsEnabled(raw) } {
+                break Err("mouse tap disabled".into());
+            }
+            check = now + Duration::from_millis(10);
+        }
+        if let Err(err) = state.flush(now) {
+            break Err(err);
+        }
+        let deadline = if state.dirty {
+            state.next.min(check)
+        } else {
+            check
+        };
+        CFRunLoop::run_in_mode(mode, deadline.saturating_duration_since(now), true);
+    };
+    unsafe {
+        CGEventTapEnable(raw, false);
+        CFMachPortInvalidate(raw)
+    };
+    current.remove_source(&source, mode);
+    result
+}

@@ -2,6 +2,8 @@
 
 Orvyn (pronounced **OR-vin**) is a desktop coordination prototype for a Mac, a Windows PC, and two displays. You can preview display layouts, compare pointer delivery strategies, and run a two-way QUIC test using synthetic input.
 
+**Share a real mouse** with [Orvyn Pointer](apps/pointer/README.md) from macOS to Windows. Start at 500 Hz and choose the shared edge.
+
 **Testing two computers?** Start with [Orvyn Link](tools/orvyn-link/README.md). For a two-way comparison across eight rates, use the [automatic frequency sweep](tools/orvyn-link/README.md#automatic-frequency-sweep). The desktop preview runs locally and does not control another computer or switch physical display inputs.
 
 ## Run the desktop preview

@@ -116,6 +116,14 @@ impl Receiver {
         true
     }
 
+    /// Last applied position, excluding any queued future motion.
+    pub fn current(&self) -> Snapshot {
+        Snapshot {
+            motion: self.input.last,
+            after: self.buttons,
+        }
+    }
+
     pub fn pending(&self) -> bool {
         self.pending.is_some()
     }
