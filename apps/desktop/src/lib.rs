@@ -9,10 +9,10 @@ use nsh_core::{
         TitleBarStyle,
         window::{TitleBarOptions, WindowAttributes},
     },
-    element::desktop::window as app_window,
+    element::desktop::{self, window as app_window},
     prelude::*,
 };
-use orvyn_session::{Client, Command, State};
+use orvyn_session::{Client, Command, DisplayInfo, State};
 use std::sync::{Arc, OnceLock};
 use ui::*;
 
@@ -67,6 +67,32 @@ pub fn App() -> impl IntoElement {
     let dispatch = default_dispatch();
 
     tray::install(state, window_open, dispatch.clone());
+
+    let display_dispatch = dispatch.clone();
+    effect(move || {
+        let displays: Vec<DisplayInfo> = desktop::displays()
+            .into_iter()
+            .enumerate()
+            .map(|(i, d)| DisplayInfo {
+                id: format!("{:?}", d.id),
+                name: if d.name.is_empty() {
+                    format!("显示器 {}", i + 1)
+                } else {
+                    d.name
+                },
+                x: d.bounds.origin.x.0.round() as i32,
+                y: d.bounds.origin.y.0.round() as i32,
+                width: d.bounds.size.width.0.round().max(320.0) as i32,
+                height: d.bounds.size.height.0.round().max(240.0) as i32,
+                scale: d.scale_factor,
+                primary: d.primary,
+                hidden: false,
+            })
+            .collect();
+        if !displays.is_empty() {
+            display_dispatch(Command::ReportLocalDisplays(displays));
+        }
+    });
 
     if let Some(mut client) = CLIENT.get().cloned() {
         spawn(async move {

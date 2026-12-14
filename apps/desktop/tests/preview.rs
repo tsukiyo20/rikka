@@ -7,11 +7,9 @@ fn empty_workspace_shows_local_only_and_navigates_tabs() {
     let mut app = Headless::start(EngineConfig::new(windowed_root::<App>())).unwrap();
     app.wait_for("尚未配对其他设备").unwrap();
     let texts = app.screen().texts();
-    assert!(texts.contains(&"本机"));
-    assert!(texts.contains(&"+ 上方"));
-    assert!(texts.contains(&"+ 下方"));
-    assert!(texts.contains(&"+ 左侧"));
-    assert!(texts.contains(&"+ 右侧"));
+    assert!(texts.contains(&"2D 显示器拓扑"));
+    assert!(texts.contains(&"隐藏离线设备"));
+    assert!(texts.contains(&"重置排列"));
     // Never fabricate an unpaired Windows device on a macOS host.
     #[cfg(target_os = "macos")]
     assert!(!texts.contains(&"Windows"));
