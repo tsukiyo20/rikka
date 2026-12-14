@@ -2633,6 +2633,7 @@ dependencies = [
  "gethostname",
  "hex",
  "mdns-sd",
+ "orvyn-input",
  "quinn",
  "rcgen",
  "ring",

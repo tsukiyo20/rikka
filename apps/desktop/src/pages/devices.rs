@@ -291,6 +291,7 @@ mod tests {
                     state: State::Confirm(7, "156382".into()),
                 },
             ],
+            ..Snapshot::default()
         });
         let dispatch: Dispatcher = Arc::new(|cmd| {
             if let Some(log) = RECORDED.get() {

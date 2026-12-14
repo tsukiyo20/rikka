@@ -2,8 +2,12 @@
 mod store;
 mod wire;
 use mdns_sd::{ServiceDaemon, ServiceEvent};
+use orvyn_input::StopHandle;
+pub use orvyn_input::{Edge, ShareConfig};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    future::Future,
+    pin::Pin,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -18,12 +22,37 @@ use wire::{Link, Local, Peer, SERVICE};
 type Error = Box<dyn std::error::Error + Send + Sync>;
 type Result<T> = std::result::Result<T, Error>;
 pub type Id = String;
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ShareState {
+    #[default]
+    Idle,
+    Active(Id),
+    Paused,
+    Unavailable(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub name: String,
     pub devices: Vec<Device>,
     pub notice: String,
     pub ready: bool,
+    pub share_enabled: bool,
+    pub share_config: ShareConfig,
+    pub share_state: ShareState,
+}
+impl Default for Snapshot {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            devices: Vec::new(),
+            notice: String::new(),
+            ready: false,
+            share_enabled: true,
+            share_config: ShareConfig::default(),
+            share_state: ShareState::Idle,
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Device {
@@ -47,6 +76,8 @@ pub enum Command {
     Allow(Id, u64),
     Cancel(Id, u64),
     Forget(Id),
+    SetShareEnabled(bool),
+    SetShareConfig(ShareConfig),
     Scan,
     Shutdown,
     #[cfg(test)]
@@ -116,6 +147,31 @@ impl Client {
         Self { tx, rx }
     }
 }
+type ShareFuture = Pin<Box<dyn Future<Output = Result<()>> + Send>>;
+type ShareRunner = fn(quinn::Connection, bool, ShareConfig, StopHandle) -> ShareFuture;
+
+fn platform_share(
+    conn: quinn::Connection,
+    initiator: bool,
+    config: ShareConfig,
+    stop: StopHandle,
+) -> ShareFuture {
+    Box::pin(orvyn_input::run_bidirectional(
+        conn, initiator, config, stop,
+    ))
+}
+
+struct ShareSession {
+    id: Id,
+    generation: u64,
+    stop: StopHandle,
+}
+impl Drop for ShareSession {
+    fn drop(&mut self) {
+        self.stop.stop();
+    }
+}
+
 struct Active {
     generation: u64,
     name: String,
@@ -136,10 +192,18 @@ struct Hub {
     retry: BTreeMap<Id, Instant>,
     notice: String,
     seq: u64,
+    share_enabled: bool,
+    share_config: ShareConfig,
+    share: Option<ShareSession>,
+    share_error: Option<String>,
     save: fn(&Vault) -> Result<()>,
+    run_share: ShareRunner,
 }
 impl Hub {
     fn new(vault: Vault, save: fn(&Vault) -> Result<()>) -> Self {
+        Self::with_runner(vault, save, platform_share)
+    }
+    fn with_runner(vault: Vault, save: fn(&Vault) -> Result<()>, run_share: ShareRunner) -> Self {
         Self {
             vault,
             found: BTreeMap::new(),
@@ -148,8 +212,59 @@ impl Hub {
             retry: BTreeMap::new(),
             notice: String::new(),
             seq: 0,
+            share_enabled: true,
+            share_config: ShareConfig::default(),
+            share: None,
+            share_error: None,
             save,
+            run_share,
         }
+    }
+    fn share_state(&self) -> ShareState {
+        if let Some(s) = &self.share {
+            ShareState::Active(s.id.clone())
+        } else if let Some(err) = &self.share_error {
+            ShareState::Unavailable(err.clone())
+        } else if !self.share_enabled {
+            ShareState::Paused
+        } else {
+            ShareState::Idle
+        }
+    }
+    fn stop_share(&mut self) {
+        self.share = None;
+    }
+    fn maybe_start_share(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
+        if !self.share_enabled || self.share.is_some() {
+            return;
+        }
+        let Some((id, conn)) = self
+            .live
+            .iter()
+            .find(|(_, a)| matches!(a.state, State::Connected))
+            .map(|(id, a)| (id.clone(), a.conn.clone()))
+        else {
+            return;
+        };
+        self.seq += 1;
+        let generation = self.seq;
+        let stop = StopHandle::new();
+        let initiator = local.id < id;
+        let config = self.share_config;
+        let runner = self.run_share;
+        self.share_error = None;
+        self.share = Some(ShareSession {
+            id: id.clone(),
+            generation,
+            stop: stop.clone(),
+        });
+        tasks.spawn(async move {
+            let err = runner(conn, initiator, config, stop)
+                .await
+                .err()
+                .map(|e| e.to_string());
+            Event::ShareEnded(id, generation, err)
+        });
     }
     fn snapshot(&self, local: &Local) -> Snapshot {
         let ids: BTreeSet<_> = self
@@ -194,6 +309,9 @@ impl Hub {
             devices,
             notice: self.notice.clone(),
             ready: true,
+            share_enabled: self.share_enabled,
+            share_config: self.share_config,
+            share_state: self.share_state(),
         }
     }
     fn update(&mut self, id: &Id, name: Option<String>) -> Result<()> {
@@ -263,7 +381,7 @@ impl Hub {
             Event::Approved(id, n, ok)
         });
     }
-    fn handle(&mut self, event: Event, tasks: &mut JoinSet<Event>) {
+    fn handle(&mut self, event: Event, local: &Local, tasks: &mut JoinSet<Event>) {
         match event {
             Event::Inbound(Some(link)) => self.attach(link, tasks),
             Event::Dialed(id, n, manual, link) if self.dialing.get(&id) == Some(&n) => {
@@ -303,9 +421,33 @@ impl Hub {
                     conn.closed().await;
                     Event::Closed(id, n)
                 });
+                self.maybe_start_share(local, tasks);
             }
             Event::Closed(id, n) if self.live.get(&id).is_some_and(|a| a.generation == n) => {
+                if self.share.as_ref().is_some_and(|s| s.id == id) {
+                    self.stop_share();
+                }
                 self.live.remove(&id);
+                self.maybe_start_share(local, tasks);
+            }
+            Event::ShareEnded(id, n, err)
+                if self
+                    .share
+                    .as_ref()
+                    .is_some_and(|s| s.id == id && s.generation == n) =>
+            {
+                self.share = None;
+                if let Some(msg) = err {
+                    self.share_error = Some(msg);
+                } else if self
+                    .live
+                    .get(&id)
+                    .is_some_and(|a| matches!(a.state, State::Connected))
+                {
+                    // Clean exit (e.g. Esc pressed on either computer) pauses sharing
+                    // instead of looping immediately.
+                    self.share_enabled = false;
+                }
             }
             _ => {}
         }
@@ -330,16 +472,43 @@ impl Hub {
                 }
             }
             Command::Forget(id) => {
+                if self.share.as_ref().is_some_and(|s| s.id == id) {
+                    self.stop_share();
+                }
                 self.live.remove(&id);
                 self.dialing.remove(&id);
                 if self.update(&id, None).is_err() {
                     self.notice = "解除失败，无法写入系统密钥存储。".into()
                 }
             }
+            Command::SetShareEnabled(enabled) => {
+                self.share_enabled = enabled;
+                self.share_error = None;
+                if enabled {
+                    self.maybe_start_share(local, tasks);
+                } else {
+                    self.stop_share();
+                }
+            }
+            Command::SetShareConfig(config) => {
+                if self.share_config != config {
+                    self.share_config = config;
+                    self.share_error = None;
+                    if self.share.is_some() {
+                        self.stop_share();
+                        self.maybe_start_share(local, tasks);
+                    }
+                }
+            }
             Command::Scan => self.retry.clear(),
-            Command::Shutdown => {}
+            Command::Shutdown => {
+                self.stop_share();
+            }
             #[cfg(test)]
-            Command::Disconnect => self.live.clear(),
+            Command::Disconnect => {
+                self.stop_share();
+                self.live.clear();
+            }
         }
     }
 }
@@ -348,6 +517,7 @@ enum Event {
     Dialed(Id, u64, bool, Option<Link>),
     Approved(Id, u64, bool),
     Closed(Id, u64),
+    ShareEnded(Id, u64, Option<String>),
 }
 async fn run_actor(
     local: Arc<Local>,
@@ -404,7 +574,7 @@ async fn run_actor(
                     Event::Inbound(link)
                 });
             }
-            Some(event)=tasks.join_next()=>hub.handle(event?,&mut tasks),
+            Some(event)=tasks.join_next()=>hub.handle(event?,&local,&mut tasks),
             _=tick.tick()=>{
                 let now=Instant::now();
                 if now>=verify{

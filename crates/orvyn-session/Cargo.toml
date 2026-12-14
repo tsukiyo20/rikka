@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+orvyn-input = { workspace = true }
 mdns-sd = "=0.17.2"
 quinn = { workspace = true }
 rustls = { workspace = true }

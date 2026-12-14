@@ -1,5 +1,26 @@
 use super::*;
 
+fn mock_share(
+    _conn: quinn::Connection,
+    _initiator: bool,
+    _config: ShareConfig,
+    stop: StopHandle,
+) -> ShareFuture {
+    Box::pin(async move {
+        stop.cancelled().await;
+        Ok(())
+    })
+}
+
+fn failing_share(
+    _conn: quinn::Connection,
+    _initiator: bool,
+    _config: ShareConfig,
+    _stop: StopHandle,
+) -> ShareFuture {
+    Box::pin(async move { Err("missing accessibility permission".into()) })
+}
+
 struct Node {
     local: Arc<Local>,
     hub: Hub,
@@ -7,9 +28,12 @@ struct Node {
 }
 impl Node {
     fn new(name: &str, vault: Vault) -> Result<Self> {
+        Self::with_runner(name, vault, mock_share)
+    }
+    fn with_runner(name: &str, vault: Vault, runner: ShareRunner) -> Result<Self> {
         Ok(Self {
             local: Arc::new(Local::new(name.into(), vault.key()?)?),
-            hub: Hub::new(vault, |_| Ok(())),
+            hub: Hub::with_runner(vault, |_| Ok(()), runner),
             tasks: JoinSet::new(),
         })
     }
@@ -29,7 +53,7 @@ impl Node {
         let event = timeout(Duration::from_secs(3), self.tasks.join_next())
             .await?
             .ok_or("empty")??;
-        self.hub.handle(event, &mut self.tasks);
+        self.hub.handle(event, &self.local, &mut self.tasks);
         Ok(())
     }
     fn state(&self) -> State {
@@ -127,6 +151,63 @@ async fn advertised_identity_must_match_signed_proof() -> Result<()> {
     };
     let (result, _) = tokio::join!(a.local.dial(&forged, true), accept);
     assert!(result.is_err());
+    Ok(())
+}
+#[tokio::test]
+async fn auto_start_pause_reconfigure_and_failure_keep_connection() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("PC", Vault::new()?)?;
+    a.open(&mut b, true).await?;
+    let (n, _) = a.confirm();
+    let (m, _) = b.confirm();
+    a.command(Command::Allow(b.local.id.clone(), n));
+    b.command(Command::Allow(a.local.id.clone(), m));
+    tokio::try_join!(a.step(), b.step())?;
+
+    // Auto-started sharing immediately on Connected.
+    assert_eq!(
+        a.hub.snapshot(&a.local).share_state,
+        ShareState::Active(b.local.id.clone())
+    );
+    assert_eq!(
+        b.hub.snapshot(&b.local).share_state,
+        ShareState::Active(a.local.id.clone())
+    );
+
+    // Pausing stops sharing while preserving the trusted QUIC connection.
+    a.command(Command::SetShareEnabled(false));
+    assert_eq!(a.hub.snapshot(&a.local).share_state, ShareState::Paused);
+    assert_eq!(a.state(), State::Connected);
+
+    // Resuming restarts sharing automatically.
+    a.command(Command::SetShareEnabled(true));
+    assert_eq!(
+        a.hub.snapshot(&a.local).share_state,
+        ShareState::Active(b.local.id.clone())
+    );
+
+    // Updating share config restarts the share session with the new config.
+    let next_cfg = ShareConfig::new(Edge::Left, 1000)?;
+    a.command(Command::SetShareConfig(next_cfg));
+    let snap = a.hub.snapshot(&a.local);
+    assert_eq!(snap.share_config, next_cfg);
+    assert_eq!(snap.share_state, ShareState::Active(b.local.id.clone()));
+
+    // Permission failure surfaces Unavailable without dropping the device link.
+    let mut c = Node::with_runner("MacNoPerm", Vault::new()?, failing_share)?;
+    let mut d = Node::new("PC2", Vault::new()?)?;
+    c.open(&mut d, true).await?;
+    let (cn, _) = c.confirm();
+    let (dm, _) = d.confirm();
+    c.command(Command::Allow(d.local.id.clone(), cn));
+    d.command(Command::Allow(c.local.id.clone(), dm));
+    tokio::try_join!(c.step(), d.step())?;
+    c.step().await?;
+    assert_eq!(c.state(), State::Connected);
+    assert!(matches!(
+        c.hub.snapshot(&c.local).share_state,
+        ShareState::Unavailable(_)
+    ));
     Ok(())
 }
 #[tokio::test]
