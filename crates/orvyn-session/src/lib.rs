@@ -11,6 +11,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+pub use store::DisplayInfo;
 use store::{TrustedDevice, Vault};
 use tokio::{
     sync::{mpsc, oneshot, watch},
@@ -35,24 +36,28 @@ pub enum ShareState {
 pub struct Snapshot {
     pub name: String,
     pub os: String,
+    pub local_displays: Vec<DisplayInfo>,
     pub devices: Vec<Device>,
     pub notice: String,
     pub ready: bool,
     pub share_enabled: bool,
     pub share_config: ShareConfig,
     pub share_state: ShareState,
+    pub hide_offline: bool,
 }
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
             name: String::new(),
             os: std::env::consts::OS.to_owned(),
+            local_displays: Vec::new(),
             devices: Vec::new(),
             notice: String::new(),
             ready: false,
             share_enabled: true,
             share_config: ShareConfig::default(),
             share_state: ShareState::Idle,
+            hide_offline: false,
         }
     }
 }
@@ -62,6 +67,9 @@ pub struct Device {
     pub name: String,
     pub os: String,
     pub edge: Edge,
+    pub pos: Option<(i32, i32)>,
+    pub hidden: bool,
+    pub displays: Vec<DisplayInfo>,
     pub trusted: bool,
     pub state: State,
 }
@@ -83,6 +91,16 @@ pub enum Command {
     SetShareEnabled(bool),
     SetShareConfig(ShareConfig),
     SetPeerEdge(Id, Edge),
+    SetPeerPosition(Id, i32, i32, Edge),
+    SetPeerHidden(Id, bool),
+    SetHideOffline(bool),
+    SetDisplayHidden {
+        peer_id: Option<Id>,
+        display_id: String,
+        hidden: bool,
+    },
+    ReportLocalDisplays(Vec<DisplayInfo>),
+    ResetLayout,
     Scan,
     Shutdown,
     #[cfg(test)]
@@ -191,6 +209,7 @@ impl Drop for Active {
 }
 struct Hub {
     vault: Vault,
+    local_displays: Vec<DisplayInfo>,
     found: BTreeMap<Id, Peer>,
     live: BTreeMap<Id, Active>,
     dialing: BTreeMap<Id, u64>,
@@ -209,6 +228,7 @@ impl Hub {
     fn with_runner(vault: Vault, save: fn(&Vault) -> Result<()>, run_share: ShareRunner) -> Self {
         Self {
             vault,
+            local_displays: Vec::new(),
             found: BTreeMap::new(),
             live: BTreeMap::new(),
             dialing: BTreeMap::new(),
@@ -312,11 +332,17 @@ impl Hub {
             let edge = trusted
                 .map(|t| t.edge)
                 .unwrap_or(self.vault.share_config.edge);
+            let pos = trusted.and_then(|t| t.pos);
+            let hidden = trusted.is_some_and(|t| t.hidden);
+            let displays = trusted.map(|t| t.displays.clone()).unwrap_or_default();
             devices.push(Device {
                 id: id.clone(),
                 name,
                 os,
                 edge,
+                pos,
+                hidden,
+                displays,
                 trusted: trusted.is_some(),
                 state,
             });
@@ -328,15 +354,26 @@ impl Hub {
                 d.name.clone(),
             )
         });
+        let local_displays = self
+            .local_displays
+            .iter()
+            .cloned()
+            .map(|mut d| {
+                d.hidden = self.vault.local_hidden_displays.contains(&d.id);
+                d
+            })
+            .collect();
         Snapshot {
             name: local.name.clone(),
             os: std::env::consts::OS.to_owned(),
+            local_displays,
             devices,
             notice: self.notice.clone(),
             ready: true,
             share_enabled: self.vault.share_enabled,
             share_config: self.vault.share_config,
             share_state: self.share_state(),
+            hide_offline: self.vault.hide_offline,
         }
     }
     fn persist(&mut self, next: Vault) -> Result<()> {
@@ -353,13 +390,25 @@ impl Hub {
             .filter(|s| !s.is_empty())
             .or_else(|| next.trusted.get(id).map(|t| t.os.clone()))
             .unwrap_or_default();
-        let edge = next
-            .trusted
-            .get(id)
+        let existing = next.trusted.get(id).cloned();
+        let edge = existing
+            .as_ref()
             .map(|t| t.edge)
             .unwrap_or(next.share_config.edge);
-        next.trusted
-            .insert(id.clone(), TrustedDevice { name, os, edge });
+        let pos = existing.as_ref().and_then(|t| t.pos);
+        let hidden = existing.as_ref().is_some_and(|t| t.hidden);
+        let displays = existing.map(|t| t.displays).unwrap_or_default();
+        next.trusted.insert(
+            id.clone(),
+            TrustedDevice {
+                name,
+                os,
+                edge,
+                pos,
+                hidden,
+                displays,
+            },
+        );
         self.persist(next)
     }
     fn remove_trusted(&mut self, id: &Id) -> Result<()> {
@@ -560,6 +609,7 @@ impl Hub {
                 let mut next = self.vault.clone();
                 if let Some(dev) = next.trusted.get_mut(&id) {
                     dev.edge = edge;
+                    dev.pos = None;
                     if self.persist(next).is_err() {
                         self.notice = "保存设备方位失败。".into();
                         return;
@@ -569,6 +619,78 @@ impl Hub {
                     self.share_error = None;
                     self.stop_share();
                     self.maybe_start_share(local, tasks);
+                }
+            }
+            Command::SetPeerPosition(id, x, y, edge) => {
+                let mut next = self.vault.clone();
+                if let Some(dev) = next.trusted.get_mut(&id) {
+                    dev.pos = Some((x, y));
+                    dev.edge = edge;
+                    if self.persist(next).is_err() {
+                        self.notice = "保存设备位置失败。".into();
+                        return;
+                    }
+                }
+                if self.share.as_ref().is_some_and(|s| s.id == id) {
+                    self.share_error = None;
+                    self.stop_share();
+                    self.maybe_start_share(local, tasks);
+                }
+            }
+            Command::SetPeerHidden(id, hidden) => {
+                let mut next = self.vault.clone();
+                if let Some(dev) = next.trusted.get_mut(&id) {
+                    dev.hidden = hidden;
+                    if self.persist(next).is_err() {
+                        self.notice = "保存设备可见性失败。".into();
+                    }
+                }
+            }
+            Command::SetHideOffline(hide) => {
+                let mut next = self.vault.clone();
+                next.hide_offline = hide;
+                if self.persist(next).is_err() {
+                    self.notice = "保存离线设备隐藏设置失败。".into();
+                }
+            }
+            Command::SetDisplayHidden {
+                peer_id,
+                display_id,
+                hidden,
+            } => {
+                let mut next = self.vault.clone();
+                match peer_id {
+                    None => {
+                        if hidden {
+                            next.local_hidden_displays.insert(display_id);
+                        } else {
+                            next.local_hidden_displays.remove(&display_id);
+                        }
+                    }
+                    Some(id) => {
+                        if let Some(dev) = next.trusted.get_mut(&id)
+                            && let Some(d) = dev.displays.iter_mut().find(|d| d.id == display_id)
+                        {
+                            d.hidden = hidden;
+                        }
+                    }
+                }
+                if self.persist(next).is_err() {
+                    self.notice = "保存显示器可见性失败。".into();
+                }
+            }
+            Command::ReportLocalDisplays(displays) => {
+                self.local_displays = displays;
+            }
+            Command::ResetLayout => {
+                let mut next = self.vault.clone();
+                for dev in next.trusted.values_mut() {
+                    dev.pos = None;
+                    dev.hidden = false;
+                }
+                next.local_hidden_displays.clear();
+                if self.persist(next).is_err() {
+                    self.notice = "重置布局失败。".into();
                 }
             }
             Command::Scan => self.retry.clear(),

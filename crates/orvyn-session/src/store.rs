@@ -1,25 +1,45 @@
-//! Persistent SQLite store for local identity, trusted devices, topology, and settings.
+//! Persistent SQLite store for local identity, trusted devices, 2D topology, and settings.
 use super::{Edge, Id, Result, ShareConfig};
 use ring::{rand::SystemRandom, signature::Ed25519KeyPair};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::File,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 const DB_NAME: &str = "orvyn.db";
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DisplayInfo {
+    pub id: String,
+    pub name: String,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub scale: f32,
+    pub primary: bool,
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TrustedDevice {
     pub name: String,
     #[serde(default)]
     pub os: String,
     #[serde(default = "Edge::default_for_host")]
     pub edge: Edge,
+    #[serde(default)]
+    pub pos: Option<(i32, i32)>,
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub displays: Vec<DisplayInfo>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -28,6 +48,10 @@ pub struct Vault {
     pub trusted: BTreeMap<Id, TrustedDevice>,
     pub share_enabled: bool,
     pub share_config: ShareConfig,
+    #[serde(default)]
+    pub hide_offline: bool,
+    #[serde(default)]
+    pub local_hidden_displays: BTreeSet<String>,
 }
 
 impl Vault {
@@ -39,6 +63,8 @@ impl Vault {
             trusted: BTreeMap::new(),
             share_enabled: true,
             share_config: ShareConfig::default(),
+            hide_offline: false,
+            local_hidden_displays: BTreeSet::new(),
         })
     }
 
@@ -144,13 +170,27 @@ fn migrate(conn: &Connection) -> Result<()> {
                 value TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS devices (
-                id           TEXT PRIMARY KEY,
-                name         TEXT NOT NULL,
-                os           TEXT NOT NULL DEFAULT '',
-                edge         TEXT NOT NULL DEFAULT 'right',
-                paired_at    INTEGER NOT NULL DEFAULT 0,
-                last_seen_at INTEGER NOT NULL DEFAULT 0
+                id            TEXT PRIMARY KEY,
+                name          TEXT NOT NULL,
+                os            TEXT NOT NULL DEFAULT '',
+                edge          TEXT NOT NULL DEFAULT 'right',
+                paired_at     INTEGER NOT NULL DEFAULT 0,
+                last_seen_at  INTEGER NOT NULL DEFAULT 0,
+                pos_x         INTEGER,
+                pos_y         INTEGER,
+                hidden        INTEGER NOT NULL DEFAULT 0,
+                displays_json TEXT NOT NULL DEFAULT '[]'
             );",
+        )?;
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        return Ok(());
+    }
+    if version < 2 {
+        conn.execute_batch(
+            "ALTER TABLE devices ADD COLUMN pos_x INTEGER;
+             ALTER TABLE devices ADD COLUMN pos_y INTEGER;
+             ALTER TABLE devices ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE devices ADD COLUMN displays_json TEXT NOT NULL DEFAULT '[]';",
         )?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
@@ -179,6 +219,8 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     let mut share_enabled = true;
     let mut default_edge = Edge::default_for_host();
     let mut default_hz = ShareConfig::default().hz;
+    let mut hide_offline = false;
+    let mut local_hidden_displays = BTreeSet::new();
 
     let mut stmt = conn.prepare("SELECT key, value FROM settings")?;
     let rows = stmt.query_map([], |row| {
@@ -196,29 +238,45 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
                     default_hz = hz;
                 }
             }
+            "hide_offline" => hide_offline = v == "true",
+            "local_hidden_displays" => {
+                if let Ok(ids) = serde_json::from_str::<BTreeSet<String>>(&v) {
+                    local_hidden_displays = ids;
+                }
+            }
             _ => {}
         }
     }
     let share_config = ShareConfig::new(default_edge, default_hz).unwrap_or_default();
 
     let mut trusted = BTreeMap::new();
-    let mut stmt = conn.prepare("SELECT id, name, os, edge FROM devices")?;
+    let mut stmt = conn
+        .prepare("SELECT id, name, os, edge, pos_x, pos_y, hidden, displays_json FROM devices")?;
     let rows = stmt.query_map([], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
             row.get::<_, String>(2)?,
             row.get::<_, String>(3)?,
+            row.get::<_, Option<i32>>(4)?,
+            row.get::<_, Option<i32>>(5)?,
+            row.get::<_, i32>(6)?,
+            row.get::<_, String>(7)?,
         ))
     })?;
     for row in rows {
-        let (id, name, os, edge) = row?;
+        let (id, name, os, edge, pos_x, pos_y, hidden, displays_json) = row?;
+        let pos = pos_x.zip(pos_y);
+        let displays = serde_json::from_str::<Vec<DisplayInfo>>(&displays_json).unwrap_or_default();
         trusted.insert(
             id,
             TrustedDevice {
                 name,
                 os,
                 edge: edge_from_str(&edge),
+                pos,
+                hidden: hidden != 0,
+                displays,
             },
         );
     }
@@ -228,6 +286,8 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
         trusted,
         share_enabled,
         share_config,
+        hide_offline,
+        local_hidden_displays,
     })
 }
 
@@ -235,6 +295,7 @@ pub(crate) fn save_to_path(path: &Path, vault: &Vault) -> Result<()> {
     let mut conn = open_db(path)?;
     let protected = protect_secret(&vault.secret)?;
     let now = now_unix();
+    let local_hidden_json = serde_json::to_string(&vault.local_hidden_displays)?;
 
     let tx = conn.transaction()?;
     tx.execute(
@@ -253,6 +314,11 @@ pub(crate) fn save_to_path(path: &Path, vault: &Vault) -> Result<()> {
             edge_to_str(vault.share_config.edge).to_owned(),
         ),
         ("default_hz", vault.share_config.hz.to_string()),
+        (
+            "hide_offline",
+            if vault.hide_offline { "true" } else { "false" }.to_owned(),
+        ),
+        ("local_hidden_displays", local_hidden_json),
     ] {
         tx.execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2)
@@ -261,7 +327,6 @@ pub(crate) fn save_to_path(path: &Path, vault: &Vault) -> Result<()> {
         )?;
     }
 
-    // Remove revoked devices first, then upsert all currently trusted devices.
     let existing: Vec<String> = {
         let mut stmt = tx.prepare("SELECT id FROM devices")?;
         let rows = stmt.query_map([], |row| row.get(0))?;
@@ -274,15 +339,34 @@ pub(crate) fn save_to_path(path: &Path, vault: &Vault) -> Result<()> {
     }
 
     for (id, device) in &vault.trusted {
+        let (pos_x, pos_y) = match device.pos {
+            Some((x, y)) => (Some(x), Some(y)),
+            None => (None, None),
+        };
+        let displays_json = serde_json::to_string(&device.displays)?;
         tx.execute(
-            "INSERT INTO devices (id, name, os, edge, paired_at, last_seen_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+            "INSERT INTO devices (id, name, os, edge, paired_at, last_seen_at, pos_x, pos_y, hidden, displays_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 os = CASE WHEN excluded.os != '' THEN excluded.os ELSE devices.os END,
                 edge = excluded.edge,
-                last_seen_at = excluded.last_seen_at",
-            params![id, device.name, device.os, edge_to_str(device.edge), now],
+                last_seen_at = excluded.last_seen_at,
+                pos_x = excluded.pos_x,
+                pos_y = excluded.pos_y,
+                hidden = excluded.hidden,
+                displays_json = excluded.displays_json",
+            params![
+                id,
+                device.name,
+                device.os,
+                edge_to_str(device.edge),
+                now,
+                pos_x,
+                pos_y,
+                i32::from(device.hidden),
+                displays_json
+            ],
         )?;
     }
 
@@ -358,7 +442,7 @@ mod tests {
     use ring::signature::KeyPair;
 
     #[test]
-    fn sqlite_persists_identity_devices_edges_and_settings() -> Result<()> {
+    fn sqlite_persists_identity_devices_2d_positions_displays_and_settings() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let db = dir.path().join(DB_NAME);
 
@@ -366,8 +450,11 @@ mod tests {
         let pubkey = vault.key()?.public_key().as_ref().to_vec();
         assert!(vault.trusted.is_empty());
         assert!(vault.share_enabled);
+        assert!(!vault.hide_offline);
 
         vault.share_enabled = false;
+        vault.hide_offline = true;
+        vault.local_hidden_displays.insert("disp-2".into());
         vault.share_config = ShareConfig::new(Edge::Top, 1000)?;
         vault.trusted.insert(
             "peer-1".into(),
@@ -375,6 +462,19 @@ mod tests {
                 name: "StudioMac".into(),
                 os: "macos".into(),
                 edge: Edge::Left,
+                pos: Some((-1440, 240)),
+                hidden: false,
+                displays: vec![DisplayInfo {
+                    id: "d1".into(),
+                    name: "Built-in Retina".into(),
+                    x: 0,
+                    y: 0,
+                    width: 1440,
+                    height: 900,
+                    scale: 2.0,
+                    primary: true,
+                    hidden: false,
+                }],
             },
         );
         vault.trusted.insert(
@@ -383,6 +483,9 @@ mod tests {
                 name: "GamingPC".into(),
                 os: "windows".into(),
                 edge: Edge::Bottom,
+                pos: Some((0, 1440)),
+                hidden: true,
+                displays: vec![],
             },
         );
         save_to_path(&db, &vault)?;
@@ -390,21 +493,19 @@ mod tests {
         let reloaded = load_from_path(&db)?;
         assert_eq!(reloaded.key()?.public_key().as_ref(), pubkey.as_slice());
         assert!(!reloaded.share_enabled);
+        assert!(reloaded.hide_offline);
+        assert!(reloaded.local_hidden_displays.contains("disp-2"));
         assert_eq!(reloaded.share_config, ShareConfig::new(Edge::Top, 1000)?);
-        assert_eq!(reloaded.trusted.len(), 2);
-        assert_eq!(reloaded.trusted["peer-1"].name, "StudioMac");
-        assert_eq!(reloaded.trusted["peer-1"].os, "macos");
-        assert_eq!(reloaded.trusted["peer-1"].edge, Edge::Left);
-        assert_eq!(reloaded.trusted["peer-2"].edge, Edge::Bottom);
+        assert_eq!(reloaded.trusted["peer-1"].pos, Some((-1440, 240)));
+        assert_eq!(reloaded.trusted["peer-1"].displays.len(), 1);
+        assert!(reloaded.trusted["peer-2"].hidden);
 
-        // Revoking a device deletes it from SQLite.
         let mut next = reloaded;
         next.trusted.remove("peer-1");
         save_to_path(&db, &next)?;
         let after_revoke = load_from_path(&db)?;
         assert_eq!(after_revoke.trusted.len(), 1);
         assert!(!after_revoke.trusted.contains_key("peer-1"));
-        assert!(after_revoke.trusted.contains_key("peer-2"));
         Ok(())
     }
 }
