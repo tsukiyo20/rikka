@@ -72,3 +72,24 @@ The NIC columns use six-second windows during each direction's send phase. Each 
 The bursts were visible by the receiving NIC capture point in both directions, and persisted through the UDP socket and QUIC read. Both runs passed with 80,000 of 80,000 QUIC datagrams received per direction and zero final position error. The simultaneous run's Windows ingress capture contained 31,752 matching UDP records in its sampling window, compared with 48,000 records in the corresponding Mac egress window. The Windows ingress gap statistics cover the captured sample.
 
 The captures bound the onset of batching to the path between the host NIC observation points. That path includes driver and hardware processing, the wireless link, and the access point. A repeat with both peers on wired Ethernet would test whether removing wireless access reduces the batching.
+
+## Automatic LAN frequency sweep
+
+Release builds from commit `aebbe28` passed all 16 stages of the Windows quick loopback and all 48 stages of the Windows–Mac LAN sweep. The LAN run covered eight rates in both directions for three rounds, with 15 seconds of synthetic samples per stage. Windows was the client and Mac was the host. Both endpoints exported identical per-stage CSV data.
+
+| Target | Windows → Mac applied gap p99 | Mac → Windows applied gap p99 | Windows → Mac relative age p99 | Mac → Windows relative age p99 |
+| ---: | ---: | ---: | ---: | ---: |
+| 125 Hz | 14.67 ms | 11.43 ms | 15.39 ms | 11.32 ms |
+| 250 Hz | 7.23 ms | 7.58 ms | 7.54 ms | 8.21 ms |
+| 333 Hz | 7.05 ms | 7.04 ms | 8.54 ms | 12.23 ms |
+| 500 Hz | 6.68 ms | 5.92 ms | 11.26 ms | 10.04 ms |
+| 1,000 Hz | 6.53 ms | 5.17 ms | 8.97 ms | 13.67 ms |
+| 2,000 Hz | 5.85 ms | 4.73 ms | 14.44 ms | 8.80 ms |
+| 4,000 Hz | 5.43 ms | 3.95 ms | 17.59 ms | 12.50 ms |
+| 8,000 Hz | 4.15 ms | 3.43 ms | 22.92 ms | 11.70 ms |
+
+Table entries are medians of the three stage-level p99 values for each rate and direction. Relative age measures how old the most recently applied position is after subtracting the shortest observed sender-to-receiver time difference in that stage. For the full metric definitions, see the [sweep report fields](README.md#report-files).
+
+The receivers counted 1,458,680 of 1,458,720 enqueued datagrams before their stages' final markers. The 40 missing at that point were all Mac → Windows, with 4 at 333 Hz, 2 at 1,000 Hz, and 34 at 4,000 Hz.
+
+The 8,000 Hz target had the lowest median applied gap p99 in both directions. Its longest applied gap was 119.19 ms, and the longest in the full sweep was 194.97 ms at 250 Hz. Windows → Mac relative age p99 was 22.92 ms at 8,000 Hz versus 7.54 ms at 250 Hz. These measures describe different aspects of how regularly the receiver advances to fresh input. A Wi-Fi default needs to account for both, along with the worst gaps across repeated runs.
