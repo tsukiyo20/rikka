@@ -1,6 +1,6 @@
-//! Shared desktop controls. Sizes follow the Kanso desktop scale.
+//! Shared Apple-style desktop controls built on nsh-base primitives.
 use crate::theme;
-use nsh_base::button;
+use nsh_base::{button, switch};
 use nsh_core::{element::ImageSrc, prelude::*};
 
 pub fn line() -> View {
@@ -10,10 +10,26 @@ pub fn line() -> View {
 pub fn group() -> View {
     view()
         .w_full()
-        .rounded(px(14.))
+        .rounded(px(12.))
         .bg(theme::surface())
+        .border_1()
+        .border_color(theme::card_border())
         .px(px(16.))
         .flex_col()
+}
+
+pub fn page_title(label: &'static str) -> impl IntoElement {
+    text(label)
+        .text_color(theme::ink())
+        .text_size(px(22.))
+        .font_weight(FontWeight::BOLD)
+}
+
+pub fn section_label(label: &'static str) -> impl IntoElement {
+    text(label)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme::muted())
+        .text_size(px(12.))
 }
 
 pub fn caption(label: impl Into<SharedString>) -> impl IntoElement {
@@ -26,7 +42,150 @@ pub fn heading(label: &'static str) -> impl IntoElement {
     text(label)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme::ink())
-        .text_size(px(15.))
+        .text_size(px(14.))
+}
+
+pub fn setting_row(
+    title: &'static str,
+    subtitle: impl Into<SharedString>,
+    control: impl IntoElement,
+) -> View {
+    view()
+        .w_full()
+        .min_h(px(48.))
+        .py(px(10.))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(16.))
+        .child(
+            view()
+                .flex_1()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    text(title)
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::ink()),
+                )
+                .child(caption(subtitle)),
+        )
+        .child(control)
+}
+
+pub fn toggle_switch(
+    label: &'static str,
+    checked: bool,
+    on_change: impl Fn(bool) + 'static,
+) -> impl IntoElement {
+    switch()
+        .accessibility_label(label)
+        .checked(checked)
+        .on_change(move |next: &bool| on_change(*next))
+        .w(px(42.))
+        .h(px(24.))
+        .rounded(px(12.))
+        .p(px(2.))
+        .flex_row()
+        .items_center()
+        .justify_start()
+        .transition_colors()
+        .duration(140.)
+        .bg(if checked {
+            theme::switch_on()
+        } else {
+            theme::switch_off()
+        })
+        .child(view().w(px(if checked { 18. } else { 0. })))
+        .child(
+            view()
+                .w(px(20.))
+                .h(px(20.))
+                .rounded(px(10.))
+                .bg(theme::primary_fg()),
+        )
+}
+
+pub fn segmented<T: Copy + PartialEq + 'static>(
+    items: &[(&'static str, T)],
+    selected: T,
+    on_select: impl Fn(T) + Clone + 'static,
+) -> View {
+    let mut track = view()
+        .flex_row()
+        .items_center()
+        .p(px(2.))
+        .gap(px(2.))
+        .rounded(px(8.))
+        .bg(theme::segment_track());
+    for &(label, value) in items {
+        let is_active = value == selected;
+        let on_select = on_select.clone();
+        let mut item = button()
+            .accessibility_label(label)
+            .on_press(move || on_select(value))
+            .h(px(26.))
+            .px(px(11.))
+            .rounded(px(6.))
+            .items_center()
+            .justify_center()
+            .transition_colors()
+            .duration(120.)
+            .active(|s| s.opacity(0.75));
+        if is_active {
+            item = item
+                .bg(theme::segment_thumb())
+                .border_1()
+                .border_color(theme::card_border());
+        } else {
+            item = item.hover(|s| s.opacity(0.8));
+        }
+        track = track.child(
+            item.child(
+                text(label)
+                    .text_size(px(12.5))
+                    .font_weight(if is_active {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .text_color(if is_active {
+                        theme::ink()
+                    } else {
+                        theme::muted()
+                    }),
+            ),
+        );
+    }
+    track
+}
+
+pub fn pin_code(code: &str) -> View {
+    let mut row = view().flex_row().items_center().gap(px(6.));
+    for (i, ch) in code.chars().enumerate() {
+        if i == 3 {
+            row = row.child(view().w(px(8.)));
+        }
+        row = row.child(
+            view()
+                .w(px(34.))
+                .h(px(42.))
+                .rounded(px(9.))
+                .bg(theme::pin_bg())
+                .border_1()
+                .border_color(theme::card_border())
+                .items_center()
+                .justify_center()
+                .child(
+                    text(ch.to_string())
+                        .text_size(px(20.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::ink()),
+                ),
+        );
+    }
+    row
 }
 
 #[derive(Clone, Copy)]
@@ -39,16 +198,16 @@ pub enum Kind {
 pub fn action(label: &'static str, kind: Kind, press: impl Fn() + 'static) -> impl IntoElement {
     let (fill, fg) = match kind {
         Kind::Primary => (theme::primary_bg(), theme::primary_fg()),
-        Kind::Quiet => (theme::quiet_bg(), theme::accent()),
+        Kind::Quiet => (theme::quiet_bg(), theme::ink()),
         Kind::Delete => (theme::delete_bg(), theme::delete_fg()),
     };
     button()
         .accessibility_label(label)
         .on_press(press)
         .flex_none()
-        .min_h(px(30.))
-        .px(px(14.))
-        .rounded(px(20.))
+        .min_h(px(28.))
+        .px(px(13.))
+        .rounded(px(7.))
         .items_center()
         .justify_center()
         .transition_colors()
@@ -59,7 +218,7 @@ pub fn action(label: &'static str, kind: Kind, press: impl Fn() + 'static) -> im
         .child(
             text(label)
                 .font_weight(FontWeight::MEDIUM)
-                .text_size(px(13.))
+                .text_size(px(12.5))
                 .text_color(fg),
         )
 }
@@ -94,11 +253,11 @@ pub fn nav(
         .accessibility_label(label)
         .on_press(press)
         .flex_row()
-        .h(px(36.))
-        .px(px(11.))
+        .h(px(34.))
+        .px(px(10.))
         .gap(px(9.))
         .items_center()
-        .rounded(px(9.))
+        .rounded(px(8.))
         .transition_colors()
         .duration(120.)
         .bg(move || {
@@ -110,7 +269,7 @@ pub fn nav(
         })
         .hover(|s| s.opacity(0.86))
         .active(|s| s.opacity(0.72))
-        .child(glyph(mark, 18., theme::accent()))
+        .child(glyph(mark, 17., theme::accent()))
         .child(
             text(label)
                 .text_size(px(13.))

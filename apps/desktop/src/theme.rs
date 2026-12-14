@@ -1,4 +1,4 @@
-//! Centralized semantic color tokens for the desktop UI.
+//! Centralized semantic color tokens for the Apple-style desktop UI.
 use nsh_core::prelude::*;
 
 fn adaptive(light: u32, dark: u32) -> AdaptiveColor {
@@ -17,15 +17,19 @@ pub fn sidebar_bg() -> AdaptiveColor {
 }
 
 pub fn sidebar_divider() -> AdaptiveColor {
-    adaptive(0xd6d7dc, 0x343438)
+    adaptive(0xd8d9de, 0x333338)
 }
 
 pub fn surface() -> AdaptiveColor {
-    adaptive(0xffffff, 0x28282b)
+    adaptive(0xffffff, 0x28282c)
+}
+
+pub fn card_border() -> AdaptiveColor {
+    adaptive(0xe3e4e9, 0x38383d)
 }
 
 pub fn divider() -> AdaptiveColor {
-    adaptive(0xdcdce1, 0x414145)
+    adaptive(0xe6e7ec, 0x3a3a3f)
 }
 
 pub fn ink() -> AdaptiveColor {
@@ -33,19 +37,19 @@ pub fn ink() -> AdaptiveColor {
 }
 
 pub fn muted() -> AdaptiveColor {
-    adaptive(0x65656b, 0xaeaeb2)
+    adaptive(0x6e6e73, 0x98989d)
 }
 
 pub fn accent() -> AdaptiveColor {
-    adaptive(0x0069df, 0x409cff)
+    adaptive(0x007aff, 0x0a84ff)
 }
 
 pub fn accent_tint() -> AdaptiveColor {
-    adaptive(0xe9f2ff, 0x203850)
+    adaptive(0xe9f3ff, 0x1e354d)
 }
 
 pub fn primary_bg() -> AdaptiveColor {
-    adaptive(0x006cde, 0x0a70df)
+    adaptive(0x007aff, 0x0a84ff)
 }
 
 pub fn primary_fg() -> AdaptiveColor {
@@ -53,7 +57,7 @@ pub fn primary_fg() -> AdaptiveColor {
 }
 
 pub fn quiet_bg() -> AdaptiveColor {
-    adaptive(0xebedf2, 0x3b3b40)
+    adaptive(0xebedf2, 0x3a3a3f)
 }
 
 pub fn delete_bg() -> AdaptiveColor {
@@ -61,17 +65,37 @@ pub fn delete_bg() -> AdaptiveColor {
 }
 
 pub fn delete_fg() -> AdaptiveColor {
-    adaptive(0xc02920, 0xff786d)
+    adaptive(0xd70015, 0xff6961)
 }
 
 pub fn nav_selected_bg() -> AdaptiveColor {
-    adaptive(0xd5e6fc, 0x243f61)
+    adaptive(0xdbe8fc, 0x253d5c)
 }
 
 pub fn status_online() -> AdaptiveColor {
-    adaptive(0x28b55a, 0x30d158)
+    adaptive(0x34c759, 0x30d158)
 }
 
 pub fn status_offline() -> AdaptiveColor {
-    adaptive(0xaeaeb2, 0x84848a)
+    adaptive(0xaeaeb2, 0x636366)
+}
+
+pub fn switch_on() -> AdaptiveColor {
+    adaptive(0x34c759, 0x30d158)
+}
+
+pub fn switch_off() -> AdaptiveColor {
+    adaptive(0xd2d3d8, 0x46464c)
+}
+
+pub fn segment_track() -> AdaptiveColor {
+    adaptive(0xe6e7ec, 0x2e2e33)
+}
+
+pub fn segment_thumb() -> AdaptiveColor {
+    adaptive(0xffffff, 0x48484e)
+}
+
+pub fn pin_bg() -> AdaptiveColor {
+    adaptive(0xf3f4f8, 0x202024)
 }

@@ -1,6 +1,9 @@
 use crate::{
     theme,
-    ui::{DEVICES, Kind, RADIO, action, caption, dot, glyph, group, heading, line},
+    ui::{
+        DEVICES, Kind, RADIO, action, caption, dot, glyph, group, heading, line, page_title,
+        pin_code, section_label, segmented, setting_row, toggle_switch,
+    },
 };
 use nsh_core::prelude::*;
 use orvyn_session::{Command, Device, Edge, ShareConfig, ShareState, Snapshot, State};
@@ -63,14 +66,9 @@ fn device_row(d: Device, forget: Signal<String>, dispatch: Dispatcher) -> View {
                 view()
                     .flex_row()
                     .pb(px(16.))
-                    .gap(px(8.))
+                    .gap(px(10.))
                     .items_center()
-                    .child(
-                        text(format!("{}  {}", &code[..3], &code[3..]))
-                            .text_size(px(26.))
-                            .text_color(theme::accent())
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
+                    .child(pin_code(&code))
                     .child(view().flex_1())
                     .child(action("取消", Kind::Quiet, move || {
                         cancel_dispatch(Command::Cancel(cancel_id.clone(), n))
@@ -138,104 +136,47 @@ fn device_row(d: Device, forget: Signal<String>, dispatch: Dispatcher) -> View {
 }
 
 fn share_card(s: &Snapshot, dispatch: Dispatcher) -> View {
-    let (status_text, active) = match &s.share_state {
-        ShareState::Active(_) => ("已开启并正在双向共享（按 Esc 可随时暂停）".to_owned(), true),
-        ShareState::Idle => ("已开启自动共享，等待配对设备连接".to_owned(), false),
-        ShareState::Paused => ("已暂停共享（设备连接保持不断开）".to_owned(), false),
-        ShareState::Unavailable(msg) => (msg.clone(), false),
+    let status_text = match &s.share_state {
+        ShareState::Active(_) => "已连接并正在双向共享 · 按 Esc 可随时暂停".to_owned(),
+        ShareState::Idle => "已开启自动共享 · 等待配对设备连接".to_owned(),
+        ShareState::Paused => "已暂停共享 · 设备连接保持不断开".to_owned(),
+        ShareState::Unavailable(msg) => msg.clone(),
     };
     let cfg = s.share_config;
     let toggle_dispatch = dispatch.clone();
-    let toggle_next = !s.share_enabled;
-    let toggle_label = if s.share_enabled {
-        "暂停共享"
-    } else {
-        "恢复共享"
-    };
-    let toggle_kind = if s.share_enabled {
-        Kind::Quiet
-    } else {
-        Kind::Primary
-    };
-
-    let edge_btn = |label: &'static str, edge: Edge| {
-        let d = dispatch.clone();
-        let kind = if cfg.edge == edge {
-            Kind::Primary
-        } else {
-            Kind::Quiet
-        };
-        action(label, kind, move || {
-            d(Command::SetShareConfig(ShareConfig { edge, hz: cfg.hz }))
-        })
-    };
-
-    let hz_btn = |label: &'static str, hz: u32| {
-        let d = dispatch.clone();
-        let kind = if cfg.hz == hz {
-            Kind::Primary
-        } else {
-            Kind::Quiet
-        };
-        action(label, kind, move || {
-            d(Command::SetShareConfig(ShareConfig { edge: cfg.edge, hz }))
-        })
-    };
+    let edge_dispatch = dispatch.clone();
+    let hz_dispatch = dispatch;
 
     group()
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(12.))
-                .py(px(14.))
-                .child(
-                    view()
-                        .flex_1()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(heading("双向鼠标共享"))
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(6.))
-                                .child(dot(active))
-                                .child(caption(status_text)),
-                        ),
-                )
-                .child(action(toggle_label, toggle_kind, move || {
-                    toggle_dispatch(Command::SetShareEnabled(toggle_next))
-                })),
-        )
+        .child(setting_row(
+            "双向鼠标共享",
+            status_text,
+            toggle_switch("双向鼠标共享", s.share_enabled, move |enabled| {
+                toggle_dispatch(Command::SetShareEnabled(enabled))
+            }),
+        ))
         .child(line())
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(12.))
-                .py(px(12.))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(caption("共享边缘"))
-                        .child(edge_btn("左侧", Edge::Left))
-                        .child(edge_btn("右侧", Edge::Right)),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(caption("频率"))
-                        .child(hz_btn("250 Hz", 250))
-                        .child(hz_btn("500 Hz", 500))
-                        .child(hz_btn("1000 Hz", 1000)),
-                ),
-        )
+        .child(setting_row(
+            "共享边缘",
+            "鼠标推过该屏幕边缘时自动转移到另一台电脑",
+            segmented(
+                &[("左侧", Edge::Left), ("右侧", Edge::Right)],
+                cfg.edge,
+                move |edge| {
+                    edge_dispatch(Command::SetShareConfig(ShareConfig { edge, hz: cfg.hz }))
+                },
+            ),
+        ))
+        .child(line())
+        .child(setting_row(
+            "发送频率",
+            "更高频率更跟手，500 Hz 兼顾无线稳定性与功耗",
+            segmented(
+                &[("250 Hz", 250), ("500 Hz", 500), ("1000 Hz", 1000)],
+                cfg.hz,
+                move |hz| hz_dispatch(Command::SetShareConfig(ShareConfig { edge: cfg.edge, hz })),
+            ),
+        ))
 }
 
 fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> View {
@@ -272,8 +213,8 @@ fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> Vi
         content = content.child(
             view()
                 .flex_col()
-                .gap(px(10.))
-                .child(heading("已配对"))
+                .gap(px(8.))
+                .child(section_label("已配对"))
                 .child(paired),
         );
     }
@@ -305,8 +246,8 @@ fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> Vi
         .child(
             view()
                 .flex_col()
-                .gap(px(10.))
-                .child(heading("附近设备"))
+                .gap(px(8.))
+                .child(section_label("附近设备"))
                 .child(nearby),
         )
         .child(caption(
@@ -323,12 +264,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         .flex_row()
         .items_center()
         .justify_between()
-        .child(
-            text("设备")
-                .text_color(theme::ink())
-                .text_size(px(28.))
-                .font_weight(FontWeight::BOLD),
-        )
+        .child(page_title("设备"))
         .child(dynamic(move || {
             if !state.get().ready {
                 return view().into_element();
@@ -414,9 +350,12 @@ mod tests {
     fn pairing_and_forget_confirmation() {
         let mut app = Headless::start(EngineConfig::new(windowed_root::<DeviceFixture>())).unwrap();
         app.wait_for("验证码一致").unwrap();
-        assert!(app.screen().texts().contains(&"156  382"));
+        let texts = app.screen().texts();
+        for digit in ["1", "5", "6", "3", "8", "2"] {
+            assert!(texts.contains(&digit));
+        }
         app.press("验证码一致").unwrap();
-        app.press("暂停共享").unwrap();
+        app.press("双向鼠标共享").unwrap();
         app.press("左侧").unwrap();
         app.press("1000 Hz").unwrap();
         app.press("解除配对").unwrap();
