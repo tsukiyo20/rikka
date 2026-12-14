@@ -13,14 +13,14 @@ ring = "0.17"
 tokio = { workspace = true, features = ["macros", "rt", "time", "sync"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+rusqlite = { workspace = true }
 hex = "0.4"
 base64 = "0.22"
 gethostname = "1"
 dirs = "6"
-tempfile = "3"
-
-[target.'cfg(target_os="macos")'.dependencies]
-security-framework = "3"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Security_Cryptography", "Win32_System_Memory"] }
+
+[dev-dependencies]
+tempfile = "3"

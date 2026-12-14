@@ -11,7 +11,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-use store::Vault;
+use store::{TrustedDevice, Vault};
 use tokio::{
     sync::{mpsc, oneshot, watch},
     task::JoinSet,
@@ -143,7 +143,7 @@ impl Client {
                     s.notice = if err.to_string().contains("already running") {
                         "Orvyn 已在运行，请切换到原窗口。"
                     } else {
-                        "启动失败，请检查系统密钥存储和本地网络权限后重新打开。"
+                        "启动失败，请检查本地数据目录写入权限和局域网权限后重新打开。"
                     }
                     .into()
                 });
@@ -197,9 +197,6 @@ struct Hub {
     retry: BTreeMap<Id, Instant>,
     notice: String,
     seq: u64,
-    share_enabled: bool,
-    share_config: ShareConfig,
-    peer_edges: BTreeMap<Id, Edge>,
     share: Option<ShareSession>,
     share_error: Option<String>,
     save: fn(&Vault) -> Result<()>,
@@ -218,9 +215,6 @@ impl Hub {
             retry: BTreeMap::new(),
             notice: String::new(),
             seq: 0,
-            share_enabled: true,
-            share_config: ShareConfig::default(),
-            peer_edges: BTreeMap::new(),
             share: None,
             share_error: None,
             save,
@@ -232,7 +226,7 @@ impl Hub {
             ShareState::Active(s.id.clone())
         } else if let Some(err) = &self.share_error {
             ShareState::Unavailable(err.clone())
-        } else if !self.share_enabled {
+        } else if !self.vault.share_enabled {
             ShareState::Paused
         } else {
             ShareState::Idle
@@ -242,7 +236,7 @@ impl Hub {
         self.share = None;
     }
     fn maybe_start_share(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
-        if !self.share_enabled || self.share.is_some() {
+        if !self.vault.share_enabled || self.share.is_some() {
             return;
         }
         let Some((id, conn)) = self
@@ -258,13 +252,14 @@ impl Hub {
         let stop = StopHandle::new();
         let initiator = local.id < id;
         let edge = self
-            .peer_edges
+            .vault
+            .trusted
             .get(&id)
-            .copied()
-            .unwrap_or(self.share_config.edge);
+            .map(|d| d.edge)
+            .unwrap_or(self.vault.share_config.edge);
         let config = ShareConfig {
             edge,
-            hz: self.share_config.hz,
+            hz: self.vault.share_config.hz,
         };
         let runner = self.run_share;
         self.share_error = None;
@@ -295,7 +290,9 @@ impl Hub {
                 (a.name.clone(), a.state.clone())
             } else if let Some(peer) = self.found.get(id) {
                 (
-                    trusted.unwrap_or(&peer.name).clone(),
+                    trusted
+                        .map(|t| t.name.clone())
+                        .unwrap_or_else(|| peer.name.clone()),
                     if self.dialing.contains_key(id) {
                         State::Connecting
                     } else {
@@ -303,14 +300,18 @@ impl Hub {
                     },
                 )
             } else {
-                (trusted.unwrap().clone(), State::Offline)
+                (trusted.unwrap().name.clone(), State::Offline)
             };
-            let os = self.found.get(id).map(|p| p.os.clone()).unwrap_or_default();
-            let edge = self
-                .peer_edges
+            let os = self
+                .found
                 .get(id)
-                .copied()
-                .unwrap_or(self.share_config.edge);
+                .map(|p| p.os.clone())
+                .filter(|s| !s.is_empty())
+                .or_else(|| trusted.map(|t| t.os.clone()))
+                .unwrap_or_default();
+            let edge = trusted
+                .map(|t| t.edge)
+                .unwrap_or(self.vault.share_config.edge);
             devices.push(Device {
                 id: id.clone(),
                 name,
@@ -333,24 +334,38 @@ impl Hub {
             devices,
             notice: self.notice.clone(),
             ready: true,
-            share_enabled: self.share_enabled,
-            share_config: self.share_config,
+            share_enabled: self.vault.share_enabled,
+            share_config: self.vault.share_config,
             share_state: self.share_state(),
         }
     }
-    fn update(&mut self, id: &Id, name: Option<String>) -> Result<()> {
-        let mut next = self.vault.clone();
-        match name {
-            Some(n) => {
-                next.trusted.insert(id.clone(), n);
-            }
-            None => {
-                next.trusted.remove(id);
-            }
-        }
+    fn persist(&mut self, next: Vault) -> Result<()> {
         (self.save)(&next)?;
         self.vault = next;
         Ok(())
+    }
+    fn upsert_trusted(&mut self, id: &Id, name: String) -> Result<()> {
+        let mut next = self.vault.clone();
+        let os = self
+            .found
+            .get(id)
+            .map(|p| p.os.clone())
+            .filter(|s| !s.is_empty())
+            .or_else(|| next.trusted.get(id).map(|t| t.os.clone()))
+            .unwrap_or_default();
+        let edge = next
+            .trusted
+            .get(id)
+            .map(|t| t.edge)
+            .unwrap_or(next.share_config.edge);
+        next.trusted
+            .insert(id.clone(), TrustedDevice { name, os, edge });
+        self.persist(next)
+    }
+    fn remove_trusted(&mut self, id: &Id) -> Result<()> {
+        let mut next = self.vault.clone();
+        next.trusted.remove(id);
+        self.persist(next)
     }
     fn dial(&mut self, local: &Arc<Local>, id: Id, manual: bool, tasks: &mut JoinSet<Event>) {
         if self.live.contains_key(&id) || self.dialing.contains_key(&id) {
@@ -430,9 +445,14 @@ impl Hub {
                     return;
                 }
                 let name = a.name.clone();
-                if self.vault.trusted.get(&id) != Some(&name)
-                    && self.update(&id, Some(name)).is_err()
-                {
+                let need_save = self.vault.trusted.get(&id).is_none_or(|t| {
+                    t.name != name
+                        || self
+                            .found
+                            .get(&id)
+                            .is_some_and(|p| !p.os.is_empty() && t.os != p.os)
+                });
+                if need_save && self.upsert_trusted(&id, name).is_err() {
                     self.notice = "无法保存信任，连接已关闭。".into();
                     self.live.remove(&id);
                     return;
@@ -470,7 +490,9 @@ impl Hub {
                 {
                     // Clean exit (e.g. Esc pressed on either computer) pauses sharing
                     // instead of looping immediately.
-                    self.share_enabled = false;
+                    let mut next = self.vault.clone();
+                    next.share_enabled = false;
+                    let _ = self.persist(next);
                 }
             }
             _ => {}
@@ -501,12 +523,17 @@ impl Hub {
                 }
                 self.live.remove(&id);
                 self.dialing.remove(&id);
-                if self.update(&id, None).is_err() {
-                    self.notice = "解除失败，无法写入系统密钥存储。".into()
+                if self.remove_trusted(&id).is_err() {
+                    self.notice = "解除失败，无法写入本地数据库。".into()
                 }
             }
             Command::SetShareEnabled(enabled) => {
-                self.share_enabled = enabled;
+                let mut next = self.vault.clone();
+                next.share_enabled = enabled;
+                if self.persist(next).is_err() {
+                    self.notice = "保存共享开关失败。".into();
+                    return;
+                }
                 self.share_error = None;
                 if enabled {
                     self.maybe_start_share(local, tasks);
@@ -515,8 +542,13 @@ impl Hub {
                 }
             }
             Command::SetShareConfig(config) => {
-                if self.share_config != config {
-                    self.share_config = config;
+                if self.vault.share_config != config {
+                    let mut next = self.vault.clone();
+                    next.share_config = config;
+                    if self.persist(next).is_err() {
+                        self.notice = "保存共享配置失败。".into();
+                        return;
+                    }
                     self.share_error = None;
                     if self.share.is_some() {
                         self.stop_share();
@@ -525,9 +557,15 @@ impl Hub {
                 }
             }
             Command::SetPeerEdge(id, edge) => {
-                self.peer_edges.insert(id.clone(), edge);
+                let mut next = self.vault.clone();
+                if let Some(dev) = next.trusted.get_mut(&id) {
+                    dev.edge = edge;
+                    if self.persist(next).is_err() {
+                        self.notice = "保存设备方位失败。".into();
+                        return;
+                    }
+                }
                 if self.share.as_ref().is_some_and(|s| s.id == id) {
-                    self.share_config.edge = edge;
                     self.share_error = None;
                     self.stop_share();
                     self.maybe_start_share(local, tasks);

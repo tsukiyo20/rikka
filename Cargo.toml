@@ -12,4 +12,5 @@ rcgen = "0.14"
 tokio = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
 windows-sys = "0.61"

@@ -1,4 +1,5 @@
 use crate::Result;
+use serde::{Deserialize, Serialize};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -14,7 +15,7 @@ pub const MAX_HZ: u32 = 8000;
 pub const DEFAULT_HZ: u32 = 500;
 
 /// Which local screen edge leads to the remote computer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Edge {
     Left,
     Right,
@@ -45,7 +46,7 @@ impl Edge {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShareConfig {
     pub edge: Edge,
     pub hz: u32,

@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 orvyn-core = { workspace = true }
 quinn = { workspace = true }
+serde = { workspace = true }
 tokio = { workspace = true, features = ["macros", "time", "sync", "io-util"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
