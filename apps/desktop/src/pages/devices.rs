@@ -3,7 +3,7 @@ use crate::{
     ui::{DEVICES, Kind, RADIO, action, caption, dot, glyph, group, heading, line},
 };
 use nsh_core::prelude::*;
-use orvyn_session::{Command, Device, Snapshot, State};
+use orvyn_session::{Command, Device, Edge, ShareConfig, ShareState, Snapshot, State};
 use std::sync::Arc;
 
 pub type Dispatcher = Arc<dyn Fn(Command) + Send + Sync>;
@@ -137,10 +137,111 @@ fn device_row(d: Device, forget: Signal<String>, dispatch: Dispatcher) -> View {
     view().flex_col().child(row)
 }
 
+fn share_card(s: &Snapshot, dispatch: Dispatcher) -> View {
+    let (status_text, active) = match &s.share_state {
+        ShareState::Active(_) => ("已开启并正在双向共享（按 Esc 可随时暂停）".to_owned(), true),
+        ShareState::Idle => ("已开启自动共享，等待配对设备连接".to_owned(), false),
+        ShareState::Paused => ("已暂停共享（设备连接保持不断开）".to_owned(), false),
+        ShareState::Unavailable(msg) => (msg.clone(), false),
+    };
+    let cfg = s.share_config;
+    let toggle_dispatch = dispatch.clone();
+    let toggle_next = !s.share_enabled;
+    let toggle_label = if s.share_enabled {
+        "暂停共享"
+    } else {
+        "恢复共享"
+    };
+    let toggle_kind = if s.share_enabled {
+        Kind::Quiet
+    } else {
+        Kind::Primary
+    };
+
+    let edge_btn = |label: &'static str, edge: Edge| {
+        let d = dispatch.clone();
+        let kind = if cfg.edge == edge {
+            Kind::Primary
+        } else {
+            Kind::Quiet
+        };
+        action(label, kind, move || {
+            d(Command::SetShareConfig(ShareConfig { edge, hz: cfg.hz }))
+        })
+    };
+
+    let hz_btn = |label: &'static str, hz: u32| {
+        let d = dispatch.clone();
+        let kind = if cfg.hz == hz {
+            Kind::Primary
+        } else {
+            Kind::Quiet
+        };
+        action(label, kind, move || {
+            d(Command::SetShareConfig(ShareConfig { edge: cfg.edge, hz }))
+        })
+    };
+
+    group()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(12.))
+                .py(px(14.))
+                .child(
+                    view()
+                        .flex_1()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(heading("双向鼠标共享"))
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(dot(active))
+                                .child(caption(status_text)),
+                        ),
+                )
+                .child(action(toggle_label, toggle_kind, move || {
+                    toggle_dispatch(Command::SetShareEnabled(toggle_next))
+                })),
+        )
+        .child(line())
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .py(px(12.))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(caption("共享边缘"))
+                        .child(edge_btn("左侧", Edge::Left))
+                        .child(edge_btn("右侧", Edge::Right)),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(caption("频率"))
+                        .child(hz_btn("250 Hz", 250))
+                        .child(hz_btn("500 Hz", 500))
+                        .child(hz_btn("1000 Hz", 1000)),
+                ),
+        )
+}
+
 fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> View {
     let mut content = view().w_full().flex_col().gap(px(20.));
     if !s.notice.is_empty() {
-        content = content.child(group().child(view().py(px(14.)).child(caption(s.notice))));
+        content = content.child(group().child(view().py(px(14.)).child(caption(s.notice.clone()))));
         if !s.ready {
             return content;
         }
@@ -148,6 +249,7 @@ fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> Vi
     if !s.ready {
         return content.child(caption("正在准备本机身份与局域网发现…"));
     }
+    content = content.child(share_card(&s, dispatch.clone()));
     let mut paired = group();
     let mut nearby = group();
     let (mut known, mut found) = (0, 0);
@@ -208,7 +310,7 @@ fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> Vi
                 .child(nearby),
         )
         .child(caption(
-            "已配对的设备上线后会自动连接。当前版本仅建立连接，不共享输入。",
+            "已配对的设备上线后会自动连接并开启双向鼠标共享。按 Esc 可随时暂停。",
         ))
 }
 
@@ -291,7 +393,12 @@ mod tests {
                     state: State::Confirm(7, "156382".into()),
                 },
             ],
-            ..Snapshot::default()
+            share_enabled: true,
+            share_config: ShareConfig {
+                edge: Edge::Right,
+                hz: 500,
+            },
+            share_state: ShareState::Active("0123456789".into()),
         });
         let dispatch: Dispatcher = Arc::new(|cmd| {
             if let Some(log) = RECORDED.get() {
@@ -309,6 +416,9 @@ mod tests {
         app.wait_for("验证码一致").unwrap();
         assert!(app.screen().texts().contains(&"156  382"));
         app.press("验证码一致").unwrap();
+        app.press("暂停共享").unwrap();
+        app.press("左侧").unwrap();
+        app.press("1000 Hz").unwrap();
         app.press("解除配对").unwrap();
         app.wait_for("确认解除").unwrap();
         app.press("确认解除").unwrap();
@@ -317,8 +427,19 @@ mod tests {
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(
             commands.as_slice(),
-            [Command::Allow(id1, 7), Command::Forget(id2)]
-                if id1 == "abcdef0123" && id2 == "0123456789"
+            [
+                Command::Allow(id1, 7),
+                Command::SetShareEnabled(false),
+                Command::SetShareConfig(ShareConfig {
+                    edge: Edge::Left,
+                    hz: 500
+                }),
+                Command::SetShareConfig(ShareConfig {
+                    edge: Edge::Right,
+                    hz: 1000
+                }),
+                Command::Forget(id2)
+            ] if id1 == "abcdef0123" && id2 == "0123456789"
         ));
     }
 }
