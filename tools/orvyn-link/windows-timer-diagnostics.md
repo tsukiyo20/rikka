@@ -57,3 +57,18 @@ Release builds from commit `5061bdf` targeted a 125 µs interval for 80,000 synt
 All runs passed. Both receivers counted all 80,000 datagrams per direction, validated all 640 button and 640 key transitions, and finished with zero position error. On the LAN, the Mac applied 72,043 updates and Windows applied 74,501. Received motion can be superseded before it is applied.
 
 With `--8k`, sender pacing was similar on loopback and across the LAN. The LAN receivers applied updates in bursts, with much longer pauses than the Windows loopback receiver. Enqueue timestamps are taken before the QUIC API call, and application timestamps are taken when the receiver advances the simulated position. The single LAN run cannot locate where the batching occurred between those two points.
+
+## Locating the LAN bursts
+
+Two follow-up runs used a temporary instrumented release build from `5061bdf` and kept both peers in `--8k` mode. The probe timed successful UDP socket sends and receives, QUIC `read_datagram()` completions, and applied updates. The first follow-up used a Mac tcpdump capture and found bursty Windows traffic already present at Mac ingress. The second captured the same exchange at both hosts, using Windows PktMon in NIC-only mode and tcpdump on the Mac. Windows was connected over 5 GHz Wi-Fi.
+
+| Direction | Sender NIC capture gap p99 | Receiver NIC capture gap p99 | QUIC read gap p99 | Applied update gap p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Windows → Mac | 150.92 µs | 4,230.98 µs | 4,351.88 µs | 4,543.96 µs |
+| Mac → Windows | 131.13 µs | 3,962.99 µs | 3,387.10 µs | 3,493.30 µs |
+
+The NIC columns use six-second windows during each direction's send phase. Each gap uses the observing host's clock and measures spacing at that point. In the NIC capture windows, gaps below 62.5 µs rose from 0.21% at the Windows sender to 95.62% at the Mac receiver, and from 0.00% at the Mac sender to 94.13% at the Windows receiver.
+
+The bursts were visible by the receiving NIC capture point in both directions, and persisted through the UDP socket and QUIC read. Both runs passed with 80,000 of 80,000 QUIC datagrams received per direction and zero final position error. The simultaneous run's Windows ingress capture contained 31,752 matching UDP records in its sampling window, compared with 48,000 records in the corresponding Mac egress window. The Windows ingress gap statistics cover the captured sample.
+
+The captures bound the onset of batching to the path between the host NIC observation points. That path includes driver and hardware processing, the wireless link, and the access point. A repeat with both peers on wired Ethernet would test whether removing wireless access reduces the batching.
