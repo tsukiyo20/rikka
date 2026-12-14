@@ -5,23 +5,26 @@ use nsh_testing::{Headless, windowed_root};
 #[test]
 fn empty_workspace_shows_local_only_and_navigates_tabs() {
     let mut app = Headless::start(EngineConfig::new(windowed_root::<App>())).unwrap();
-    app.wait_for("尚未配对其他设备").unwrap();
+    // Headless locale defaults to en-US, so verify English adaptive localization.
+    app.wait_for("No Paired Devices Yet").unwrap();
     let texts = app.screen().texts();
-    assert!(texts.contains(&"2D 显示器拓扑"));
-    assert!(texts.contains(&"隐藏离线设备"));
-    assert!(texts.contains(&"重置排列"));
-    // Never fabricate an unpaired Windows device on a macOS host.
+    assert!(texts.contains(&"2D Display Topology"));
+    assert!(texts.contains(&"Hide Offline"));
+    assert!(texts.contains(&"Reset Layout"));
     #[cfg(target_os = "macos")]
     assert!(!texts.contains(&"Windows"));
 
-    app.press("前往配对设备").unwrap();
-    app.wait_for("正在准备本机身份与局域网发现…").unwrap();
+    app.press("Pair Devices").unwrap();
+    app.wait_for("Preparing local identity and LAN discovery…")
+        .unwrap();
 
-    app.press("协同").unwrap();
-    app.wait_for("鼠标与输入").unwrap();
-    assert!(app.screen().texts().contains(&"上方"));
-    assert!(app.screen().texts().contains(&"下方"));
+    app.press("Sharing").unwrap();
+    app.wait_for("Mouse & Input").unwrap();
+    assert!(app.screen().texts().contains(&"Top"));
+    assert!(app.screen().texts().contains(&"Bottom"));
 
-    app.press("通用与诊断").unwrap();
-    app.wait_for("登录时自动启动").unwrap();
+    app.press("General").unwrap();
+    app.wait_for("Appearance").unwrap();
+    assert!(app.screen().texts().contains(&"日本語"));
+    assert!(app.screen().texts().contains(&"한국어"));
 }

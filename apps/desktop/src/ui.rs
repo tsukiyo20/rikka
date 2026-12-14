@@ -74,6 +74,7 @@ pub fn setting_row(
         .child(
             view()
                 .flex_1()
+                .min_w(px(140.))
                 .flex_col()
                 .gap(px(2.))
                 .child(

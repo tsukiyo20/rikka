@@ -1,5 +1,5 @@
 use crate::{
-    theme,
+    i18n, theme,
     ui::{
         DEVICES, Kind, RADIO, action, caption, dot, glyph, group, heading, line, page_shell,
         page_title, pin_code, section_label,
@@ -11,16 +11,21 @@ use std::sync::Arc;
 
 pub type Dispatcher = Arc<dyn Fn(Command) + Send + Sync>;
 
-fn device_row(d: Device, forget: Signal<String>, dispatch: Dispatcher) -> View {
+fn device_row(
+    d: Device,
+    t: &'static i18n::Strings,
+    forget: Signal<String>,
+    dispatch: Dispatcher,
+) -> View {
     let id = d.id;
     let (status, online) = match d.state {
-        State::Offline => ("离线", false),
-        State::Connecting => ("正在连接…", false),
-        State::Connected => ("已连接", true),
-        State::Confirm(..) => ("请核对两台设备上的验证码", false),
-        State::Waiting(..) => ("等待对方确认…", false),
-        State::Nearby if d.trusted => ("等待自动重连", false),
-        State::Nearby => ("附近的设备", false),
+        State::Offline => (t.dev_status_offline, false),
+        State::Connecting => (t.dev_status_connecting, false),
+        State::Connected => (t.dev_status_connected, true),
+        State::Confirm(..) => (t.dev_status_confirm, false),
+        State::Waiting(..) => (t.dev_status_waiting, false),
+        State::Nearby if d.trusted => (t.dev_status_reconnecting, false),
+        State::Nearby => (t.dev_status_nearby, false),
     };
     let summary = view()
         .flex_1()
@@ -70,24 +75,24 @@ fn device_row(d: Device, forget: Signal<String>, dispatch: Dispatcher) -> View {
                     .items_center()
                     .child(pin_code(&code))
                     .child(view().flex_1())
-                    .child(action("取消", Kind::Quiet, move || {
+                    .child(action(t.dev_cancel, Kind::Quiet, move || {
                         cancel_dispatch(Command::Cancel(cancel_id.clone(), n))
                     }))
-                    .child(action("验证码一致", Kind::Primary, move || {
+                    .child(action(t.dev_codes_match, Kind::Primary, move || {
                         allow_dispatch(Command::Allow(key.clone(), n))
                     })),
             );
         }
         State::Waiting(n) => {
-            return view()
-                .flex_col()
-                .child(row.child(action("取消", Kind::Quiet, move || {
-                    dispatch(Command::Cancel(key.clone(), n))
-                })));
+            return view().flex_col().child(row.child(action(
+                t.dev_cancel,
+                Kind::Quiet,
+                move || dispatch(Command::Cancel(key.clone(), n)),
+            )));
         }
         State::Nearby if !d.trusted => {
             return view().flex_col().child(row.child(action(
-                "配对",
+                t.dev_pair,
                 Kind::Primary,
                 move || dispatch(Command::Pair(key.clone())),
             )));
@@ -102,7 +107,7 @@ fn device_row(d: Device, forget: Signal<String>, dispatch: Dispatcher) -> View {
                 view().into_element()
             } else {
                 let target = trigger_id.clone();
-                action("解除配对", Kind::Quiet, move || {
+                action(t.dev_unpair, Kind::Quiet, move || {
                     forget.set(target.clone())
                 })
                 .into_element()
@@ -120,11 +125,11 @@ fn device_row(d: Device, forget: Signal<String>, dispatch: Dispatcher) -> View {
                 .items_center()
                 .gap(px(8.))
                 .pb(px(14.))
-                .child(view().flex_1().child(caption("解除后需重新配对。")))
-                .child(action("取消", Kind::Quiet, move || {
+                .child(view().flex_1().child(caption(t.dev_unpair_hint)))
+                .child(action(t.dev_cancel, Kind::Quiet, move || {
                     forget.set(String::new())
                 }))
-                .child(action("确认解除", Kind::Delete, move || {
+                .child(action(t.dev_unpair_confirm, Kind::Delete, move || {
                     forget.set(String::new());
                     confirm_dispatch(Command::Forget(target.clone()))
                 }))
@@ -135,7 +140,12 @@ fn device_row(d: Device, forget: Signal<String>, dispatch: Dispatcher) -> View {
     view().flex_col().child(row)
 }
 
-fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> View {
+fn device_lists(
+    s: Snapshot,
+    t: &'static i18n::Strings,
+    forget: Signal<String>,
+    dispatch: Dispatcher,
+) -> View {
     let mut content = view().w_full().flex_col().gap(px(18.));
     if !s.notice.is_empty() {
         content = content.child(group().child(view().py(px(14.)).child(caption(s.notice))));
@@ -144,7 +154,7 @@ fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> Vi
         }
     }
     if !s.ready {
-        return content.child(caption("正在准备本机身份与局域网发现…"));
+        return content.child(caption(t.dev_preparing));
     }
     let mut paired = group();
     let mut nearby = group();
@@ -155,13 +165,13 @@ fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> Vi
                 paired = paired.child(line())
             }
             known += 1;
-            paired = paired.child(device_row(d, forget, dispatch.clone()));
+            paired = paired.child(device_row(d, t, forget, dispatch.clone()));
         } else {
             if found > 0 {
                 nearby = nearby.child(line())
             }
             found += 1;
-            nearby = nearby.child(device_row(d, forget, dispatch.clone()));
+            nearby = nearby.child(device_row(d, t, forget, dispatch.clone()));
         }
     }
     if known > 0 {
@@ -169,7 +179,7 @@ fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> Vi
             view()
                 .flex_col()
                 .gap(px(8.))
-                .child(section_label("已配对"))
+                .child(section_label(t.dev_paired))
                 .child(paired),
         );
     }
@@ -190,11 +200,9 @@ fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> Vi
                         .bg(theme::accent_tint())
                         .child(glyph(RADIO, 30., theme::accent())),
                 )
-                .child(heading("正在寻找附近的设备"))
-                .child(caption("在同一局域网的另一台电脑上打开 Orvyn。"))
-                .child(caption(
-                    "如果没有发现设备，请检查本地网络权限和网络隔离设置。",
-                )),
+                .child(heading(t.dev_searching_title))
+                .child(caption(t.dev_searching_line1))
+                .child(caption(t.dev_searching_line2)),
         );
     }
     content
@@ -202,12 +210,10 @@ fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> Vi
             view()
                 .flex_col()
                 .gap(px(8.))
-                .child(section_label("附近设备"))
+                .child(section_label(t.dev_nearby))
                 .child(nearby),
         )
-        .child(caption(
-            "已配对的设备上线后会自动连接并开启双向鼠标共享。按 Esc 可随时暂停。",
-        ))
+        .child(caption(t.dev_footer))
 }
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
@@ -215,20 +221,20 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     let forget = signal(String::new());
     let scan_dispatch = dispatch.clone();
 
-    let header = view()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .child(page_title("设备"))
-        .child(dynamic(move || {
-            if !state.get().ready {
-                return view().into_element();
-            }
-            if scanning.get() {
-                caption("正在搜索…").into_element()
+    let header = dynamic(move || {
+        let s = state.get();
+        let t = i18n::strings(i18n::current(s.language));
+        let mut row = view()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(page_title(t.nav_devices));
+        if s.ready {
+            row = row.child(if scanning.get() {
+                caption(t.dev_scanning).into_element()
             } else {
                 let scan_dispatch = scan_dispatch.clone();
-                action("重新搜索", Kind::Quiet, move || {
+                action(t.dev_rescan, Kind::Quiet, move || {
                     scan_dispatch(Command::Scan);
                     scanning.set(true);
                     set_timeout(std::time::Duration::from_secs(2), move || {
@@ -236,11 +242,15 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                     });
                 })
                 .into_element()
-            }
-        }));
+            });
+        }
+        row
+    });
 
     page_shell(view().child(header).child(dynamic(move || {
-        device_lists(state.get(), forget, dispatch.clone())
+        let s = state.get();
+        let t = i18n::strings(i18n::current(s.language));
+        device_lists(s, t, forget, dispatch.clone())
     })))
 }
 
@@ -250,6 +260,7 @@ mod tests {
     use nsh_core::element::desktop::window as app_window;
     use nsh_engine::EngineConfig;
     use nsh_testing::{Headless, windowed_root};
+    use orvyn_session::LanguagePref;
     use std::sync::{Mutex, OnceLock};
 
     static RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
@@ -261,6 +272,7 @@ mod tests {
         let state = signal(Snapshot {
             name: "Mac".into(),
             ready: true,
+            language: LanguagePref::ZhHans,
             devices: vec![
                 Device {
                     id: "0123456789".into(),

@@ -1,3 +1,4 @@
+mod i18n;
 mod pages;
 mod theme;
 mod tray;
@@ -9,10 +10,14 @@ use nsh_core::{
         TitleBarStyle,
         window::{TitleBarOptions, WindowAttributes},
     },
-    element::desktop::{self, window as app_window},
+    element::{
+        desktop::{self, window as app_window},
+        set_color_scheme,
+    },
+    platform::Appearance,
     prelude::*,
 };
-use orvyn_session::{Client, Command, DisplayInfo, State};
+use orvyn_session::{Client, Command, DisplayInfo, State, ThemeMode};
 use std::sync::{Arc, OnceLock};
 use ui::*;
 
@@ -68,6 +73,15 @@ pub fn App() -> impl IntoElement {
 
     tray::install(state, window_open, dispatch.clone());
 
+    effect(move || {
+        let appearance = match state.get().theme_mode {
+            ThemeMode::System => Appearance::System,
+            ThemeMode::Light => Appearance::Light,
+            ThemeMode::Dark => Appearance::Dark,
+        };
+        set_color_scheme(appearance);
+    });
+
     let display_dispatch = dispatch.clone();
     effect(move || {
         let displays: Vec<DisplayInfo> = desktop::displays()
@@ -76,7 +90,7 @@ pub fn App() -> impl IntoElement {
             .map(|(i, d)| DisplayInfo {
                 id: format!("{:?}", d.id),
                 name: if d.name.is_empty() {
-                    format!("显示器 {}", i + 1)
+                    format!("Display {}", i + 1)
                 } else {
                     d.name
                 },
@@ -145,35 +159,36 @@ pub fn App() -> impl IntoElement {
                                         .text_color(theme::ink()),
                                 ),
                         )
-                        .child(
+                        .child(dynamic(move || {
+                            let t = i18n::strings(i18n::current(state.get().language));
                             view()
                                 .flex_col()
                                 .gap(px(3.))
                                 .child(nav(
-                                    "工作空间",
+                                    t.nav_workspace,
                                     LAYOUT,
                                     move || active_tab.get() == Tab::Workspace,
                                     move || active_tab.set(Tab::Workspace),
                                 ))
                                 .child(nav(
-                                    "设备",
+                                    t.nav_devices,
                                     DEVICES,
                                     move || active_tab.get() == Tab::Devices,
                                     move || active_tab.set(Tab::Devices),
                                 ))
                                 .child(nav(
-                                    "协同",
+                                    t.nav_sharing,
                                     SHARING,
                                     move || active_tab.get() == Tab::Sharing,
                                     move || active_tab.set(Tab::Sharing),
                                 ))
                                 .child(nav(
-                                    "通用与诊断",
+                                    t.nav_general,
                                     SLIDERS,
                                     move || active_tab.get() == Tab::General,
                                     move || active_tab.set(Tab::General),
-                                )),
-                        )
+                                ))
+                        }))
                         .child(view().flex_1())
                         .child(line())
                         .child(
@@ -181,7 +196,14 @@ pub fn App() -> impl IntoElement {
                                 .flex_col()
                                 .gap(px(4.))
                                 .p(px(8.))
-                                .child(caption("本机"))
+                                .child(
+                                    text(move || {
+                                        i18n::strings(i18n::current(state.get().language))
+                                            .this_device
+                                    })
+                                    .text_size(px(12.))
+                                    .text_color(theme::muted()),
+                                )
                                 .child(
                                     text(move || {
                                         let name = state.get().name;
@@ -211,11 +233,9 @@ pub fn App() -> impl IntoElement {
                                         ))
                                         .child(
                                             text(move || {
-                                                if state.get().ready {
-                                                    "局域网发现已开启"
-                                                } else {
-                                                    "未就绪"
-                                                }
+                                                let s = state.get();
+                                                let t = i18n::strings(i18n::current(s.language));
+                                                if s.ready { t.discovery_on } else { t.not_ready }
                                             })
                                             .text_size(px(11.5))
                                             .text_color(theme::muted()),
@@ -236,7 +256,7 @@ pub fn App() -> impl IntoElement {
                     }
                     Tab::Devices => pages::devices::page(state, dispatch.clone()).into_element(),
                     Tab::Sharing => pages::sharing::page(state, dispatch.clone()).into_element(),
-                    Tab::General => pages::general::page(state).into_element(),
+                    Tab::General => pages::general::page(state, dispatch.clone()).into_element(),
                 }));
 
             view()

@@ -1,4 +1,5 @@
 use crate::{
+    i18n,
     pages::devices::Dispatcher,
     theme,
     ui::{
@@ -19,7 +20,7 @@ fn os_label(os: &str) -> &'static str {
         "macos" => "macOS",
         "windows" => "Windows",
         "linux" => "Linux",
-        _ => "局域网设备",
+        _ => "LAN",
     }
 }
 
@@ -72,11 +73,16 @@ fn group_bounds(displays: &[DisplayInfo]) -> Rect {
     rects.fold(first, Rect::union)
 }
 
-fn format_resolution(d: &DisplayInfo) -> String {
-    if (d.scale - 1.0).abs() > 0.05 {
-        format!("{}×{} · {:.1}x", d.width, d.height, d.scale)
+/// Formats physical pixel resolution (`points * scale_factor`) so 4K HiDPI monitors
+/// report `3840×2160 · 2.0x` rather than logical `1920×1080`.
+pub(crate) fn format_resolution(d: &DisplayInfo) -> String {
+    let scale = if d.scale > 0.1 { d.scale } else { 1.0 };
+    let phys_w = (d.width as f32 * scale).round() as i32;
+    let phys_h = (d.height as f32 * scale).round() as i32;
+    if (scale - 1.0).abs() > 0.05 {
+        format!("{phys_w}×{phys_h} · {scale:.1}x")
     } else {
-        format!("{}×{}", d.width, d.height)
+        format!("{phys_w}×{phys_h}")
     }
 }
 
@@ -110,7 +116,6 @@ fn compute_layout<'a>(
     dragging: Option<&(String, f32, f32)>,
 ) -> (Rect, Vec<Rect>, Vec<PlacedPeer<'a>>, CanvasTransform) {
     let local_raw = group_bounds(local_displays);
-    // Normalize local displays so the local group's top-left is at (0, 0).
     let local_rects: Vec<Rect> = local_displays
         .iter()
         .map(|d| {
@@ -155,7 +160,6 @@ fn compute_layout<'a>(
     }
     let tf = CanvasTransform::fit(&all_rects, CANVAS_W, CANVAS_H, CANVAS_PAD);
 
-    // Apply live drag preview offset without changing the canvas fit scale mid-drag.
     if let Some((drag_id, dx_px, dy_px)) = dragging {
         let (wdx, wdy) = tf.delta_to_world(*dx_px, *dy_px);
         for p in &mut placed {
@@ -176,499 +180,481 @@ pub fn page(
 ) -> impl IntoElement {
     let dragging: Signal<Option<(String, f32, f32)>> = signal(None);
 
-    page_shell(
-        view()
+    page_shell(view().child(dynamic(move || {
+        let s = state.get();
+        let lang = i18n::current(s.language);
+        let t = i18n::strings(lang);
+        let drag_snapshot = dragging.get();
+        let local_visible = visible_displays(&s.local_displays, t.ws_primary_display);
+        let trusted: Vec<&Device> = s.devices.iter().filter(|d| d.trusted).collect();
+        let canvas_peers: Vec<&Device> = trusted
+            .iter()
+            .copied()
+            .filter(|d| !d.hidden && (!s.hide_offline || matches!(d.state, State::Connected)))
+            .collect();
+
+        let active_peer = match &s.share_state {
+            ShareState::Active(id) => Some(id.as_str()),
+            _ => None,
+        };
+
+        let (local_bounds, local_rects, placed_peers, tf) =
+            compute_layout(&local_visible, &canvas_peers, drag_snapshot.as_ref());
+
+        let mut canvas = view()
+            .relative()
+            .w(px(CANVAS_W))
+            .h(px(CANVAS_H))
+            .rounded(px(10.))
+            .bg(theme::pin_bg())
+            .border_1()
+            .border_color(theme::card_border())
+            .overflow_hidden();
+
+        let local_name = if s.name.is_empty() {
+            t.this_device.to_owned()
+        } else {
+            s.name.clone()
+        };
+
+        for (disp, rect) in local_visible.iter().zip(local_rects.iter()) {
+            let (cx, cy, cw, ch) = tf.to_canvas(*rect);
+            let res = format_resolution(disp);
+            let title = if local_visible.len() == 1 {
+                local_name.clone()
+            } else {
+                disp.name.clone()
+            };
+            canvas = canvas.child(
+                view()
+                    .absolute()
+                    .left(px(cx))
+                    .top(px(cy))
+                    .w(px(cw))
+                    .h(px(ch))
+                    .rounded(px(8.))
+                    .bg(theme::surface())
+                    .border_1()
+                    .border_color(theme::accent())
+                    .p(px(8.))
+                    .flex_col()
+                    .justify_between()
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(glyph(BRAND, 13., theme::ink()))
+                            .child(caption(if disp.primary {
+                                t.ws_primary_display
+                            } else {
+                                t.ws_secondary_display
+                            })),
+                    )
+                    .child(
+                        view()
+                            .flex_col()
+                            .gap(px(1.))
+                            .child(
+                                text(title)
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::ink()),
+                            )
+                            .child(caption(res)),
+                    ),
+            );
+        }
+
+        let all_peer_bounds: Vec<(String, Rect)> = placed_peers
+            .iter()
+            .map(|p| (p.device.id.clone(), p.bounds))
+            .collect();
+
+        for p in &placed_peers {
+            let dev = p.device;
+            let is_active = active_peer == Some(dev.id.as_str());
+            let is_online = matches!(dev.state, State::Connected);
+            let is_dragging = drag_snapshot
+                .as_ref()
+                .is_some_and(|(id, _, _)| id == &dev.id);
+
+            if let Some(seam) = topology::shared_seam(local_bounds, p.bounds, 8) {
+                let seam_rect = match seam.side {
+                    Side::Left => Rect::new(local_bounds.x, seam.start, 4, seam.end - seam.start),
+                    Side::Right => {
+                        Rect::new(local_bounds.right(), seam.start, 4, seam.end - seam.start)
+                    }
+                    Side::Top => Rect::new(seam.start, local_bounds.y, seam.end - seam.start, 4),
+                    Side::Bottom => {
+                        Rect::new(seam.start, local_bounds.bottom(), seam.end - seam.start, 4)
+                    }
+                };
+                let (sx, sy, sw, sh) = tf.to_canvas(seam_rect);
+                let (w, h) = match seam.side {
+                    Side::Left | Side::Right => (3.0, sh.max(12.0)),
+                    Side::Top | Side::Bottom => (sw.max(12.0), 3.0),
+                };
+                canvas = canvas.child(
+                    view()
+                        .absolute()
+                        .left(px(sx - 1.0))
+                        .top(px(sy - 1.0))
+                        .w(px(w))
+                        .h(px(h))
+                        .rounded(px(2.))
+                        .bg(theme::accent()),
+                );
+            }
+
+            let raw = group_bounds(&p.displays);
+            let (gx, gy, gw, gh) = tf.to_canvas(p.bounds);
+            let peer_id_start = dev.id.clone();
+            let peer_id_end = dev.id.clone();
+            let start_bounds = p.bounds;
+            let fallback_edge = dev.edge;
+            let anchors: Vec<Rect> = std::iter::once(local_bounds)
+                .chain(
+                    all_peer_bounds
+                        .iter()
+                        .filter(|(id, _)| id != &dev.id)
+                        .map(|(_, r)| *r),
+                )
+                .collect();
+            let end_dispatch = dispatch.clone();
+
+            let mut peer_group = view()
+                .absolute()
+                .left(px(gx))
+                .top(px(gy))
+                .w(px(gw))
+                .h(px(gh))
+                .pan_enabled(true)
+                .on_pan_start(move |_ev: &PanEvent| {
+                    dragging.set(Some((peer_id_start.clone(), 0.0, 0.0)));
+                })
+                .on_pan_end(move |ev: &PanEvent| {
+                    dragging.set(None);
+                    if ev.cancelled {
+                        return;
+                    }
+                    let (wdx, wdy) = tf.delta_to_world(ev.translation.x.0, ev.translation.y.0);
+                    if wdx == 0 && wdy == 0 {
+                        return;
+                    }
+                    let moved = start_bounds.translated(start_bounds.x + wdx, start_bounds.y + wdy);
+                    let (sx, sy) = topology::snap_position(moved, &anchors, 140);
+                    let placed_rect = moved.translated(sx, sy);
+                    let edge = derive_edge(local_bounds, placed_rect, fallback_edge);
+                    end_dispatch(Command::SetPeerPosition(peer_id_end.clone(), sx, sy, edge));
+                });
+
+            for disp in &p.displays {
+                let rel = Rect::new(
+                    disp.x - raw.x,
+                    disp.y - raw.y,
+                    disp.width.max(320),
+                    disp.height.max(240),
+                );
+                let dx = rel.x as f32 * tf.scale;
+                let dy = rel.y as f32 * tf.scale;
+                let dw = (rel.width as f32 * tf.scale).max(24.0);
+                let dh = (rel.height as f32 * tf.scale).max(18.0);
+                let subtitle = if p.displays.len() == 1 {
+                    format!("{} · {}", os_label(&dev.os), format_resolution(disp))
+                } else {
+                    disp.name.clone()
+                };
+                peer_group = peer_group.child(
+                    view()
+                        .absolute()
+                        .left(px(dx))
+                        .top(px(dy))
+                        .w(px(dw))
+                        .h(px(dh))
+                        .rounded(px(8.))
+                        .bg(theme::surface())
+                        .border_1()
+                        .border_color(if is_dragging || is_active {
+                            theme::accent()
+                        } else {
+                            theme::card_border()
+                        })
+                        .p(px(8.))
+                        .flex_col()
+                        .justify_between()
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(caption(i18n::edge_label(lang, dev.edge)))
+                                .child(dot(is_online)),
+                        )
+                        .child(
+                            view()
+                                .flex_col()
+                                .gap(px(1.))
+                                .child(
+                                    text(dev.name.clone())
+                                        .text_size(px(11.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme::ink()),
+                                )
+                                .child(caption(subtitle)),
+                        ),
+                );
+            }
+            canvas = canvas.child(peer_group);
+        }
+
+        let hide_offline_dispatch = dispatch.clone();
+        let reset_dispatch = dispatch.clone();
+        let local_count = s.local_displays.len().max(1);
+        let toolbar = view()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .py(px(10.))
+            .child(caption(format!(
+                "{} ({local_count})",
+                t.ws_section_local_displays
+            )))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(action(
+                        if s.hide_offline {
+                            t.ws_show_offline
+                        } else {
+                            t.ws_hide_offline
+                        },
+                        if s.hide_offline {
+                            Kind::Primary
+                        } else {
+                            Kind::Quiet
+                        },
+                        move || hide_offline_dispatch(Command::SetHideOffline(!s.hide_offline)),
+                    ))
+                    .child(action(t.ws_reset_layout, Kind::Quiet, move || {
+                        reset_dispatch(Command::ResetLayout)
+                    })),
+            );
+
+        let topology_card = group()
+            .child(toolbar)
+            .child(line())
+            .child(view().py(px(14.)).items_center().child(canvas));
+
+        let placement_section = if trusted.is_empty() {
+            let goto_devices = open_devices.clone();
+            group().child(
+                view()
+                    .py(px(20.))
+                    .flex_col()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(heading(t.ws_no_peers_title))
+                    .child(caption(t.ws_no_peers_desc))
+                    .child(action(t.ws_go_pair, Kind::Primary, goto_devices)),
+            )
+        } else {
+            let mut list = group();
+            for (idx, d) in trusted.iter().enumerate() {
+                if idx > 0 {
+                    list = list.child(line());
+                }
+                let id_edge = d.id.clone();
+                let id_hide = d.id.clone();
+                let edge_dispatch = dispatch.clone();
+                let hide_dispatch = dispatch.clone();
+                let next_hidden = !d.hidden;
+                let pos_text = match d.pos {
+                    Some((x, y)) => format!(" · ({x}, {y})"),
+                    None => String::new(),
+                };
+                let sub = format!(
+                    "{} · {}{}",
+                    os_label(&d.os),
+                    if d.hidden {
+                        t.ws_hide.to_owned()
+                    } else {
+                        format!("{}{pos_text}", i18n::edge_label(lang, d.edge))
+                    },
+                    if !matches!(d.state, State::Connected) {
+                        format!(" · {}", t.dev_status_offline)
+                    } else {
+                        String::new()
+                    }
+                );
+                list = list.child(
+                    view()
+                        .w_full()
+                        .min_h(px(48.))
+                        .py(px(10.))
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(10.))
+                        .child(
+                            view()
+                                .flex_1()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    text(d.name.clone())
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme::ink()),
+                                )
+                                .child(caption(sub)),
+                        )
+                        .child(segmented(
+                            &[
+                                (i18n::edge_short(lang, Edge::Left), Edge::Left),
+                                (i18n::edge_short(lang, Edge::Right), Edge::Right),
+                                (i18n::edge_short(lang, Edge::Top), Edge::Top),
+                                (i18n::edge_short(lang, Edge::Bottom), Edge::Bottom),
+                            ],
+                            d.edge,
+                            move |edge| edge_dispatch(Command::SetPeerEdge(id_edge.clone(), edge)),
+                        ))
+                        .child(action(
+                            if d.hidden { t.ws_show } else { t.ws_hide },
+                            Kind::Quiet,
+                            move || {
+                                hide_dispatch(Command::SetPeerHidden(id_hide.clone(), next_hidden))
+                            },
+                        )),
+                );
+            }
+            list
+        };
+
+        let status_text = match &s.share_state {
+            ShareState::Active(_) => t.share_status_active.to_owned(),
+            ShareState::Idle => t.share_status_idle.to_owned(),
+            ShareState::Paused => t.share_status_paused.to_owned(),
+            ShareState::Unavailable(msg) => msg.clone(),
+        };
+        let toggle_dispatch = dispatch.clone();
+
+        let mut body = view()
+            .flex_col()
+            .gap(px(20.))
             .child(
                 view()
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .child(page_title("工作空间"))
-                    .child(caption("显示器级 2D 自由排布 · 支持拖拽贴边对齐")),
+                    .child(page_title(t.nav_workspace))
+                    .child(caption(t.ws_subtitle)),
             )
-            .child(dynamic(move || {
-                let s = state.get();
-                let drag_snapshot = dragging.get();
-                let local_visible = visible_displays(&s.local_displays, "主显示器");
-                let trusted: Vec<&Device> = s.devices.iter().filter(|d| d.trusted).collect();
-                let canvas_peers: Vec<&Device> = trusted
-                    .iter()
-                    .copied()
-                    .filter(|d| {
-                        !d.hidden && (!s.hide_offline || matches!(d.state, State::Connected))
-                    })
-                    .collect();
-
-                let active_peer = match &s.share_state {
-                    ShareState::Active(id) => Some(id.as_str()),
-                    _ => None,
-                };
-
-                let (local_bounds, local_rects, placed_peers, tf) =
-                    compute_layout(&local_visible, &canvas_peers, drag_snapshot.as_ref());
-
-                let mut canvas = view()
-                    .relative()
-                    .w(px(CANVAS_W))
-                    .h(px(CANVAS_H))
-                    .rounded(px(10.))
-                    .bg(theme::pin_bg())
-                    .border_1()
-                    .border_color(theme::card_border())
-                    .overflow_hidden();
-
-                let local_name = if s.name.is_empty() {
-                    "本机".to_owned()
-                } else {
-                    s.name.clone()
-                };
-
-                // Render local physical displays.
-                for (disp, rect) in local_visible.iter().zip(local_rects.iter()) {
-                    let (cx, cy, cw, ch) = tf.to_canvas(*rect);
-                    let res = format_resolution(disp);
-                    let title = if local_visible.len() == 1 {
-                        local_name.clone()
-                    } else {
-                        disp.name.clone()
-                    };
-                    canvas = canvas.child(
-                        view()
-                            .absolute()
-                            .left(px(cx))
-                            .top(px(cy))
-                            .w(px(cw))
-                            .h(px(ch))
-                            .rounded(px(8.))
-                            .bg(theme::surface())
-                            .border_1()
-                            .border_color(theme::accent())
-                            .p(px(8.))
-                            .flex_col()
-                            .justify_between()
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(glyph(BRAND, 13., theme::ink()))
-                                    .child(caption(if disp.primary { "本机" } else { "副屏" })),
-                            )
-                            .child(
-                                view()
-                                    .flex_col()
-                                    .gap(px(1.))
-                                    .child(
-                                        text(title)
-                                            .text_size(px(11.5))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(theme::ink()),
-                                    )
-                                    .child(caption(res)),
-                            ),
-                    );
-                }
-
-                // Collect all placed bounds for snapping when a peer is dragged.
-                let all_peer_bounds: Vec<(String, Rect)> = placed_peers
-                    .iter()
-                    .map(|p| (p.device.id.clone(), p.bounds))
-                    .collect();
-
-                // Render remote peer displays (draggable) + seam highlight lines.
-                for p in &placed_peers {
-                    let dev = p.device;
-                    let is_active = active_peer == Some(dev.id.as_str());
-                    let is_online = matches!(dev.state, State::Connected);
-                    let is_dragging = drag_snapshot
-                        .as_ref()
-                        .is_some_and(|(id, _, _)| id == &dev.id);
-
-                    // Draw shared crossing seam highlight against local host.
-                    if let Some(seam) = topology::shared_seam(local_bounds, p.bounds, 8) {
-                        let seam_rect = match seam.side {
-                            Side::Left => {
-                                Rect::new(local_bounds.x, seam.start, 4, seam.end - seam.start)
-                            }
-                            Side::Right => {
-                                Rect::new(local_bounds.right(), seam.start, 4, seam.end - seam.start)
-                            }
-                            Side::Top => {
-                                Rect::new(seam.start, local_bounds.y, seam.end - seam.start, 4)
-                            }
-                            Side::Bottom => {
-                                Rect::new(seam.start, local_bounds.bottom(), seam.end - seam.start, 4)
-                            }
-                        };
-                        let (sx, sy, sw, sh) = tf.to_canvas(seam_rect);
-                        let (w, h) = match seam.side {
-                            Side::Left | Side::Right => (3.0, sh.max(12.0)),
-                            Side::Top | Side::Bottom => (sw.max(12.0), 3.0),
-                        };
-                        canvas = canvas.child(
-                            view()
-                                .absolute()
-                                .left(px(sx - 1.0))
-                                .top(px(sy - 1.0))
-                                .w(px(w))
-                                .h(px(h))
-                                .rounded(px(2.))
-                                .bg(theme::accent()),
-                        );
-                    }
-
-                    let raw = group_bounds(&p.displays);
-                    let (gx, gy, gw, gh) = tf.to_canvas(p.bounds);
-                    let peer_id_start = dev.id.clone();
-                    let peer_id_end = dev.id.clone();
-                    let start_bounds = p.bounds;
-                    let fallback_edge = dev.edge;
-                    let anchors: Vec<Rect> = std::iter::once(local_bounds)
-                        .chain(
-                            all_peer_bounds
-                                .iter()
-                                .filter(|(id, _)| id != &dev.id)
-                                .map(|(_, r)| *r),
-                        )
-                        .collect();
-                    let end_dispatch = dispatch.clone();
-
-                    let mut peer_group = view()
-                        .absolute()
-                        .left(px(gx))
-                        .top(px(gy))
-                        .w(px(gw))
-                        .h(px(gh))
-                        .pan_enabled(true)
-                        .on_pan_start(move |_ev: &PanEvent| {
-                            dragging.set(Some((peer_id_start.clone(), 0.0, 0.0)));
-                        })
-                        .on_pan_end(move |ev: &PanEvent| {
-                            dragging.set(None);
-                            if ev.cancelled {
-                                return;
-                            }
-                            let (wdx, wdy) =
-                                tf.delta_to_world(ev.translation.x.0, ev.translation.y.0);
-                            if wdx == 0 && wdy == 0 {
-                                return;
-                            }
-                            let moved = start_bounds
-                                .translated(start_bounds.x + wdx, start_bounds.y + wdy);
-                            let (sx, sy) = topology::snap_position(moved, &anchors, 140);
-                            let placed_rect = moved.translated(sx, sy);
-                            let edge = derive_edge(local_bounds, placed_rect, fallback_edge);
-                            end_dispatch(Command::SetPeerPosition(
-                                peer_id_end.clone(),
-                                sx,
-                                sy,
-                                edge,
-                            ));
-                        });
-
-                    for disp in &p.displays {
-                        let rel = Rect::new(
-                            disp.x - raw.x,
-                            disp.y - raw.y,
-                            disp.width.max(320),
-                            disp.height.max(240),
-                        );
-                        let dx = rel.x as f32 * tf.scale;
-                        let dy = rel.y as f32 * tf.scale;
-                        let dw = (rel.width as f32 * tf.scale).max(24.0);
-                        let dh = (rel.height as f32 * tf.scale).max(18.0);
-                        let subtitle = if p.displays.len() == 1 {
-                            format!("{} · {}", os_label(&dev.os), format_resolution(disp))
-                        } else {
-                            disp.name.clone()
-                        };
-                        peer_group = peer_group.child(
-                            view()
-                                .absolute()
-                                .left(px(dx))
-                                .top(px(dy))
-                                .w(px(dw))
-                                .h(px(dh))
-                                .rounded(px(8.))
-                                .bg(theme::surface())
-                                .border_1()
-                                .border_color(if is_dragging || is_active {
-                                    theme::accent()
-                                } else {
-                                    theme::card_border()
-                                })
-                                .p(px(8.))
-                                .flex_col()
-                                .justify_between()
-                                .child(
-                                    view()
-                                        .flex_row()
-                                        .items_center()
-                                        .justify_between()
-                                        .child(caption(dev.edge.label_zh()))
-                                        .child(dot(is_online)),
-                                )
-                                .child(
-                                    view()
-                                        .flex_col()
-                                        .gap(px(1.))
-                                        .child(
-                                            text(dev.name.clone())
-                                                .text_size(px(11.5))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(theme::ink()),
-                                        )
-                                        .child(caption(subtitle)),
-                                ),
-                        );
-                    }
-                    canvas = canvas.child(peer_group);
-                }
-
-                let hide_offline_dispatch = dispatch.clone();
-                let reset_dispatch = dispatch.clone();
-                let local_count = s.local_displays.len().max(1);
-                let toolbar = view()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .py(px(10.))
-                    .child(caption(format!(
-                        "本机 {local_count} 块显示器 · 拖动远端设备自由对齐"
-                    )))
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(10.))
-                            .child(action(
-                                if s.hide_offline {
-                                    "显示离线设备"
-                                } else {
-                                    "隐藏离线设备"
-                                },
-                                if s.hide_offline {
-                                    Kind::Primary
-                                } else {
-                                    Kind::Quiet
-                                },
-                                move || {
-                                    hide_offline_dispatch(Command::SetHideOffline(!s.hide_offline))
-                                },
-                            ))
-                            .child(action("重置排列", Kind::Quiet, move || {
-                                reset_dispatch(Command::ResetLayout)
-                            })),
-                    );
-
-                let topology_card = group()
-                    .child(toolbar)
-                    .child(line())
-                    .child(view().py(px(14.)).items_center().child(canvas));
-
-                let placement_section = if trusted.is_empty() {
-                    let goto_devices = open_devices.clone();
-                    group().child(
-                        view()
-                            .py(px(20.))
-                            .flex_col()
-                            .items_center()
-                            .gap(px(10.))
-                            .child(heading("尚未配对其他设备"))
-                            .child(caption(
-                                "支持连接任意数量的 Mac、Windows 或 Linux 电脑，并在 2D 画布中自由拖拽对齐。",
-                            ))
-                            .child(action("前往配对设备", Kind::Primary, goto_devices)),
-                    )
-                } else {
-                    let mut list = group();
-                    for (idx, d) in trusted.iter().enumerate() {
-                        if idx > 0 {
-                            list = list.child(line());
-                        }
-                        let id_edge = d.id.clone();
-                        let id_hide = d.id.clone();
-                        let edge_dispatch = dispatch.clone();
-                        let hide_dispatch = dispatch.clone();
-                        let next_hidden = !d.hidden;
-                        let pos_text = match d.pos {
-                            Some((x, y)) => format!(" · ({x}, {y})"),
-                            None => String::new(),
-                        };
-                        let sub = format!(
-                            "{} · {}{}",
-                            os_label(&d.os),
-                            if d.hidden {
-                                "已在画布中隐藏".to_owned()
-                            } else {
-                                format!("位于本机{}{pos_text}", d.edge.label_zh())
-                            },
-                            if !matches!(d.state, State::Connected) {
-                                " · 离线"
-                            } else {
-                                ""
-                            }
-                        );
-                        list = list.child(
-                            view()
-                                .w_full()
-                                .min_h(px(48.))
-                                .py(px(10.))
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(10.))
-                                .child(
-                                    view()
-                                        .flex_1()
-                                        .flex_col()
-                                        .gap(px(2.))
-                                        .child(
-                                            text(d.name.clone())
-                                                .text_size(px(13.5))
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(theme::ink()),
-                                        )
-                                        .child(caption(sub)),
-                                )
-                                .child(segmented(
-                                    &[
-                                        ("左", Edge::Left),
-                                        ("右", Edge::Right),
-                                        ("上", Edge::Top),
-                                        ("下", Edge::Bottom),
-                                    ],
-                                    d.edge,
-                                    move |edge| {
-                                        edge_dispatch(Command::SetPeerEdge(id_edge.clone(), edge))
-                                    },
-                                ))
-                                .child(action(
-                                    if d.hidden { "显示" } else { "隐藏" },
-                                    Kind::Quiet,
-                                    move || {
-                                        hide_dispatch(Command::SetPeerHidden(
-                                            id_hide.clone(),
-                                            next_hidden,
-                                        ))
-                                    },
-                                )),
-                        );
-                    }
-                    list
-                };
-
-                let status_text = match &s.share_state {
-                    ShareState::Active(_) => "已连接并自动开启双向共享 · 按 Esc 暂停".to_owned(),
-                    ShareState::Idle => "已开启自动共享 · 配对设备连接后自动生效".to_owned(),
-                    ShareState::Paused => "已暂停共享 · 设备连接保持不断开".to_owned(),
-                    ShareState::Unavailable(msg) => msg.clone(),
-                };
-                let toggle_dispatch = dispatch.clone();
-
-                let mut body = view()
+            .child(
+                view()
                     .flex_col()
-                    .gap(px(18.))
-                    .child(
-                        view()
-                            .flex_col()
-                            .gap(px(8.))
-                            .child(section_label("2D 显示器拓扑"))
-                            .child(topology_card),
-                    )
-                    .child(
-                        view()
-                            .flex_col()
-                            .gap(px(8.))
-                            .child(section_label("设备排布与可见性"))
-                            .child(placement_section),
-                    );
+                    .gap(px(8.))
+                    .child(section_label(t.ws_section_topology))
+                    .child(topology_card),
+            )
+            .child(
+                view()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(section_label(t.ws_section_devices))
+                    .child(placement_section),
+            );
 
-                // When the local host has multiple physical displays, allow hiding specific screens.
-                if s.local_displays.len() > 1 {
-                    let visible_count = s.local_displays.iter().filter(|d| !d.hidden).count();
-                    let mut disp_group = group();
-                    for (idx, disp) in s.local_displays.iter().enumerate() {
-                        if idx > 0 {
-                            disp_group = disp_group.child(line());
-                        }
-                        let disp_id = disp.id.clone();
-                        let next_hidden = !disp.hidden;
-                        let disp_dispatch = dispatch.clone();
-                        let can_hide = disp.hidden || visible_count > 1;
-                        let sub = format!(
-                            "{}{}",
-                            format_resolution(disp),
-                            if disp.primary { " · 主显示器" } else { "" }
-                        );
-                        disp_group = disp_group.child(
-                            view()
-                                .w_full()
-                                .min_h(px(44.))
-                                .py(px(8.))
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(12.))
-                                .child(
-                                    view()
-                                        .flex_1()
-                                        .flex_col()
-                                        .gap(px(2.))
-                                        .child(
-                                            text(disp.name.clone())
-                                                .text_size(px(13.))
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(theme::ink()),
-                                        )
-                                        .child(caption(sub)),
-                                )
-                                .child(if can_hide {
-                                    action(
-                                        if disp.hidden {
-                                            "显示此屏"
-                                        } else {
-                                            "隐藏此屏"
-                                        },
-                                        Kind::Quiet,
-                                        move || {
-                                            disp_dispatch(Command::SetDisplayHidden {
-                                                peer_id: None,
-                                                display_id: disp_id.clone(),
-                                                hidden: next_hidden,
-                                            })
-                                        },
-                                    )
-                                    .into_element()
-                                } else {
-                                    pill("保留主屏").into_element()
-                                }),
-                        );
-                    }
-                    body = body.child(
-                        view()
-                            .flex_col()
-                            .gap(px(8.))
-                            .child(section_label("本机物理显示器"))
-                            .child(disp_group),
-                    );
+        if s.local_displays.len() > 1 {
+            let visible_count = s.local_displays.iter().filter(|d| !d.hidden).count();
+            let mut disp_group = group();
+            for (idx, disp) in s.local_displays.iter().enumerate() {
+                if idx > 0 {
+                    disp_group = disp_group.child(line());
                 }
-
-                body.child(
+                let disp_id = disp.id.clone();
+                let next_hidden = !disp.hidden;
+                let disp_dispatch = dispatch.clone();
+                let can_hide = disp.hidden || visible_count > 1;
+                let sub = format!(
+                    "{}{}",
+                    format_resolution(disp),
+                    if disp.primary {
+                        format!(" · {}", t.ws_primary_display)
+                    } else {
+                        String::new()
+                    }
+                );
+                disp_group = disp_group.child(
                     view()
-                        .flex_col()
-                        .gap(px(8.))
-                        .child(section_label("快捷控制"))
-                        .child(group().child(setting_row(
-                            "自动双向鼠标共享",
-                            status_text,
-                            toggle_switch("自动双向鼠标共享", s.share_enabled, move |enabled| {
-                                toggle_dispatch(Command::SetShareEnabled(enabled))
-                            }),
-                        ))),
-                )
-            })),
-    )
+                        .w_full()
+                        .min_h(px(44.))
+                        .py(px(8.))
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(12.))
+                        .child(
+                            view()
+                                .flex_1()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    text(disp.name.clone())
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme::ink()),
+                                )
+                                .child(caption(sub)),
+                        )
+                        .child(if can_hide {
+                            action(
+                                if disp.hidden {
+                                    t.ws_show_display
+                                } else {
+                                    t.ws_hide_display
+                                },
+                                Kind::Quiet,
+                                move || {
+                                    disp_dispatch(Command::SetDisplayHidden {
+                                        peer_id: None,
+                                        display_id: disp_id.clone(),
+                                        hidden: next_hidden,
+                                    })
+                                },
+                            )
+                            .into_element()
+                        } else {
+                            pill(t.ws_keep_primary).into_element()
+                        }),
+                );
+            }
+            body = body.child(
+                view()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(section_label(t.ws_section_local_displays))
+                    .child(disp_group)
+                    .child(caption(t.ws_local_displays_hint)),
+            );
+        }
+
+        body.child(
+            view()
+                .flex_col()
+                .gap(px(8.))
+                .child(section_label(t.ws_section_quick))
+                .child(group().child(setting_row(
+                    t.ws_auto_share,
+                    status_text,
+                    toggle_switch(t.ws_auto_share, s.share_enabled, move |enabled| {
+                        toggle_dispatch(Command::SetShareEnabled(enabled))
+                    }),
+                ))),
+        )
+    })))
 }
 
 #[cfg(test)]
@@ -677,9 +663,26 @@ mod tests {
     use nsh_core::element::desktop::window as app_window;
     use nsh_engine::EngineConfig;
     use nsh_testing::{Headless, windowed_root};
+    use orvyn_session::LanguagePref;
     use std::sync::{Arc, Mutex, OnceLock};
 
     static RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+
+    #[test]
+    fn physical_4k_resolution_multiplies_logical_points_by_scale() {
+        let d = DisplayInfo {
+            id: "4k".into(),
+            name: "4K Monitor".into(),
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 2.0,
+            primary: true,
+            hidden: false,
+        };
+        assert_eq!(format_resolution(&d), "3840×2160 · 2.0x");
+    }
 
     #[component]
     fn MultiDisplayFixture() -> impl IntoElement {
@@ -689,14 +692,15 @@ mod tests {
             name: "StudioMac".into(),
             os: "macos".into(),
             ready: true,
+            language: LanguagePref::ZhHans,
             local_displays: vec![
                 DisplayInfo {
                     id: "mac-main".into(),
                     name: "Studio Display".into(),
                     x: 0,
                     y: 0,
-                    width: 2560,
-                    height: 1440,
+                    width: 1920,
+                    height: 1080,
                     scale: 2.0,
                     primary: true,
                     hidden: false,
@@ -756,6 +760,7 @@ mod tests {
         app.wait_for("Studio Display").unwrap();
         let texts = app.screen().texts();
         assert!(texts.contains(&"Built-in Retina"));
+        assert!(texts.contains(&"3840×2160 · 2.0x"));
         assert!(texts.contains(&"MacBook"));
         assert!(texts.contains(&"DevBox"));
 
