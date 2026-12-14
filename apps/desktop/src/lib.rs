@@ -1,4 +1,5 @@
 mod preview;
+mod theme;
 mod ui;
 use nsh_core::{element::desktop::window as app_window, prelude::*};
 use orvyn_session::{Client, Command, Device, Snapshot, State};
@@ -40,7 +41,15 @@ fn device(d: Device, forget: Signal<String>) -> View {
         .items_center()
         .gap(px(12.))
         .py(px(16.))
-        .child(glyph(DEVICES, 28., if online { blue() } else { muted() }))
+        .child(glyph(
+            DEVICES,
+            28.,
+            if online {
+                theme::accent()
+            } else {
+                theme::muted()
+            },
+        ))
         .child(
             view()
                 .flex_1()
@@ -48,7 +57,7 @@ fn device(d: Device, forget: Signal<String>) -> View {
                 .gap(px(4.))
                 .child(
                     text(d.name)
-                        .text_color(ink())
+                        .text_color(theme::ink())
                         .text_size(px(14.))
                         .font_weight(FontWeight::MEDIUM),
                 )
@@ -75,7 +84,7 @@ fn device(d: Device, forget: Signal<String>) -> View {
                     .child(
                         text(format!("{}  {}", &code[..3], &code[3..]))
                             .text_size(px(26.))
-                            .text_color(blue())
+                            .text_color(theme::accent())
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(view().flex_1())
@@ -128,7 +137,7 @@ fn devices(s: Snapshot, forget: Signal<String>, scanning: Signal<bool>) -> View 
     let mut body = view().w_full().p(px(28.)).flex_col().gap(px(20.));
     let mut header = view().flex_row().items_center().justify_between().child(
         text("设备")
-            .text_color(ink())
+            .text_color(theme::ink())
             .text_size(px(28.))
             .font_weight(FontWeight::BOLD),
     );
@@ -197,8 +206,8 @@ fn devices(s: Snapshot, forget: Signal<String>, scanning: Signal<bool>) -> View 
                         .rounded(px(30.))
                         .items_center()
                         .justify_center()
-                        .bg(adaptive(0xe9f2ff, 0x203850))
-                        .child(glyph(RADIO, 34., blue())),
+                        .bg(theme::accent_tint())
+                        .child(glyph(RADIO, 34., theme::accent())),
                 )
                 .child(heading("正在寻找附近的设备"))
                 .child(caption("在同一局域网的另一台电脑上打开 Orvyn。"))
@@ -242,7 +251,7 @@ pub fn App() -> impl IntoElement {
         view()
             .flex_1()
             .flex_row()
-            .bg(adaptive(0xf5f5f7, 0x1c1c1e))
+            .bg(theme::window_bg())
             .child(
                 view()
                     .w(px(194.))
@@ -250,7 +259,7 @@ pub fn App() -> impl IntoElement {
                     .flex_col()
                     .p(px(14.))
                     .gap(px(5.))
-                    .bg(adaptive(0xebeef3, 0x222225))
+                    .bg(theme::sidebar_bg())
                     .child(
                         view()
                             .flex_row()
@@ -258,12 +267,12 @@ pub fn App() -> impl IntoElement {
                             .gap(px(9.))
                             .px(px(9.))
                             .py(px(18.))
-                            .child(glyph(RADIO, 25., blue()))
+                            .child(glyph(RADIO, 25., theme::accent()))
                             .child(
                                 text("Orvyn")
                                     .text_size(px(21.))
                                     .font_weight(FontWeight::BOLD)
-                                    .text_color(ink()),
+                                    .text_color(theme::ink()),
                             ),
                     )
                     .child(dynamic(move || {
@@ -287,7 +296,7 @@ pub fn App() -> impl IntoElement {
                             .gap(px(5.))
                             .p(px(8.))
                             .child(caption("本机"))
-                            .child(text(s.name).text_color(ink()).text_size(px(13.)))
+                            .child(text(s.name).text_color(theme::ink()).text_size(px(13.)))
                             .child(
                                 view()
                                     .flex_row()
@@ -302,7 +311,7 @@ pub fn App() -> impl IntoElement {
                             )
                     })),
             )
-            .child(view().w(px(0.5)).bg(adaptive(0xd6d7dc, 0x343438)))
+            .child(view().w(px(0.5)).bg(theme::sidebar_divider()))
             .child(dynamic(move || {
                 if previewing.get() {
                     preview::preview().into_element()
