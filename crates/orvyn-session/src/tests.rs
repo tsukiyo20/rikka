@@ -41,6 +41,7 @@ impl Node {
         Ok(Peer {
             id: self.local.id.clone(),
             name: self.local.name.clone(),
+            os: std::env::consts::OS.to_owned(),
             service: String::new(),
             addrs: vec![([127, 0, 0, 1], self.local.ep.local_addr()?.port()).into()],
             cert: self.local.cert.clone(),

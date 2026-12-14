@@ -1,4 +1,4 @@
-use crate::Result;
+use crate::{Edge, Result};
 use orvyn_core::{
     Motion,
     pointer::{Boundary, Button, Receiver, Snapshot},
@@ -31,17 +31,21 @@ impl Screen {
         self,
         at: (i32, i32),
         delta: (i32, i32),
-        left: bool,
+        edge: Edge,
         held: bool,
     ) -> Option<(i32, i32)> {
         let x = at.0.saturating_add(delta.0);
-        if !held && if left { x >= self.width } else { x < 0 } {
+        let y = at.1.saturating_add(delta.1);
+        let exited = match edge {
+            Edge::Left => x >= self.width,
+            Edge::Right => x < 0,
+            Edge::Top => y >= self.height,
+            Edge::Bottom => y < 0,
+        };
+        if !held && exited {
             return None;
         }
-        Some((
-            x.clamp(0, self.width - 1),
-            at.1.saturating_add(delta.1).clamp(0, self.height - 1),
-        ))
+        Some((x.clamp(0, self.width - 1), y.clamp(0, self.height - 1)))
     }
 }
 
@@ -188,9 +192,18 @@ mod tests {
     #[test]
     fn edges_and_drag() {
         assert_eq!(Screen::decode(SCREEN.bytes()).unwrap(), SCREEN);
-        assert_eq!(SCREEN.step((0, 0), (-1, 0), false, false), None);
-        assert_eq!(SCREEN.step((1919, 5), (1, 0), true, false), None);
-        assert_eq!(SCREEN.step((0, 0), (-1, 4), false, true), Some((0, 4)));
+        assert_eq!(SCREEN.step((0, 0), (-1, 0), Edge::Right, false), None);
+        assert_eq!(SCREEN.step((1919, 5), (1, 0), Edge::Left, false), None);
+        assert_eq!(SCREEN.step((500, 1079), (0, 1), Edge::Top, false), None);
+        assert_eq!(SCREEN.step((500, 0), (0, -1), Edge::Bottom, false), None);
+        assert_eq!(
+            SCREEN.step((0, 0), (-1, 4), Edge::Right, true),
+            Some((0, 4))
+        );
+        assert_eq!(
+            SCREEN.step((500, 0), (3, -5), Edge::Bottom, true),
+            Some((503, 0))
+        );
     }
 
     #[test]

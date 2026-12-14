@@ -21,6 +21,7 @@ pub struct Local {
 pub struct Peer {
     pub id: Id,
     pub name: String,
+    pub os: String,
     pub service: String,
     pub addrs: Vec<SocketAddr>,
     pub cert: Vec<u8>,
@@ -74,6 +75,7 @@ impl Local {
         let mut props = HashMap::from([
             ("id".to_owned(), self.id.clone()),
             ("name".to_owned(), self.name.clone()),
+            ("os".to_owned(), std::env::consts::OS.to_owned()),
             ("v".to_owned(), "1".into()),
         ]);
         for (i, chunk) in STANDARD
@@ -206,6 +208,7 @@ impl Peer {
         Some(Self {
             id,
             name,
+            os: prop("os").unwrap_or_default().to_owned(),
             service: info.fullname.clone(),
             cert,
             addrs,

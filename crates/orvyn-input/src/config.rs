@@ -18,6 +18,8 @@ pub const DEFAULT_HZ: u32 = 500;
 pub enum Edge {
     Left,
     Right,
+    Top,
+    Bottom,
 }
 
 impl Edge {
@@ -31,6 +33,15 @@ impl Edge {
 
     pub fn is_left(self) -> bool {
         matches!(self, Self::Left)
+    }
+
+    pub fn label_zh(self) -> &'static str {
+        match self {
+            Self::Left => "左侧",
+            Self::Right => "右侧",
+            Self::Top => "上方",
+            Self::Bottom => "下方",
+        }
     }
 }
 

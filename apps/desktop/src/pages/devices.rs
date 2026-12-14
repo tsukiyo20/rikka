@@ -265,12 +265,16 @@ mod tests {
                 Device {
                     id: "0123456789".into(),
                     name: "Office".into(),
+                    os: "macos".into(),
+                    edge: orvyn_session::Edge::Right,
                     trusted: true,
                     state: State::Connected,
                 },
                 Device {
                     id: "abcdef0123".into(),
                     name: "PC".into(),
+                    os: "windows".into(),
+                    edge: orvyn_session::Edge::Left,
                     trusted: false,
                     state: State::Confirm(7, "156382".into()),
                 },

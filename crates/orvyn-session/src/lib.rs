@@ -34,6 +34,7 @@ pub enum ShareState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     pub name: String,
+    pub os: String,
     pub devices: Vec<Device>,
     pub notice: String,
     pub ready: bool,
@@ -45,6 +46,7 @@ impl Default for Snapshot {
     fn default() -> Self {
         Self {
             name: String::new(),
+            os: std::env::consts::OS.to_owned(),
             devices: Vec::new(),
             notice: String::new(),
             ready: false,
@@ -58,6 +60,8 @@ impl Default for Snapshot {
 pub struct Device {
     pub id: Id,
     pub name: String,
+    pub os: String,
+    pub edge: Edge,
     pub trusted: bool,
     pub state: State,
 }
@@ -78,6 +82,7 @@ pub enum Command {
     Forget(Id),
     SetShareEnabled(bool),
     SetShareConfig(ShareConfig),
+    SetPeerEdge(Id, Edge),
     Scan,
     Shutdown,
     #[cfg(test)]
@@ -194,6 +199,7 @@ struct Hub {
     seq: u64,
     share_enabled: bool,
     share_config: ShareConfig,
+    peer_edges: BTreeMap<Id, Edge>,
     share: Option<ShareSession>,
     share_error: Option<String>,
     save: fn(&Vault) -> Result<()>,
@@ -214,6 +220,7 @@ impl Hub {
             seq: 0,
             share_enabled: true,
             share_config: ShareConfig::default(),
+            peer_edges: BTreeMap::new(),
             share: None,
             share_error: None,
             save,
@@ -250,7 +257,15 @@ impl Hub {
         let generation = self.seq;
         let stop = StopHandle::new();
         let initiator = local.id < id;
-        let config = self.share_config;
+        let edge = self
+            .peer_edges
+            .get(&id)
+            .copied()
+            .unwrap_or(self.share_config.edge);
+        let config = ShareConfig {
+            edge,
+            hz: self.share_config.hz,
+        };
         let runner = self.run_share;
         self.share_error = None;
         self.share = Some(ShareSession {
@@ -290,9 +305,17 @@ impl Hub {
             } else {
                 (trusted.unwrap().clone(), State::Offline)
             };
+            let os = self.found.get(id).map(|p| p.os.clone()).unwrap_or_default();
+            let edge = self
+                .peer_edges
+                .get(id)
+                .copied()
+                .unwrap_or(self.share_config.edge);
             devices.push(Device {
                 id: id.clone(),
                 name,
+                os,
+                edge,
                 trusted: trusted.is_some(),
                 state,
             });
@@ -306,6 +329,7 @@ impl Hub {
         });
         Snapshot {
             name: local.name.clone(),
+            os: std::env::consts::OS.to_owned(),
             devices,
             notice: self.notice.clone(),
             ready: true,
@@ -498,6 +522,15 @@ impl Hub {
                         self.stop_share();
                         self.maybe_start_share(local, tasks);
                     }
+                }
+            }
+            Command::SetPeerEdge(id, edge) => {
+                self.peer_edges.insert(id.clone(), edge);
+                if self.share.as_ref().is_some_and(|s| s.id == id) {
+                    self.share_config.edge = edge;
+                    self.share_error = None;
+                    self.stop_share();
+                    self.maybe_start_share(local, tasks);
                 }
             }
             Command::Scan => self.retry.clear(),

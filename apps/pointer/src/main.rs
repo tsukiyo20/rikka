@@ -19,7 +19,14 @@ fn settings(args: &[String]) -> Result<ShareConfig> {
         match a.as_str() {
             "--hz" => hz = args.next().ok_or("missing Hz")?.parse()?,
             "--left" => edge = Edge::Left,
-            _ => return Err("usage: orvyn-pointer [--hz 125..8000] [--left]".into()),
+            "--right" => edge = Edge::Right,
+            "--top" => edge = Edge::Top,
+            "--bottom" => edge = Edge::Bottom,
+            _ => {
+                return Err(
+                    "usage: orvyn-pointer [--hz 125..8000] [--left|--right|--top|--bottom]".into(),
+                );
+            }
         }
     }
     ShareConfig::new(edge, hz)

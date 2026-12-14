@@ -1,6 +1,6 @@
 use crate::{
     Result,
-    config::{INJECTED_TAG, ShareConfig, StopHandle},
+    config::{Edge, INJECTED_TAG, ShareConfig, StopHandle},
     protocol::*,
 };
 use core_foundation::{
@@ -94,7 +94,7 @@ struct Capture {
     conn: quinn::Connection,
     out: Sender<Frame>,
     screen: Screen,
-    left: bool,
+    edge: Edge,
     width: f64,
     height: f64,
     receiving: Arc<AtomicBool>,
@@ -148,13 +148,26 @@ impl Capture {
         Ok(())
     }
 
-    fn enter(&mut self, y: f64) -> Result<()> {
+    fn enter(&mut self, p: CGPoint) -> Result<()> {
         self.epoch += 1;
         self.source = Source::new(self.epoch);
-        let x = if self.left { self.screen.width - 3 } else { 2 };
-        let y = (y * self.screen.height as f64 / self.height) as i32;
+        let (x, y) = match self.edge {
+            Edge::Left => (
+                self.screen.width - 3,
+                (p.y * self.screen.height as f64 / self.height) as i32,
+            ),
+            Edge::Right => (2, (p.y * self.screen.height as f64 / self.height) as i32),
+            Edge::Top => (
+                (p.x * self.screen.width as f64 / self.width) as i32,
+                self.screen.height - 3,
+            ),
+            Edge::Bottom => ((p.x * self.screen.width as f64 / self.width) as i32, 2),
+        };
         self.source
-            .sample(x, y.clamp(0, self.screen.height - 1))
+            .sample(
+                x.clamp(0, self.screen.width - 1),
+                y.clamp(0, self.screen.height - 1),
+            )
             .ok_or("invalid entry")?;
         self.ordered(ENTER, 0)?;
         self.remote = true;
@@ -165,10 +178,23 @@ impl Capture {
     fn restore(&mut self) {
         if self.remote {
             self.remote = false;
-            let x = if self.left { 6. } else { self.width - 7. };
-            let y =
-                self.source.snapshot().motion.y as f64 * self.height / self.screen.height as f64;
-            let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(x, y.min(self.height - 1.)));
+            let m = self.source.snapshot().motion;
+            let (x, y) = match self.edge {
+                Edge::Left => (6., m.y as f64 * self.height / self.screen.height as f64),
+                Edge::Right => (
+                    self.width - 7.,
+                    m.y as f64 * self.height / self.screen.height as f64,
+                ),
+                Edge::Top => (m.x as f64 * self.width / self.screen.width as f64, 6.),
+                Edge::Bottom => (
+                    m.x as f64 * self.width / self.screen.width as f64,
+                    self.height - 7.,
+                ),
+            };
+            let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(
+                x.clamp(0., self.width - 1.),
+                y.clamp(0., self.height - 1.),
+            ));
         }
         if self.hidden {
             let _ = CGDisplay::main().show_cursor();
@@ -184,16 +210,21 @@ impl Capture {
         }
         let field = |id| unsafe { CGEventGetIntegerValueField(e, id) } as i32;
         let dx = field(Field::MOUSE_EVENT_DELTA_X);
+        let dy = field(Field::MOUSE_EVENT_DELTA_Y);
         if !self.remote {
             if self.receiving.load(Ordering::Relaxed) {
                 return Ok(false);
             }
             if t == E::MouseMoved as u32 {
                 let p = unsafe { CGEventGetLocation(e) };
-                if (self.left && p.x <= 0. && dx < 0)
-                    || (!self.left && p.x >= self.width - 1. && dx > 0)
-                {
-                    self.enter(p.y)?;
+                let crossed = match self.edge {
+                    Edge::Left => p.x <= 0. && dx < 0,
+                    Edge::Right => p.x >= self.width - 1. && dx > 0,
+                    Edge::Top => p.y <= 0. && dy < 0,
+                    Edge::Bottom => p.y >= self.height - 1. && dy > 0,
+                };
+                if crossed {
+                    self.enter(p)?;
                     return Ok(true);
                 }
             }
@@ -203,8 +234,8 @@ impl Capture {
             5 | 6 | 7 | 27 => {
                 let m = self.source.snapshot().motion;
                 let at = (m.x as i32, m.y as i32);
-                let delta = (dx, field(Field::MOUSE_EVENT_DELTA_Y));
-                if let Some((x, y)) = self.screen.step(at, delta, self.left, self.held != 0) {
+                let delta = (dx, dy);
+                if let Some((x, y)) = self.screen.step(at, delta, self.edge, self.held != 0) {
                     if (x, y) != at {
                         self.source
                             .sample(x - at.0, y - at.1)
@@ -283,7 +314,7 @@ pub fn run_capture(
         conn,
         out,
         screen,
-        left: config.edge.is_left(),
+        edge: config.edge,
         width: size.width,
         height: size.height,
         receiving,

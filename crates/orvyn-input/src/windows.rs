@@ -1,6 +1,6 @@
 use crate::{
     Result,
-    config::{INJECTED_TAG, ShareConfig, StopHandle},
+    config::{Edge, INJECTED_TAG, ShareConfig, StopHandle},
     protocol::*,
 };
 use orvyn_core::pointer::{Button, Source};
@@ -175,7 +175,7 @@ struct WinCapture {
     remote_screen: Screen,
     local_screen: Screen,
     anchor: (i32, i32),
-    left: bool,
+    edge: Edge,
     receiving: Arc<AtomicBool>,
     remote: bool,
     failed: bool,
@@ -186,7 +186,7 @@ struct WinCapture {
     next: Instant,
     dirty: bool,
     rest: Option<Instant>,
-    last_local_x: Option<i32>,
+    last_local: Option<(i32, i32)>,
 }
 
 impl WinCapture {
@@ -227,18 +227,36 @@ impl WinCapture {
         Ok(())
     }
 
-    fn enter(&mut self, local_y: i32) -> Result<()> {
+    fn enter(&mut self, local_x: i32, local_y: i32) -> Result<()> {
         self.epoch += 1;
         self.source = Source::new(self.epoch);
-        let x = if self.left {
-            self.remote_screen.width - 3
-        } else {
-            2
+        let (x, y) = match self.edge {
+            Edge::Left => (
+                self.remote_screen.width - 3,
+                (i64::from(local_y) * i64::from(self.remote_screen.height)
+                    / i64::from(self.local_screen.height)) as i32,
+            ),
+            Edge::Right => (
+                2,
+                (i64::from(local_y) * i64::from(self.remote_screen.height)
+                    / i64::from(self.local_screen.height)) as i32,
+            ),
+            Edge::Top => (
+                (i64::from(local_x) * i64::from(self.remote_screen.width)
+                    / i64::from(self.local_screen.width)) as i32,
+                self.remote_screen.height - 3,
+            ),
+            Edge::Bottom => (
+                (i64::from(local_x) * i64::from(self.remote_screen.width)
+                    / i64::from(self.local_screen.width)) as i32,
+                2,
+            ),
         };
-        let y = (i64::from(local_y) * i64::from(self.remote_screen.height)
-            / i64::from(self.local_screen.height)) as i32;
         self.source
-            .sample(x, y.clamp(0, self.remote_screen.height - 1))
+            .sample(
+                x.clamp(0, self.remote_screen.width - 1),
+                y.clamp(0, self.remote_screen.height - 1),
+            )
             .ok_or("invalid entry")?;
         self.ordered(ENTER, 0)?;
         self.remote = true;
@@ -252,16 +270,35 @@ impl WinCapture {
     fn restore(&mut self) {
         if self.remote {
             self.remote = false;
-            let x = if self.left {
-                6
-            } else {
-                self.local_screen.width - 7
+            let m = self.source.snapshot().motion;
+            let (x, y) = match self.edge {
+                Edge::Left => (
+                    6,
+                    (m.y * i64::from(self.local_screen.height)
+                        / i64::from(self.remote_screen.height)) as i32,
+                ),
+                Edge::Right => (
+                    self.local_screen.width - 7,
+                    (m.y * i64::from(self.local_screen.height)
+                        / i64::from(self.remote_screen.height)) as i32,
+                ),
+                Edge::Top => (
+                    (m.x * i64::from(self.local_screen.width) / i64::from(self.remote_screen.width))
+                        as i32,
+                    6,
+                ),
+                Edge::Bottom => (
+                    (m.x * i64::from(self.local_screen.width) / i64::from(self.remote_screen.width))
+                        as i32,
+                    self.local_screen.height - 7,
+                ),
             };
-            let y = (self.source.snapshot().motion.y * i64::from(self.local_screen.height)
-                / i64::from(self.remote_screen.height)) as i32;
             // SAFETY: restores the local cursor just inside the shared edge.
             unsafe {
-                SetCursorPos(x, y.clamp(0, self.local_screen.height - 1));
+                SetCursorPos(
+                    x.clamp(0, self.local_screen.width - 1),
+                    y.clamp(0, self.local_screen.height - 1),
+                );
             }
         }
     }
@@ -272,16 +309,20 @@ impl WinCapture {
         }
         if !self.remote {
             if self.receiving.load(Ordering::Relaxed) {
-                self.last_local_x = None;
+                self.last_local = None;
                 return Ok(false);
             }
             if msg == WM_MOUSEMOVE {
-                let px = info.pt.x;
-                let prev = self.last_local_x.replace(px).unwrap_or(px);
-                let pushing_left = self.left && px <= 0 && px <= prev;
-                let pushing_right = !self.left && px >= self.local_screen.width - 1 && px >= prev;
-                if pushing_left || pushing_right {
-                    self.enter(info.pt.y)?;
+                let (px, py) = (info.pt.x, info.pt.y);
+                let (prev_x, prev_y) = self.last_local.replace((px, py)).unwrap_or((px, py));
+                let crossed = match self.edge {
+                    Edge::Left => px <= 0 && px <= prev_x,
+                    Edge::Right => px >= self.local_screen.width - 1 && px >= prev_x,
+                    Edge::Top => py <= 0 && py <= prev_y,
+                    Edge::Bottom => py >= self.local_screen.height - 1 && py >= prev_y,
+                };
+                if crossed {
+                    self.enter(px, py)?;
                     return Ok(true);
                 }
             }
@@ -297,7 +338,7 @@ impl WinCapture {
                     let at = (m.x as i32, m.y as i32);
                     if let Some((x, y)) =
                         self.remote_screen
-                            .step(at, (dx, dy), self.left, self.held != 0)
+                            .step(at, (dx, dy), self.edge, self.held != 0)
                     {
                         if (x, y) != at {
                             self.source
@@ -385,7 +426,7 @@ pub fn run_capture(
         remote_screen,
         local_screen,
         anchor: (local_screen.width / 2, local_screen.height / 2),
-        left: config.edge.is_left(),
+        edge: config.edge,
         receiving,
         remote: false,
         failed: false,
@@ -396,7 +437,7 @@ pub fn run_capture(
         next: Instant::now(),
         dirty: false,
         rest: None,
-        last_local_x: None,
+        last_local: None,
     };
 
     HOOK_STATE.with(|slot| slot.set(&raw mut state));
