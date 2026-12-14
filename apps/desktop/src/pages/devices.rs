@@ -1,12 +1,12 @@
 use crate::{
     theme,
     ui::{
-        DEVICES, Kind, RADIO, action, caption, dot, glyph, group, heading, line, page_title,
-        pin_code, section_label, segmented, setting_row, toggle_switch,
+        DEVICES, Kind, RADIO, action, caption, dot, glyph, group, heading, line, page_shell,
+        page_title, pin_code, section_label,
     },
 };
 use nsh_core::prelude::*;
-use orvyn_session::{Command, Device, Edge, ShareConfig, ShareState, Snapshot, State};
+use orvyn_session::{Command, Device, Snapshot, State};
 use std::sync::Arc;
 
 pub type Dispatcher = Arc<dyn Fn(Command) + Send + Sync>;
@@ -44,10 +44,10 @@ fn device_row(d: Device, forget: Signal<String>, dispatch: Dispatcher) -> View {
         .flex_row()
         .items_center()
         .gap(px(12.))
-        .py(px(16.))
+        .py(px(14.))
         .child(glyph(
             DEVICES,
-            28.,
+            26.,
             if online {
                 theme::accent()
             } else {
@@ -135,54 +135,10 @@ fn device_row(d: Device, forget: Signal<String>, dispatch: Dispatcher) -> View {
     view().flex_col().child(row)
 }
 
-fn share_card(s: &Snapshot, dispatch: Dispatcher) -> View {
-    let status_text = match &s.share_state {
-        ShareState::Active(_) => "已连接并正在双向共享 · 按 Esc 可随时暂停".to_owned(),
-        ShareState::Idle => "已开启自动共享 · 等待配对设备连接".to_owned(),
-        ShareState::Paused => "已暂停共享 · 设备连接保持不断开".to_owned(),
-        ShareState::Unavailable(msg) => msg.clone(),
-    };
-    let cfg = s.share_config;
-    let toggle_dispatch = dispatch.clone();
-    let edge_dispatch = dispatch.clone();
-    let hz_dispatch = dispatch;
-
-    group()
-        .child(setting_row(
-            "双向鼠标共享",
-            status_text,
-            toggle_switch("双向鼠标共享", s.share_enabled, move |enabled| {
-                toggle_dispatch(Command::SetShareEnabled(enabled))
-            }),
-        ))
-        .child(line())
-        .child(setting_row(
-            "共享边缘",
-            "鼠标推过该屏幕边缘时自动转移到另一台电脑",
-            segmented(
-                &[("左侧", Edge::Left), ("右侧", Edge::Right)],
-                cfg.edge,
-                move |edge| {
-                    edge_dispatch(Command::SetShareConfig(ShareConfig { edge, hz: cfg.hz }))
-                },
-            ),
-        ))
-        .child(line())
-        .child(setting_row(
-            "发送频率",
-            "更高频率更跟手，500 Hz 兼顾无线稳定性与功耗",
-            segmented(
-                &[("250 Hz", 250), ("500 Hz", 500), ("1000 Hz", 1000)],
-                cfg.hz,
-                move |hz| hz_dispatch(Command::SetShareConfig(ShareConfig { edge: cfg.edge, hz })),
-            ),
-        ))
-}
-
 fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> View {
-    let mut content = view().w_full().flex_col().gap(px(20.));
+    let mut content = view().w_full().flex_col().gap(px(18.));
     if !s.notice.is_empty() {
-        content = content.child(group().child(view().py(px(14.)).child(caption(s.notice.clone()))));
+        content = content.child(group().child(view().py(px(14.)).child(caption(s.notice))));
         if !s.ready {
             return content;
         }
@@ -190,7 +146,6 @@ fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> Vi
     if !s.ready {
         return content.child(caption("正在准备本机身份与局域网发现…"));
     }
-    content = content.child(share_card(&s, dispatch.clone()));
     let mut paired = group();
     let mut nearby = group();
     let (mut known, mut found) = (0, 0);
@@ -227,13 +182,13 @@ fn device_lists(s: Snapshot, forget: Signal<String>, dispatch: Dispatcher) -> Vi
                 .gap(px(10.))
                 .child(
                     view()
-                        .w(px(60.))
-                        .h(px(60.))
-                        .rounded(px(30.))
+                        .w(px(56.))
+                        .h(px(56.))
+                        .rounded(px(28.))
                         .items_center()
                         .justify_center()
                         .bg(theme::accent_tint())
-                        .child(glyph(RADIO, 34., theme::accent())),
+                        .child(glyph(RADIO, 30., theme::accent())),
                 )
                 .child(heading("正在寻找附近的设备"))
                 .child(caption("在同一局域网的另一台电脑上打开 Orvyn。"))
@@ -284,17 +239,9 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             }
         }));
 
-    scroll().flex_1().child(
-        view()
-            .w_full()
-            .p(px(28.))
-            .flex_col()
-            .gap(px(20.))
-            .child(header)
-            .child(dynamic(move || {
-                device_lists(state.get(), forget, dispatch.clone())
-            })),
-    )
+    page_shell(view().child(header).child(dynamic(move || {
+        device_lists(state.get(), forget, dispatch.clone())
+    })))
 }
 
 #[cfg(test)]
@@ -314,7 +261,6 @@ mod tests {
         let state = signal(Snapshot {
             name: "Mac".into(),
             ready: true,
-            notice: String::new(),
             devices: vec![
                 Device {
                     id: "0123456789".into(),
@@ -329,12 +275,7 @@ mod tests {
                     state: State::Confirm(7, "156382".into()),
                 },
             ],
-            share_enabled: true,
-            share_config: ShareConfig {
-                edge: Edge::Right,
-                hz: 500,
-            },
-            share_state: ShareState::Active("0123456789".into()),
+            ..Snapshot::default()
         });
         let dispatch: Dispatcher = Arc::new(|cmd| {
             if let Some(log) = RECORDED.get() {
@@ -355,9 +296,6 @@ mod tests {
             assert!(texts.contains(&digit));
         }
         app.press("验证码一致").unwrap();
-        app.press("双向鼠标共享").unwrap();
-        app.press("左侧").unwrap();
-        app.press("1000 Hz").unwrap();
         app.press("解除配对").unwrap();
         app.wait_for("确认解除").unwrap();
         app.press("确认解除").unwrap();
@@ -366,19 +304,8 @@ mod tests {
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(
             commands.as_slice(),
-            [
-                Command::Allow(id1, 7),
-                Command::SetShareEnabled(false),
-                Command::SetShareConfig(ShareConfig {
-                    edge: Edge::Left,
-                    hz: 500
-                }),
-                Command::SetShareConfig(ShareConfig {
-                    edge: Edge::Right,
-                    hz: 1000
-                }),
-                Command::Forget(id2)
-            ] if id1 == "abcdef0123" && id2 == "0123456789"
+            [Command::Allow(id1, 7), Command::Forget(id2)]
+                if id1 == "abcdef0123" && id2 == "0123456789"
         ));
     }
 }

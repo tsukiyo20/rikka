@@ -1,2 +1,4 @@
 pub mod devices;
-pub mod preview;
+pub mod general;
+pub mod sharing;
+pub mod workspace;

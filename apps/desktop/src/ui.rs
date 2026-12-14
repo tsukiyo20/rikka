@@ -18,6 +18,19 @@ pub fn group() -> View {
         .flex_col()
 }
 
+pub fn page_shell(content: View) -> impl IntoElement {
+    scroll().flex_1().child(
+        view().w_full().items_center().child(
+            content
+                .w_full()
+                .max_w(px(640.))
+                .p(px(28.))
+                .flex_col()
+                .gap(px(20.)),
+        ),
+    )
+}
+
 pub fn page_title(label: &'static str) -> impl IntoElement {
     text(label)
         .text_color(theme::ink())
@@ -226,7 +239,25 @@ pub fn action(label: &'static str, kind: Kind, press: impl Fn() + 'static) -> im
 pub const BRAND: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="butt"><path d="M11.4 4.4a6.6 6.6 0 0 0 0 13.2"/><path d="M12.6 6.4a6.6 6.6 0 0 1 0 13.2"/></svg>"#;
 pub const DEVICES: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="2" y="4" width="20" height="14" rx="2.5"/><path d="M12 18v3M7 21h10"/></svg>"#;
 pub const LAYOUT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 4v16"/></svg>"#;
+pub const SHARING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M9 8l-4 4 4 4"/><path d="M15 8l4 4-4 4"/></svg>"#;
+pub const SLIDERS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>"#;
 pub const RADIO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><circle cx="12" cy="12" r="1.8" fill="currentColor"/><path d="M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/></svg>"#;
+
+pub fn pill(label: impl Into<SharedString>) -> View {
+    view()
+        .px(px(8.))
+        .py(px(3.))
+        .rounded(px(6.))
+        .bg(theme::quiet_bg())
+        .border_1()
+        .border_color(theme::card_border())
+        .child(
+            text(label.into())
+                .text_size(px(11.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::muted()),
+        )
+}
 
 pub fn glyph(mark: &'static str, size: f32, fg: AdaptiveColor) -> Svg {
     svg(ImageSrc::svg_markup(mark))

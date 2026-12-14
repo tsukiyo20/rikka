@@ -29,6 +29,14 @@ fn default_dispatch() -> pages::devices::Dispatcher {
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Workspace,
+    Devices,
+    Sharing,
+    General,
+}
+
 #[native_module("orvyn/native")]
 fn native(registry: &mut Registry) {
     registry.register::<App>();
@@ -36,7 +44,7 @@ fn native(registry: &mut Registry) {
 
 #[component]
 pub fn App() -> impl IntoElement {
-    let previewing = signal(false);
+    let active_tab = signal(Tab::Workspace);
     let scene = signal(Scene::Split);
     let window_open = signal(true);
     let state = signal(CLIENT.get().map(Client::snapshot).unwrap_or_default());
@@ -52,7 +60,7 @@ pub fn App() -> impl IntoElement {
                     .iter()
                     .any(|d| matches!(d.state, State::Confirm(..)))
                 {
-                    previewing.set(false);
+                    active_tab.set(Tab::Devices);
                     window_open.set(true);
                 }
                 state.set(value)
@@ -67,7 +75,7 @@ pub fn App() -> impl IntoElement {
         .content(move || {
             let dispatch = dispatch.clone();
             let sidebar = view()
-                .w(px(194.))
+                .w(px(196.))
                 .flex_none()
                 .flex_col()
                 .p(px(14.))
@@ -79,11 +87,11 @@ pub fn App() -> impl IntoElement {
                         .items_center()
                         .gap(px(9.))
                         .px(px(9.))
-                        .py(px(18.))
-                        .child(glyph(BRAND, 24., theme::ink()))
+                        .py(px(16.))
+                        .child(glyph(BRAND, 22., theme::ink()))
                         .child(
                             text("Orvyn")
-                                .text_size(px(21.))
+                                .text_size(px(19.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(theme::ink()),
                         ),
@@ -91,18 +99,30 @@ pub fn App() -> impl IntoElement {
                 .child(
                     view()
                         .flex_col()
-                        .gap(px(4.))
+                        .gap(px(3.))
+                        .child(nav(
+                            "工作空间",
+                            LAYOUT,
+                            move || active_tab.get() == Tab::Workspace,
+                            move || active_tab.set(Tab::Workspace),
+                        ))
                         .child(nav(
                             "设备",
                             DEVICES,
-                            move || !previewing.get(),
-                            move || previewing.set(false),
+                            move || active_tab.get() == Tab::Devices,
+                            move || active_tab.set(Tab::Devices),
                         ))
                         .child(nav(
-                            "屏幕布局",
-                            LAYOUT,
-                            move || previewing.get(),
-                            move || previewing.set(true),
+                            "协同",
+                            SHARING,
+                            move || active_tab.get() == Tab::Sharing,
+                            move || active_tab.set(Tab::Sharing),
+                        ))
+                        .child(nav(
+                            "通用与诊断",
+                            SLIDERS,
+                            move || active_tab.get() == Tab::General,
+                            move || active_tab.set(Tab::General),
                         )),
                 )
                 .child(view().flex_1())
@@ -110,13 +130,21 @@ pub fn App() -> impl IntoElement {
                 .child(
                     view()
                         .flex_col()
-                        .gap(px(5.))
+                        .gap(px(4.))
                         .p(px(8.))
                         .child(caption("本机"))
                         .child(
-                            text(move || state.get().name)
-                                .text_color(theme::ink())
-                                .text_size(px(13.)),
+                            text(move || {
+                                let name = state.get().name;
+                                if name.is_empty() {
+                                    "Orvyn".to_owned()
+                                } else {
+                                    name
+                                }
+                            })
+                            .text_color(theme::ink())
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::MEDIUM),
                         )
                         .child(
                             view()
@@ -138,7 +166,7 @@ pub fn App() -> impl IntoElement {
                                             "未就绪"
                                         }
                                     })
-                                    .text_size(px(12.))
+                                    .text_size(px(11.5))
                                     .text_color(theme::muted()),
                                 ),
                         ),
@@ -150,12 +178,13 @@ pub fn App() -> impl IntoElement {
                 .bg(theme::window_bg())
                 .child(sidebar)
                 .child(view().w(px(0.5)).bg(theme::sidebar_divider()))
-                .child(dynamic(move || {
-                    if previewing.get() {
-                        pages::preview::page().into_element()
-                    } else {
-                        pages::devices::page(state, dispatch.clone()).into_element()
+                .child(dynamic(move || match active_tab.get() {
+                    Tab::Workspace => {
+                        pages::workspace::page(state, scene, dispatch.clone()).into_element()
                     }
+                    Tab::Devices => pages::devices::page(state, dispatch.clone()).into_element(),
+                    Tab::Sharing => pages::sharing::page(state, dispatch.clone()).into_element(),
+                    Tab::General => pages::general::page(state).into_element(),
                 }))
         })
 }
