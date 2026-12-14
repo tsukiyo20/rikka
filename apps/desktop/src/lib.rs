@@ -3,8 +3,15 @@ mod theme;
 mod tray;
 mod ui;
 
-use nsh_core::{element::desktop::window as app_window, prelude::*};
-use orvyn_core::Scene;
+use nsh_base::title_bar;
+use nsh_core::{
+    desktop::{
+        TitleBarStyle,
+        window::{TitleBarOptions, WindowAttributes},
+    },
+    element::desktop::window as app_window,
+    prelude::*,
+};
 use orvyn_session::{Client, Command, State};
 use std::sync::{Arc, OnceLock};
 use ui::*;
@@ -29,6 +36,16 @@ fn default_dispatch() -> pages::devices::Dispatcher {
     })
 }
 
+fn main_window_attributes() -> WindowAttributes {
+    let mut tb = TitleBarOptions::default();
+    tb.style = TitleBarStyle::Hidden;
+    tb.height = Some(px(38.));
+    let mut attrs = WindowAttributes::default();
+    attrs.title_bar = Some(tb);
+    attrs.min_size = Some(Some(size(px(740.), px(520.))));
+    attrs
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Workspace,
@@ -45,12 +62,11 @@ fn native(registry: &mut Registry) {
 #[component]
 pub fn App() -> impl IntoElement {
     let active_tab = signal(Tab::Workspace);
-    let scene = signal(Scene::Split);
     let window_open = signal(true);
     let state = signal(CLIENT.get().map(Client::snapshot).unwrap_or_default());
     let dispatch = default_dispatch();
 
-    tray::install(state, scene, window_open, dispatch.clone());
+    tray::install(state, window_open, dispatch.clone());
 
     if let Some(mut client) = CLIENT.get().cloned() {
         spawn(async move {
@@ -70,6 +86,7 @@ pub fn App() -> impl IntoElement {
 
     app_window()
         .id("main")
+        .attributes(main_window_attributes())
         .open(window_open)
         .on_open_change(move |ev| window_open.set(ev.open))
         .content(move || {
@@ -78,99 +95,123 @@ pub fn App() -> impl IntoElement {
                 .w(px(196.))
                 .flex_none()
                 .flex_col()
-                .p(px(14.))
-                .gap(px(5.))
                 .bg(theme::sidebar_bg())
+                .child(title_bar().h(px(38.)))
                 .child(
                     view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(9.))
-                        .px(px(9.))
-                        .py(px(16.))
-                        .child(glyph(BRAND, 22., theme::ink()))
-                        .child(
-                            text("Orvyn")
-                                .text_size(px(19.))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme::ink()),
-                        ),
-                )
-                .child(
-                    view()
+                        .flex_1()
                         .flex_col()
-                        .gap(px(3.))
-                        .child(nav(
-                            "工作空间",
-                            LAYOUT,
-                            move || active_tab.get() == Tab::Workspace,
-                            move || active_tab.set(Tab::Workspace),
-                        ))
-                        .child(nav(
-                            "设备",
-                            DEVICES,
-                            move || active_tab.get() == Tab::Devices,
-                            move || active_tab.set(Tab::Devices),
-                        ))
-                        .child(nav(
-                            "协同",
-                            SHARING,
-                            move || active_tab.get() == Tab::Sharing,
-                            move || active_tab.set(Tab::Sharing),
-                        ))
-                        .child(nav(
-                            "通用与诊断",
-                            SLIDERS,
-                            move || active_tab.get() == Tab::General,
-                            move || active_tab.set(Tab::General),
-                        )),
-                )
-                .child(view().flex_1())
-                .child(line())
-                .child(
-                    view()
-                        .flex_col()
-                        .gap(px(4.))
-                        .p(px(8.))
-                        .child(caption("本机"))
-                        .child(
-                            text(move || {
-                                let name = state.get().name;
-                                if name.is_empty() {
-                                    "Orvyn".to_owned()
-                                } else {
-                                    name
-                                }
-                            })
-                            .text_color(theme::ink())
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::MEDIUM),
-                        )
+                        .px(px(14.))
+                        .pb(px(14.))
+                        .gap(px(5.))
                         .child(
                             view()
                                 .flex_row()
-                                .gap(px(6.))
                                 .items_center()
-                                .child(view().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(move || {
-                                    if state.get().ready {
-                                        theme::status_online()
-                                    } else {
-                                        theme::status_offline()
-                                    }
-                                }))
+                                .gap(px(9.))
+                                .px(px(9.))
+                                .py(px(10.))
+                                .child(glyph(BRAND, 21., theme::ink()))
+                                .child(
+                                    text("Orvyn")
+                                        .text_size(px(18.))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(theme::ink()),
+                                ),
+                        )
+                        .child(
+                            view()
+                                .flex_col()
+                                .gap(px(3.))
+                                .child(nav(
+                                    "工作空间",
+                                    LAYOUT,
+                                    move || active_tab.get() == Tab::Workspace,
+                                    move || active_tab.set(Tab::Workspace),
+                                ))
+                                .child(nav(
+                                    "设备",
+                                    DEVICES,
+                                    move || active_tab.get() == Tab::Devices,
+                                    move || active_tab.set(Tab::Devices),
+                                ))
+                                .child(nav(
+                                    "协同",
+                                    SHARING,
+                                    move || active_tab.get() == Tab::Sharing,
+                                    move || active_tab.set(Tab::Sharing),
+                                ))
+                                .child(nav(
+                                    "通用与诊断",
+                                    SLIDERS,
+                                    move || active_tab.get() == Tab::General,
+                                    move || active_tab.set(Tab::General),
+                                )),
+                        )
+                        .child(view().flex_1())
+                        .child(line())
+                        .child(
+                            view()
+                                .flex_col()
+                                .gap(px(4.))
+                                .p(px(8.))
+                                .child(caption("本机"))
                                 .child(
                                     text(move || {
-                                        if state.get().ready {
-                                            "局域网发现已开启"
+                                        let name = state.get().name;
+                                        if name.is_empty() {
+                                            "Orvyn".to_owned()
                                         } else {
-                                            "未就绪"
+                                            name
                                         }
                                     })
-                                    .text_size(px(11.5))
-                                    .text_color(theme::muted()),
+                                    .text_color(theme::ink())
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::MEDIUM),
+                                )
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .gap(px(6.))
+                                        .items_center()
+                                        .child(view().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(
+                                            move || {
+                                                if state.get().ready {
+                                                    theme::status_online()
+                                                } else {
+                                                    theme::status_offline()
+                                                }
+                                            },
+                                        ))
+                                        .child(
+                                            text(move || {
+                                                if state.get().ready {
+                                                    "局域网发现已开启"
+                                                } else {
+                                                    "未就绪"
+                                                }
+                                            })
+                                            .text_size(px(11.5))
+                                            .text_color(theme::muted()),
+                                        ),
                                 ),
                         ),
                 );
+
+            let open_devices = move || active_tab.set(Tab::Devices);
+            let main_pane = view()
+                .flex_1()
+                .flex_col()
+                .bg(theme::window_bg())
+                .child(title_bar().h(px(28.)))
+                .child(dynamic(move || match active_tab.get() {
+                    Tab::Workspace => {
+                        pages::workspace::page(state, dispatch.clone(), open_devices).into_element()
+                    }
+                    Tab::Devices => pages::devices::page(state, dispatch.clone()).into_element(),
+                    Tab::Sharing => pages::sharing::page(state, dispatch.clone()).into_element(),
+                    Tab::General => pages::general::page(state).into_element(),
+                }));
 
             view()
                 .flex_1()
@@ -178,13 +219,6 @@ pub fn App() -> impl IntoElement {
                 .bg(theme::window_bg())
                 .child(sidebar)
                 .child(view().w(px(0.5)).bg(theme::sidebar_divider()))
-                .child(dynamic(move || match active_tab.get() {
-                    Tab::Workspace => {
-                        pages::workspace::page(state, scene, dispatch.clone()).into_element()
-                    }
-                    Tab::Devices => pages::devices::page(state, dispatch.clone()).into_element(),
-                    Tab::Sharing => pages::sharing::page(state, dispatch.clone()).into_element(),
-                    Tab::General => pages::general::page(state).into_element(),
-                }))
+                .child(main_pane)
         })
 }

@@ -56,10 +56,15 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                     ))
                                     .child(line())
                                     .child(setting_row(
-                                        "共享边缘",
-                                        "光标推过该屏幕边缘时自动转移控制权",
+                                        "默认穿越边缘",
+                                        "未单独指定方位的新设备默认使用的穿越边缘",
                                         segmented(
-                                            &[("左侧", Edge::Left), ("右侧", Edge::Right)],
+                                            &[
+                                                ("左侧", Edge::Left),
+                                                ("右侧", Edge::Right),
+                                                ("上方", Edge::Top),
+                                                ("下方", Edge::Bottom),
+                                            ],
                                             cfg.edge,
                                             move |edge| {
                                                 edge_dispatch(Command::SetShareConfig(

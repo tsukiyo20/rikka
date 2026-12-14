@@ -8,7 +8,6 @@ use nsh_core::{
     },
     prelude::*,
 };
-use orvyn_core::{Host, Scene};
 use orvyn_session::{Command, Edge, ShareConfig, ShareState, Snapshot, State};
 
 fn status_line(s: &Snapshot) -> String {
@@ -38,12 +37,13 @@ fn status_line(s: &Snapshot) -> String {
         }
         ShareState::Unavailable(_) => "共享不可用 · 请检查系统权限".into(),
         ShareState::Idle => {
-            if let Some(peer) = s
+            let online = s
                 .devices
                 .iter()
-                .find(|d| matches!(d.state, State::Connected))
-            {
-                format!("已连接 · {}", peer.name)
+                .filter(|d| matches!(d.state, State::Connected))
+                .count();
+            if online > 0 {
+                format!("已连接 {online} 台设备")
             } else {
                 "等待配对设备连接…".into()
             }
@@ -51,18 +51,12 @@ fn status_line(s: &Snapshot) -> String {
     }
 }
 
-pub fn install(
-    state: Signal<Snapshot>,
-    scene: Signal<Scene>,
-    window_open: Signal<bool>,
-    dispatch: Dispatcher,
-) {
+pub fn install(state: Signal<Snapshot>, window_open: Signal<bool>, dispatch: Dispatcher) {
     desktop::set_quit_mode(QuitMode::Explicit);
     desktop::on_reopen(move || window_open.set(true));
 
     effect(move || {
         let s = state.get();
-        let current_scene = scene.get();
         let summary = status_line(&s);
         let cfg = s.share_config;
 
@@ -88,12 +82,6 @@ pub fn install(
                 .on_select(move || d(Command::SetShareConfig(ShareConfig { edge: cfg.edge, hz })))
         };
 
-        let scene_item = |label: &str, target: Scene| {
-            MenuItem::new(label)
-                .checked(current_scene == target)
-                .on_select(move || scene.set(target))
-        };
-
         desktop::set_tray(
             tray()
                 .icon(ImageSrc::svg_markup(BRAND))
@@ -104,18 +92,12 @@ pub fn install(
                         .on_select(move || toggle_dispatch(Command::SetShareEnabled(toggle_next))),
                     MenuItem::separator(),
                     MenuItem::submenu(
-                        "工作场景",
-                        [
-                            scene_item("双机开发（各用一屏）", Scene::Split),
-                            scene_item("Mac 办公（Mac 双屏）", Scene::Both(Host::Mac)),
-                            scene_item("Windows 游戏（Windows 双屏）", Scene::Both(Host::Windows)),
-                        ],
-                    ),
-                    MenuItem::submenu(
-                        "共享边缘",
+                        "默认穿越边缘",
                         [
                             edge_item("左侧", Edge::Left),
                             edge_item("右侧", Edge::Right),
+                            edge_item("上方", Edge::Top),
+                            edge_item("下方", Edge::Bottom),
                         ],
                     ),
                     MenuItem::submenu(
