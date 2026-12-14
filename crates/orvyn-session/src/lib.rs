@@ -11,7 +11,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-pub use store::DisplayInfo;
+pub use store::{DisplayInfo, LanguagePref, ThemeMode};
 use store::{TrustedDevice, Vault};
 use tokio::{
     sync::{mpsc, oneshot, watch},
@@ -44,6 +44,8 @@ pub struct Snapshot {
     pub share_config: ShareConfig,
     pub share_state: ShareState,
     pub hide_offline: bool,
+    pub theme_mode: ThemeMode,
+    pub language: LanguagePref,
 }
 impl Default for Snapshot {
     fn default() -> Self {
@@ -58,6 +60,8 @@ impl Default for Snapshot {
             share_config: ShareConfig::default(),
             share_state: ShareState::Idle,
             hide_offline: false,
+            theme_mode: ThemeMode::System,
+            language: LanguagePref::System,
         }
     }
 }
@@ -100,6 +104,8 @@ pub enum Command {
         hidden: bool,
     },
     ReportLocalDisplays(Vec<DisplayInfo>),
+    SetThemeMode(ThemeMode),
+    SetLanguage(LanguagePref),
     ResetLayout,
     Scan,
     Shutdown,
@@ -374,6 +380,8 @@ impl Hub {
             share_config: self.vault.share_config,
             share_state: self.share_state(),
             hide_offline: self.vault.hide_offline,
+            theme_mode: self.vault.theme_mode,
+            language: self.vault.language,
         }
     }
     fn persist(&mut self, next: Vault) -> Result<()> {
@@ -681,6 +689,20 @@ impl Hub {
             }
             Command::ReportLocalDisplays(displays) => {
                 self.local_displays = displays;
+            }
+            Command::SetThemeMode(mode) => {
+                let mut next = self.vault.clone();
+                next.theme_mode = mode;
+                if self.persist(next).is_err() {
+                    self.notice = "保存外观设置失败。".into();
+                }
+            }
+            Command::SetLanguage(lang) => {
+                let mut next = self.vault.clone();
+                next.language = lang;
+                if self.persist(next).is_err() {
+                    self.notice = "保存语言设置失败。".into();
+                }
             }
             Command::ResetLayout => {
                 let mut next = self.vault.clone();

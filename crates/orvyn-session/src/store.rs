@@ -13,6 +13,25 @@ use std::{
 const DB_NAME: &str = "orvyn.db";
 const SCHEMA_VERSION: i32 = 2;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LanguagePref {
+    #[default]
+    System,
+    En,
+    ZhHans,
+    ZhHant,
+    Ja,
+    Ko,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DisplayInfo {
     pub id: String,
@@ -52,6 +71,10 @@ pub struct Vault {
     pub hide_offline: bool,
     #[serde(default)]
     pub local_hidden_displays: BTreeSet<String>,
+    #[serde(default)]
+    pub theme_mode: ThemeMode,
+    #[serde(default)]
+    pub language: LanguagePref,
 }
 
 impl Vault {
@@ -65,6 +88,8 @@ impl Vault {
             share_config: ShareConfig::default(),
             hide_offline: false,
             local_hidden_displays: BTreeSet::new(),
+            theme_mode: ThemeMode::System,
+            language: LanguagePref::System,
         })
     }
 
@@ -121,6 +146,44 @@ fn edge_from_str(s: &str) -> Edge {
         "top" => Edge::Top,
         "bottom" => Edge::Bottom,
         _ => Edge::default_for_host(),
+    }
+}
+
+fn theme_to_str(mode: ThemeMode) -> &'static str {
+    match mode {
+        ThemeMode::System => "system",
+        ThemeMode::Light => "light",
+        ThemeMode::Dark => "dark",
+    }
+}
+
+fn theme_from_str(s: &str) -> ThemeMode {
+    match s {
+        "light" => ThemeMode::Light,
+        "dark" => ThemeMode::Dark,
+        _ => ThemeMode::System,
+    }
+}
+
+fn lang_to_str(lang: LanguagePref) -> &'static str {
+    match lang {
+        LanguagePref::System => "system",
+        LanguagePref::En => "en",
+        LanguagePref::ZhHans => "zh-Hans",
+        LanguagePref::ZhHant => "zh-Hant",
+        LanguagePref::Ja => "ja",
+        LanguagePref::Ko => "ko",
+    }
+}
+
+fn lang_from_str(s: &str) -> LanguagePref {
+    match s {
+        "en" => LanguagePref::En,
+        "zh-Hans" => LanguagePref::ZhHans,
+        "zh-Hant" => LanguagePref::ZhHant,
+        "ja" => LanguagePref::Ja,
+        "ko" => LanguagePref::Ko,
+        _ => LanguagePref::System,
     }
 }
 
@@ -221,6 +284,8 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     let mut default_hz = ShareConfig::default().hz;
     let mut hide_offline = false;
     let mut local_hidden_displays = BTreeSet::new();
+    let mut theme_mode = ThemeMode::System;
+    let mut language = LanguagePref::System;
 
     let mut stmt = conn.prepare("SELECT key, value FROM settings")?;
     let rows = stmt.query_map([], |row| {
@@ -244,6 +309,8 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
                     local_hidden_displays = ids;
                 }
             }
+            "theme_mode" => theme_mode = theme_from_str(&v),
+            "language" => language = lang_from_str(&v),
             _ => {}
         }
     }
@@ -288,6 +355,8 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
         share_config,
         hide_offline,
         local_hidden_displays,
+        theme_mode,
+        language,
     })
 }
 
@@ -319,6 +388,8 @@ pub(crate) fn save_to_path(path: &Path, vault: &Vault) -> Result<()> {
             if vault.hide_offline { "true" } else { "false" }.to_owned(),
         ),
         ("local_hidden_displays", local_hidden_json),
+        ("theme_mode", theme_to_str(vault.theme_mode).to_owned()),
+        ("language", lang_to_str(vault.language).to_owned()),
     ] {
         tx.execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2)
@@ -454,6 +525,8 @@ mod tests {
 
         vault.share_enabled = false;
         vault.hide_offline = true;
+        vault.theme_mode = ThemeMode::Dark;
+        vault.language = LanguagePref::Ja;
         vault.local_hidden_displays.insert("disp-2".into());
         vault.share_config = ShareConfig::new(Edge::Top, 1000)?;
         vault.trusted.insert(
@@ -494,6 +567,8 @@ mod tests {
         assert_eq!(reloaded.key()?.public_key().as_ref(), pubkey.as_slice());
         assert!(!reloaded.share_enabled);
         assert!(reloaded.hide_offline);
+        assert_eq!(reloaded.theme_mode, ThemeMode::Dark);
+        assert_eq!(reloaded.language, LanguagePref::Ja);
         assert!(reloaded.local_hidden_displays.contains("disp-2"));
         assert_eq!(reloaded.share_config, ShareConfig::new(Edge::Top, 1000)?);
         assert_eq!(reloaded.trusted["peer-1"].pos, Some((-1440, 240)));
