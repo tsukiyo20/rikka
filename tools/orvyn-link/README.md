@@ -4,6 +4,50 @@ Orvyn Link tests a QUIC connection in both directions using a fixed synthetic in
 
 Use a trusted LAN. The client verifies the host using a fresh public certificate. The host keeps the private key in memory, accepts one connection, and does not authenticate the client. Share the session files only with the intended tester.
 
+## Automatic frequency sweep
+
+Run the sweep when both machines can stay awake and otherwise idle for about 12 minutes. The sender deliberately spins on a deadline and can occupy a logical CPU core, even at 125 Hz. This measures timing under controlled pacing, not the power cost of a production input engine.
+
+1. On the Mac, launch `Start-Sweep-Mac.command`. Keep its terminal open. Choose the physical LAN IPv4 address if prompted. The ten-minute limit applies only to waiting for the first connection.
+2. Transfer the newly selected `Orvyn-Sweep-Windows-x64.zip` to Windows and extract it into a fresh writable directory. Launch `Start-Windows.cmd` once. The client connects to the Mac and both computers alternate sending on that connection.
+3. Wait for 48 completed stages. The Mac reveals `sweep-host.html` in its session folder. Windows writes `sweep-client.html` beside its launcher. Each endpoint receives the results for both directions. Client → Host is Windows → Mac with this setup.
+
+The sweep uses 125, 250, 333, 500, 1,000, 2,000, 4,000 and 8,000 Hz. Each direction gets 15 seconds worth of synthetic samples at each rate in each of three rounds. The second round reverses the rate and direction order. The third begins at 1,000 Hz. Each second of the trace includes one press and release each for a mouse button and a key. No sample is skipped at the generator. After a missed period the sender resets its deadline, so actual duration can be longer. The receiver validates control events and the final position independently of datagram counts.
+
+### CLI and short check
+
+Use the same flag on both peers. Replace the example IP with the Mac's LAN address. Transfer the current session's `address.txt` and `server.der` before running the client. Use a new output directory on every run to preserve earlier results.
+
+```sh
+# Mac
+cargo run --locked --release -p orvyn-link -- --sweep host 192.168.1.20:0 /tmp/orvyn-sweep-01
+```
+
+```powershell
+# Windows
+cargo run --locked --release -p orvyn-link -- --sweep join "$HOME\Downloads\orvyn-sweep-01"
+```
+
+For a single-machine check, run the following from the repository root. The quick version uses one round and one second per direction and rate. Use it for functional checks only. Replace `--quick-sweep` with `--sweep` to run the full schedule. Loopback shares a process, so each CPU figure includes both endpoints. For separate CPU measurements, start two processes with `host 127.0.0.1:0` and `join` using the same session directory.
+
+```sh
+cargo run --locked --release -p orvyn-link -- --quick-sweep loopback target/sweep-01
+```
+
+### Report files
+
+Each endpoint writes a stage log (`.jsonl`), per-stage metrics (`.csv`), a per-rate rollup (`.summary.csv`) and a standalone interactive report (`.html`). The JSONL file gets one record per completed stage. If interrupted, export the completed rows without reconnecting.
+
+```sh
+cargo run --locked --release -p orvyn-link -- report target/sweep-01/sweep-host.jsonl
+```
+
+- **Timing.** The detailed CSV reports P50, P95, P99, P99.9 and maximum gaps in milliseconds before QUIC enqueue, on each unique datagram read, and at position application. Rates use the first and last event. Counts include gaps strictly over 4, 8 and 16 ms. Always compare against the nominal period. For instance, 8 ms is normal at 125 Hz. Short gaps span less than half a target period.
+- **Completeness.** Missing percentage uses the unique datagrams read before a reliable final marker sent after a 50 ms grace period. Late, discarded and lost samples all contribute. QUIC receipt, pointer application and packet loss on the wire are distinct. A missing motion datagram can be repaired by cumulative motion or a reliable button position. Inspect the missing count even when control checks pass.
+- **Relative input age.** Each applied sample keeps its sender timestamp. Subtract the smallest observed receiver-minus-sender time difference in that stage, then sample the age of the most recently applied position every 100 µs between the first and last updates. P99 therefore includes stalls. Clock drift and the sampling grid affect this estimate, especially at high rates. It excludes the fastest delivery time and cannot give absolute one-way latency.
+- **Cost.** Sender traffic counts QUIC UDP bytes during the sending phase, including protocol overhead. It excludes link-layer headers. CPU is process CPU time divided by elapsed time. A full logical core is 100%. The receiver includes the short wait for the final marker.
+- **Comparison.** Summaries use medians of stage-level rates and percentiles, the largest gap across rounds, and summed counts. Review both directions and the worst gap before selecting a rate. Synthetic loopback alone cannot pick a Wi-Fi default.
+
 ## Test a Mac and a Windows PC
 
 ### With the Mac test kit

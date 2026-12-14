@@ -5,12 +5,18 @@ umask 077
 case "${1:-}" in
   "") set -- ;;
   --8k) set -- --8k ;;
-  *) echo "Expected --8k or no arguments"; exit 1 ;;
+  --sweep|--quick-sweep) set -- "$1" ;;
+  *) echo "Expected --sweep, --quick-sweep, --8k or no arguments"; exit 1 ;;
 esac
 ip="${ORVYN_IP:-}"
 if [[ -z "$ip" ]]; then
   nic=$(/sbin/route -n get default 2>/dev/null | awk '/interface:/{print $2}') || nic=""
   case "$nic" in en*) ip=$(/usr/sbin/ipconfig getifaddr "$nic" || true);; esac
+  if [[ -z "$ip" ]]; then
+    # A VPN may own the default route. Only auto-select an unambiguous LAN interface.
+    candidates=$(/sbin/ifconfig | awk '/^en[0-9]+:/{lan=1;next} /^[^[:space:]]/{lan=0} lan && $1=="inet" && $2 ~ /^(10[.]|192[.]168[.]|172[.](1[6-9]|2[0-9]|3[01])[.])/{print $2}')
+    if [[ -n "$candidates" && "$candidates" != *$'\n'* ]]; then ip="$candidates"; fi
+  fi
   if [[ -z "$ip" ]]; then
     echo "请填写 Mac 当前局域网 IPv4 地址。"
     /sbin/ifconfig | awk '/^en[0-9]+:/{lan=1;next} /^[^[:space:]]/{lan=0} lan && $1=="inet"{print $2}'
@@ -20,7 +26,11 @@ fi
 [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ && "$ip" != "0.0.0.0" ]] || exit 1
 session=$(mktemp -d "$PWD/Session-XXXXXXXX")
 log="$session/Mac-results.txt"
-./orvyn-link "$@" host "$ip:0" "$session" >"$log" 2>&1 &
+if [[ "${1:-}" == *sweep ]]; then
+  ./orvyn-link "$@" host "$ip:0" "$session" > >(tee "$log") 2>&1 &
+else
+  ./orvyn-link "$@" host "$ip:0" "$session" >"$log" 2>&1 &
+fi
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for ((i=0;i<100;i++)); do
@@ -31,7 +41,12 @@ done
 if [[ ! -s "$session/address.txt" ]]; then cat "$log"; exit 1; fi
 zipfile="$session/Orvyn-Windows-x64.zip"
 launcher=Start-Windows.cmd
-if [[ "${1:-}" == --8k ]]; then
+if [[ "${1:-}" == *sweep ]]; then
+  zipfile="$session/Orvyn-Sweep-Windows-x64.zip"
+  launcher="$session/Start-Windows.cmd"
+  sed "s/--sweep join/$1 join/" Sweep-Windows.cmd > "$launcher"
+  echo "全程合成事件，不采集键鼠。完整扫描约 12 分钟，发送时可能占用一个 CPU 核心。"
+elif [[ "${1:-}" == --8k ]]; then
   zipfile="$session/Orvyn-8k-Windows-x64.zip"
   launcher="$session/Start-Windows.cmd"
   sed 's/orvyn-link.exe join/orvyn-link.exe --8k join/' Start-Windows.cmd > "$launcher"
@@ -45,6 +60,10 @@ if [[ "$ip" != 127.0.0.1 ]]; then /usr/bin/open -R "$zipfile" || true; fi
 status=0
 wait "$pid" || status=$?
 trap - EXIT
-cat "$log"
+if [[ "${1:-}" != *sweep ]]; then cat "$log"; fi
+if [[ -f "$session/sweep-host.html" ]]; then
+  echo "本次报告 $session/sweep-host.html"
+  if [[ "$ip" != 127.0.0.1 ]]; then /usr/bin/open -R "$session/sweep-host.html" || true; fi
+fi
 echo "结果保存在 $log"
 exit "$status"

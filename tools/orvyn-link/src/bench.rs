@@ -10,6 +10,8 @@ use orvyn_core::{
 use quinn::{Connection, RecvStream, SendStream};
 use std::time::{Duration, Instant};
 
+pub mod sweep;
+
 const PINGS: usize = 100;
 const RECORD: usize = SIZE + 1;
 
@@ -38,6 +40,7 @@ struct Sink {
     pos: (i64, i64),
     received: u64,
     gaps: Gaps,
+    observations: Option<Vec<(u64, Instant)>>,
     applied: u64,
     previous: Option<Instant>,
     max_gap: u64,
@@ -52,7 +55,11 @@ impl Sink {
             self.pos.1 += s.delta.1;
             self.applied += 1;
             let now = Instant::now();
-            self.gaps.mark(now);
+            if let Some(log) = &mut self.observations {
+                log.push((s.seq, now));
+            } else {
+                self.gaps.mark(now);
+            }
             if let Some(prev) = self.previous.replace(now) {
                 self.max_gap = self.max_gap.max((now - prev).as_micros() as u64);
             }
