@@ -6,8 +6,8 @@ publish = false
 
 
 [dependencies]
-orvyn-session = { path = "../../crates/orvyn-session" }
-orvyn-core = { path = "../../crates/orvyn-core" }
+orvyn-session = { workspace = true }
+orvyn-core = { workspace = true }
 nsh-core = { version = "=0.8.0", features = ["svg"] }
 nsh-base = "=0.8.0"
 env_logger = "0.11"

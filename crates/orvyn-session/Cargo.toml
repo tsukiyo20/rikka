@@ -5,13 +5,13 @@ edition = "2024"
 
 [dependencies]
 mdns-sd = "=0.17.2"
-quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
-rcgen = "0.14"
+quinn = { workspace = true }
+rustls = { workspace = true }
+rcgen = { workspace = true }
 ring = "0.17"
-tokio = { version = "1", features = ["macros", "rt", "time", "sync"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+tokio = { workspace = true, features = ["macros", "rt", "time", "sync"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
 hex = "0.4"
 base64 = "0.22"
 gethostname = "1"
@@ -22,4 +22,4 @@ tempfile = "3"
 security-framework = "3"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography","Win32_System_Memory"] }
+windows-sys = { workspace = true, features = ["Win32_Security_Cryptography", "Win32_System_Memory"] }

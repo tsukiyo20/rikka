@@ -1,3 +1,14 @@
 [workspace]
 resolver = "3"
 members = ["apps/desktop", "crates/orvyn-session", "apps/pointer", "crates/orvyn-core", "tools/orvyn-lab", "tools/orvyn-link"]
+
+[workspace.dependencies]
+orvyn-core = { path = "crates/orvyn-core" }
+orvyn-session = { path = "crates/orvyn-session" }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rcgen = "0.14"
+tokio = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+windows-sys = "0.61"

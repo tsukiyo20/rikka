@@ -2,7 +2,7 @@
   "name": "Orvyn",
   "id": "dev.orvyn.desktop",
   "version": "0.1.0",
-  "build": 1,
+  "build": 2,
   "rust": ".",
   "root": "App"
 }
