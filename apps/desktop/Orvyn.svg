@@ -1,14 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
- <defs>
-  <linearGradient id="sky" x1="0" y1="0" x2=".55" y2="1">
-   <stop stop-color="#56deff"/><stop offset=".52" stop-color="#117cfa"/><stop offset="1" stop-color="#3433ba"/>
-  </linearGradient>
-  <linearGradient id="ice" x2=".85" y2=".95"><stop stop-color="#fff"/><stop offset="1" stop-color="#abf4ff"/></linearGradient>
- </defs>
- <rect x="84" y="84" width="856" height="856" rx="202" fill="url(#sky)"/>
- <g fill="none" stroke-linecap="round">
-  <path stroke="#123eac" opacity=".32" stroke-width="95" d="M410 295a262 262 0 0 0 0 480m204 0a262 262 0 0 0 0-480"/>
-  <path stroke="url(#ice)" stroke-width="89" d="M410 271a262 262 0 0 0 0 482m204 0a262 262 0 0 0 0-482"/>
-  <path stroke="white" stroke-width="57" stroke-linejoin="round" d="M402 514h212l-89-89m89 89-89 89"/>
- </g>
+  <defs>
+    <clipPath id="squircle">
+      <rect x="84" y="84" width="856" height="856" rx="196"/>
+    </clipPath>
+    <clipPath id="leftHalf">
+      <rect x="84" y="84" width="428" height="856"/>
+    </clipPath>
+    <clipPath id="rightHalf">
+      <rect x="512" y="84" width="428" height="856"/>
+    </clipPath>
+    <linearGradient id="darkBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#19191D"/>
+      <stop offset="100%" stop-color="#0A0A0C"/>
+    </linearGradient>
+    <linearGradient id="lightBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#ECEEF2"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#squircle)">
+    <rect x="84" y="84" width="428" height="856" fill="url(#darkBg)"/>
+    <rect x="512" y="84" width="428" height="856" fill="url(#lightBg)"/>
+    <g clip-path="url(#leftHalf)">
+      <rect x="276" y="258" width="472" height="472" rx="236" fill="none" stroke="#FFFFFF" stroke-width="90"/>
+    </g>
+    <g clip-path="url(#rightHalf)">
+      <rect x="276" y="294" width="472" height="472" rx="236" fill="none" stroke="#0E0E11" stroke-width="90"/>
+    </g>
+  </g>
+  <rect x="85" y="85" width="854" height="854" rx="195" fill="none" stroke="#000000" stroke-opacity="0.10" stroke-width="2"/>
 </svg>

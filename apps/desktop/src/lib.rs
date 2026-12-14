@@ -69,7 +69,7 @@ pub fn App() -> impl IntoElement {
                     .gap(px(9.))
                     .px(px(9.))
                     .py(px(18.))
-                    .child(glyph(RADIO, 25., theme::accent()))
+                    .child(glyph(BRAND, 24., theme::ink()))
                     .child(
                         text("Orvyn")
                             .text_size(px(21.))
