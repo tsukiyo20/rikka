@@ -1,0 +1,483 @@
+//! Full-duplex bidirectional input sharing over an existing QUIC connection.
+use crate::{
+    Result,
+    config::{ShareConfig, StopHandle},
+    protocol::{Frame, Screen},
+};
+use quinn::{Connection, RecvStream, SendStream};
+use std::{
+    future::Future,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{sync::mpsc, time::timeout};
+
+const MAGIC: &[u8; 4] = b"ORV2";
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShareEvent {
+    Ready { remote_screen: Screen },
+    Stopped,
+    Failed(String),
+}
+
+pub fn preflight() -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::mac::preflight()
+    }
+    #[cfg(windows)]
+    {
+        crate::windows::preflight()
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        Err("鼠标共享仅支持 macOS 和 Windows。".into())
+    }
+}
+
+pub fn local_screen() -> Result<Screen> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::mac::screen()
+    }
+    #[cfg(windows)]
+    {
+        crate::windows::screen()
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        Err("鼠标共享仅支持 macOS 和 Windows。".into())
+    }
+}
+
+async fn handshake(
+    conn: &Connection,
+    initiator: bool,
+    local: Screen,
+) -> Result<(SendStream, RecvStream, Screen)> {
+    let (mut tx, mut rx) = timeout(HANDSHAKE_TIMEOUT, async {
+        if initiator {
+            conn.open_bi().await
+        } else {
+            conn.accept_bi().await
+        }
+    })
+    .await??;
+
+    let mut hello = [0u8; 12];
+    hello[..4].copy_from_slice(MAGIC);
+    hello[4..].copy_from_slice(&local.bytes());
+
+    let mut peer_hello = [0u8; 12];
+    let write = async {
+        tx.write_all(&hello).await?;
+        Ok::<_, crate::Error>(())
+    };
+    let read = async {
+        rx.read_exact(&mut peer_hello).await?;
+        Ok::<_, crate::Error>(())
+    };
+    timeout(HANDSHAKE_TIMEOUT, async { tokio::try_join!(write, read) }).await??;
+
+    if &peer_hello[..4] != MAGIC {
+        return Err("pointer protocol mismatch".into());
+    }
+    let remote = Screen::decode(peer_hello[4..].try_into()?)?;
+    Ok((tx, rx, remote))
+}
+
+/// Runs a full-duplex bidirectional mouse sharing session on an already-trusted
+/// QUIC connection using platform capture and injection backends.
+///
+/// Stopping via `stop` closes only the input stream and leaves `conn` alive.
+pub async fn run_bidirectional(
+    conn: Connection,
+    initiator: bool,
+    config: ShareConfig,
+    stop: StopHandle,
+) -> Result<()> {
+    preflight()?;
+    let local = local_screen()?;
+    run_with_backends(
+        conn,
+        initiator,
+        local,
+        config,
+        stop,
+        |conn, out, remote, config, receiving, stop| {
+            #[cfg(target_os = "macos")]
+            {
+                crate::mac::run_capture(conn, out, remote, config, receiving, stop)
+            }
+            #[cfg(windows)]
+            {
+                crate::windows::run_capture(conn, out, remote, config, receiving, stop)
+            }
+            #[cfg(not(any(target_os = "macos", windows)))]
+            {
+                let _ = (conn, out, remote, config, receiving, stop);
+                Err("鼠标共享仅支持 macOS 和 Windows。".into())
+            }
+        },
+        |conn, rx, local, receiving, stop| async move {
+            #[cfg(target_os = "macos")]
+            {
+                crate::mac::run_inject(&conn, rx, local, receiving, stop).await
+            }
+            #[cfg(windows)]
+            {
+                crate::windows::run_inject(&conn, rx, local, receiving, stop).await
+            }
+            #[cfg(not(any(target_os = "macos", windows)))]
+            {
+                let _ = (conn, rx, local, receiving, stop);
+                Err("鼠标共享仅支持 macOS 和 Windows。".into())
+            }
+        },
+    )
+    .await
+}
+
+pub(crate) async fn run_with_backends<C, I, IFut>(
+    conn: Connection,
+    initiator: bool,
+    local: Screen,
+    config: ShareConfig,
+    stop: StopHandle,
+    capture_fn: C,
+    inject_fn: I,
+) -> Result<()>
+where
+    C: FnOnce(
+            Connection,
+            mpsc::Sender<Frame>,
+            Screen,
+            ShareConfig,
+            Arc<AtomicBool>,
+            StopHandle,
+        ) -> Result<()>
+        + Send
+        + 'static,
+    I: FnOnce(Connection, RecvStream, Screen, Arc<AtomicBool>, StopHandle) -> IFut,
+    IFut: Future<Output = Result<()>>,
+{
+    let (mut tx, rx, remote) = tokio::select! {
+        _ = stop.cancelled() => return Ok(()),
+        res = handshake(&conn, initiator, local) => res?,
+    };
+
+    let receiving = Arc::new(AtomicBool::new(false));
+    let (out_tx, mut out_rx) = mpsc::channel::<Frame>(64);
+
+    let capture_conn = conn.clone();
+    let capture_receiving = receiving.clone();
+    let capture_stop = stop.clone();
+    let (capture_done_tx, capture_done_rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let res = capture_fn(
+            capture_conn,
+            out_tx,
+            remote,
+            config,
+            capture_receiving,
+            capture_stop,
+        );
+        let _ = capture_done_tx.send(res);
+    });
+
+    let writer_stop = stop.clone();
+    let writer = async move {
+        let mut res: Result<()> = Ok(());
+        loop {
+            tokio::select! {
+                biased;
+                _ = writer_stop.cancelled() => break,
+                frame = out_rx.recv() => {
+                    let Some(frame) = frame else { break };
+                    if let Err(err) = tx.write_all(&frame.bytes()).await {
+                        res = Err(err.into());
+                        break;
+                    }
+                }
+            }
+        }
+        // Drain any final EXIT frame queued right before stop.
+        while let Ok(frame) = out_rx.try_recv() {
+            let _ = tx.write_all(&frame.bytes()).await;
+        }
+        let _ = tx.finish();
+        res
+    };
+
+    let inject_stop = stop.clone();
+    let injector = inject_fn(conn.clone(), rx, local, receiving.clone(), inject_stop);
+
+    let mut outcome: Result<()> = Ok(());
+    tokio::pin!(writer);
+    tokio::pin!(injector);
+    tokio::pin!(capture_done_rx);
+
+    tokio::select! {
+        r = &mut injector => {
+            if let Err(err) = r {
+                outcome = Err(err);
+            }
+        }
+        r = &mut writer => {
+            if let Err(err) = r {
+                outcome = Err(err);
+            }
+        }
+        r = &mut capture_done_rx => {
+            if let Ok(Err(err)) = r {
+                outcome = Err(err);
+            }
+        }
+        _ = conn.closed() => {}
+        _ = stop.cancelled() => {}
+    }
+
+    stop.stop();
+    let _ = timeout(Duration::from_secs(2), capture_done_rx).await;
+    receiving.store(false, Ordering::SeqCst);
+    outcome
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{DOWN, ENTER, EXIT, Gate, LEN, MOVE, UP};
+    use orvyn_core::pointer::{Button, Source};
+    use std::sync::Mutex;
+
+    fn transport() -> Arc<quinn::TransportConfig> {
+        let mut cfg = quinn::TransportConfig::default();
+        cfg.max_concurrent_bidi_streams(4u32.into())
+            .datagram_send_buffer_size(1024)
+            .datagram_receive_buffer_size(Some(4096));
+        Arc::new(cfg)
+    }
+
+    async fn quic_pair() -> Result<(quinn::Endpoint, Connection, quinn::Endpoint, Connection)> {
+        let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+        let key = rustls::pki_types::PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der());
+        let der = cert.cert.der().clone();
+
+        let mut server_cfg = quinn::ServerConfig::with_single_cert(vec![der.clone()], key.into())?;
+        server_cfg.transport_config(transport());
+        let server = quinn::Endpoint::server(server_cfg, ([127, 0, 0, 1], 0).into())?;
+        let addr = server.local_addr()?;
+
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(der)?;
+        let mut client_cfg = quinn::ClientConfig::with_root_certificates(Arc::new(roots))?;
+        client_cfg.transport_config(transport());
+        let mut client = quinn::Endpoint::client(([127, 0, 0, 1], 0).into())?;
+        client.set_default_client_config(client_cfg);
+
+        let (a, b) = tokio::try_join!(
+            async { Ok::<_, crate::Error>(server.accept().await.ok_or("closed")?.await?) },
+            async { Ok::<_, crate::Error>(client.connect(addr, "localhost")?.await?) }
+        )?;
+        Ok((server, a, client, b))
+    }
+
+    async fn mock_inject(
+        conn: Connection,
+        mut rx: RecvStream,
+        screen: Screen,
+        receiving: Arc<AtomicBool>,
+        stop: StopHandle,
+        log: Arc<Mutex<Vec<(u8, i64)>>>,
+    ) -> Result<()> {
+        let mut gate = Gate::default();
+        let mut bytes = [0; LEN];
+        let mut used = 0;
+        loop {
+            let f = tokio::select! {
+                biased;
+                _ = stop.cancelled() => return Ok(()),
+                n = rx.read(&mut bytes[used..]) => {
+                    let Some(n) = n? else { return Ok(()) };
+                    used += n;
+                    if used < LEN { continue }
+                    used = 0;
+                    Frame::parse(&bytes, screen, false)?
+                }
+                packet = conn.read_datagram() => Frame::parse(&packet?, screen, true)?
+            };
+            gate.apply(f, |ev| {
+                log.lock().unwrap().push((ev.kind, ev.at.motion.x));
+                Ok(())
+            })?;
+            receiving.store(gate.is_active(), Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test]
+    async fn bidirectional_crossing_and_stop_preserves_quic_connection() -> Result<()> {
+        let (_s, conn_a, _c, conn_b) = quic_pair().await?;
+        let screen_a = Screen {
+            width: 1440,
+            height: 900,
+        };
+        let screen_b = Screen {
+            width: 1920,
+            height: 1080,
+        };
+
+        let stop_a = StopHandle::new();
+        let stop_b = StopHandle::new();
+        let log_a = Arc::new(Mutex::new(Vec::new()));
+        let log_b = Arc::new(Mutex::new(Vec::new()));
+        let (a_done_tx, a_done_rx) = std::sync::mpsc::channel();
+        let (b_done_tx, b_done_rx) = tokio::sync::oneshot::channel();
+
+        let log_a_ref = log_a.clone();
+        let log_b_ref = log_b.clone();
+        let conn_a_run = conn_a.clone();
+        let conn_b_run = conn_b.clone();
+        let stop_a_run = stop_a.clone();
+        let stop_b_run = stop_b.clone();
+
+        let task_a = tokio::spawn(async move {
+            run_with_backends(
+                conn_a_run,
+                true,
+                screen_a,
+                ShareConfig::default(),
+                stop_a_run,
+                move |conn, out, remote, _cfg, _receiving, stop| {
+                    assert_eq!(remote, screen_b);
+                    let mut src = Source::new(1);
+                    let enter = Frame {
+                        kind: ENTER,
+                        at: src.sample(10, 20).unwrap(),
+                        value: 0,
+                    };
+                    out.blocking_send(enter)?;
+                    let mv = Frame {
+                        kind: MOVE,
+                        at: src.sample(50, 5).unwrap(),
+                        value: 0,
+                    };
+                    conn.send_datagram(mv.bytes().to_vec().into())?;
+                    let down = Frame {
+                        kind: DOWN,
+                        at: src
+                            .button(Button {
+                                usage: 0,
+                                down: true,
+                            })
+                            .unwrap()
+                            .at,
+                        value: 0,
+                    };
+                    out.blocking_send(down)?;
+                    let up = Frame {
+                        kind: UP,
+                        at: src
+                            .button(Button {
+                                usage: 0,
+                                down: false,
+                            })
+                            .unwrap()
+                            .at,
+                        value: 0,
+                    };
+                    out.blocking_send(up)?;
+                    let exit = Frame {
+                        kind: EXIT,
+                        at: src.snapshot(),
+                        value: 0,
+                    };
+                    out.blocking_send(exit)?;
+                    let _ = a_done_tx.send(());
+                    while !stop.is_stopped() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Ok(())
+                },
+                move |conn, rx, local, receiving, stop| {
+                    mock_inject(conn, rx, local, receiving, stop, log_a_ref)
+                },
+            )
+            .await
+        });
+
+        let task_b = tokio::spawn(async move {
+            run_with_backends(
+                conn_b_run,
+                false,
+                screen_b,
+                ShareConfig::default(),
+                stop_b_run,
+                move |conn, out, remote, _cfg, _receiving, stop| {
+                    assert_eq!(remote, screen_a);
+                    let _ = a_done_rx.recv_timeout(Duration::from_secs(3));
+                    // Reverse direction: B controls A.
+                    let mut src = Source::new(1);
+                    let enter = Frame {
+                        kind: ENTER,
+                        at: src.sample(300, 100).unwrap(),
+                        value: 0,
+                    };
+                    out.blocking_send(enter)?;
+                    let mv = Frame {
+                        kind: MOVE,
+                        at: src.sample(-20, 10).unwrap(),
+                        value: 0,
+                    };
+                    conn.send_datagram(mv.bytes().to_vec().into())?;
+                    let exit = Frame {
+                        kind: EXIT,
+                        at: src.snapshot(),
+                        value: 0,
+                    };
+                    out.blocking_send(exit)?;
+                    let _ = b_done_tx.send(());
+                    while !stop.is_stopped() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Ok(())
+                },
+                move |conn, rx, local, receiving, stop| {
+                    mock_inject(conn, rx, local, receiving, stop, log_b_ref)
+                },
+            )
+            .await
+        });
+
+        timeout(Duration::from_secs(3), b_done_rx).await??;
+        // Wait briefly for frames to drain through mock injectors.
+        for _ in 0..40 {
+            if log_a.lock().unwrap().len() >= 2 && log_b.lock().unwrap().len() >= 3 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        stop_a.stop();
+        stop_b.stop();
+        task_a.await??;
+        task_b.await??;
+
+        let seen_b = log_b.lock().unwrap().clone();
+        assert!(seen_b.contains(&(ENTER, 10)));
+        assert!(seen_b.contains(&(DOWN, 60)));
+        assert!(seen_b.contains(&(UP, 60)));
+
+        let seen_a = log_a.lock().unwrap().clone();
+        assert!(seen_a.contains(&(ENTER, 300)));
+
+        // Stopping input sharing must keep the underlying QUIC connection alive.
+        assert!(conn_a.close_reason().is_none());
+        assert!(conn_b.close_reason().is_none());
+        Ok(())
+    }
+}

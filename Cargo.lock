@@ -2585,6 +2585,8 @@ dependencies = [
  "core-graphics",
  "orvyn-core",
  "quinn",
+ "rcgen",
+ "rustls",
  "tokio",
  "windows-sys 0.61.2",
 ]

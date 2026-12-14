@@ -44,7 +44,26 @@ unsafe extern "C" {
     fn CGEventTapIsEnabled(port: CFMachPortRef) -> bool;
     fn CGEventGetLocation(event: Event) -> CGPoint;
     fn CGEventGetIntegerValueField(event: Event, field: u32) -> i64;
+    fn CGEventSetIntegerValueField(event: Event, field: u32, value: i64);
     fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
+    fn CGEventCreateMouseEvent(
+        source: *mut c_void,
+        mouse_type: u32,
+        position: CGPoint,
+        mouse_button: u32,
+    ) -> Event;
+    fn CGEventCreateScrollWheelEvent(
+        source: *mut c_void,
+        units: u32,
+        wheel_count: u32,
+        wheel1: i32,
+    ) -> Event;
+    fn CGEventPost(tap: u32, event: Event);
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFRelease(cf: *const c_void);
 }
 
 #[link(name = "ApplicationServices", kind = "framework")]
@@ -349,4 +368,157 @@ pub fn run_capture(
     };
     current.remove_source(&source, mode);
     result
+}
+
+const K_CG_HID_EVENT_TAP: u32 = 0;
+const K_CG_SCROLL_UNIT_PIXEL: u32 = 0;
+const K_CG_SCROLL_UNIT_LINE: u32 = 1;
+
+fn post_tagged(event: Event) -> Result<()> {
+    if event.is_null() {
+        return Err("failed to create CGEvent".into());
+    }
+    // SAFETY: `event` is a freshly created, non-null CGEventRef owned here.
+    unsafe {
+        CGEventSetIntegerValueField(event, Field::EVENT_SOURCE_USER_DATA, INJECTED_TAG as i64);
+        CGEventPost(K_CG_HID_EVENT_TAP, event);
+        CFRelease(event.cast());
+    }
+    Ok(())
+}
+
+struct MacMouse {
+    held: [bool; 3],
+    last: CGPoint,
+}
+
+impl MacMouse {
+    fn new() -> Self {
+        Self {
+            held: [false; 3],
+            last: CGPoint::new(0., 0.),
+        }
+    }
+
+    fn move_event_type(&self) -> (u32, u32) {
+        if self.held[0] {
+            (E::LeftMouseDragged as u32, 0)
+        } else if self.held[1] {
+            (E::RightMouseDragged as u32, 1)
+        } else if self.held[2] {
+            (E::OtherMouseDragged as u32, 2)
+        } else {
+            (E::MouseMoved as u32, 0)
+        }
+    }
+
+    fn inject(&mut self, f: Frame) -> Result<()> {
+        let pos = CGPoint::new(f.at.motion.x as f64, f.at.motion.y as f64);
+        self.last = pos;
+        let (move_type, move_btn) = self.move_event_type();
+        // SAFETY: creating a standalone CoreGraphics mouse event.
+        let mv = unsafe { CGEventCreateMouseEvent(null_mut(), move_type, pos, move_btn) };
+        post_tagged(mv)?;
+
+        match f.kind {
+            DOWN | UP => {
+                let i = f.value as usize;
+                let down = f.kind == DOWN;
+                if self.held[i] == down {
+                    return Err("unexpected button state".into());
+                }
+                let kind = match (i, down) {
+                    (0, true) => E::LeftMouseDown as u32,
+                    (0, false) => E::LeftMouseUp as u32,
+                    (1, true) => E::RightMouseDown as u32,
+                    (1, false) => E::RightMouseUp as u32,
+                    (_, true) => E::OtherMouseDown as u32,
+                    (_, false) => E::OtherMouseUp as u32,
+                };
+                // SAFETY: creating a standalone CoreGraphics button event.
+                let ev = unsafe { CGEventCreateMouseEvent(null_mut(), kind, pos, i as u32) };
+                post_tagged(ev)?;
+                self.held[i] = down;
+            }
+            WHEEL => {
+                let (unit, delta) = if f.value.abs() >= 120 {
+                    (K_CG_SCROLL_UNIT_LINE, f.value / 120)
+                } else {
+                    (K_CG_SCROLL_UNIT_PIXEL, f.value / 4)
+                };
+                if delta != 0 {
+                    // SAFETY: creating a single-axis vertical scroll wheel event.
+                    let ev = unsafe { CGEventCreateScrollWheelEvent(null_mut(), unit, 1, delta) };
+                    post_tagged(ev)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+impl Drop for MacMouse {
+    fn drop(&mut self) {
+        for (i, held) in self.held.iter().enumerate() {
+            if *held {
+                let kind = match i {
+                    0 => E::LeftMouseUp as u32,
+                    1 => E::RightMouseUp as u32,
+                    _ => E::OtherMouseUp as u32,
+                };
+                // SAFETY: releasing a held mouse button during cleanup.
+                let ev = unsafe { CGEventCreateMouseEvent(null_mut(), kind, self.last, i as u32) };
+                let _ = post_tagged(ev);
+            }
+        }
+    }
+}
+
+pub async fn run_inject(
+    conn: &quinn::Connection,
+    mut rx: quinn::RecvStream,
+    screen: Screen,
+    receiving: Arc<AtomicBool>,
+    stop: StopHandle,
+) -> Result<()> {
+    struct Reset(Arc<AtomicBool>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+    let _reset = Reset(receiving.clone());
+
+    let mut mouse = MacMouse::new();
+    let mut gate = Gate::default();
+    let mut tick = tokio::time::interval(Duration::from_millis(16));
+    let mut bytes = [0; LEN];
+    let mut used = 0;
+    loop {
+        let f = tokio::select! {
+            biased;
+            _ = stop.cancelled() => return Ok(()),
+            _ = tick.tick() => {
+                // SAFETY: reading local Esc state as an emergency stop.
+                if unsafe { CGEventSourceKeyState(0, KeyCode::ESCAPE) } {
+                    return Ok(());
+                }
+                continue;
+            }
+            n = rx.read(&mut bytes[used..]) => {
+                let Some(n) = n? else { return Ok(()) };
+                used += n;
+                if used < LEN { continue }
+                used = 0;
+                Frame::parse(&bytes, screen, false)?
+            }
+            packet = conn.read_datagram() => Frame::parse(&packet?, screen, true)?
+        };
+        if f.kind == EXIT && mouse.held.contains(&true) {
+            return Err("exit during drag".into());
+        }
+        gate.apply(f, |event| mouse.inject(event))?;
+        receiving.store(gate.is_active(), Ordering::SeqCst);
+    }
 }

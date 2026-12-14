@@ -1,6 +1,7 @@
 //! Shared pointer wire protocol, edge-crossing state, and platform capture/injection.
 pub mod config;
 pub mod protocol;
+pub mod session;
 
 #[cfg(target_os = "macos")]
 pub mod mac;
@@ -12,3 +13,4 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 pub use config::{Edge, INJECTED_TAG, ShareConfig, StopHandle};
 pub use protocol::{DOWN, ENTER, EXIT, Frame, Gate, LEN, MOVE, REST, Screen, UP, WHEEL};
+pub use session::{ShareEvent, run_bidirectional};
