@@ -5,6 +5,8 @@ use nsh_testing::{Headless, windowed_root};
 #[test]
 fn switch_both_displays_then_split() {
     let mut app = Headless::start(EngineConfig::new(windowed_root::<App>())).unwrap();
+    app.wait_for("屏幕布局").unwrap();
+    app.press("屏幕布局").unwrap();
     app.wait_for("各用一屏").unwrap();
     for (button, expected) in [
         ("Mac 双屏", ["Mac", "Mac"]),

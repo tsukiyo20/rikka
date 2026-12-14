@@ -1,0 +1,428 @@
+//! A single background actor owns discovery, pending approvals and live connections.
+mod store;
+mod wire;
+use mdns_sd::{ServiceDaemon, ServiceEvent};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use store::Vault;
+use tokio::{
+    sync::{mpsc, oneshot, watch},
+    task::JoinSet,
+    time::timeout,
+};
+use wire::{Link, Local, Peer, SERVICE};
+
+type Error = Box<dyn std::error::Error + Send + Sync>;
+type Result<T> = std::result::Result<T, Error>;
+pub type Id = String;
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Snapshot {
+    pub name: String,
+    pub devices: Vec<Device>,
+    pub notice: String,
+    pub ready: bool,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Device {
+    pub id: Id,
+    pub name: String,
+    pub trusted: bool,
+    pub state: State,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum State {
+    Nearby,
+    Offline,
+    Connecting,
+    Confirm(u64, String),
+    Waiting(u64),
+    Connected,
+}
+#[derive(Clone, Debug)]
+pub enum Command {
+    Pair(Id),
+    Allow(Id, u64),
+    Cancel(Id, u64),
+    Forget(Id),
+    Scan,
+    Shutdown,
+    #[cfg(test)]
+    Disconnect,
+}
+#[derive(Clone)]
+pub struct Client {
+    tx: mpsc::Sender<Command>,
+    rx: watch::Receiver<Snapshot>,
+}
+impl Client {
+    pub async fn changed(&mut self) -> Option<Snapshot> {
+        self.rx.changed().await.ok()?;
+        Some(self.rx.borrow_and_update().clone())
+    }
+    pub fn snapshot(&self) -> Snapshot {
+        self.rx.borrow().clone()
+    }
+    pub fn send(&self, cmd: Command) {
+        let _ = self.tx.try_send(cmd);
+    }
+    pub fn stop(&self) {
+        self.send(Command::Shutdown);
+        for _ in 0..40 {
+            if self.tx.is_closed() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    pub fn start() -> Self {
+        let (tx, commands) = mpsc::channel(32);
+        let (updates, rx) = watch::channel(Snapshot::default());
+        std::thread::spawn(move || {
+            let run = || -> Result<()> {
+                let (_guard, vault) = Vault::load()?;
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?;
+                runtime.block_on(async {
+                    let name = wire::clean(&gethostname::gethostname().to_string_lossy());
+                    let local = Local::new(
+                        if name.is_empty() {
+                            "Orvyn".into()
+                        } else {
+                            name
+                        },
+                        vault.key()?,
+                    )?;
+                    run_actor(Arc::new(local), vault, commands, &updates, Vault::save).await
+                })
+            };
+            if let Err(err) = run() {
+                eprintln!("Orvyn: {err}");
+                updates.send_modify(|s| {
+                    s.ready = false;
+                    s.devices.clear();
+                    s.notice = if err.to_string().contains("already running") {
+                        "Orvyn 已在运行，请切换到原窗口。"
+                    } else {
+                        "启动失败，请检查系统密钥存储和本地网络权限后重新打开。"
+                    }
+                    .into()
+                });
+            }
+        });
+        Self { tx, rx }
+    }
+}
+struct Active {
+    generation: u64,
+    name: String,
+    conn: quinn::Connection,
+    permit: Option<oneshot::Sender<()>>,
+    state: State,
+}
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.conn.close(0u32.into(), b"session ended");
+    }
+}
+struct Hub {
+    vault: Vault,
+    found: BTreeMap<Id, Peer>,
+    live: BTreeMap<Id, Active>,
+    dialing: BTreeMap<Id, u64>,
+    retry: BTreeMap<Id, Instant>,
+    notice: String,
+    seq: u64,
+    save: fn(&Vault) -> Result<()>,
+}
+impl Hub {
+    fn new(vault: Vault, save: fn(&Vault) -> Result<()>) -> Self {
+        Self {
+            vault,
+            found: BTreeMap::new(),
+            live: BTreeMap::new(),
+            dialing: BTreeMap::new(),
+            retry: BTreeMap::new(),
+            notice: String::new(),
+            seq: 0,
+            save,
+        }
+    }
+    fn snapshot(&self, local: &Local) -> Snapshot {
+        let ids: BTreeSet<_> = self
+            .found
+            .keys()
+            .chain(self.vault.trusted.keys())
+            .chain(self.live.keys())
+            .collect();
+        let mut devices = vec![];
+        for id in ids {
+            let trusted = self.vault.trusted.get(id);
+            let (name, state) = if let Some(a) = self.live.get(id) {
+                (a.name.clone(), a.state.clone())
+            } else if let Some(peer) = self.found.get(id) {
+                (
+                    trusted.unwrap_or(&peer.name).clone(),
+                    if self.dialing.contains_key(id) {
+                        State::Connecting
+                    } else {
+                        State::Nearby
+                    },
+                )
+            } else {
+                (trusted.unwrap().clone(), State::Offline)
+            };
+            devices.push(Device {
+                id: id.clone(),
+                name,
+                trusted: trusted.is_some(),
+                state,
+            });
+        }
+        devices.sort_by_key(|d| {
+            (
+                !matches!(d.state, State::Confirm(..) | State::Waiting(..)),
+                !d.trusted,
+                d.name.clone(),
+            )
+        });
+        Snapshot {
+            name: local.name.clone(),
+            devices,
+            notice: self.notice.clone(),
+            ready: true,
+        }
+    }
+    fn update(&mut self, id: &Id, name: Option<String>) -> Result<()> {
+        let mut next = self.vault.clone();
+        match name {
+            Some(n) => {
+                next.trusted.insert(id.clone(), n);
+            }
+            None => {
+                next.trusted.remove(id);
+            }
+        }
+        (self.save)(&next)?;
+        self.vault = next;
+        Ok(())
+    }
+    fn dial(&mut self, local: &Arc<Local>, id: Id, manual: bool, tasks: &mut JoinSet<Event>) {
+        if self.live.contains_key(&id) || self.dialing.contains_key(&id) {
+            return;
+        }
+        let Some(peer) = self.found.get(&id).cloned() else {
+            return;
+        };
+        self.seq += 1;
+        let n = self.seq;
+        self.dialing.insert(id.clone(), n);
+        let local = local.clone();
+        tasks.spawn(async move {
+            let link = timeout(Duration::from_secs(14), local.dial(&peer, manual))
+                .await
+                .ok()
+                .and_then(Result::ok);
+            Event::Dialed(id, n, manual, link)
+        });
+    }
+    fn attach(&mut self, link: Link, tasks: &mut JoinSet<Event>) {
+        let id = link.id.clone();
+        if self.live.contains_key(&id) || (!link.manual && !self.vault.trusted.contains_key(&id)) {
+            return;
+        }
+        self.seq += 1;
+        let n = self.seq;
+        let (sender, wait) = oneshot::channel();
+        let mut permit = Some(sender);
+        let state = if link.manual {
+            State::Confirm(n, link.code.clone())
+        } else {
+            let _ = permit.take().unwrap().send(());
+            State::Connecting
+        };
+        let conn = link.conn.clone();
+        self.live.insert(
+            id.clone(),
+            Active {
+                generation: n,
+                name: link.name.clone(),
+                conn: conn.clone(),
+                permit,
+                state,
+            },
+        );
+        tasks.spawn(async move {
+            let ok = matches!(
+                timeout(Duration::from_secs(90), link.approve(wait)).await,
+                Ok(Ok(()))
+            );
+            Event::Approved(id, n, ok)
+        });
+    }
+    fn handle(&mut self, event: Event, tasks: &mut JoinSet<Event>) {
+        match event {
+            Event::Inbound(Some(link)) => self.attach(link, tasks),
+            Event::Dialed(id, n, manual, link) if self.dialing.get(&id) == Some(&n) => {
+                self.dialing.remove(&id);
+                self.retry
+                    .insert(id, Instant::now() + Duration::from_secs(6));
+                if let Some(link) = link {
+                    self.attach(link, tasks)
+                } else if manual {
+                    self.notice = "连接失败，请确认对方在线并允许局域网访问。".into()
+                }
+            }
+            Event::Approved(id, n, ok) => {
+                let Some(a) = self.live.get(&id).filter(|a| a.generation == n) else {
+                    return;
+                };
+                if !ok || a.conn.close_reason().is_some() {
+                    if matches!(a.state, State::Confirm(..) | State::Waiting(..)) {
+                        self.notice = "配对已取消或超时。".into()
+                    }
+                    self.live.remove(&id);
+                    return;
+                }
+                let name = a.name.clone();
+                if self.vault.trusted.get(&id) != Some(&name)
+                    && self.update(&id, Some(name)).is_err()
+                {
+                    self.notice = "无法保存信任，连接已关闭。".into();
+                    self.live.remove(&id);
+                    return;
+                }
+                let a = self.live.get_mut(&id).unwrap();
+                a.state = State::Connected;
+                self.notice.clear();
+                let conn = a.conn.clone();
+                tasks.spawn(async move {
+                    conn.closed().await;
+                    Event::Closed(id, n)
+                });
+            }
+            Event::Closed(id, n) if self.live.get(&id).is_some_and(|a| a.generation == n) => {
+                self.live.remove(&id);
+            }
+            _ => {}
+        }
+    }
+    fn command(&mut self, cmd: Command, local: &Arc<Local>, tasks: &mut JoinSet<Event>) {
+        self.notice.clear();
+        match cmd {
+            Command::Pair(id) => self.dial(local, id, true, tasks),
+            Command::Allow(id, n) => {
+                if let Some(a) = self.live.get_mut(&id).filter(|a| a.generation == n)
+                    && let Some(tx) = a.permit.take()
+                {
+                    a.state = State::Waiting(n);
+                    let _ = tx.send(());
+                }
+            }
+            Command::Cancel(id, n) => {
+                if self.live.get(&id).is_some_and(|a| {
+                    a.generation == n && matches!(a.state, State::Waiting(..) | State::Confirm(..))
+                }) {
+                    self.live.remove(&id);
+                }
+            }
+            Command::Forget(id) => {
+                self.live.remove(&id);
+                self.dialing.remove(&id);
+                if self.update(&id, None).is_err() {
+                    self.notice = "解除失败，无法写入系统密钥存储。".into()
+                }
+            }
+            Command::Scan => self.retry.clear(),
+            Command::Shutdown => {}
+            #[cfg(test)]
+            Command::Disconnect => self.live.clear(),
+        }
+    }
+}
+enum Event {
+    Inbound(Option<Link>),
+    Dialed(Id, u64, bool, Option<Link>),
+    Approved(Id, u64, bool),
+    Closed(Id, u64),
+}
+async fn run_actor(
+    local: Arc<Local>,
+    vault: Vault,
+    mut commands: mpsc::Receiver<Command>,
+    updates: &watch::Sender<Snapshot>,
+    save: fn(&Vault) -> Result<()>,
+) -> Result<()> {
+    let daemon = ServiceDaemon::new()?;
+    daemon.disable_interface(vec![mdns_sd::IfKind::IPv6, mdns_sd::IfKind::LoopbackV4])?;
+    let ad = local.advertisement()?;
+    let fullname = ad.get_fullname().to_owned();
+    daemon.register(ad)?;
+    let mut events = daemon.browse(SERVICE)?;
+    let mut hub = Hub::new(vault, save);
+    let mut tasks = JoinSet::new();
+    let mut tick = tokio::time::interval(Duration::from_secs(2));
+    let mut verify = Instant::now() + Duration::from_secs(15);
+    loop {
+        let next = hub.snapshot(&local);
+        updates.send_if_modified(|old| {
+            if *old != next {
+                *old = next;
+                true
+            } else {
+                false
+            }
+        });
+        tokio::select! {
+            cmd=commands.recv()=>{
+                let Some(cmd)=cmd else{break};
+                if matches!(cmd,Command::Shutdown){break}
+                if matches!(cmd,Command::Scan){
+                    daemon.stop_browse(SERVICE)?;
+                    events=daemon.browse(SERVICE)?;
+                    verify=Instant::now();
+                }
+                hub.command(cmd,&local,&mut tasks)
+            }
+            event=events.recv_async()=>match event?{
+                ServiceEvent::ServiceResolved(info)=>{
+                    if let Some(peer)=Peer::parse(&info).filter(|p|p.id!=local.id)
+                        &&(hub.found.len()<128||hub.found.contains_key(&peer.id)||hub.vault.trusted.contains_key(&peer.id)){
+                        hub.found.insert(peer.id.clone(),peer);
+                    }
+                }
+                ServiceEvent::ServiceRemoved(_,service)=>hub.found.retain(|_,p|p.service!=service),
+                _=>{}
+            },
+            Some(incoming)=local.ep.accept(),if tasks.len()<64=>{
+                let node=local.clone();
+                tasks.spawn(async move{
+                    let link=timeout(Duration::from_secs(6),async{node.identify(incoming.await?,None).await}).await.ok().and_then(Result::ok);
+                    Event::Inbound(link)
+                });
+            }
+            Some(event)=tasks.join_next()=>hub.handle(event?,&mut tasks),
+            _=tick.tick()=>{
+                let now=Instant::now();
+                if now>=verify{
+                    for p in hub.found.values(){let _=daemon.verify(p.service.clone(),Duration::from_secs(4));}
+                    verify=now+Duration::from_secs(20);
+                }
+                let ids:Vec<_>=hub.vault.trusted.keys().filter(|id|local.id<**id&&hub.retry.get(*id).is_none_or(|at|*at<=now)).cloned().collect();
+                for id in ids{hub.dial(&local,id,false,&mut tasks)}
+            }
+        }
+    }
+    local.ep.close(0u32.into(), b"quit");
+    if let Ok(done) = daemon.unregister(&fullname) {
+        let _ = timeout(Duration::from_millis(350), done.recv_async()).await;
+    }
+    let _ = daemon.shutdown();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

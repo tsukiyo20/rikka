@@ -12,19 +12,20 @@ use nsh_platform_windows as platform;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn main() -> impl std::process::Termination {
     env_logger::init();
-    platform::run_app(
+    nsh_app_orvyn::start_network();
+    let result = platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<nsh_app_orvyn::App>()),
         platform::AppOptions {
             title: "Orvyn".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "dev.orvyn.desktop".to_owned(),
-            size: (660, 460),
+            size: (820, 580),
             ..Default::default()
         },
-    )
+    );
+    nsh_app_orvyn::stop_network();
+    result
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-compile_error!(
-    "Run this binary on macOS, Windows or Linux; use the TSX entry with nsh run for iOS and Android."
-);
+compile_error!("Run this binary on macOS, Windows or Linux.");

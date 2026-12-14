@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.orvyn.desktop</string>
+<key>CFBundleName</key><string>Orvyn</string>
+<key>CFBundleDisplayName</key><string>Orvyn</string>
+<key>CFBundleExecutable</key><string>Orvyn</string>
+<key>CFBundleIconFile</key><string>Orvyn.icns</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSLocalNetworkUsageDescription</key><string>Orvyn 使用本地网络查找附近的电脑并连接你已配对的设备。</string>
+<key>NSBonjourServices</key><array><string>_orvyn._udp</string></array>
+</dict></plist>

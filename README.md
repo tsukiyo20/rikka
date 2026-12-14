@@ -1,12 +1,12 @@
 # Orvyn
 
-Orvyn (pronounced **OR-vin**) is a desktop coordination prototype for a Mac, a Windows PC, and two displays. You can preview display layouts, compare pointer delivery strategies, and run a two-way QUIC test using synthetic input.
+Orvyn (pronounced **OR-vin**) is a desktop coordination prototype for a Mac, a Windows PC, and two displays. The [native desktop app](apps/desktop/README.md) discovers nearby devices, pairs them and reconnects over QUIC.
 
 **Share a real mouse** with [Orvyn Pointer](apps/pointer/README.md) from macOS to Windows. Start at 500 Hz and choose the shared edge.
 
-**Testing two computers?** Start with [Orvyn Link](tools/orvyn-link/README.md). For a two-way comparison across eight rates, use the [automatic frequency sweep](tools/orvyn-link/README.md#automatic-frequency-sweep). The desktop preview runs locally and does not control another computer or switch physical display inputs.
+**Testing two computers?** Start with [Orvyn Link](tools/orvyn-link/README.md). For a two-way comparison across eight rates, use the [automatic frequency sweep](tools/orvyn-link/README.md#automatic-frequency-sweep). The layout preview leaves physical display inputs unchanged.
 
-## Run the desktop preview
+## Run the desktop app
 
 Use stable Rust with support for the 2024 edition. Run these commands from the repository root. The first build downloads the dependencies.
 
@@ -14,7 +14,7 @@ Use stable Rust with support for the 2024 edition. Run these commands from the r
 cargo run --locked -p nsh-app-orvyn
 ```
 
-Choose one display per computer, both displays on the Mac, or both on Windows. The preview resets when you quit. It does not discover devices or change system settings.
+Open the app on a Mac and a Windows PC on the same private network. Pair from either side, compare the code and confirm on both. The app saves trust locally. Real mouse sharing still uses the separate pointer experiment.
 
 ## Explore input delivery
 
@@ -39,4 +39,4 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 ```
 
-The second command runs the local QUIC integration test, which the default suite skips. To test only the platform-independent core, run `cargo test --locked -p orvyn-core`. The [desktop tests](apps/desktop/README.md) use the Native Shell (NSH) headless Rust runner.
+The second command runs the local QUIC benchmark test. See the desktop README for the optional multicast test. To test only the platform-independent core, run `cargo test --locked -p orvyn-core`. The [desktop tests](apps/desktop/README.md) use the Native Shell (NSH) headless Rust runner.
