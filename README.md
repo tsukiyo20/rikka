@@ -2,7 +2,7 @@
 
 Orvyn (pronounced **OR-vin**) is a desktop coordination prototype for a Mac, a Windows PC, and two displays. The [native desktop app](apps/desktop/README.md) discovers nearby devices, pairs them and reconnects over QUIC.
 
-**Share a real mouse** with [Orvyn Pointer](apps/pointer/README.md) from macOS to Windows. Start at 500 Hz and choose the shared edge.
+**Share a mouse in either direction** from the desktop app. Start at 500 Hz, arrange the screens and cross a blue seam. Press Esc to pause. The [one-way CLI experiment](apps/pointer/README.md) remains available for testing.
 
 **Testing two computers?** Start with [Orvyn Link](tools/orvyn-link/README.md). For a two-way comparison across eight rates, use the [automatic frequency sweep](tools/orvyn-link/README.md#automatic-frequency-sweep). The layout preview leaves physical display inputs unchanged.
 
@@ -14,7 +14,7 @@ Use stable Rust with support for the 2024 edition. Run these commands from the r
 cargo run --locked -p nsh-app-orvyn
 ```
 
-Open the app on a Mac and a Windows PC on the same private network. Pair from either side, compare the code and confirm on both. The app saves trust locally. Real mouse sharing still uses the separate pointer experiment.
+Open the app on a Mac and a Windows PC on the same private network. Pair from either side, compare the code and confirm on both. The app saves trust locally. Use matching builds on both computers. Enable Accessibility for Orvyn on the Mac to share the pointer.
 
 ## Explore input delivery
 

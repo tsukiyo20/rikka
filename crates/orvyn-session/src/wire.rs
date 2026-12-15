@@ -41,7 +41,7 @@ fn transport() -> Arc<quinn::TransportConfig> {
         .keep_alive_interval(Some(Duration::from_millis(500)))
         .max_idle_timeout(Some(Duration::from_secs(4).try_into().unwrap()))
         .max_concurrent_bidi_streams(4u32.into())
-        .max_concurrent_uni_streams(0u32.into())
+        .max_concurrent_uni_streams(2u32.into())
         .datagram_send_buffer_size(1024)
         .datagram_receive_buffer_size(Some(4096));
     Arc::new(config)

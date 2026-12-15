@@ -24,15 +24,6 @@ fn os_label(os: &str) -> &'static str {
     }
 }
 
-fn edge_to_side(edge: Edge) -> Side {
-    match edge {
-        Edge::Left => Side::Left,
-        Edge::Right => Side::Right,
-        Edge::Top => Side::Top,
-        Edge::Bottom => Side::Bottom,
-    }
-}
-
 fn side_to_edge(side: Side) -> Edge {
     match side {
         Side::Left => Edge::Left,
@@ -68,19 +59,18 @@ fn visible_displays(list: &[DisplayInfo], fallback_label: &str) -> Vec<DisplayIn
 fn group_bounds(displays: &[DisplayInfo]) -> Rect {
     let mut rects = displays
         .iter()
-        .map(|d| Rect::new(d.x, d.y, d.width.max(320), d.height.max(240)));
+        .map(|d| Rect::new(d.x, d.y, d.width, d.height));
     let first = rects.next().unwrap_or(Rect::new(0, 0, 1920, 1080));
     rects.fold(first, Rect::union)
 }
 
-/// Formats physical pixel resolution (`points * scale_factor`) so 4K HiDPI monitors
-/// report `3840×2160 · 2.0x` rather than logical `1920×1080`.
+/// Backing resolution can differ from native panel resolution on scaled displays.
 pub(crate) fn format_resolution(d: &DisplayInfo) -> String {
     let scale = if d.scale > 0.1 { d.scale } else { 1.0 };
     let phys_w = (d.width as f32 * scale).round() as i32;
     let phys_h = (d.height as f32 * scale).round() as i32;
     if (scale - 1.0).abs() > 0.05 {
-        format!("{phys_w}×{phys_h} · {scale:.1}x")
+        format!("≈{phys_w}×{phys_h} · {scale:.1}x")
     } else {
         format!("{phys_w}×{phys_h}")
     }
@@ -113,39 +103,23 @@ struct PlacedPeer<'a> {
 fn compute_layout<'a>(
     local_displays: &[DisplayInfo],
     peers: &[&'a Device],
-    dragging: Option<&(String, f32, f32)>,
+    positions: &std::collections::BTreeMap<String, (i32, i32)>,
+    width: f32,
 ) -> (Rect, Vec<Rect>, Vec<PlacedPeer<'a>>, CanvasTransform) {
     let local_raw = group_bounds(local_displays);
     let local_rects: Vec<Rect> = local_displays
         .iter()
-        .map(|d| {
-            Rect::new(
-                d.x - local_raw.x,
-                d.y - local_raw.y,
-                d.width.max(320),
-                d.height.max(240),
-            )
-        })
+        .map(|d| Rect::new(d.x - local_raw.x, d.y - local_raw.y, d.width, d.height))
         .collect();
     let local_bounds = Rect::new(0, 0, local_raw.width, local_raw.height);
 
-    let mut occupied = vec![local_bounds];
     let mut placed = Vec::with_capacity(peers.len());
 
     for &dev in peers {
         let displays = visible_displays(&dev.displays, &dev.name);
         let raw = group_bounds(&displays);
-        let (ox, oy) = match dev.pos {
-            Some(pos) => pos,
-            None => topology::auto_place(
-                (raw.width, raw.height),
-                edge_to_side(dev.edge),
-                local_bounds,
-                &occupied,
-            ),
-        };
-        let bounds = Rect::new(ox, oy, raw.width, raw.height);
-        occupied.push(bounds);
+        let (ox, oy) = positions[&dev.id];
+        let bounds = raw.translated(ox, oy);
         placed.push(PlacedPeer {
             device: dev,
             origin: (ox, oy),
@@ -158,18 +132,7 @@ fn compute_layout<'a>(
     for p in &placed {
         all_rects.push(p.bounds);
     }
-    let tf = CanvasTransform::fit(&all_rects, CANVAS_W, CANVAS_H, CANVAS_PAD);
-
-    if let Some((drag_id, dx_px, dy_px)) = dragging {
-        let (wdx, wdy) = tf.delta_to_world(*dx_px, *dy_px);
-        for p in &mut placed {
-            if p.device.id == *drag_id {
-                p.origin = (p.origin.0 + wdx, p.origin.1 + wdy);
-                p.bounds = p.bounds.translated(p.origin.0, p.origin.1);
-            }
-        }
-    }
-
+    let tf = CanvasTransform::fit(&all_rects, width, CANVAS_H, CANVAS_PAD);
     (local_bounds, local_rects, placed, tf)
 }
 
@@ -178,13 +141,24 @@ pub fn page(
     dispatch: Dispatcher,
     open_devices: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
-    let dragging: Signal<Option<(String, f32, f32)>> = signal(None);
+    // Link samples must not recreate the native pan recognizer during a drag.
+    let state = computed(move || {
+        let mut s = state.get();
+        for d in &mut s.devices {
+            d.rtt_ms = None;
+            d.jitter_ms = 0;
+            d.effective_hz = 0;
+        }
+        s
+    });
+    let canvas_width = signal(CANVAS_W);
+    let preview: Signal<Option<Rect>> = signal(None);
+    let drag_token = signal(0u64);
 
     page_shell(view().child(dynamic(move || {
         let s = state.get();
         let lang = i18n::current(s.language);
         let t = i18n::strings(lang);
-        let drag_snapshot = dragging.get();
         let local_visible = visible_displays(&s.local_displays, t.ws_primary_display);
         let trusted: Vec<&Device> = s.devices.iter().filter(|d| d.trusted).collect();
         let canvas_peers: Vec<&Device> = trusted
@@ -193,17 +167,22 @@ pub fn page(
             .filter(|d| !d.hidden && (!s.hide_offline || matches!(d.state, State::Connected)))
             .collect();
 
-        let active_peer = match &s.share_state {
-            ShareState::Active(id) => Some(id.as_str()),
-            _ => None,
-        };
-
-        let (local_bounds, local_rects, placed_peers, tf) =
-            compute_layout(&local_visible, &canvas_peers, drag_snapshot.as_ref());
-
+        let (local_bounds, local_rects, placed_peers, tf) = compute_layout(
+            &local_visible,
+            &canvas_peers,
+            &s.positions(),
+            canvas_width.get(),
+        );
+        let mut seams = Vec::new();
         let mut canvas = view()
             .relative()
-            .w(px(CANVAS_W))
+            .w_full()
+            .on_layout(move |b: &Bounds<Points>| {
+                let w = b.size.width.0;
+                if w > 0. && (canvas_width.get_untracked() - w).abs() > 0.5 {
+                    canvas_width.set(w);
+                }
+            })
             .h(px(CANVAS_H))
             .rounded(px(10.))
             .bg(theme::pin_bg())
@@ -219,7 +198,11 @@ pub fn page(
 
         for (disp, rect) in local_visible.iter().zip(local_rects.iter()) {
             let (cx, cy, cw, ch) = tf.to_canvas(*rect);
-            let res = format_resolution(disp);
+            let res = if s.local_displays.is_empty() {
+                "—".into()
+            } else {
+                format_resolution(disp)
+            };
             let title = if local_visible.len() == 1 {
                 local_name.clone()
             } else {
@@ -233,9 +216,12 @@ pub fn page(
                     .w(px(cw))
                     .h(px(ch))
                     .rounded(px(8.))
-                    .bg(theme::surface())
+                    .overflow_hidden()
+                    .bg_linear_to_br()
+                    .gradient_from(theme::accent_tint())
+                    .gradient_to(theme::surface())
                     .border_1()
-                    .border_color(theme::accent())
+                    .border_color(theme::sidebar_divider())
                     .p(px(8.))
                     .flex_col()
                     .justify_between()
@@ -245,6 +231,14 @@ pub fn page(
                             .items_center()
                             .justify_between()
                             .child(glyph(BRAND, 13., theme::ink()))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .h(px(3.))
+                                    .mx(px(10.))
+                                    .rounded(px(2.))
+                                    .bg(theme::sidebar_divider()),
+                            )
                             .child(caption(if disp.primary {
                                 t.ws_primary_display
                             } else {
@@ -257,6 +251,7 @@ pub fn page(
                             .gap(px(1.))
                             .child(
                                 text(title)
+                                    .truncate()
                                     .text_size(px(11.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::ink()),
@@ -273,43 +268,13 @@ pub fn page(
 
         for p in &placed_peers {
             let dev = p.device;
-            let is_active = active_peer == Some(dev.id.as_str());
+            let is_active = dev.controlling;
             let is_online = matches!(dev.state, State::Connected);
-            let is_dragging = drag_snapshot
-                .as_ref()
-                .is_some_and(|(id, _, _)| id == &dev.id);
-
-            if let Some(seam) = topology::shared_seam(local_bounds, p.bounds, 8) {
-                let seam_rect = match seam.side {
-                    Side::Left => Rect::new(local_bounds.x, seam.start, 4, seam.end - seam.start),
-                    Side::Right => {
-                        Rect::new(local_bounds.right(), seam.start, 4, seam.end - seam.start)
-                    }
-                    Side::Top => Rect::new(seam.start, local_bounds.y, seam.end - seam.start, 4),
-                    Side::Bottom => {
-                        Rect::new(seam.start, local_bounds.bottom(), seam.end - seam.start, 4)
-                    }
-                };
-                let (sx, sy, sw, sh) = tf.to_canvas(seam_rect);
-                let (w, h) = match seam.side {
-                    Side::Left | Side::Right => (3.0, sh.max(12.0)),
-                    Side::Top | Side::Bottom => (sw.max(12.0), 3.0),
-                };
-                canvas = canvas.child(
-                    view()
-                        .absolute()
-                        .left(px(sx - 1.0))
-                        .top(px(sy - 1.0))
-                        .w(px(w))
-                        .h(px(h))
-                        .rounded(px(2.))
-                        .bg(theme::accent()),
-                );
-            }
-
             let raw = group_bounds(&p.displays);
             let (gx, gy, gw, gh) = tf.to_canvas(p.bounds);
-            let peer_id_start = dev.id.clone();
+            let drag_x = animated_value(0.);
+            let drag_y = animated_value(0.);
+
             let peer_id_end = dev.id.clone();
             let start_bounds = p.bounds;
             let fallback_edge = dev.edge;
@@ -330,11 +295,42 @@ pub fn page(
                 .w(px(gw))
                 .h(px(gh))
                 .pan_enabled(true)
-                .on_pan_start(move |_ev: &PanEvent| {
-                    dragging.set(Some((peer_id_start.clone(), 0.0, 0.0)));
+                .pan_values(Some(&drag_x), Some(&drag_y))
+                .bind_translate_x(&drag_x)
+                .bind_translate_y(&drag_y)
+                .on_pan_start({
+                    let targets = anchors.clone();
+                    move |_ev: &PanEvent| {
+                        let token = drag_token.get_untracked() + 1;
+                        drag_token.set(token);
+                        let (x, y, targets) = (drag_x, drag_y, targets.clone());
+                        spawn(async move {
+                            while drag_token.get_untracked() == token {
+                                next_frame().await;
+                                let (dx, dy) = tf.delta_to_world(x.value().await, y.value().await);
+                                if drag_token.get_untracked() != token {
+                                    break;
+                                }
+                                let moved = start_bounds
+                                    .translated(start_bounds.x + dx, start_bounds.y + dy);
+                                let (sx, sy) = topology::snap_position(
+                                    moved,
+                                    &targets,
+                                    (10. / tf.scale) as i32,
+                                );
+                                let hint = Some(moved.translated(sx, sy));
+                                if preview.get_untracked() != hint {
+                                    preview.set(hint);
+                                }
+                            }
+                        });
+                    }
                 })
                 .on_pan_end(move |ev: &PanEvent| {
-                    dragging.set(None);
+                    drag_token.set(drag_token.get_untracked() + 1);
+                    preview.set(None);
+                    drag_x.set(0.);
+                    drag_y.set(0.);
                     if ev.cancelled {
                         return;
                     }
@@ -343,24 +339,30 @@ pub fn page(
                         return;
                     }
                     let moved = start_bounds.translated(start_bounds.x + wdx, start_bounds.y + wdy);
-                    let (sx, sy) = topology::snap_position(moved, &anchors, 140);
+                    let (sx, sy) =
+                        topology::snap_position(moved, &anchors, (10. / tf.scale) as i32);
                     let placed_rect = moved.translated(sx, sy);
                     let edge = derive_edge(local_bounds, placed_rect, fallback_edge);
                     end_dispatch(Command::SetPeerPosition(peer_id_end.clone(), sx, sy, edge));
                 });
 
             for disp in &p.displays {
-                let rel = Rect::new(
-                    disp.x - raw.x,
-                    disp.y - raw.y,
-                    disp.width.max(320),
-                    disp.height.max(240),
-                );
+                let rel = Rect::new(disp.x - raw.x, disp.y - raw.y, disp.width, disp.height);
                 let dx = rel.x as f32 * tf.scale;
                 let dy = rel.y as f32 * tf.scale;
                 let dw = (rel.width as f32 * tf.scale).max(24.0);
                 let dh = (rel.height as f32 * tf.scale).max(18.0);
-                let subtitle = if p.displays.len() == 1 {
+                if dev.sharing {
+                    let target = rel.translated(p.origin.0 + rel.x, p.origin.1 + rel.y);
+                    for &lr in &local_rects {
+                        if let Some(seam) = topology::shared_seam(lr, target, 0) {
+                            seams.push((lr, seam));
+                        }
+                    }
+                }
+                let subtitle = if dev.displays.is_empty() {
+                    os_label(&dev.os).to_owned()
+                } else if p.displays.len() == 1 {
                     format!("{} · {}", os_label(&dev.os), format_resolution(disp))
                 } else {
                     disp.name.clone()
@@ -373,9 +375,16 @@ pub fn page(
                         .w(px(dw))
                         .h(px(dh))
                         .rounded(px(8.))
-                        .bg(theme::surface())
+                        .overflow_hidden()
+                        .bg_linear_to_br()
+                        .gradient_from(if is_online {
+                            theme::remote_tint()
+                        } else {
+                            theme::quiet_bg()
+                        })
+                        .gradient_to(theme::surface())
                         .border_1()
-                        .border_color(if is_dragging || is_active {
+                        .border_color(if is_active {
                             theme::accent()
                         } else {
                             theme::card_border()
@@ -397,6 +406,7 @@ pub fn page(
                                 .gap(px(1.))
                                 .child(
                                     text(dev.name.clone())
+                                        .truncate()
                                         .text_size(px(11.5))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(theme::ink()),
@@ -408,6 +418,41 @@ pub fn page(
             canvas = canvas.child(peer_group);
         }
 
+        for (r, seam) in seams {
+            let len = (seam.end - seam.start) as f32 * tf.scale;
+            let (x, y, w, h) = match seam.side {
+                Side::Left => (r.x, seam.start, 3., len),
+                Side::Right => (r.right(), seam.start, 3., len),
+                Side::Top => (seam.start, r.y, len, 3.),
+                Side::Bottom => (seam.start, r.bottom(), len, 3.),
+            };
+            let (cx, cy, _, _) = tf.to_canvas(Rect::new(x, y, 1, 1));
+            canvas = canvas.child(
+                view()
+                    .absolute()
+                    .left(px(cx - if w == 3. { 1.5 } else { 0. }))
+                    .top(px(cy - if h == 3. { 1.5 } else { 0. }))
+                    .w(px(w))
+                    .h(px(h))
+                    .rounded(px(2.))
+                    .bg(theme::accent()),
+            );
+        }
+        canvas = canvas.child(dynamic(move || {
+            let Some(rect) = preview.get() else {
+                return view();
+            };
+            let (x, y, w, h) = tf.to_canvas(rect);
+            view()
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .w(px(w))
+                .h(px(h))
+                .rounded(px(8.))
+                .border_2()
+                .border_color(theme::accent())
+        }));
         let hide_offline_dispatch = dispatch.clone();
         let reset_dispatch = dispatch.clone();
         let local_count = s.local_displays.len().max(1);
@@ -505,6 +550,7 @@ pub fn page(
                                 .gap(px(2.))
                                 .child(
                                     text(d.name.clone())
+                                        .truncate()
                                         .text_size(px(13.5))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(theme::ink()),
@@ -681,7 +727,7 @@ mod tests {
             primary: true,
             hidden: false,
         };
-        assert_eq!(format_resolution(&d), "3840×2160 · 2.0x");
+        assert_eq!(format_resolution(&d), "≈3840×2160 · 2.0x");
     }
 
     #[component]
@@ -719,6 +765,11 @@ mod tests {
             ],
             devices: vec![
                 Device {
+                    jitter_ms: 0,
+                    effective_hz: 0,
+                    rtt_ms: None,
+                    sharing: false,
+                    controlling: false,
                     id: "peer-mac-2".into(),
                     name: "MacBook".into(),
                     os: "macos".into(),
@@ -730,6 +781,11 @@ mod tests {
                     state: State::Connected,
                 },
                 Device {
+                    jitter_ms: 0,
+                    effective_hz: 0,
+                    rtt_ms: None,
+                    sharing: false,
+                    controlling: false,
                     id: "peer-lin-1".into(),
                     name: "DevBox".into(),
                     os: "linux".into(),
@@ -760,10 +816,16 @@ mod tests {
         app.wait_for("Studio Display").unwrap();
         let texts = app.screen().texts();
         assert!(texts.contains(&"Built-in Retina"));
-        assert!(texts.contains(&"3840×2160 · 2.0x"));
+        assert!(texts.contains(&"≈3840×2160 · 2.0x"));
         assert!(texts.contains(&"MacBook"));
         assert!(texts.contains(&"DevBox"));
 
+        app.drag(
+            "MacBook >> nth=0",
+            point(px(-50.), px(20.)),
+            Default::default(),
+        )
+        .unwrap();
         app.press("隐藏离线设备").unwrap();
         app.press("隐藏此屏 >> nth=1").unwrap();
         app.press("下 >> nth=0").unwrap();
@@ -773,7 +835,7 @@ mod tests {
         assert!(matches!(
             commands.as_slice(),
             [
-                Command::SetHideOffline(true),
+                Command::SetPeerPosition(_,_,_,_),Command::SetHideOffline(true),
                 Command::SetDisplayHidden {
                     peer_id: None,
                     display_id,

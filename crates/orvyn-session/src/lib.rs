@@ -1,4 +1,6 @@
 //! A single background actor owns discovery, pending approvals and live connections.
+mod layout;
+use layout::Layout;
 mod store;
 mod wire;
 use mdns_sd::{ServiceDaemon, ServiceEvent};
@@ -67,6 +69,11 @@ impl Default for Snapshot {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Device {
+    pub rtt_ms: Option<u32>,
+    pub jitter_ms: u32,
+    pub effective_hz: u32,
+    pub sharing: bool,
+    pub controlling: bool,
     pub id: Id,
     pub name: String,
     pub os: String,
@@ -191,7 +198,6 @@ fn platform_share(
 }
 
 struct ShareSession {
-    id: Id,
     generation: u64,
     stop: StopHandle,
 }
@@ -201,7 +207,51 @@ impl Drop for ShareSession {
     }
 }
 
+#[derive(Default)]
+struct Quality {
+    last: Option<(u64, u64, u32)>,
+    jitter: u32,
+    loss_permille: u32,
+    healthy: u8,
+    reduced: bool,
+}
+impl Quality {
+    fn sample(&mut self, sent: u64, lost: u64, rtt: u32) {
+        let Some((prev, errs, old)) = self.last.replace((sent, lost, rtt)) else {
+            return;
+        };
+        let count = sent.saturating_sub(prev);
+        self.jitter = (self.jitter * 3 + rtt.abs_diff(old)) / 4;
+        self.loss_permille = if count >= 32 {
+            (lost.saturating_sub(errs) * 1000 / count).min(1000) as u32
+        } else {
+            0
+        };
+        if self.loss_permille >= 10 || rtt >= 35 || self.jitter >= 8 {
+            self.healthy = 0;
+            self.reduced = true;
+        } else if rtt < 20 && self.jitter < 4 && self.loss_permille <= 2 {
+            self.healthy = self.healthy.saturating_add(1);
+            if self.healthy >= 3 {
+                self.reduced = false;
+            }
+        } else {
+            self.healthy = 0;
+        }
+    }
+    fn rate(&self, requested: u32) -> u32 {
+        match requested {
+            0 if self.reduced => 250,
+            0 => 500,
+            other => other,
+        }
+    }
+}
 struct Active {
+    quality: Quality,
+    announce: Option<(mpsc::Sender<Layout>, Layout)>,
+    willing: bool,
+    failed: bool,
     generation: u64,
     name: String,
     conn: quinn::Connection,
@@ -222,7 +272,8 @@ struct Hub {
     retry: BTreeMap<Id, Instant>,
     notice: String,
     seq: u64,
-    share: Option<ShareSession>,
+    shares: BTreeMap<Id, ShareSession>,
+    focus: orvyn_input::routing::Focus,
     share_error: Option<String>,
     save: fn(&Vault) -> Result<()>,
     run_share: ShareRunner,
@@ -241,66 +292,101 @@ impl Hub {
             retry: BTreeMap::new(),
             notice: String::new(),
             seq: 0,
-            share: None,
+            shares: BTreeMap::new(),
+            focus: Default::default(),
             share_error: None,
             save,
             run_share,
         }
     }
     fn share_state(&self) -> ShareState {
-        if let Some(s) = &self.share {
-            ShareState::Active(s.id.clone())
+        if !self.vault.share_enabled {
+            return ShareState::Paused;
+        }
+        let active = self
+            .shares
+            .iter()
+            .filter(|(_, s)| s.stop.ready.load(std::sync::atomic::Ordering::Acquire))
+            .max_by_key(|(_, s)| s.stop.engaged.load(std::sync::atomic::Ordering::Acquire));
+        if let Some((id, _)) = active {
+            ShareState::Active(id.clone())
         } else if let Some(err) = &self.share_error {
             ShareState::Unavailable(err.clone())
-        } else if !self.vault.share_enabled {
-            ShareState::Paused
         } else {
             ShareState::Idle
         }
     }
     fn stop_share(&mut self) {
-        self.share = None;
+        self.shares.clear();
     }
-    fn maybe_start_share(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
-        if !self.vault.share_enabled || self.share.is_some() {
-            return;
+    fn reconcile(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
+        let s = self.snapshot(local);
+        let positions = s.positions();
+        let mut keep = BTreeSet::new();
+        for d in s.devices.iter().filter(|d| d.state == State::Connected) {
+            let id = &d.id;
+            let a = self.live.get_mut(id).unwrap();
+            let layout = Layout {
+                enabled: s.share_enabled
+                    && !d.hidden
+                    && !a.failed
+                    && s.local_displays.iter().any(|d| !d.hidden),
+                displays: s.local_displays.clone(),
+            };
+            let enabled = layout.enabled;
+            // Preserve pause/resume order even when the user toggles twice
+            // before the network worker gets a chance to write.
+            let (tx, previous) = a.announce.get_or_insert_with(|| {
+                let (tx, rx) = mpsc::channel(16);
+                layout::listen(tasks, a.conn.clone(), id.clone(), a.generation);
+                layout::announce(tasks, a.conn.clone(), id.clone(), a.generation, rx);
+                let _ = tx.try_send(layout.clone());
+                (tx, layout.clone())
+            });
+            if *previous != layout {
+                if tx.try_send(layout.clone()).is_err() {
+                    a.conn.close(1u32.into(), b"layout updates stalled");
+                    continue;
+                }
+                *previous = layout;
+            }
+            if !enabled || !a.willing {
+                continue;
+            }
+            let Some(routes) = positions.get(id).and_then(|&pos| s.routes(d, pos)) else {
+                continue;
+            };
+            keep.insert(id.clone());
+            let cfg = ShareConfig {
+                edge: d.edge,
+                hz: a.quality.rate(s.share_config.hz),
+            };
+            let session = self.shares.entry(id.clone()).or_insert_with(|| {
+                self.seq += 1;
+                let generation = self.seq;
+                let mut stop = StopHandle::new();
+                stop.focus = self.focus.clone();
+                let runner = self.run_share;
+                let conn = a.conn.clone();
+                let initiator = local.id < *id;
+                let token = stop.clone();
+                let peer = id.clone();
+                tasks.spawn(async move {
+                    let err = runner(conn, initiator, cfg, token)
+                        .await
+                        .err()
+                        .map(|e| e.to_string());
+                    Event::ShareEnded(peer, generation, err)
+                });
+                ShareSession { generation, stop }
+            });
+            session
+                .stop
+                .rate
+                .store(cfg.hz, std::sync::atomic::Ordering::Relaxed);
+            *session.stop.routes.write().unwrap() = Some(routes);
         }
-        let Some((id, conn)) = self
-            .live
-            .iter()
-            .find(|(_, a)| matches!(a.state, State::Connected))
-            .map(|(id, a)| (id.clone(), a.conn.clone()))
-        else {
-            return;
-        };
-        self.seq += 1;
-        let generation = self.seq;
-        let stop = StopHandle::new();
-        let initiator = local.id < id;
-        let edge = self
-            .vault
-            .trusted
-            .get(&id)
-            .map(|d| d.edge)
-            .unwrap_or(self.vault.share_config.edge);
-        let config = ShareConfig {
-            edge,
-            hz: self.vault.share_config.hz,
-        };
-        let runner = self.run_share;
-        self.share_error = None;
-        self.share = Some(ShareSession {
-            id: id.clone(),
-            generation,
-            stop: stop.clone(),
-        });
-        tasks.spawn(async move {
-            let err = runner(conn, initiator, config, stop)
-                .await
-                .err()
-                .map(|e| e.to_string());
-            Event::ShareEnded(id, generation, err)
-        });
+        self.shares.retain(|id, _| keep.contains(id));
     }
     fn snapshot(&self, local: &Local) -> Snapshot {
         let ids: BTreeSet<_> = self
@@ -341,7 +427,20 @@ impl Hub {
             let pos = trusted.and_then(|t| t.pos);
             let hidden = trusted.is_some_and(|t| t.hidden);
             let displays = trusted.map(|t| t.displays.clone()).unwrap_or_default();
+            let control = self.shares.get(id).map(|s| &s.stop);
             devices.push(Device {
+                jitter_ms: self.live.get(id).map_or(0, |a| a.quality.jitter),
+                effective_hz: control
+                    .map_or(0, |s| s.rate.load(std::sync::atomic::Ordering::Relaxed)),
+                rtt_ms: self
+                    .live
+                    .get(id)
+                    .filter(|a| a.state == State::Connected)
+                    .map(|a| a.conn.rtt().as_millis() as u32),
+                sharing: control
+                    .is_some_and(|s| s.ready.load(std::sync::atomic::Ordering::Acquire)),
+                controlling: control
+                    .is_some_and(|s| s.engaged.load(std::sync::atomic::Ordering::Acquire)),
                 id: id.clone(),
                 name,
                 os,
@@ -369,6 +468,12 @@ impl Hub {
                 d
             })
             .collect();
+        let mut local_displays: Vec<DisplayInfo> = local_displays;
+        if local_displays.iter().all(|d| d.hidden) {
+            for d in &mut local_displays {
+                d.hidden = false;
+            }
+        }
         Snapshot {
             name: local.name.clone(),
             os: std::env::consts::OS.to_owned(),
@@ -462,6 +567,10 @@ impl Hub {
         self.live.insert(
             id.clone(),
             Active {
+                quality: Quality::default(),
+                announce: None,
+                willing: false,
+                failed: false,
                 generation: n,
                 name: link.name.clone(),
                 conn: conn.clone(),
@@ -517,43 +626,58 @@ impl Hub {
                 let a = self.live.get_mut(&id).unwrap();
                 a.state = State::Connected;
                 self.notice.clear();
-                let conn = a.conn.clone();
-                tasks.spawn(async move {
-                    conn.closed().await;
-                    Event::Closed(id, n)
-                });
-                self.maybe_start_share(local, tasks);
             }
             Event::Closed(id, n) if self.live.get(&id).is_some_and(|a| a.generation == n) => {
-                if self.share.as_ref().is_some_and(|s| s.id == id) {
-                    self.stop_share();
-                }
                 self.live.remove(&id);
-                self.maybe_start_share(local, tasks);
+            }
+            Event::Layout(id, n, layout)
+                if self.live.get(&id).is_some_and(|a| a.generation == n) =>
+            {
+                let a = self.live.get_mut(&id).unwrap();
+                layout::listen(tasks, a.conn.clone(), id.clone(), n);
+                a.willing = layout.enabled;
+                if self
+                    .vault
+                    .trusted
+                    .get(&id)
+                    .is_some_and(|d| d.displays != layout.displays)
+                {
+                    let mut next = self.vault.clone();
+                    next.trusted.get_mut(&id).unwrap().displays = layout.displays;
+                    if self.persist(next).is_err() {
+                        self.live.remove(&id);
+                        self.notice = "无法保存显示器布局".into();
+                    }
+                }
             }
             Event::ShareEnded(id, n, err)
-                if self
-                    .share
-                    .as_ref()
-                    .is_some_and(|s| s.id == id && s.generation == n) =>
+                if self.shares.get(&id).is_some_and(|s| s.generation == n) =>
             {
-                self.share = None;
-                if let Some(msg) = err {
-                    self.share_error = Some(msg);
-                } else if self
-                    .live
-                    .get(&id)
-                    .is_some_and(|a| matches!(a.state, State::Connected))
+                let session = self.shares.remove(&id).unwrap();
+                if session
+                    .stop
+                    .emergency
+                    .load(std::sync::atomic::Ordering::Acquire)
                 {
-                    // Clean exit (e.g. Esc pressed on either computer) pauses sharing
-                    // instead of looping immediately.
                     let mut next = self.vault.clone();
                     next.share_enabled = false;
-                    let _ = self.persist(next);
+                    if self.persist(next).is_err() {
+                        self.vault.share_enabled = false;
+                    }
+                    self.share_error = None;
+                } else if let Some(msg) = err
+                    && let Some(a) = self.live.get_mut(&id)
+                    && a.conn.close_reason().is_none()
+                {
+                    a.failed = true;
+                    self.share_error = Some(msg);
+                } else if let Some(a) = self.live.get_mut(&id) {
+                    a.willing = false;
                 }
             }
             _ => {}
         }
+        self.reconcile(local, tasks);
     }
     fn command(&mut self, cmd: Command, local: &Arc<Local>, tasks: &mut JoinSet<Event>) {
         self.notice.clear();
@@ -575,9 +699,6 @@ impl Hub {
                 }
             }
             Command::Forget(id) => {
-                if self.share.as_ref().is_some_and(|s| s.id == id) {
-                    self.stop_share();
-                }
                 self.live.remove(&id);
                 self.dialing.remove(&id);
                 if self.remove_trusted(&id).is_err() {
@@ -589,16 +710,21 @@ impl Hub {
                 next.share_enabled = enabled;
                 if self.persist(next).is_err() {
                     self.notice = "保存共享开关失败。".into();
+                    if !enabled {
+                        self.vault.share_enabled = false;
+                        self.reconcile(local, tasks);
+                    }
                     return;
                 }
                 self.share_error = None;
-                if enabled {
-                    self.maybe_start_share(local, tasks);
-                } else {
-                    self.stop_share();
+                for a in self.live.values_mut() {
+                    a.failed = false;
                 }
             }
             Command::SetShareConfig(config) => {
+                if config.hz != 0 && ShareConfig::new(config.edge, config.hz).is_err() {
+                    return;
+                }
                 if self.vault.share_config != config {
                     let mut next = self.vault.clone();
                     next.share_config = config;
@@ -607,10 +733,6 @@ impl Hub {
                         return;
                     }
                     self.share_error = None;
-                    if self.share.is_some() {
-                        self.stop_share();
-                        self.maybe_start_share(local, tasks);
-                    }
                 }
             }
             Command::SetPeerEdge(id, edge) => {
@@ -623,11 +745,6 @@ impl Hub {
                         return;
                     }
                 }
-                if self.share.as_ref().is_some_and(|s| s.id == id) {
-                    self.share_error = None;
-                    self.stop_share();
-                    self.maybe_start_share(local, tasks);
-                }
             }
             Command::SetPeerPosition(id, x, y, edge) => {
                 let mut next = self.vault.clone();
@@ -638,11 +755,6 @@ impl Hub {
                         self.notice = "保存设备位置失败。".into();
                         return;
                     }
-                }
-                if self.share.as_ref().is_some_and(|s| s.id == id) {
-                    self.share_error = None;
-                    self.stop_share();
-                    self.maybe_start_share(local, tasks);
                 }
             }
             Command::SetPeerHidden(id, hidden) => {
@@ -688,7 +800,19 @@ impl Hub {
                 }
             }
             Command::ReportLocalDisplays(displays) => {
-                self.local_displays = displays;
+                if (Layout {
+                    enabled: true,
+                    displays: displays.clone(),
+                })
+                .valid()
+                {
+                    if !self.local_displays.is_empty() && self.local_displays != displays {
+                        // Re-negotiate virtual desktop size and origin on hotplug.
+                        self.live.retain(|_, a| a.state != State::Connected);
+                        self.retry.clear();
+                    }
+                    self.local_displays = displays;
+                }
             }
             Command::SetThemeMode(mode) => {
                 let mut next = self.vault.clone();
@@ -718,6 +842,7 @@ impl Hub {
             Command::Scan => self.retry.clear(),
             Command::Shutdown => {
                 self.stop_share();
+                return;
             }
             #[cfg(test)]
             Command::Disconnect => {
@@ -725,9 +850,11 @@ impl Hub {
                 self.live.clear();
             }
         }
+        self.reconcile(local, tasks);
     }
 }
 enum Event {
+    Layout(Id, u64, Layout),
     Inbound(Option<Link>),
     Dialed(Id, u64, bool, Option<Link>),
     Approved(Id, u64, bool),
@@ -791,6 +918,14 @@ async fn run_actor(
             }
             Some(event)=tasks.join_next()=>hub.handle(event?,&local,&mut tasks),
             _=tick.tick()=>{
+                for (id,a) in &mut hub.live{
+                    if a.state!=State::Connected{continue}
+                    let path=a.conn.stats().path;
+                    a.quality.sample(path.sent_packets,path.lost_packets,path.rtt.as_millis() as u32);
+                    if let Some(session)=hub.shares.get(id){
+                        session.stop.rate.store(a.quality.rate(hub.vault.share_config.hz),std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
                 let now=Instant::now();
                 if now>=verify{
                     for p in hub.found.values(){let _=daemon.verify(p.service.clone(),Duration::from_secs(4));}
@@ -801,6 +936,7 @@ async fn run_actor(
             }
         }
     }
+    hub.stop_share();
     local.ep.close(0u32.into(), b"quit");
     if let Ok(done) = daemon.unregister(&fullname) {
         let _ = timeout(Duration::from_millis(350), done.recv_async()).await;

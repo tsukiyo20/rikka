@@ -7,6 +7,7 @@ fn mock_share(
     stop: StopHandle,
 ) -> ShareFuture {
     Box::pin(async move {
+        stop.ready.store(true, std::sync::atomic::Ordering::Release);
         stop.cancelled().await;
         Ok(())
     })
@@ -31,11 +32,23 @@ impl Node {
         Self::with_runner(name, vault, mock_share)
     }
     fn with_runner(name: &str, vault: Vault, runner: ShareRunner) -> Result<Self> {
-        Ok(Self {
+        let mut node = Self {
             local: Arc::new(Local::new(name.into(), vault.key()?)?),
             hub: Hub::with_runner(vault, |_| Ok(()), runner),
             tasks: JoinSet::new(),
-        })
+        };
+        node.command(Command::ReportLocalDisplays(vec![DisplayInfo {
+            id: name.into(),
+            name: name.into(),
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 1.,
+            primary: true,
+            hidden: false,
+        }]));
+        Ok(node)
     }
     fn peer(&self) -> Result<Peer> {
         Ok(Peer {
@@ -165,7 +178,11 @@ async fn auto_start_pause_reconfigure_and_failure_keep_connection() -> Result<()
     b.command(Command::Allow(a.local.id.clone(), m));
     tokio::try_join!(a.step(), b.step())?;
 
-    // Auto-started sharing immediately on Connected.
+    assert!(a.hub.shares.is_empty());
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::task::yield_now().await;
+    assert_eq!(a.hub.snapshot(&a.local).devices[0].displays[0].name, "PC");
+    // Sharing starts only after trusted peers exchange display metadata.
     assert_eq!(
         a.hub.snapshot(&a.local).share_state,
         ShareState::Active(b.local.id.clone())
@@ -182,16 +199,19 @@ async fn auto_start_pause_reconfigure_and_failure_keep_connection() -> Result<()
 
     // Resuming restarts sharing automatically.
     a.command(Command::SetShareEnabled(true));
+    tokio::task::yield_now().await;
     assert_eq!(
         a.hub.snapshot(&a.local).share_state,
         ShareState::Active(b.local.id.clone())
     );
 
-    // Updating share config restarts the share session with the new config.
+    // Updating the rate leaves the active session alive.
+    let generation = a.hub.shares[&b.local.id].generation;
     let next_cfg = ShareConfig::new(Edge::Left, 1000)?;
     a.command(Command::SetShareConfig(next_cfg));
     let snap = a.hub.snapshot(&a.local);
     assert_eq!(snap.share_config, next_cfg);
+    assert_eq!(generation, a.hub.shares[&b.local.id].generation);
     assert_eq!(snap.share_state, ShareState::Active(b.local.id.clone()));
 
     // Permission failure surfaces Unavailable without dropping the device link.
@@ -202,6 +222,7 @@ async fn auto_start_pause_reconfigure_and_failure_keep_connection() -> Result<()
     let (dm, _) = d.confirm();
     c.command(Command::Allow(d.local.id.clone(), cn));
     d.command(Command::Allow(c.local.id.clone(), dm));
+    tokio::try_join!(c.step(), d.step())?;
     tokio::try_join!(c.step(), d.step())?;
     c.step().await?;
     assert_eq!(c.state(), State::Connected);
@@ -229,12 +250,14 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
                 .find(|d| d.id == *id)
                 .map(|d| d.state.clone())
         };
+        eprintln!("waiting for discovery");
         ay.wait_for(|s| state(s, &b.id) == Some(State::Nearby))
             .await
             .map_err(|_| "A stopped")?;
         by.wait_for(|s| state(s, &a.id) == Some(State::Nearby))
             .await
             .map_err(|_| "B stopped")?;
+        eprintln!("waiting for confirmation");
         at.send(Command::Pair(b.id.clone())).await?;
         let code = |s: &Snapshot, id: &Id| {
             if let Some(State::Confirm(n, c)) = state(s, id) {
@@ -246,12 +269,14 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
         let (n, c) = code(&*ay.wait_for(|s| code(s, &b.id).is_some()).await?, &b.id).unwrap();
         let (m, d) = code(&*by.wait_for(|s| code(s, &a.id).is_some()).await?, &a.id).unwrap();
         assert_eq!(c, d);
+        eprintln!("waiting for trust");
         at.send(Command::Allow(b.id.clone(), n)).await?;
         bt.send(Command::Allow(a.id.clone(), m)).await?;
         ay.wait_for(|s| state(s, &b.id) == Some(State::Connected))
             .await?;
         by.wait_for(|s| state(s, &a.id) == Some(State::Connected))
             .await?;
+        eprintln!("waiting for disconnect");
         at.send(Command::Disconnect).await?;
         ay.wait_for(|s| state(s, &b.id) != Some(State::Connected))
             .await?;
@@ -261,6 +286,7 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
             .await?;
         by.wait_for(|s| state(s, &a.id) == Some(State::Connected))
             .await?;
+        eprintln!("waiting for revocation");
         at.send(Command::Forget(b.id.clone())).await?;
         by.wait_for(|s| state(s, &a.id) != Some(State::Connected))
             .await?;
@@ -275,5 +301,132 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
         )
     })
     .await??;
+    Ok(())
+}
+
+#[tokio::test]
+async fn two_peers_update_independent_routes_and_pause() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Left", Vault::new()?)?;
+    let mut c = Node::new("Right", Vault::new()?)?;
+    for peer in [&mut b, &mut c] {
+        a.open(peer, true).await?;
+        a.command(Command::Allow(peer.local.id.clone(), a.confirm().0));
+        peer.command(Command::Allow(a.local.id.clone(), peer.confirm().0));
+        tokio::try_join!(a.step(), peer.step())?;
+        tokio::try_join!(a.step(), peer.step())?;
+    }
+    a.command(Command::SetPeerPosition(
+        b.local.id.clone(),
+        -1920,
+        200,
+        Edge::Left,
+    ));
+    a.command(Command::SetPeerPosition(
+        c.local.id.clone(),
+        1920,
+        0,
+        Edge::Right,
+    ));
+    assert_eq!(a.hub.shares.len(), 2);
+    assert_eq!(
+        a.hub.shares[&b.local.id]
+            .stop
+            .routes
+            .read()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .offset,
+        (-1920, 200)
+    );
+    a.command(Command::SetPeerHidden(b.local.id.clone(), true));
+    assert_eq!(a.hub.shares.len(), 1);
+    assert!(a.hub.shares.contains_key(&c.local.id));
+    b.step().await?;
+    assert!(b.hub.shares.is_empty());
+    Ok(())
+}
+
+#[test]
+fn automatic_rate_backs_off_and_waits_before_recovery() {
+    let mut q = Quality::default();
+    q.sample(0, 0, 5);
+    q.sample(200, 4, 5);
+    assert_eq!(q.rate(0), 250);
+    assert_eq!(q.rate(1000), 1000);
+    q.sample(400, 4, 5);
+    q.sample(600, 4, 5);
+    assert_eq!(q.rate(0), 250);
+    q.sample(800, 4, 5);
+    assert_eq!(q.rate(0), 500);
+}
+
+#[test]
+fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
+    let d = DisplayInfo {
+        id: "main".into(),
+        name: "Primary".into(),
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+        scale: 1.,
+        primary: true,
+        hidden: false,
+    };
+    let mut layout = Layout {
+        enabled: true,
+        displays: vec![d.clone()],
+    };
+    assert!(layout.valid());
+    layout.displays.push(d);
+    assert!(!layout.valid());
+    layout.displays.pop();
+    layout.displays[0].x = i32::MIN;
+    assert!(!layout.valid());
+    layout.displays[0].x = 0;
+    layout.displays[0].scale = f32::NAN;
+    assert!(!layout.valid());
+}
+
+#[tokio::test]
+async fn hidden_monitors_preserve_virtual_desktop_origin() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("PC", Vault::new()?)?;
+    let mut secondary = b.hub.local_displays[0].clone();
+    secondary.id = "secondary".into();
+    secondary.primary = false;
+    secondary.x = -1920;
+    b.hub.local_displays.push(secondary);
+    b.command(Command::SetDisplayHidden {
+        peer_id: None,
+        display_id: "secondary".into(),
+        hidden: true,
+    });
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(b.local.id.clone(), a.confirm().0));
+    b.command(Command::Allow(a.local.id.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+    a.command(Command::SetPeerEdge(b.local.id.clone(), Edge::Right));
+    let route = a.hub.shares[&b.local.id]
+        .stop
+        .routes
+        .read()
+        .unwrap()
+        .clone()
+        .unwrap();
+    assert_eq!(route.remote.len(), 1);
+    assert_eq!(route.remote[0].x, 1920);
+    assert_eq!(route.offset, (0, 0));
+    let reverse = b.hub.shares[&a.local.id]
+        .stop
+        .routes
+        .read()
+        .unwrap()
+        .clone()
+        .unwrap();
+    assert_eq!(reverse.origin, (-1920, 0));
     Ok(())
 }

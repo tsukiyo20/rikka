@@ -2175,6 +2175,7 @@ dependencies = [
  "nsh-testing",
  "orvyn-core",
  "orvyn-session",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2688,6 +2689,7 @@ dependencies = [
  "gethostname",
  "hex",
  "mdns-sd",
+ "orvyn-core",
  "orvyn-input",
  "quinn",
  "rcgen",

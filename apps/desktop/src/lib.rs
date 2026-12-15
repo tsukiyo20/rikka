@@ -96,16 +96,22 @@ pub fn App() -> impl IntoElement {
                 },
                 x: d.bounds.origin.x.0.round() as i32,
                 y: d.bounds.origin.y.0.round() as i32,
-                width: d.bounds.size.width.0.round().max(320.0) as i32,
-                height: d.bounds.size.height.0.round().max(240.0) as i32,
+                width: d.bounds.size.width.0.round().max(32.0) as i32,
+                height: d.bounds.size.height.0.round().max(32.0) as i32,
                 scale: d.scale_factor,
                 primary: d.primary,
                 hidden: false,
             })
             .collect();
-        if !displays.is_empty() {
-            display_dispatch(Command::ReportLocalDisplays(displays));
-        }
+        #[cfg(windows)]
+        let displays = {
+            let mut physical = displays;
+            if !native_windows_bounds(&mut physical) {
+                physical.clear();
+            }
+            physical
+        };
+        display_dispatch(Command::ReportLocalDisplays(displays));
     });
 
     if let Some(mut client) = CLIENT.get().cloned() {
@@ -267,4 +273,46 @@ pub fn App() -> impl IntoElement {
                 .child(view().w(px(0.5)).bg(theme::sidebar_divider()))
                 .child(main_pane)
         })
+}
+
+// NSH arranges Win32 displays in logical points. Low-level hooks and the
+// virtual desktop use pixels, including negative origins and mixed DPI.
+#[cfg(windows)]
+fn native_windows_bounds(displays: &mut [DisplayInfo]) -> bool {
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR},
+    };
+    unsafe extern "system" fn collect(_: HMONITOR, _: HDC, r: *mut RECT, data: isize) -> i32 {
+        // SAFETY: EnumDisplayMonitors invokes the callback synchronously with
+        // a valid monitor rectangle and our exclusive vector pointer.
+        unsafe {
+            (*(data as *mut Vec<RECT>)).push(*r);
+        }
+        1
+    }
+    let mut rects: Vec<RECT> = Vec::new();
+    // SAFETY: the vector outlives enumeration.
+    if unsafe {
+        EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            Some(collect),
+            (&raw mut rects) as isize,
+        )
+    } == 0
+        || rects.len() != displays.len()
+    {
+        return false;
+    }
+    // Same primary-first, then left/top ordering as NSH's Windows backend.
+    rects.sort_by_key(|r| (r.left != 0 || r.top != 0, r.left, r.top));
+    for (d, r) in displays.iter_mut().zip(rects) {
+        d.x = r.left;
+        d.y = r.top;
+        d.width = r.right - r.left;
+        d.height = r.bottom - r.top;
+        d.scale = 1.;
+    }
+    true
 }

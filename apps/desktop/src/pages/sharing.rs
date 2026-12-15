@@ -10,6 +10,7 @@ use nsh_core::prelude::*;
 use orvyn_session::{Command, Edge, ShareConfig, ShareState, Snapshot};
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
+    let expanded = signal(false);
     page_shell(view().child(dynamic(move || {
         let s = state.get();
         let lang = i18n::current(s.language);
@@ -76,11 +77,20 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                 ),
                             ))
                             .child(line())
-                            .child(setting_row(
-                                t.sharing_rate_title,
-                                t.sharing_rate_desc,
-                                segmented(
-                                    &[("250 Hz", 250), ("500 Hz", 500), ("1000 Hz", 1000)],
+                            .child(setting_row(t.sharing_rate_title, t.sharing_rate_desc, {
+                                let choices = [
+                                    (t.gen_lang_auto, 0),
+                                    ("125 Hz", 125),
+                                    ("250 Hz", 250),
+                                    ("500 Hz", 500),
+                                    ("1000 Hz", 1000),
+                                    ("2000 Hz · β", 2000),
+                                    ("4000 Hz · β", 4000),
+                                    ("8000 Hz · β", 8000),
+                                ];
+                                crate::ui::choice_menu(
+                                    t.sharing_rate_title,
+                                    choices,
                                     cfg.hz,
                                     move |hz| {
                                         hz_dispatch(Command::SetShareConfig(ShareConfig {
@@ -88,8 +98,8 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                             hz,
                                         }))
                                     },
-                                ),
-                            ))
+                                )
+                            }))
                             .child(line())
                             .child(setting_row(
                                 t.sharing_esc_title,
@@ -102,8 +112,17 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                 view()
                     .flex_col()
                     .gap(px(8.))
-                    .child(section_label(t.sharing_section_future))
                     .child(
+                        nsh_base::button()
+                            .on_press(move || expanded.set(!expanded.get_untracked()))
+                            .child(section_label(t.sharing_section_future))
+                            .child(caption(if expanded.get() { "⌃" } else { "⌄" }))
+                            .flex_row()
+                            .gap(px(8.)),
+                    )
+                    .child(if !expanded.get() {
+                        view()
+                    } else {
                         group()
                             .child(setting_row(
                                 t.sharing_kb_title,
@@ -121,8 +140,8 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                 t.sharing_ddc_title,
                                 t.sharing_ddc_desc,
                                 pill(t.sharing_soon),
-                            )),
-                    ),
+                            ))
+                    }),
             )
     })))
 }
@@ -166,12 +185,17 @@ mod tests {
 
     #[test]
     fn sharing_controls_dispatch_commands() {
-        let mut app =
-            Headless::start(EngineConfig::new(windowed_root::<SharingFixture>())).unwrap();
+        let mut app = Headless::start({
+            let mut config = EngineConfig::new(windowed_root::<SharingFixture>());
+            config.environment.os = nsh_core::platform::Os::MacOs;
+            config
+        })
+        .unwrap();
         app.wait_for("双向鼠标共享").unwrap();
         app.press("双向鼠标共享").unwrap();
         app.press("左侧").unwrap();
-        app.press("1000 Hz").unwrap();
+        app.press("500 Hz  ⌄").unwrap();
+        app.choose_menu_item("1000 Hz").unwrap();
 
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(

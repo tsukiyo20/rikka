@@ -1,4 +1,7 @@
-use crate::Result;
+use crate::{
+    Result,
+    routing::{Focus, Routes},
+};
 use serde::{Deserialize, Serialize};
 use std::sync::{
     Arc,
@@ -76,6 +79,12 @@ impl ShareConfig {
 pub struct StopHandle {
     stopped: Arc<AtomicBool>,
     notify: Arc<Notify>,
+    pub focus: Focus,
+    pub routes: Arc<std::sync::RwLock<Option<Routes>>>,
+    pub rate: Arc<std::sync::atomic::AtomicU32>,
+    pub ready: Arc<AtomicBool>,
+    pub emergency: Arc<AtomicBool>,
+    pub engaged: Arc<AtomicBool>,
 }
 
 impl StopHandle {
@@ -83,6 +92,23 @@ impl StopHandle {
         Self::default()
     }
 
+    pub(crate) fn validate_target(&self, frame: &crate::Frame) -> Result<()> {
+        let m = frame.at.motion;
+        if self
+            .routes
+            .read()
+            .map_err(|_| "routing unavailable")?
+            .as_ref()
+            .is_some_and(|r| !r.accepts(m.x, m.y))
+        {
+            return Err("display no longer shared".into());
+        }
+        Ok(())
+    }
+    pub(crate) fn period(&self, default: u32) -> std::time::Duration {
+        let rate = self.rate.load(Ordering::Relaxed);
+        std::time::Duration::from_secs_f64(1. / if rate == 0 { default } else { rate } as f64)
+    }
     pub fn stop(&self) {
         if !self.stopped.swap(true, Ordering::SeqCst) {
             self.notify.notify_waiters();

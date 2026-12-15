@@ -171,6 +171,7 @@ where
         res = handshake(&conn, initiator, local) => res?,
     };
 
+    stop.ready.store(true, Ordering::Release);
     let receiving = Arc::new(AtomicBool::new(false));
     let (out_tx, mut out_rx) = mpsc::channel::<Frame>(64);
 
@@ -217,33 +218,30 @@ where
     let inject_stop = stop.clone();
     let injector = inject_fn(conn.clone(), rx, local, receiving.clone(), inject_stop);
 
-    let mut outcome: Result<()> = Ok(());
-    tokio::pin!(writer);
-    tokio::pin!(injector);
+    // The writer can finish first when capture drops its last sender. Always
+    // collect the capture result exactly once, including that error path.
     tokio::pin!(capture_done_rx);
-
-    tokio::select! {
-        r = &mut injector => {
-            if let Err(err) = r {
-                outcome = Err(err);
-            }
+    let mut finished = false;
+    let mut outcome = tokio::select! {
+        r=injector=>r,
+        r=writer=>r,
+        r=&mut capture_done_rx=>{
+            finished=true;
+            r.unwrap_or_else(|_|Err("capture thread stopped unexpectedly".into()))
         }
-        r = &mut writer => {
-            if let Err(err) = r {
-                outcome = Err(err);
-            }
-        }
-        r = &mut capture_done_rx => {
-            if let Ok(Err(err)) = r {
-                outcome = Err(err);
-            }
-        }
-        _ = conn.closed() => {}
-        _ = stop.cancelled() => {}
-    }
-
+        _=conn.closed()=>Ok(()),
+        _=stop.cancelled()=>Ok(()),
+    };
     stop.stop();
-    let _ = timeout(Duration::from_secs(2), capture_done_rx).await;
+    stop.ready.store(false, Ordering::Release);
+    if !finished {
+        let capture = match timeout(Duration::from_secs(2), capture_done_rx).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(_)) => Err("capture thread stopped unexpectedly".into()),
+            Err(_) => Err("capture cleanup timed out".into()),
+        };
+        outcome = outcome.and(capture);
+    }
     receiving.store(false, Ordering::SeqCst);
     outcome
 }
@@ -317,6 +315,28 @@ mod tests {
             })?;
             receiving.store(gate.is_active(), Ordering::SeqCst);
         }
+    }
+
+    #[tokio::test]
+    async fn early_capture_error_is_reported_once() -> Result<()> {
+        let (_server, a, _client, b) = quic_pair().await?;
+        let screen = Screen {
+            width: 1920,
+            height: 1080,
+        };
+        let task = run_with_backends(
+            a,
+            true,
+            screen,
+            ShareConfig::default(),
+            StopHandle::new(),
+            |_, _, _, _, _, _| Err("capture unavailable".into()),
+            |_, _, _, _, _| std::future::pending(),
+        );
+        let (out, peer) = tokio::join!(task, handshake(&b, false, screen));
+        let _ = peer?;
+        assert_eq!(out.unwrap_err().to_string(), "capture unavailable");
+        Ok(())
     }
 
     #[tokio::test]

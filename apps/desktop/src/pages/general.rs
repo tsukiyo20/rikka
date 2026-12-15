@@ -83,37 +83,22 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                 ),
                             ))
                             .child(line())
-                            .child(
-                                view()
-                                    .w_full()
-                                    .py(px(12.))
-                                    .flex_col()
-                                    .gap(px(10.))
-                                    .child(
-                                        view()
-                                            .flex_col()
-                                            .gap(px(2.))
-                                            .child(
-                                                text(t.gen_lang_title)
-                                                    .text_size(px(13.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(crate::theme::ink()),
-                                            )
-                                            .child(caption(t.gen_lang_desc)),
-                                    )
-                                    .child(segmented(
-                                        &[
-                                            (t.gen_lang_auto, LanguagePref::System),
-                                            ("简中", LanguagePref::ZhHans),
-                                            ("繁中", LanguagePref::ZhHant),
-                                            ("EN", LanguagePref::En),
-                                            ("日本語", LanguagePref::Ja),
-                                            ("한국어", LanguagePref::Ko),
-                                        ],
-                                        s.language,
-                                        move |pref| lang_dispatch(Command::SetLanguage(pref)),
-                                    )),
-                            ),
+                            .child(setting_row(t.gen_lang_title, t.gen_lang_desc, {
+                                let choices = [
+                                    (t.gen_lang_auto, LanguagePref::System),
+                                    ("简体中文", LanguagePref::ZhHans),
+                                    ("繁體中文", LanguagePref::ZhHant),
+                                    ("English", LanguagePref::En),
+                                    ("日本語", LanguagePref::Ja),
+                                    ("한국어", LanguagePref::Ko),
+                                ];
+                                crate::ui::choice_menu(
+                                    t.gen_lang_title,
+                                    choices,
+                                    s.language,
+                                    move |v| lang_dispatch(Command::SetLanguage(v)),
+                                )
+                            })),
                     ),
             )
             .child(
@@ -228,12 +213,18 @@ mod tests {
 
     #[test]
     fn appearance_and_language_controls_dispatch_commands() {
-        let mut app =
-            Headless::start(EngineConfig::new(windowed_root::<GeneralFixture>())).unwrap();
+        let mut app = Headless::start({
+            let mut config = EngineConfig::new(windowed_root::<GeneralFixture>());
+            config.environment.os = nsh_core::platform::Os::MacOs;
+            config
+        })
+        .unwrap();
         app.wait_for("外观模式").unwrap();
         app.press("深色").unwrap();
-        app.press("日本語").unwrap();
-        app.press("EN").unwrap();
+        app.press("简体中文  ⌄").unwrap();
+        app.choose_menu_item("日本語").unwrap();
+        app.press("简体中文  ⌄").unwrap();
+        app.choose_menu_item("English").unwrap();
 
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(

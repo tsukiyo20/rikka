@@ -25,6 +25,5 @@ fn empty_workspace_shows_local_only_and_navigates_tabs() {
 
     app.press("General").unwrap();
     app.wait_for("Appearance").unwrap();
-    assert!(app.screen().texts().contains(&"日本語"));
-    assert!(app.screen().texts().contains(&"한국어"));
+    app.wait_for("Auto  ⌄").unwrap();
 }

@@ -1,0 +1,163 @@
+//! Authenticated display announcements and the shared canvas/desktop coordinate system.
+use super::*;
+use orvyn_core::topology::{Rect, Side, auto_place};
+use orvyn_input::routing::Routes;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct Layout {
+    pub displays: Vec<DisplayInfo>,
+    pub enabled: bool,
+}
+
+impl DisplayInfo {
+    pub fn rect(&self) -> Rect {
+        Rect::new(self.x, self.y, self.width, self.height)
+    }
+}
+
+pub fn bounds(list: &[DisplayInfo]) -> Option<Rect> {
+    list.iter()
+        .filter(|d| !d.hidden)
+        .map(DisplayInfo::rect)
+        .reduce(Rect::union)
+}
+
+impl Layout {
+    pub fn valid(&self) -> bool {
+        let mut ids = BTreeSet::new();
+        self.displays.len() <= 32
+            && self.displays.iter().all(|d| {
+                !d.id.is_empty()
+                    && d.id.len() <= 256
+                    && ids.insert(&d.id)
+                    && d.name.len() <= 512
+                    && !d.name.chars().any(char::is_control)
+                    && (0.25..=10.).contains(&d.scale)
+                    && (-65536..=65536).contains(&d.x)
+                    && (-65536..=65536).contains(&d.y)
+                    && (32..=65536).contains(&d.width)
+                    && (32..=65536).contains(&d.height)
+            })
+            && self
+                .displays
+                .iter()
+                .map(DisplayInfo::rect)
+                .reduce(Rect::union)
+                .is_none_or(|r| r.width <= 65536 && r.height <= 65536)
+    }
+}
+
+impl Snapshot {
+    /// Shared with the workspace. Reserve explicit placements first, then place
+    /// connected peers before offline placeholders.
+    pub fn positions(&self) -> BTreeMap<Id, (i32, i32)> {
+        let size = |ds: &[DisplayInfo]| bounds(ds).unwrap_or(Rect::new(0, 0, 1920, 1080));
+        let raw = size(&self.local_displays);
+        let local = raw.translated(0, 0);
+        let mut occupied = vec![local];
+        let mut result = BTreeMap::new();
+        let mut peers: Vec<_> = self
+            .devices
+            .iter()
+            .filter(|d| {
+                d.trusted && !d.hidden && (!self.hide_offline || d.state == State::Connected)
+            })
+            .collect();
+        peers.sort_by_key(|d| (d.state != State::Connected, d.pos.is_none()));
+        for d in peers {
+            let r = size(&d.displays);
+            let side = match d.edge {
+                Edge::Left => Side::Left,
+                Edge::Right => Side::Right,
+                Edge::Top => Side::Top,
+                Edge::Bottom => Side::Bottom,
+            };
+            let (x, y) = d
+                .pos
+                .filter(|&(x, y)| !occupied.iter().any(|o| r.translated(x, y).intersects(*o)))
+                .unwrap_or_else(|| auto_place((r.width, r.height), side, local, &occupied));
+            result.insert(d.id.clone(), (x, y));
+            occupied.push(r.translated(x, y));
+        }
+        result
+    }
+    pub(super) fn routes(&self, d: &Device, pos: (i32, i32)) -> Option<Routes> {
+        let l = bounds(&self.local_displays)?;
+        let visible = bounds(&d.displays)?;
+        let all = d
+            .displays
+            .iter()
+            .map(DisplayInfo::rect)
+            .reduce(Rect::union)?;
+        let desktop = self
+            .local_displays
+            .iter()
+            .map(DisplayInfo::rect)
+            .reduce(Rect::union)?;
+        Some(Routes {
+            origin: (desktop.x, desktop.y),
+            local: self
+                .local_displays
+                .iter()
+                .filter(|v| !v.hidden)
+                .map(DisplayInfo::rect)
+                .collect(),
+            remote: d
+                .displays
+                .iter()
+                .filter(|v| !v.hidden)
+                .map(|v| v.rect().translated(v.x - all.x, v.y - all.y))
+                .collect(),
+            offset: (
+                l.x + pos.0 + all.x - visible.x,
+                l.y + pos.1 + all.y - visible.y,
+            ),
+        })
+    }
+}
+
+pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id, n: u64) {
+    tasks.spawn(async move {
+        let read = async {
+            let mut rx = conn.accept_uni().await?;
+            let bytes = timeout(Duration::from_secs(5), rx.read_to_end(32768)).await??;
+            let layout: Layout = serde_json::from_slice(&bytes)?;
+            if !layout.valid() {
+                return Err("invalid display layout".into());
+            }
+            Ok::<_, Error>(layout)
+        };
+        match read.await {
+            Ok(layout) => Event::Layout(id, n, layout),
+            Err(_) => {
+                conn.close(1u32.into(), b"display channel closed");
+                Event::Closed(id, n)
+            }
+        }
+    });
+}
+
+pub(super) fn announce(
+    tasks: &mut JoinSet<Event>,
+    conn: quinn::Connection,
+    id: Id,
+    n: u64,
+    mut updates: mpsc::Receiver<Layout>,
+) {
+    tasks.spawn(async move {
+        let write = async {
+            while let Some(update) = updates.recv().await {
+                let data = serde_json::to_vec(&update)?;
+                let mut stream = conn.open_uni().await?;
+                stream.write_all(&data).await?;
+                stream.finish()?;
+            }
+            Ok::<_, Error>(())
+        };
+        if write.await.is_err() {
+            conn.close(1u32.into(), b"display channel closed");
+        }
+        Event::Closed(id, n)
+    });
+}

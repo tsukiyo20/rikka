@@ -309,3 +309,32 @@ pub fn nav(
                 .text_color(theme::ink()),
         )
 }
+
+pub fn choice_menu<T: Copy + PartialEq + 'static, const N: usize>(
+    title: &'static str,
+    choices: [(&'static str, T); N],
+    value: T,
+    select: impl Fn(T) + 'static,
+) -> impl IntoElement {
+    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    let label = choices
+        .iter()
+        .find(|(_, v)| *v == value)
+        .map_or("—", |(label, _)| *label);
+    let select = std::rc::Rc::new(select);
+    button()
+        .accessibility_label(title)
+        .on_press(move || {
+            let menu = choices
+                .iter()
+                .map(|&(name, v)| {
+                    let select = select.clone();
+                    MenuItem::new(name)
+                        .checked(v == value)
+                        .on_select(move || select(v))
+                })
+                .collect();
+            drop(popup_menu(menu))
+        })
+        .child(pill(format!("{label}  ⌄")))
+}

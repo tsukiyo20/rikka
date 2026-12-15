@@ -27,12 +27,26 @@ fn device_row(
         State::Nearby if d.trusted => (t.dev_status_reconnecting, false),
         State::Nearby => (t.dev_status_nearby, false),
     };
+    let os = match d.os.as_str() {
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "linux" => "Linux",
+        _ => "LAN",
+    };
+    let mut detail = format!("{status} · {os}");
+    if let Some(ms) = d.rtt_ms {
+        detail.push_str(&format!(" · RTT {ms} ms · Δ {} ms", d.jitter_ms));
+    }
+    if d.sharing {
+        detail.push_str(&format!(" · {} Hz", d.effective_hz));
+    }
     let summary = view()
         .flex_1()
         .flex_col()
         .gap(px(4.))
         .child(
             text(d.name)
+                .truncate()
                 .text_color(theme::ink())
                 .text_size(px(14.))
                 .font_weight(FontWeight::MEDIUM),
@@ -43,7 +57,7 @@ fn device_row(
                 .items_center()
                 .gap(px(6.))
                 .child(dot(online))
-                .child(caption(format!("{status}  ·  {}", &id[..6]))),
+                .child(caption(detail)),
         );
     let mut row = view()
         .flex_row()
@@ -107,8 +121,12 @@ fn device_row(
                 view().into_element()
             } else {
                 let target = trigger_id.clone();
-                action(t.dev_unpair, Kind::Quiet, move || {
-                    forget.set(target.clone())
+                action("•••", Kind::Quiet, move || {
+                    use nsh_core::element::desktop::{MenuItem, popup_menu};
+                    let id = target.clone();
+                    drop(popup_menu(vec![
+                        MenuItem::new(t.dev_unpair).on_select(move || forget.set(id.clone())),
+                    ]));
                 })
                 .into_element()
             }
@@ -275,6 +293,11 @@ mod tests {
             language: LanguagePref::ZhHans,
             devices: vec![
                 Device {
+                    jitter_ms: 0,
+                    effective_hz: 0,
+                    rtt_ms: None,
+                    sharing: false,
+                    controlling: false,
                     id: "0123456789".into(),
                     name: "Office".into(),
                     os: "macos".into(),
@@ -286,6 +309,11 @@ mod tests {
                     state: State::Connected,
                 },
                 Device {
+                    jitter_ms: 0,
+                    effective_hz: 0,
+                    rtt_ms: None,
+                    sharing: false,
+                    controlling: false,
                     id: "abcdef0123".into(),
                     name: "PC".into(),
                     os: "windows".into(),
@@ -311,17 +339,23 @@ mod tests {
 
     #[test]
     fn pairing_and_forget_confirmation() {
-        let mut app = Headless::start(EngineConfig::new(windowed_root::<DeviceFixture>())).unwrap();
+        let mut app = Headless::start({
+            let mut config = EngineConfig::new(windowed_root::<DeviceFixture>());
+            config.environment.os = nsh_core::platform::Os::MacOs;
+            config
+        })
+        .unwrap();
         app.wait_for("验证码一致").unwrap();
         let texts = app.screen().texts();
         for digit in ["1", "5", "6", "3", "8", "2"] {
             assert!(texts.contains(&digit));
         }
         app.press("验证码一致").unwrap();
-        app.press("解除配对").unwrap();
+        app.press("•••").unwrap();
+        app.choose_menu_item("解除配对").unwrap();
         app.wait_for("确认解除").unwrap();
         app.press("确认解除").unwrap();
-        app.wait_for("解除配对").unwrap();
+        app.wait_for("•••").unwrap();
 
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(

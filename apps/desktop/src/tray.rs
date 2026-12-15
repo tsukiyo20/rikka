@@ -105,9 +105,14 @@ pub fn install(state: Signal<Snapshot>, window_open: Signal<bool>, dispatch: Dis
                     MenuItem::submenu(
                         t.tray_rate,
                         [
+                            hz_item(t.gen_lang_auto, 0),
+                            hz_item("125 Hz", 125),
                             hz_item("250 Hz", 250),
                             hz_item("500 Hz", 500),
                             hz_item("1000 Hz", 1000),
+                            hz_item("2000 Hz · β", 2000),
+                            hz_item("4000 Hz · β", 4000),
+                            hz_item("8000 Hz · β", 8000),
                         ],
                     ),
                     MenuItem::separator(),

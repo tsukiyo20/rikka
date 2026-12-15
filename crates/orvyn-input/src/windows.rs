@@ -1,6 +1,7 @@
+use crate::routing::{Lease, Routes, Step};
 use crate::{
     Result,
-    config::{Edge, INJECTED_TAG, ShareConfig, StopHandle},
+    config::{INJECTED_TAG, ShareConfig, StopHandle},
     protocol::*,
 };
 use orvyn_core::pointer::{Button, Source};
@@ -27,18 +28,28 @@ pub fn preflight() -> Result<()> {
     Ok(())
 }
 
-pub fn screen() -> Result<Screen> {
-    // SAFETY: called before querying physical primary monitor dimensions.
+fn desktop_bounds() -> Result<orvyn_core::topology::Rect> {
+    // SAFETY: dimensions and origin of the same virtual desktop used by SendInput.
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let screen = Screen {
-            width: GetSystemMetrics(SM_CXSCREEN),
-            height: GetSystemMetrics(SM_CYSCREEN),
-        };
-        Screen::decode(screen.bytes())
+        Ok(orvyn_core::topology::Rect::new(
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        ))
     }
 }
-
+pub fn screen() -> Result<Screen> {
+    let b = desktop_bounds()?;
+    Screen::decode(
+        Screen {
+            width: b.width,
+            height: b.height,
+        }
+        .bytes(),
+    )
+}
 const PRESS: [u32; 3] = [
     MOUSEEVENTF_LEFTDOWN,
     MOUSEEVENTF_RIGHTDOWN,
@@ -81,7 +92,7 @@ impl Mouse {
         let m = f.at.motion;
         let scale = |v: i64, n: i32| ((2 * v + 1) * 32768 / i64::from(n)) as i32;
         send(
-            MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE,
+            MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
             scale(m.x, self.screen.width),
             scale(m.y, self.screen.height),
             0,
@@ -132,6 +143,7 @@ pub async fn run_inject(
         screen,
         held: [false; 3],
     };
+    let mut lease = None;
     let mut gate = Gate::default();
     let mut tick = tokio::time::interval(Duration::from_millis(16));
     let mut bytes = [0; LEN];
@@ -142,7 +154,7 @@ pub async fn run_inject(
             _ = stop.cancelled() => return Ok(()),
             _ = tick.tick() => {
                 // SAFETY: only the local emergency key is queried.
-                if unsafe { GetAsyncKeyState(VK_ESCAPE.into()) } < 0 {
+                if unsafe { GetAsyncKeyState(VK_ESCAPE.into()) } < 0 { stop.emergency.store(true,Ordering::Release);
                     return Ok(());
                 }
                 continue;
@@ -160,7 +172,17 @@ pub async fn run_inject(
         if f.kind == EXIT && mouse.held.contains(&true) {
             return Err("exit during drag".into());
         }
-        gate.apply(f, |event| mouse.inject(event))?;
+        if f.kind == ENTER {
+            lease = Some(stop.focus.acquire().ok_or("another pointer is active")?);
+            stop.engaged.store(true, Ordering::Release);
+        }
+        gate.apply(f, |event| {
+            stop.validate_target(&event)?;
+            mouse.inject(event)
+        })?;
+        if !gate.is_active() && lease.take().is_some() {
+            stop.engaged.store(false, Ordering::Release);
+        }
         receiving.store(gate.is_active(), Ordering::SeqCst);
     }
 }
@@ -172,17 +194,18 @@ thread_local! {
 struct WinCapture {
     conn: quinn::Connection,
     out: Sender<Frame>,
-    remote_screen: Screen,
-    local_screen: Screen,
     anchor: (i32, i32),
-    edge: Edge,
+    control: StopHandle,
+    routes: Routes,
+    lease: Option<Lease>,
+    back: (i32, i32),
     receiving: Arc<AtomicBool>,
     remote: bool,
     failed: bool,
     held: u8,
     epoch: u64,
     source: Source,
-    period: Duration,
+    hz: u32,
     next: Instant,
     dirty: bool,
     rest: Option<Instant>,
@@ -221,88 +244,59 @@ impl WinCapture {
         if self.dirty && now >= self.next {
             let b = self.frame(MOVE, 0).bytes();
             self.conn.send_datagram(b.to_vec().into())?;
-            self.next = now + self.period;
+            self.next = now + self.control.period(self.hz);
             self.dirty = false;
         }
         Ok(())
     }
 
-    fn enter(&mut self, local_x: i32, local_y: i32) -> Result<()> {
-        self.epoch += 1;
-        self.source = Source::new(self.epoch);
-        let (x, y) = match self.edge {
-            Edge::Left => (
-                self.remote_screen.width - 3,
-                (i64::from(local_y) * i64::from(self.remote_screen.height)
-                    / i64::from(self.local_screen.height)) as i32,
-            ),
-            Edge::Right => (
-                2,
-                (i64::from(local_y) * i64::from(self.remote_screen.height)
-                    / i64::from(self.local_screen.height)) as i32,
-            ),
-            Edge::Top => (
-                (i64::from(local_x) * i64::from(self.remote_screen.width)
-                    / i64::from(self.local_screen.width)) as i32,
-                self.remote_screen.height - 3,
-            ),
-            Edge::Bottom => (
-                (i64::from(local_x) * i64::from(self.remote_screen.width)
-                    / i64::from(self.local_screen.width)) as i32,
-                2,
-            ),
+    fn enter(&mut self, p: (i32, i32), delta: (i32, i32)) -> Result<bool> {
+        if self.control.is_stopped() {
+            return Ok(false);
+        }
+        let current = self
+            .control
+            .routes
+            .read()
+            .map_err(|_| "routing unavailable")?;
+        let routes = current.as_ref().unwrap_or(&self.routes);
+        let Some(((x, y), back)) = routes.enter(p, delta) else {
+            return Ok(false);
         };
-        self.source
-            .sample(
-                x.clamp(0, self.remote_screen.width - 1),
-                y.clamp(0, self.remote_screen.height - 1),
-            )
-            .ok_or("invalid entry")?;
+        let Some(lease) = self.control.focus.acquire() else {
+            return Ok(false);
+        };
+        self.routes = routes.clone();
+        drop(current);
+        self.lease = Some(lease);
+        self.back = back;
+        // Keep epochs distinct across pause/resume on a reused datagram channel.
+        static EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.epoch = EPOCH.fetch_add(1, Ordering::Relaxed);
+        self.source = Source::new(self.epoch);
+        self.source.sample(x, y).ok_or("invalid entry")?;
         self.ordered(ENTER, 0)?;
         self.remote = true;
+        self.control.engaged.store(true, Ordering::Release);
         // SAFETY: moves cursor to the center anchor so subsequent deltas stay unclamped.
         unsafe {
             SetCursorPos(self.anchor.0, self.anchor.1);
         }
-        Ok(())
+        Ok(true)
     }
-
     fn restore(&mut self) {
         if self.remote {
             self.remote = false;
-            let m = self.source.snapshot().motion;
-            let (x, y) = match self.edge {
-                Edge::Left => (
-                    6,
-                    (m.y * i64::from(self.local_screen.height)
-                        / i64::from(self.remote_screen.height)) as i32,
-                ),
-                Edge::Right => (
-                    self.local_screen.width - 7,
-                    (m.y * i64::from(self.local_screen.height)
-                        / i64::from(self.remote_screen.height)) as i32,
-                ),
-                Edge::Top => (
-                    (m.x * i64::from(self.local_screen.width) / i64::from(self.remote_screen.width))
-                        as i32,
-                    6,
-                ),
-                Edge::Bottom => (
-                    (m.x * i64::from(self.local_screen.width) / i64::from(self.remote_screen.width))
-                        as i32,
-                    self.local_screen.height - 7,
-                ),
-            };
-            // SAFETY: restores the local cursor just inside the shared edge.
+            self.control.engaged.store(false, Ordering::Release);
+            let (x, y) = self.back;
+            // SAFETY: return to the selected monitor in desktop coordinates.
             unsafe {
-                SetCursorPos(
-                    x.clamp(0, self.local_screen.width - 1),
-                    y.clamp(0, self.local_screen.height - 1),
-                );
+                SetCursorPos(x, y);
             }
         }
+        self.lease = None;
+        self.last_local = None;
     }
-
     fn handle_event(&mut self, msg: u32, info: &MSLLHOOKSTRUCT) -> Result<bool> {
         if info.dwExtraInfo == INJECTED_TAG as usize {
             return Ok(false);
@@ -313,18 +307,17 @@ impl WinCapture {
                 return Ok(false);
             }
             if msg == WM_MOUSEMOVE {
+                // Do not transfer a drag that began on the local desktop.
+                if [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+                    .iter()
+                    .any(|&key| unsafe { GetAsyncKeyState(key.into()) } < 0)
+                {
+                    self.last_local = None;
+                    return Ok(false);
+                }
                 let (px, py) = (info.pt.x, info.pt.y);
                 let (prev_x, prev_y) = self.last_local.replace((px, py)).unwrap_or((px, py));
-                let crossed = match self.edge {
-                    Edge::Left => px <= 0 && px <= prev_x,
-                    Edge::Right => px >= self.local_screen.width - 1 && px >= prev_x,
-                    Edge::Top => py <= 0 && py <= prev_y,
-                    Edge::Bottom => py >= self.local_screen.height - 1 && py >= prev_y,
-                };
-                if crossed {
-                    self.enter(px, py)?;
-                    return Ok(true);
-                }
+                return self.enter((px, py), (px - prev_x, py - prev_y));
             }
             return Ok(false);
         }
@@ -336,10 +329,8 @@ impl WinCapture {
                 if dx != 0 || dy != 0 {
                     let m = self.source.snapshot().motion;
                     let at = (m.x as i32, m.y as i32);
-                    if let Some((x, y)) =
-                        self.remote_screen
-                            .step(at, (dx, dy), self.edge, self.held != 0)
-                    {
+                    let step = self.routes.step(at, (dx, dy), self.held != 0);
+                    if let Step::Move((x, y)) = step {
                         if (x, y) != at {
                             self.source
                                 .sample(x - at.0, y - at.1)
@@ -349,7 +340,8 @@ impl WinCapture {
                             self.rest = Some(now + Duration::from_millis(18));
                             self.flush(now)?;
                         }
-                    } else {
+                    } else if let Step::Return(back) = step {
+                        self.back = back;
                         self.ordered(EXIT, 0)?;
                         self.restore();
                     }
@@ -419,21 +411,26 @@ pub fn run_capture(
     receiving: Arc<AtomicBool>,
     stop: StopHandle,
 ) -> Result<()> {
-    let local_screen = screen()?;
     let mut state = WinCapture {
         conn,
         out,
-        remote_screen,
-        local_screen,
-        anchor: (local_screen.width / 2, local_screen.height / 2),
-        edge: config.edge,
+        routes: Routes::single(screen()?, remote_screen, config.edge),
+        anchor: unsafe {
+            (
+                GetSystemMetrics(SM_CXSCREEN) / 2,
+                GetSystemMetrics(SM_CYSCREEN) / 2,
+            )
+        },
+        control: stop.clone(),
+        lease: None,
+        back: (0, 0),
         receiving,
         remote: false,
         failed: false,
         held: 0,
         epoch: 0,
         source: Source::default(),
-        period: Duration::from_secs_f64(1. / config.hz as f64),
+        hz: config.hz,
         next: Instant::now(),
         dirty: false,
         rest: None,
@@ -457,16 +454,23 @@ pub fn run_capture(
     // SAFETY: 10ms timer wakes GetMessageW to flush motion and check stop/Esc conditions.
     let timer = unsafe { SetTimer(null_mut(), 0, 10, None) };
 
+    if timer == 0 {
+        unsafe {
+            UnhookWindowsHookEx(hook);
+        }
+        return Err("capture timer unavailable".into());
+    }
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     let result = loop {
         let now = Instant::now();
         if state.failed {
             break Err("mouse hook or transport stopped".into());
         }
-        if stop.is_stopped()
-            || state.conn.close_reason().is_some()
-            || unsafe { GetAsyncKeyState(VK_ESCAPE.into()) } < 0
-        {
+        let escape = unsafe { GetAsyncKeyState(VK_ESCAPE.into()) } < 0;
+        if escape {
+            stop.emergency.store(true, Ordering::Release);
+        }
+        if stop.is_stopped() || state.conn.close_reason().is_some() || escape {
             if state.remote {
                 let _ = state.ordered(EXIT, 0);
             }

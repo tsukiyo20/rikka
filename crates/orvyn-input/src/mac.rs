@@ -1,6 +1,7 @@
+use crate::routing::{Lease, Routes, Step};
 use crate::{
     Result,
-    config::{Edge, INJECTED_TAG, ShareConfig, StopHandle},
+    config::{INJECTED_TAG, ShareConfig, StopHandle},
     protocol::*,
 };
 use core_foundation::{
@@ -81,22 +82,39 @@ pub fn preflight() -> Result<()> {
     Ok(())
 }
 
-pub fn screen() -> Result<Screen> {
-    let size = CGDisplay::main().bounds().size;
-    let screen = Screen {
-        width: size.width.round() as i32,
-        height: size.height.round() as i32,
-    };
-    Screen::decode(screen.bytes())
+fn desktop_bounds() -> Result<orvyn_core::topology::Rect> {
+    CGDisplay::active_displays()
+        .map_err(|_| "display enumeration failed")?
+        .into_iter()
+        .map(|id| {
+            let b = CGDisplay::new(id).bounds();
+            orvyn_core::topology::Rect::new(
+                b.origin.x.round() as i32,
+                b.origin.y.round() as i32,
+                b.size.width.round() as i32,
+                b.size.height.round() as i32,
+            )
+        })
+        .reduce(orvyn_core::topology::Rect::union)
+        .ok_or_else(|| "no display".into())
 }
-
+pub fn screen() -> Result<Screen> {
+    let b = desktop_bounds()?;
+    Screen::decode(
+        Screen {
+            width: b.width,
+            height: b.height,
+        }
+        .bytes(),
+    )
+}
 struct Capture {
     conn: quinn::Connection,
     out: Sender<Frame>,
-    screen: Screen,
-    edge: Edge,
-    width: f64,
-    height: f64,
+    control: StopHandle,
+    routes: Routes,
+    lease: Option<Lease>,
+    back: (i32, i32),
     receiving: Arc<AtomicBool>,
     remote: bool,
     hidden: bool,
@@ -104,7 +122,7 @@ struct Capture {
     held: u8,
     epoch: u64,
     source: Source,
-    period: Duration,
+    hz: u32,
     next: Instant,
     dirty: bool,
     rest: Option<Instant>,
@@ -142,60 +160,51 @@ impl Capture {
         if self.dirty && now >= self.next {
             let b = self.frame(MOVE, 0).bytes();
             self.conn.send_datagram(b.to_vec().into())?;
-            self.next = now + self.period;
+            self.next = now + self.control.period(self.hz);
             self.dirty = false;
         }
         Ok(())
     }
 
-    fn enter(&mut self, p: CGPoint) -> Result<()> {
-        self.epoch += 1;
-        self.source = Source::new(self.epoch);
-        let (x, y) = match self.edge {
-            Edge::Left => (
-                self.screen.width - 3,
-                (p.y * self.screen.height as f64 / self.height) as i32,
-            ),
-            Edge::Right => (2, (p.y * self.screen.height as f64 / self.height) as i32),
-            Edge::Top => (
-                (p.x * self.screen.width as f64 / self.width) as i32,
-                self.screen.height - 3,
-            ),
-            Edge::Bottom => ((p.x * self.screen.width as f64 / self.width) as i32, 2),
+    fn enter(&mut self, p: (i32, i32), delta: (i32, i32)) -> Result<bool> {
+        if self.control.is_stopped() {
+            return Ok(false);
+        }
+        let current = self
+            .control
+            .routes
+            .read()
+            .map_err(|_| "routing unavailable")?;
+        let routes = current.as_ref().unwrap_or(&self.routes);
+        let Some(((x, y), back)) = routes.enter(p, delta) else {
+            return Ok(false);
         };
-        self.source
-            .sample(
-                x.clamp(0, self.screen.width - 1),
-                y.clamp(0, self.screen.height - 1),
-            )
-            .ok_or("invalid entry")?;
+        let Some(lease) = self.control.focus.acquire() else {
+            return Ok(false);
+        };
+        self.routes = routes.clone();
+        drop(current);
+        self.lease = Some(lease);
+        self.back = back;
+        // Keep epochs distinct across pause/resume on a reused datagram channel.
+        static EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.epoch = EPOCH.fetch_add(1, Ordering::Relaxed);
+        self.source = Source::new(self.epoch);
+        self.source.sample(x, y).ok_or("invalid entry")?;
         self.ordered(ENTER, 0)?;
         self.remote = true;
+        self.control.engaged.store(true, Ordering::Release);
         self.hidden = CGDisplay::main().hide_cursor().is_ok();
-        Ok(())
+        Ok(true)
     }
-
     fn restore(&mut self) {
         if self.remote {
             self.remote = false;
-            let m = self.source.snapshot().motion;
-            let (x, y) = match self.edge {
-                Edge::Left => (6., m.y as f64 * self.height / self.screen.height as f64),
-                Edge::Right => (
-                    self.width - 7.,
-                    m.y as f64 * self.height / self.screen.height as f64,
-                ),
-                Edge::Top => (m.x as f64 * self.width / self.screen.width as f64, 6.),
-                Edge::Bottom => (
-                    m.x as f64 * self.width / self.screen.width as f64,
-                    self.height - 7.,
-                ),
-            };
-            let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(
-                x.clamp(0., self.width - 1.),
-                y.clamp(0., self.height - 1.),
-            ));
+            self.control.engaged.store(false, Ordering::Release);
+            let (x, y) = self.back;
+            let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(x.into(), y.into()));
         }
+        self.lease = None;
         if self.hidden {
             let _ = CGDisplay::main().show_cursor();
             self.hidden = false;
@@ -217,16 +226,7 @@ impl Capture {
             }
             if t == E::MouseMoved as u32 {
                 let p = unsafe { CGEventGetLocation(e) };
-                let crossed = match self.edge {
-                    Edge::Left => p.x <= 0. && dx < 0,
-                    Edge::Right => p.x >= self.width - 1. && dx > 0,
-                    Edge::Top => p.y <= 0. && dy < 0,
-                    Edge::Bottom => p.y >= self.height - 1. && dy > 0,
-                };
-                if crossed {
-                    self.enter(p)?;
-                    return Ok(true);
-                }
+                return self.enter((p.x.round() as i32, p.y.round() as i32), (dx, dy));
             }
             return Ok(false);
         }
@@ -234,8 +234,9 @@ impl Capture {
             5 | 6 | 7 | 27 => {
                 let m = self.source.snapshot().motion;
                 let at = (m.x as i32, m.y as i32);
-                let delta = (dx, dy);
-                if let Some((x, y)) = self.screen.step(at, delta, self.edge, self.held != 0) {
+
+                let step = self.routes.step(at, (dx, dy), self.held != 0);
+                if let Step::Move((x, y)) = step {
                     if (x, y) != at {
                         self.source
                             .sample(x - at.0, y - at.1)
@@ -245,7 +246,8 @@ impl Capture {
                         self.rest = Some(now + Duration::from_millis(18));
                         self.flush(now)?;
                     }
-                } else {
+                } else if let Step::Return(back) = step {
+                    self.back = back;
                     self.ordered(EXIT, 0)?;
                     self.restore();
                 }
@@ -309,14 +311,13 @@ pub fn run_capture(
     receiving: Arc<AtomicBool>,
     stop: StopHandle,
 ) -> Result<()> {
-    let size = CGDisplay::main().bounds().size;
     let mut state = Capture {
         conn,
         out,
-        screen,
-        edge: config.edge,
-        width: size.width,
-        height: size.height,
+        routes: Routes::single(self::screen()?, screen, config.edge),
+        control: stop.clone(),
+        lease: None,
+        back: (0, 0),
         receiving,
         remote: false,
         hidden: false,
@@ -324,7 +325,7 @@ pub fn run_capture(
         held: 0,
         epoch: 0,
         source: Source::default(),
-        period: Duration::from_secs_f64(1. / config.hz as f64),
+        hz: config.hz,
         next: Instant::now(),
         dirty: false,
         rest: None,
@@ -370,9 +371,11 @@ pub fn run_capture(
             break Ok(());
         }
         if now >= check {
-            if state.conn.close_reason().is_some()
-                || unsafe { CGEventSourceKeyState(0, KeyCode::ESCAPE) }
-            {
+            let escape = unsafe { CGEventSourceKeyState(0, KeyCode::ESCAPE) };
+            if escape {
+                stop.emergency.store(true, Ordering::Release);
+            }
+            if state.conn.close_reason().is_some() || escape {
                 if state.remote {
                     let _ = state.ordered(EXIT, 0);
                 }
@@ -419,13 +422,15 @@ fn post_tagged(event: Event) -> Result<()> {
 }
 
 struct MacMouse {
+    origin: (i32, i32),
     held: [bool; 3],
     last: CGPoint,
 }
 
 impl MacMouse {
-    fn new() -> Self {
+    fn new(origin: (i32, i32)) -> Self {
         Self {
+            origin,
             held: [false; 3],
             last: CGPoint::new(0., 0.),
         }
@@ -444,7 +449,10 @@ impl MacMouse {
     }
 
     fn inject(&mut self, f: Frame) -> Result<()> {
-        let pos = CGPoint::new(f.at.motion.x as f64, f.at.motion.y as f64);
+        let pos = CGPoint::new(
+            f.at.motion.x as f64 + self.origin.0 as f64,
+            f.at.motion.y as f64 + self.origin.1 as f64,
+        );
         self.last = pos;
         let (move_type, move_btn) = self.move_event_type();
         // SAFETY: creating a standalone CoreGraphics mouse event.
@@ -521,7 +529,9 @@ pub async fn run_inject(
     }
     let _reset = Reset(receiving.clone());
 
-    let mut mouse = MacMouse::new();
+    let bounds = desktop_bounds()?;
+    let mut mouse = MacMouse::new((bounds.x, bounds.y));
+    let mut lease = None;
     let mut gate = Gate::default();
     let mut tick = tokio::time::interval(Duration::from_millis(16));
     let mut bytes = [0; LEN];
@@ -532,7 +542,7 @@ pub async fn run_inject(
             _ = stop.cancelled() => return Ok(()),
             _ = tick.tick() => {
                 // SAFETY: reading local Esc state as an emergency stop.
-                if unsafe { CGEventSourceKeyState(0, KeyCode::ESCAPE) } {
+                if unsafe { CGEventSourceKeyState(0, KeyCode::ESCAPE) } {stop.emergency.store(true,Ordering::Release);
                     return Ok(());
                 }
                 continue;
@@ -549,7 +559,17 @@ pub async fn run_inject(
         if f.kind == EXIT && mouse.held.contains(&true) {
             return Err("exit during drag".into());
         }
-        gate.apply(f, |event| mouse.inject(event))?;
+        if f.kind == ENTER {
+            lease = Some(stop.focus.acquire().ok_or("another pointer is active")?);
+            stop.engaged.store(true, Ordering::Release);
+        }
+        gate.apply(f, |event| {
+            stop.validate_target(&event)?;
+            mouse.inject(event)
+        })?;
+        if !gate.is_active() && lease.take().is_some() {
+            stop.engaged.store(false, Ordering::Release);
+        }
         receiving.store(gate.is_active(), Ordering::SeqCst);
     }
 }

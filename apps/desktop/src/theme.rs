@@ -99,3 +99,7 @@ pub fn segment_thumb() -> AdaptiveColor {
 pub fn pin_bg() -> AdaptiveColor {
     adaptive(0xf3f4f8, 0x202024)
 }
+
+pub fn remote_tint() -> AdaptiveColor {
+    adaptive(0xe1f6ef, 0x193b36)
+}
