@@ -38,6 +38,7 @@ impl Node {
             tasks: JoinSet::new(),
         };
         node.command(Command::ReportLocalDisplays(vec![DisplayInfo {
+            probe: Default::default(),
             id: name.into(),
             name: name.into(),
             x: 0,
@@ -365,6 +366,7 @@ fn automatic_rate_backs_off_and_waits_before_recovery() {
 #[test]
 fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
     let d = DisplayInfo {
+        probe: Default::default(),
         id: "main".into(),
         name: "Primary".into(),
         x: 0,
@@ -376,6 +378,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         hidden: false,
     };
     let mut layout = Layout {
+        plan: Default::default(),
         enabled: true,
         displays: vec![d.clone()],
     };
@@ -429,4 +432,144 @@ async fn hidden_monitors_preserve_virtual_desktop_origin() -> Result<()> {
         .unwrap();
     assert_eq!(reverse.origin, (-1920, 0));
     Ok(())
+}
+
+#[tokio::test]
+async fn physical_pair_converges_persists_and_unlinks() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    let peer = b.local.id.clone();
+    let owner = a.local.id.clone();
+    for node in [&mut a, &mut b] {
+        let mut monitor = node.hub.local_displays[0].clone();
+        monitor.id.push_str("-TCL");
+        monitor.x = 1920;
+        monitor.primary = false;
+        monitor.probe.fingerprint = Some("a".repeat(64));
+        node.hub.local_displays.push(monitor);
+    }
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(peer.clone(), a.confirm().0));
+    b.command(Command::Allow(owner.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+    let mut s = a.hub.snapshot(&a.local);
+    let m = &s.local_displays[1];
+    assert_eq!(s.matching_display(m, &s.devices[0]).unwrap().id, "Win-TCL");
+    s.devices[0].displays[0].probe.fingerprint = m.probe.fingerprint.clone();
+    assert!(s.matching_display(m, &s.devices[0]).is_none());
+    let link = |local: &str, remote: &str, on_peer| Command::ConfigurePanel {
+        screen: local.into(),
+        peer: peer.clone(),
+        target: Some((remote.into(), on_peer)),
+    };
+    a.command(link("Mac", "Win", false));
+    a.command(link("Mac-TCL", "Win-TCL", true));
+    a.command(Command::SetPeerPosition(
+        peer.clone(),
+        1920,
+        100,
+        Edge::Right,
+    ));
+    a.command(link("Mac", "Win", true));
+    assert!(
+        !a.hub.notice.is_empty(),
+        "refuse hiding final visible screen"
+    );
+    for _ in 0..3 {
+        b.step().await?;
+        a.step().await?;
+    }
+    let sa = a.hub.snapshot(&a.local);
+    let sb = b.hub.snapshot(&b.local);
+    assert_eq!(sa.panels[&peer].clone().reverse(), sb.panels[&owner]);
+    assert_eq!(sb.devices[0].pos, Some((-1920, -100)));
+    assert_eq!(sb.devices[0].edge, Edge::Left);
+    assert_eq!(sa.local_displays, sb.devices[0].displays);
+    assert_eq!(sb.local_displays, sa.devices[0].displays);
+    assert!(sa.local_displays[1].hidden && sb.local_displays[0].hidden);
+    assert!(!sa.local_displays[0].hidden && !sb.local_displays[1].hidden);
+    let routes = sa.routes(&sa.devices[0], sa.positions()[&peer]).unwrap();
+    assert_eq!(routes.local.len(), 1);
+    assert_eq!(routes.remote.len(), 1);
+    assert_eq!(routes.remote[0].x, 1920);
+    assert_eq!(routes.offset, (0, 100));
+    let dir = tempfile::tempdir()?;
+    let db = dir.path().join("panels.db");
+    store::save_to_path(&db, &a.hub.vault)?;
+    let saved = store::load_from_path(&db)?;
+    assert_eq!(saved.panels, sa.panels);
+    let other = b.hub.vault.clone();
+    drop((a, b));
+    let mut a = Node::new("Mac", saved)?;
+    let mut b = Node::new("Win", other)?;
+    a.command(Command::ConfigurePanel {
+        screen: "Mac-TCL".into(),
+        peer: peer.clone(),
+        target: None,
+    });
+    a.open(&mut b, false).await?;
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+    assert_eq!(b.hub.vault.panels[&owner].links.len(), 1);
+    a.command(Command::Forget(peer));
+    assert!(a.hub.vault.panels.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn probe_failure_and_hotplug_do_not_reassign_an_invisible_desktop() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    let mut tcl = a.hub.local_displays[0].clone();
+    tcl.id = "TCL".into();
+    tcl.x = 1920;
+    a.hub.local_displays.push(tcl.clone());
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(b.local.id.clone(), a.confirm().0));
+    b.command(Command::Allow(a.local.id.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+    a.command(Command::ConfigurePanel {
+        peer: b.local.id.clone(),
+        screen: tcl.id.clone(),
+        target: Some(("Win".into(), true)),
+    });
+    let generation = a.hub.live[&b.local.id].generation;
+    a.command(Command::ProbeResults(vec![(
+        tcl.id.clone(),
+        Probe {
+            input: InputStatus::Source(17),
+            fingerprint: None,
+        },
+    )]));
+    a.command(Command::ProbeResults(vec![]));
+    assert_eq!(a.hub.live[&b.local.id].generation, generation);
+    assert_eq!(a.hub.local_displays[1].probe.input, InputStatus::Unknown);
+    assert!(a.hub.snapshot(&a.local).local_displays[1].hidden);
+    a.command(Command::ReportLocalDisplays(vec![tcl]));
+    assert!(a.hub.shares.is_empty());
+    assert!(layout::bounds(&a.hub.snapshot(&a.local).local_displays).is_none());
+    Ok(())
+}
+
+#[test]
+fn panel_updates_are_bounded_and_reversible() {
+    let link = PanelLink {
+        local: "A".into(),
+        remote: "B".into(),
+        on_peer: true,
+    };
+    let mut plan = PanelPlan {
+        version: (1, true),
+        links: vec![link.clone()],
+        placement: Some((Edge::Left, Some((-200, 400)))),
+    };
+    assert!(plan.valid());
+    assert_eq!(plan.clone().reverse().reverse(), plan);
+    plan.links.push(link);
+    assert!(!plan.valid());
+    plan.links.pop();
+    plan.placement = Some((Edge::Top, Some((0, i32::MIN))));
+    assert!(!plan.valid());
 }

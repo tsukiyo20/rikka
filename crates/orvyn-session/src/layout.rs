@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Layout {
+    #[serde(default)]
+    pub plan: PanelPlan,
     pub displays: Vec<DisplayInfo>,
     pub enabled: bool,
 }
@@ -26,9 +28,14 @@ pub fn bounds(list: &[DisplayInfo]) -> Option<Rect> {
 impl Layout {
     pub fn valid(&self) -> bool {
         let mut ids = BTreeSet::new();
-        self.displays.len() <= 32
+        self.plan.valid()
+            && self.displays.len() <= 32
             && self.displays.iter().all(|d| {
-                !d.id.is_empty()
+                d.probe
+                    .fingerprint
+                    .as_ref()
+                    .is_none_or(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+                    && !d.id.is_empty()
                     && d.id.len() <= 256
                     && ids.insert(&d.id)
                     && d.name.len() <= 512
@@ -96,6 +103,18 @@ impl Snapshot {
             .map(DisplayInfo::rect)
             .reduce(Rect::union)?;
         Some(Routes {
+            excluded: self
+                .local_displays
+                .iter()
+                .filter(|v| v.hidden)
+                .map(DisplayInfo::rect)
+                .collect(),
+            guard: self
+                .devices
+                .iter()
+                .filter(|p| p.state == State::Connected && !p.hidden)
+                .count()
+                == 1,
             origin: (desktop.x, desktop.y),
             local: self
                 .local_displays
@@ -121,7 +140,7 @@ pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id
     tasks.spawn(async move {
         let read = async {
             let mut rx = conn.accept_uni().await?;
-            let bytes = timeout(Duration::from_secs(5), rx.read_to_end(32768)).await??;
+            let bytes = timeout(Duration::from_secs(5), rx.read_to_end(65536)).await??;
             let layout: Layout = serde_json::from_slice(&bytes)?;
             if !layout.valid() {
                 return Err("invalid display layout".into());

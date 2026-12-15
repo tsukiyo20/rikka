@@ -35,6 +35,7 @@ fn side_to_edge(side: Side) -> Edge {
 
 fn default_displays(label: &str) -> Vec<DisplayInfo> {
     vec![DisplayInfo {
+        probe: Default::default(),
         id: "primary".into(),
         name: label.to_owned(),
         x: 0,
@@ -49,7 +50,7 @@ fn default_displays(label: &str) -> Vec<DisplayInfo> {
 
 fn visible_displays(list: &[DisplayInfo], fallback_label: &str) -> Vec<DisplayInfo> {
     let visible: Vec<DisplayInfo> = list.iter().filter(|d| !d.hidden).cloned().collect();
-    if visible.is_empty() {
+    if list.is_empty() {
         default_displays(fallback_label)
     } else {
         visible
@@ -74,6 +75,133 @@ pub(crate) fn format_resolution(d: &DisplayInfo) -> String {
     } else {
         format!("{phys_w}×{phys_h}")
     }
+}
+
+fn input_label(status: orvyn_session::InputStatus, t: &i18n::Strings) -> String {
+    use orvyn_session::InputStatus::*;
+    match status {
+        Source(n @ 15..=16) => format!("DP {}", n - 14),
+        Source(n @ 17..=18) => format!("HDMI {}", n - 16),
+        Source(27) => "USB-C".into(),
+        Source(n) => format!("VCP 0x{n:02X}"),
+        Unsupported => t.ddc_unsupported.into(),
+        NoReply => t.ddc_no_reply.into(),
+        Unknown => t.ddc_unknown.into(),
+    }
+}
+
+fn panel_menu(
+    s: &Snapshot,
+    screen: &DisplayInfo,
+    t: &'static i18n::Strings,
+    dispatch: Dispatcher,
+) -> Option<impl IntoElement> {
+    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    let mut choices = vec![];
+    let current = s.panel(&screen.id);
+    let mut label = t.panel_link.to_owned();
+    for device in s.devices.iter().filter(|d| d.trusted) {
+        let matched = s.matching_display(screen, device);
+        let plan = s.panels.get(&device.id);
+        if current.is_some_and(|(d, _)| d.id != device.id) {
+            continue;
+        }
+        for (index, remote) in device.displays.iter().enumerate() {
+            if plan.is_some_and(|p| {
+                p.links
+                    .iter()
+                    .any(|l| l.remote == remote.id && l.local != screen.id)
+            }) {
+                continue;
+            }
+            let suggested = matched.is_some_and(|d| d.id == remote.id);
+
+            if suggested && current.is_none() {
+                label = t.panel_match.to_owned()
+            }
+            for on_peer in [false, true] {
+                let selected =
+                    current.is_some_and(|(_, l)| l.remote == remote.id && l.on_peer == on_peer);
+                if !selected
+                    && (if on_peer {
+                        !s.local_displays
+                            .iter()
+                            .any(|d| !d.hidden && d.id != screen.id)
+                    } else {
+                        !device
+                            .displays
+                            .iter()
+                            .any(|d| !d.hidden && d.id != remote.id)
+                    })
+                {
+                    continue;
+                }
+                let owner = if on_peer {
+                    device.name.as_str()
+                } else {
+                    t.panel_here
+                };
+                let name = format!(
+                    "{} · {} {} ({})  →  {}",
+                    device.name,
+                    index + 1,
+                    remote.name,
+                    format_resolution(remote),
+                    owner
+                );
+                choices.push((
+                    if suggested {
+                        format!("{} · {name}", t.panel_match)
+                    } else {
+                        name
+                    },
+                    selected,
+                    Command::ConfigurePanel {
+                        peer: device.id.clone(),
+                        screen: screen.id.clone(),
+                        target: Some((remote.id.clone(), on_peer)),
+                    },
+                ));
+            }
+        }
+    }
+    if let Some((d, l)) = current {
+        label = if l.on_peer {
+            d.name.clone()
+        } else {
+            t.panel_here.into()
+        };
+        choices.push((
+            t.panel_unlink.into(),
+            false,
+            Command::ConfigurePanel {
+                peer: d.id.clone(),
+                screen: screen.id.clone(),
+                target: None,
+            },
+        ));
+    }
+    if choices.is_empty() {
+        return None;
+    }
+    Some(
+        nsh_base::button()
+            .accessibility_label(t.panel_link)
+            .on_press(move || {
+                let menu = choices
+                    .iter()
+                    .map(|(name, checked, cmd)| {
+                        let dispatch = dispatch.clone();
+                        let cmd = cmd.clone();
+                        MenuItem::new(name.clone())
+                            .checked(*checked)
+                            .on_select(move || dispatch(cmd.clone()))
+                    })
+                    .collect();
+                drop(popup_menu(menu));
+            })
+            .child(pill(format!("{label}  ⌄"))),
+    )
 }
 
 fn derive_edge(local: Rect, placed: Rect, fallback: Edge) -> Edge {
@@ -198,7 +326,9 @@ pub fn page(
 
         for (disp, rect) in local_visible.iter().zip(local_rects.iter()) {
             let (cx, cy, cw, ch) = tf.to_canvas(*rect);
-            let res = if s.local_displays.is_empty() {
+            let res = if s.panel(&disp.id).is_some() {
+                disp.name.clone()
+            } else if s.local_displays.is_empty() {
                 "—".into()
             } else {
                 format_resolution(disp)
@@ -360,7 +490,14 @@ pub fn page(
                         }
                     }
                 }
-                let subtitle = if dev.displays.is_empty() {
+                let linked = s
+                    .panels
+                    .get(&dev.id)
+                    .and_then(|plan| plan.links.iter().find(|l| l.remote == disp.id))
+                    .and_then(|l| s.local_displays.iter().find(|d| d.id == l.local));
+                let subtitle = if let Some(panel) = linked {
+                    format!("{} · {}", panel.name, format_resolution(disp))
+                } else if dev.displays.is_empty() {
                     os_label(&dev.os).to_owned()
                 } else if p.displays.len() == 1 {
                     format!("{} · {}", os_label(&dev.os), format_resolution(disp))
@@ -455,14 +592,15 @@ pub fn page(
         }));
         let hide_offline_dispatch = dispatch.clone();
         let reset_dispatch = dispatch.clone();
-        let local_count = s.local_displays.len().max(1);
+        let local_count = s.local_displays.len();
+        let local_visible_count = s.local_displays.iter().filter(|d| !d.hidden).count();
         let toolbar = view()
             .flex_row()
             .items_center()
             .justify_between()
             .py(px(10.))
             .child(caption(format!(
-                "{} ({local_count})",
+                "{} ({local_visible_count}/{local_count})",
                 t.ws_section_local_displays
             )))
             .child(
@@ -604,16 +742,11 @@ pub fn page(
                     .gap(px(8.))
                     .child(section_label(t.ws_section_topology))
                     .child(topology_card),
-            )
-            .child(
-                view()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(section_label(t.ws_section_devices))
-                    .child(placement_section),
             );
-
-        if s.local_displays.len() > 1 {
+        if !s.notice.is_empty() {
+            body = body.child(caption(s.notice.clone()));
+        }
+        if !s.local_displays.is_empty() {
             let visible_count = s.local_displays.iter().filter(|d| !d.hidden).count();
             let mut disp_group = group();
             for (idx, disp) in s.local_displays.iter().enumerate() {
@@ -624,7 +757,7 @@ pub fn page(
                 let next_hidden = !disp.hidden;
                 let disp_dispatch = dispatch.clone();
                 let can_hide = disp.hidden || visible_count > 1;
-                let sub = format!(
+                let mut sub = format!(
                     "{}{}",
                     format_resolution(disp),
                     if disp.primary {
@@ -633,6 +766,23 @@ pub fn page(
                         String::new()
                     }
                 );
+                let panel = s.panel(&disp.id);
+                sub.push_str(&format!(" · DDC {}", input_label(disp.probe.input, t)));
+                if let Some((dev, link)) = panel {
+                    let remote = dev.displays.iter().find(|d| d.id == link.remote);
+                    let status = if dev.state == State::Connected {
+                        remote
+                            .map(|d| input_label(d.probe.input, t))
+                            .unwrap_or_else(|| t.ddc_unknown.into())
+                    } else {
+                        t.ddc_unknown.into()
+                    };
+                    sub.push_str(&format!(" · {} {status}", os_label(&dev.os)));
+                }
+                let mut controls = view().flex_row().gap(px(6.)).items_center();
+                if let Some(menu) = panel_menu(&s, disp, t, dispatch.clone()) {
+                    controls = controls.child(menu)
+                }
                 disp_group = disp_group.child(
                     view()
                         .w_full()
@@ -651,29 +801,36 @@ pub fn page(
                                     text(disp.name.clone())
                                         .text_size(px(13.))
                                         .font_weight(FontWeight::MEDIUM)
-                                        .text_color(theme::ink()),
+                                        .text_color(if disp.hidden {
+                                            theme::muted()
+                                        } else {
+                                            theme::ink()
+                                        }),
                                 )
                                 .child(caption(sub)),
                         )
-                        .child(if can_hide {
-                            action(
-                                if disp.hidden {
-                                    t.ws_show_display
-                                } else {
-                                    t.ws_hide_display
-                                },
-                                Kind::Quiet,
-                                move || {
-                                    disp_dispatch(Command::SetDisplayHidden {
-                                        peer_id: None,
-                                        display_id: disp_id.clone(),
-                                        hidden: next_hidden,
-                                    })
-                                },
-                            )
-                            .into_element()
+                        .child(if panel.is_some() {
+                            controls.into_element()
+                        } else if can_hide {
+                            controls
+                                .child(action(
+                                    if disp.hidden {
+                                        t.ws_show_display
+                                    } else {
+                                        t.ws_hide_display
+                                    },
+                                    Kind::Quiet,
+                                    move || {
+                                        disp_dispatch(Command::SetDisplayHidden {
+                                            peer_id: None,
+                                            display_id: disp_id.clone(),
+                                            hidden: next_hidden,
+                                        })
+                                    },
+                                ))
+                                .into_element()
                         } else {
-                            pill(t.ws_keep_primary).into_element()
+                            controls.child(pill(t.ws_keep_primary)).into_element()
                         }),
                 );
             }
@@ -681,11 +838,26 @@ pub fn page(
                 view()
                     .flex_col()
                     .gap(px(8.))
-                    .child(section_label(t.ws_section_local_displays))
+                    .child(
+                        view()
+                            .flex_row()
+                            .justify_between()
+                            .items_center()
+                            .child(section_label(t.ws_section_local_displays))
+                            .child(action(t.ddc_refresh, Kind::Quiet, crate::monitors::refresh)),
+                    )
                     .child(disp_group)
                     .child(caption(t.ws_local_displays_hint)),
             );
         }
+
+        body = body.child(
+            view()
+                .flex_col()
+                .gap(px(8.))
+                .child(section_label(t.ws_section_devices))
+                .child(placement_section),
+        );
 
         body.child(
             view()
@@ -717,6 +889,7 @@ mod tests {
     #[test]
     fn physical_4k_resolution_multiplies_logical_points_by_scale() {
         let d = DisplayInfo {
+            probe: Default::default(),
             id: "4k".into(),
             name: "4K Monitor".into(),
             x: 0,
@@ -741,6 +914,7 @@ mod tests {
             language: LanguagePref::ZhHans,
             local_displays: vec![
                 DisplayInfo {
+                    probe: Default::default(),
                     id: "mac-main".into(),
                     name: "Studio Display".into(),
                     x: 0,
@@ -752,6 +926,7 @@ mod tests {
                     hidden: false,
                 },
                 DisplayInfo {
+                    probe: Default::default(),
                     id: "mac-side".into(),
                     name: "Built-in Retina".into(),
                     x: -1440,

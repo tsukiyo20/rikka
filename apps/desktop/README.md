@@ -12,6 +12,16 @@ A native Rust and NSH app for macOS and Windows. This build discovers nearby dev
 
 If a device does not appear, choose Search again (重新搜索). Check that both apps are open, the network allows multicast DNS and direct UDP between devices, and that neither computer is on an isolated guest network. The app publishes its computer name, public identity and temporary certificate through mDNS on enabled interfaces. Use a trusted LAN.
 
+## Link two connections to one physical display
+
+Install this build on both computers. Leave at least one visible display on each. In Workspace, open **Link display** or **Match found** for a local output. Select the corresponding output on the peer and the computer whose picture you can see. Repeat for the other display. A unique matching EDID fingerprint suggests a connection. Confirm manually if the serial is missing, generic or duplicated. Check the names, numbers and resolutions before linking.
+
+Each linked screen appears once on the canvas after synchronization. Drag the peer group until a blue seam touches the local display. The paired apps save the links, current owners and mirrored placement. **Reset Layout** resets positions and manual hiding. **Unlink** removes one association. If a cable moves or the monitor changes inputs outside Orvyn, check the associations again. To swap both owners, unlink both before assigning the new split.
+
+The app reads DDC/CI input code 0x60 on startup, display changes and **Refresh inputs**. Each computer refreshes its own readings. A background worker uses IOKit on Apple Silicon and DXVA2 on Windows. An unreadable input gives no evidence about which computer is visible. The apps exchange display geometry, names, OS-derived IDs, optional hashed panel identifiers and input readings over the paired connection. They never send raw EDID blocks.
+
+Test fast movement across the seam, a local drag, a non-overlapping edge and Esc. The invisible-desktop guard runs during active two-computer sharing. Pausing or losing the session releases the hooks. The OS still manages its extended desktop and windows. If the display has a built-in USB KVM, its physical input determines where the mouse is attached. Orvyn leaves that switch alone. Both screens on one computer with a mouse fixed to the other computer will require a future handoff mode.
+
 ## Implementation
 
 The Rust session worker advertises and browses `_orvyn._udp.local.`. Each side signs a TLS exporter binding with its persistent Ed25519 key. First contact requires both confirmations. Reconnection verifies both saved identities. The smaller public key initiates automatic connections to prevent duplicate sessions. A new identity after a reset requires fresh approval. SQLite holds trusted public keys, topology and preferences. Windows protects the local signing key with user-scoped DPAPI. On macOS, Orvyn seals the signing key with AES-256-GCM. A separate random key lives in `~/Library/Application Support/dev.orvyn.desktop/orvyn.identity-key` with mode 0600 inside a 0700 directory. The app makes no Keychain requests. A copy of the database alone cannot recover the signing key. Anyone who can read both files can decrypt it. Protect backups of both files. Trust records and preferences remain readable in SQLite.
@@ -21,7 +31,7 @@ Existing plaintext SQLite identities migrate on first open. Migration preserves 
 ## Test the workspace
 
 1. Only pair computers you trust with mouse input. Both sides must enable sharing. Allow Accessibility on the Mac. The app can reconnect after a restart.
-2. Drag the remote group to an edge and release at the snap outline. Each computer maintains its own arrangement. Cross a blue segment, click, scroll and return. Test a partial overlap and check that the rest of the edge stays local. Each reachable peer needs a direct seam with a local display.
+2. Drag the remote group to an edge and release at the snap outline. Linked computers mirror their relative positions. Other computers maintain independent arrangements. Cross a blue segment, click, scroll and return. Test a partial overlap and check that the rest of the edge stays local. Each reachable peer needs a direct seam with a local display.
 3. Test a second peer on another edge. Hiding a device suspends its input channel. Press Esc on either end to pause locally and stop the shared channel. Resume on the computer that paused.
 4. Check Devices for QUIC round-trip time, smoothed variation between RTT samples (Δ), and the configured sending cap. These are transport estimates. Measure actual delivery separately. Fixed 500 Hz is the default. Auto backs off to 250 Hz on elevated delay, variation or packet loss, then returns to 500 Hz after three healthy samples. Rates above 1000 Hz are experimental.
 5. Check connection recovery after sleep and display hotplug. The ≈ mark denotes an estimated backing resolution on scaled displays. The canvas uses OS pointer coordinates.

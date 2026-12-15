@@ -154,6 +154,22 @@ impl Capture {
     }
 
     fn flush(&mut self, now: Instant) -> Result<()> {
+        if self.remote && self.held == 0 {
+            let current = self
+                .control
+                .routes
+                .read()
+                .map_err(|_| "routing unavailable")?;
+            if let Some(routes) = current.as_ref().filter(|r| *r != &self.routes) {
+                self.back = routes.visible_point(self.back);
+                drop(current);
+                self.ordered(EXIT, 0)?;
+                self.dirty = false;
+                self.rest = None;
+                self.restore();
+                return Ok(());
+            }
+        }
         if self.rest.is_some_and(|at| now >= at) {
             self.ordered(REST, 0)?;
         }
@@ -177,6 +193,11 @@ impl Capture {
             .map_err(|_| "routing unavailable")?;
         let routes = current.as_ref().unwrap_or(&self.routes);
         let Some(((x, y), back)) = routes.enter(p, delta) else {
+            if routes.guard && routes.blocked(p) {
+                let (x, y) = routes.visible_point(p);
+                let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(x.into(), y.into()));
+                return Ok(true);
+            }
             return Ok(false);
         };
         let Some(lease) = self.control.focus.acquire() else {
@@ -223,6 +244,11 @@ impl Capture {
         if !self.remote {
             if self.receiving.load(Ordering::Relaxed) {
                 return Ok(false);
+            }
+            if matches!(t, 6 | 7 | 27) {
+                // Local drags cannot transfer; clip the drag to visible screens.
+                let p = unsafe { CGEventGetLocation(e) };
+                return self.enter((p.x.round() as i32, p.y.round() as i32), (0, 0));
             }
             if t == E::MouseMoved as u32 {
                 let p = unsafe { CGEventGetLocation(e) };

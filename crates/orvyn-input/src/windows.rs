@@ -238,6 +238,22 @@ impl WinCapture {
     }
 
     fn flush(&mut self, now: Instant) -> Result<()> {
+        if self.remote && self.held == 0 {
+            let current = self
+                .control
+                .routes
+                .read()
+                .map_err(|_| "routing unavailable")?;
+            if let Some(routes) = current.as_ref().filter(|r| *r != &self.routes) {
+                self.back = routes.visible_point(self.back);
+                drop(current);
+                self.ordered(EXIT, 0)?;
+                self.dirty = false;
+                self.rest = None;
+                self.restore();
+                return Ok(());
+            }
+        }
         if self.rest.is_some_and(|at| now >= at) {
             self.ordered(REST, 0)?;
         }
@@ -261,11 +277,29 @@ impl WinCapture {
             .map_err(|_| "routing unavailable")?;
         let routes = current.as_ref().unwrap_or(&self.routes);
         let Some(((x, y), back)) = routes.enter(p, delta) else {
+            if routes.guard && routes.blocked(p) {
+                let (x, y) = routes.visible_point(p);
+                self.last_local = Some((x, y));
+                unsafe {
+                    SetCursorPos(x, y);
+                }
+                return Ok(true);
+            }
             return Ok(false);
         };
         let Some(lease) = self.control.focus.acquire() else {
             return Ok(false);
         };
+        if routes.blocked(self.anchor) {
+            let r = routes
+                .local
+                .iter()
+                .find(|r| {
+                    r.x <= back.0 && r.right() > back.0 && r.y <= back.1 && r.bottom() > back.1
+                })
+                .ok_or("no visible anchor")?;
+            self.anchor = (r.x + r.width / 2, r.y + r.height / 2);
+        }
         self.routes = routes.clone();
         drop(current);
         self.lease = Some(lease);
@@ -313,7 +347,7 @@ impl WinCapture {
                     .any(|&key| unsafe { GetAsyncKeyState(key.into()) } < 0)
                 {
                     self.last_local = None;
-                    return Ok(false);
+                    return self.enter((info.pt.x, info.pt.y), (0, 0));
                 }
                 let (px, py) = (info.pt.x, info.pt.y);
                 let (prev_x, prev_y) = self.last_local.replace((px, py)).unwrap_or((px, py));

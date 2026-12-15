@@ -2175,6 +2175,7 @@ dependencies = [
  "nsh-testing",
  "orvyn-core",
  "orvyn-session",
+ "ring",
  "windows-sys 0.61.2",
 ]
 

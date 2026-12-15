@@ -1,4 +1,6 @@
 //! A single background actor owns discovery, pending approvals and live connections.
+mod panels;
+pub use panels::{PanelLink, PanelPlan};
 mod layout;
 use layout::Layout;
 mod store;
@@ -13,7 +15,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-pub use store::{DisplayInfo, LanguagePref, ThemeMode};
+pub use store::{DisplayInfo, InputStatus, LanguagePref, Probe, ThemeMode};
 use store::{TrustedDevice, Vault};
 use tokio::{
     sync::{mpsc, oneshot, watch},
@@ -36,6 +38,7 @@ pub enum ShareState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
+    pub panels: BTreeMap<Id, PanelPlan>,
     pub name: String,
     pub os: String,
     pub local_displays: Vec<DisplayInfo>,
@@ -52,6 +55,7 @@ pub struct Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
+            panels: Default::default(),
             name: String::new(),
             os: std::env::consts::OS.to_owned(),
             local_displays: Vec::new(),
@@ -110,7 +114,13 @@ pub enum Command {
         display_id: String,
         hidden: bool,
     },
+    ConfigurePanel {
+        peer: Id,
+        screen: String,
+        target: Option<(String, bool)>,
+    },
     ReportLocalDisplays(Vec<DisplayInfo>),
+    ProbeResults(Vec<(String, Probe)>),
     SetThemeMode(ThemeMode),
     SetLanguage(LanguagePref),
     ResetLayout,
@@ -327,6 +337,7 @@ impl Hub {
             let id = &d.id;
             let a = self.live.get_mut(id).unwrap();
             let layout = Layout {
+                plan: self.vault.panels.get(id).cloned().unwrap_or_default(),
                 enabled: s.share_enabled
                     && !d.hidden
                     && !a.failed
@@ -464,17 +475,21 @@ impl Hub {
             .iter()
             .cloned()
             .map(|mut d| {
-                d.hidden = self.vault.local_hidden_displays.contains(&d.id);
+                d.hidden =
+                    self.vault.local_hidden_displays.contains(&d.id) || self.vault.excluded(&d.id);
                 d
             })
             .collect();
         let mut local_displays: Vec<DisplayInfo> = local_displays;
+        // A hot-unplug can leave only an excluded connector. Do not share
+        // an unseen desktop. Keep the local OS fully usable for recovery.
         if local_displays.iter().all(|d| d.hidden) {
             for d in &mut local_displays {
-                d.hidden = false;
+                d.hidden = self.vault.excluded(&d.id);
             }
         }
         Snapshot {
+            panels: self.vault.panels.clone(),
             name: local.name.clone(),
             os: std::env::consts::OS.to_owned(),
             local_displays,
@@ -527,6 +542,7 @@ impl Hub {
     fn remove_trusted(&mut self, id: &Id) -> Result<()> {
         let mut next = self.vault.clone();
         next.trusted.remove(id);
+        next.panels.remove(id);
         self.persist(next)
     }
     fn dial(&mut self, local: &Arc<Local>, id: Id, manual: bool, tasks: &mut JoinSet<Event>) {
@@ -636,14 +652,28 @@ impl Hub {
                 let a = self.live.get_mut(&id).unwrap();
                 layout::listen(tasks, a.conn.clone(), id.clone(), n);
                 a.willing = layout.enabled;
+                let newer = layout.plan.version
+                    > self.vault.panels.get(&id).map_or((0, false), |p| p.version);
                 if self
                     .vault
                     .trusted
                     .get(&id)
-                    .is_some_and(|d| d.displays != layout.displays)
+                    .is_some_and(|d| newer || d.displays != layout.displays)
                 {
                     let mut next = self.vault.clone();
-                    next.trusted.get_mut(&id).unwrap().displays = layout.displays;
+                    let device = next.trusted.get_mut(&id).unwrap();
+                    device.displays = layout.displays;
+                    if newer {
+                        let plan = layout.plan.reverse();
+                        if let Some((edge, pos)) = plan.placement {
+                            device.edge = edge;
+                            device.pos = pos;
+                        }
+                        for link in &plan.links {
+                            next.local_hidden_displays.remove(&link.local);
+                        }
+                        next.panels.insert(id.clone(), plan);
+                    }
                     if self.persist(next).is_err() {
                         self.live.remove(&id);
                         self.notice = "无法保存显示器布局".into();
@@ -680,7 +710,12 @@ impl Hub {
         self.reconcile(local, tasks);
     }
     fn command(&mut self, cmd: Command, local: &Arc<Local>, tasks: &mut JoinSet<Event>) {
-        self.notice.clear();
+        if !matches!(
+            cmd,
+            Command::ProbeResults(_) | Command::ReportLocalDisplays(_)
+        ) {
+            self.notice.clear();
+        }
         match cmd {
             Command::Pair(id) => self.dial(local, id, true, tasks),
             Command::Allow(id, n) => {
@@ -740,6 +775,7 @@ impl Hub {
                 if let Some(dev) = next.trusted.get_mut(&id) {
                     dev.edge = edge;
                     dev.pos = None;
+                    next.sync_placement(&local.id, &id);
                     if self.persist(next).is_err() {
                         self.notice = "保存设备方位失败。".into();
                         return;
@@ -751,6 +787,7 @@ impl Hub {
                 if let Some(dev) = next.trusted.get_mut(&id) {
                     dev.pos = Some((x, y));
                     dev.edge = edge;
+                    next.sync_placement(&local.id, &id);
                     if self.persist(next).is_err() {
                         self.notice = "保存设备位置失败。".into();
                         return;
@@ -799,8 +836,37 @@ impl Hub {
                     self.notice = "保存显示器可见性失败。".into();
                 }
             }
-            Command::ReportLocalDisplays(displays) => {
+            Command::ConfigurePanel {
+                peer,
+                screen,
+                target,
+            } => {
+                if self
+                    .configure_panel(&local.id, &peer, screen, target)
+                    .is_err()
+                {
+                    self.notice =
+                        "无法关联，请保留每台电脑至少一块可见屏幕，并检查是否重复关联。".into();
+                }
+            }
+            Command::ProbeResults(results) => {
+                // A failed scan must not leave an old input source on screen.
+                for d in &mut self.local_displays {
+                    d.probe = results
+                        .iter()
+                        .find(|(id, _)| id == &d.id)
+                        .map(|(_, p)| p.clone())
+                        .unwrap_or_default();
+                }
+            }
+            Command::ReportLocalDisplays(mut displays) => {
+                for d in &mut displays {
+                    if let Some(old) = self.local_displays.iter().find(|old| old.id == d.id) {
+                        d.probe = old.probe.clone();
+                    }
+                }
                 if (Layout {
+                    plan: Default::default(),
                     enabled: true,
                     displays: displays.clone(),
                 })
@@ -835,6 +901,9 @@ impl Hub {
                     dev.hidden = false;
                 }
                 next.local_hidden_displays.clear();
+                for id in self.vault.panels.keys() {
+                    next.sync_placement(&local.id, id);
+                }
                 if self.persist(next).is_err() {
                     self.notice = "重置布局失败。".into();
                 }

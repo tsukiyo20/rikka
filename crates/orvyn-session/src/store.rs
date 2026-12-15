@@ -32,8 +32,25 @@ pub enum LanguagePref {
     Ko,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Probe {
+    pub fingerprint: Option<String>,
+    pub input: InputStatus,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InputStatus {
+    #[default]
+    Unknown,
+    NoReply,
+    Unsupported,
+    Source(u16),
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DisplayInfo {
+    #[serde(default)]
+    pub probe: Probe,
     pub id: String,
     pub name: String,
     pub x: i32,
@@ -70,6 +87,8 @@ pub struct Vault {
     #[serde(default)]
     pub hide_offline: bool,
     #[serde(default)]
+    pub panels: BTreeMap<Id, super::PanelPlan>,
+    #[serde(default)]
     pub local_hidden_displays: BTreeSet<String>,
     #[serde(default)]
     pub theme_mode: ThemeMode,
@@ -87,6 +106,7 @@ impl Vault {
             share_enabled: true,
             share_config: ShareConfig::default(),
             hide_offline: false,
+            panels: Default::default(),
             local_hidden_displays: BTreeSet::new(),
             theme_mode: ThemeMode::System,
             language: LanguagePref::System,
@@ -294,6 +314,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     let mut default_edge = Edge::default_for_host();
     let mut default_hz = ShareConfig::default().hz;
     let mut hide_offline = false;
+    let mut panels: BTreeMap<Id, super::PanelPlan> = BTreeMap::new();
     let mut local_hidden_displays = BTreeSet::new();
     let mut theme_mode = ThemeMode::System;
     let mut language = LanguagePref::System;
@@ -315,6 +336,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
                 }
             }
             "hide_offline" => hide_offline = v == "true",
+            "panels" => panels = serde_json::from_str(&v)?,
             "local_hidden_displays" => {
                 if let Ok(ids) = serde_json::from_str::<BTreeSet<String>>(&v) {
                     local_hidden_displays = ids;
@@ -362,7 +384,9 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
         );
     }
 
+    panels.retain(|id, p| trusted.contains_key(id) && p.valid());
     Ok(Vault {
+        panels,
         secret,
         trusted,
         share_enabled,
@@ -401,6 +425,7 @@ pub(crate) fn save_to_path(path: &Path, vault: &Vault) -> Result<()> {
             "hide_offline",
             if vault.hide_offline { "true" } else { "false" }.to_owned(),
         ),
+        ("panels", serde_json::to_string(&vault.panels)?),
         ("local_hidden_displays", local_hidden_json),
         ("theme_mode", theme_to_str(vault.theme_mode).to_owned()),
         ("language", lang_to_str(vault.language).to_owned()),
@@ -644,6 +669,7 @@ mod tests {
                 pos: Some((-1440, 240)),
                 hidden: false,
                 displays: vec![DisplayInfo {
+                    probe: Default::default(),
                     id: "d1".into(),
                     name: "Built-in Retina".into(),
                     x: 0,

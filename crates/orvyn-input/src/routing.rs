@@ -25,6 +25,9 @@ impl Drop for Lease {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Routes {
+    pub excluded: Vec<Rect>,
+    // With multiple hooks, never let a different peer swallow a seam crossing.
+    pub guard: bool,
     pub local: Vec<Rect>,
     pub origin: (i32, i32),
     pub remote: Vec<Rect>,
@@ -66,17 +69,38 @@ impl Routes {
             Edge::Bottom => (0, local.height),
         };
         Self {
+            excluded: vec![],
+            guard: false,
             origin: (0, 0),
             local: vec![Rect::new(0, 0, local.width, local.height)],
             remote: vec![Rect::new(0, 0, remote.width, remote.height)],
             offset,
         }
     }
+    pub(crate) fn visible_point(&self, p: (i32, i32)) -> (i32, i32) {
+        self.local
+            .iter()
+            .map(|r| clamp(*r, p))
+            .min_by_key(|&(x, y)| {
+                (i64::from(x) - i64::from(p.0)).pow(2) + (i64::from(y) - i64::from(p.1)).pow(2)
+            })
+            .unwrap_or(p)
+    }
+    pub(crate) fn blocked(&self, p: (i32, i32)) -> bool {
+        self.excluded.iter().any(|r| contains(*r, p)) && !self.local.iter().any(|r| contains(*r, p))
+    }
     pub(crate) fn enter(
         &self,
         p: (i32, i32),
         (dx, dy): (i32, i32),
     ) -> Option<((i32, i32), (i32, i32))> {
+        // An OS still driving a hidden output lets a fast sample land many pixels
+        // beyond the seam. Project it back before testing the visible edge.
+        let p = if self.blocked(p) {
+            self.visible_point(p)
+        } else {
+            p
+        };
         for &l in &self.local {
             for &r in &self.remote {
                 let Some(s) = shared_seam(l, move_by(r, self.offset), 0) else {
@@ -143,6 +167,8 @@ mod tests {
     #[test]
     fn partial_seam_and_negative_origin() {
         let a = Routes {
+            excluded: vec![],
+            guard: false,
             origin: (0, 0),
             local: vec![Rect::new(-800, 0, 800, 600)],
             remote: vec![Rect::new(0, 0, 600, 600), Rect::new(600, 0, 300, 600)],
@@ -154,6 +180,26 @@ mod tests {
         assert_eq!(a.step((0, 300), (-4, 0), false), Step::Move((0, 300)));
         assert_eq!(a.step((0, 299), (-4, 0), true), Step::Move((0, 299)));
         assert_eq!(a.step((599, 99), (4, 0), false), Step::Move((603, 99)));
+    }
+    #[test]
+    fn overshoot_into_invisible_output_uses_only_the_visible_seam() {
+        let r = Routes {
+            local: vec![Rect::new(-1080, 0, 1080, 1920)],
+            remote: vec![Rect::new(1920, 0, 3840, 2160)],
+            offset: (-1920, 200),
+            excluded: vec![Rect::new(0, 0, 1920, 1080)],
+            guard: true,
+            origin: (-1080, 0),
+        };
+        assert_eq!(r.enter((83, 500), (100, 0)).unwrap().0, (1922, 300));
+        assert_eq!(r.enter((83, 10), (100, 0)), None);
+        assert!(r.blocked((83, 10)));
+        assert_eq!(r.visible_point((83, 10)), (-1, 10));
+        assert!(!r.accepts(1080, 500));
+        assert_eq!(
+            r.step((1922, 300), (-30, 0), false),
+            Step::Return((-7, 500))
+        );
     }
     #[test]
     fn only_one_pointer_owns_focus() {

@@ -1,4 +1,5 @@
 mod i18n;
+mod monitors;
 mod pages;
 mod theme;
 mod tray;
@@ -88,6 +89,7 @@ pub fn App() -> impl IntoElement {
             .into_iter()
             .enumerate()
             .map(|(i, d)| DisplayInfo {
+                probe: Default::default(),
                 id: format!("{:?}", d.id),
                 name: if d.name.is_empty() {
                     format!("Display {}", i + 1)
@@ -112,6 +114,7 @@ pub fn App() -> impl IntoElement {
             physical
         };
         display_dispatch(Command::ReportLocalDisplays(displays));
+        monitors::refresh();
     });
 
     if let Some(mut client) = CLIENT.get().cloned() {
