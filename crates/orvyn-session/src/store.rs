@@ -277,7 +277,18 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
         return Ok(vault);
     };
 
-    let secret = unprotect_secret(&raw_secret)?;
+    let secret = unprotect_secret(path, &raw_secret)?;
+    Ed25519KeyPair::from_pkcs8(&secret).map_err(|_| "invalid identity")?;
+    #[cfg(not(windows))]
+    if !raw_secret.starts_with(ENVELOPE) {
+        let sealed = protect_secret(path, &secret)?;
+        conn.pragma_update(None, "secure_delete", true)?;
+        conn.execute(
+            "UPDATE meta SET value=?1 WHERE key='identity_secret'",
+            [sealed],
+        )?;
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+    }
 
     let mut share_enabled = true;
     let mut default_edge = Edge::default_for_host();
@@ -298,7 +309,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
             "default_edge" => default_edge = edge_from_str(&v),
             "default_hz" => {
                 if let Ok(hz) = v.parse::<u32>()
-                    && ShareConfig::new(default_edge, hz).is_ok()
+                    && (hz == 0 || ShareConfig::new(default_edge, hz).is_ok())
                 {
                     default_hz = hz;
                 }
@@ -314,7 +325,10 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
             _ => {}
         }
     }
-    let share_config = ShareConfig::new(default_edge, default_hz).unwrap_or_default();
+    let share_config = ShareConfig {
+        edge: default_edge,
+        hz: default_hz,
+    };
 
     let mut trusted = BTreeMap::new();
     let mut stmt = conn
@@ -362,7 +376,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
 
 pub(crate) fn save_to_path(path: &Path, vault: &Vault) -> Result<()> {
     let mut conn = open_db(path)?;
-    let protected = protect_secret(&vault.secret)?;
+    let protected = protect_secret(path, &vault.secret)?;
     let now = now_unix();
     let local_hidden_json = serde_json::to_string(&vault.local_hidden_displays)?;
 
@@ -488,23 +502,115 @@ fn dpapi(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>> {
 }
 
 #[cfg(windows)]
-fn protect_secret(bytes: &[u8]) -> Result<Vec<u8>> {
+fn protect_secret(_: &Path, bytes: &[u8]) -> Result<Vec<u8>> {
     dpapi(bytes, true)
 }
 
 #[cfg(windows)]
-fn unprotect_secret(bytes: &[u8]) -> Result<Vec<u8>> {
+fn unprotect_secret(_: &Path, bytes: &[u8]) -> Result<Vec<u8>> {
     dpapi(bytes, false)
 }
 
 #[cfg(not(windows))]
-fn protect_secret(bytes: &[u8]) -> Result<Vec<u8>> {
-    Ok(bytes.to_vec())
+const ENVELOPE: &[u8] = b"Orvyn-identity-v1";
+
+#[cfg(not(windows))]
+fn local_key(path: &Path, create: bool) -> Result<ring::aead::LessSafeKey> {
+    use ring::{aead, rand::SecureRandom};
+    use std::{
+        io::{Read, Write},
+        os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    };
+    let file = path.with_extension("identity-key");
+    let mut key = [0; 32];
+    if create && !file.try_exists()? {
+        SystemRandom::new()
+            .fill(&mut key)
+            .map_err(|_| "random key unavailable")?;
+        let mut f = File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&file)?;
+        f.write_all(&key)?;
+        f.sync_all()?;
+        File::open(file.parent().ok_or("invalid key path")?)?.sync_all()?;
+    }
+    let meta = file.symlink_metadata()?;
+    if !meta.is_file() || meta.len() != 32 || meta.permissions().mode() & 0o077 != 0 {
+        return Err("invalid identity key or permissions".into());
+    }
+    File::open(file)?.read_exact(&mut key)?;
+    Ok(aead::LessSafeKey::new(
+        aead::UnboundKey::new(&aead::AES_256_GCM, &key).map_err(|_| "invalid wrapping key")?,
+    ))
 }
 
 #[cfg(not(windows))]
-fn unprotect_secret(bytes: &[u8]) -> Result<Vec<u8>> {
-    Ok(bytes.to_vec())
+fn protect_secret(path: &Path, bytes: &[u8]) -> Result<Vec<u8>> {
+    use ring::{aead, rand::SecureRandom};
+    let mut nonce = [0; 12];
+    SystemRandom::new()
+        .fill(&mut nonce)
+        .map_err(|_| "random nonce unavailable")?;
+    let mut data = bytes.to_vec();
+    local_key(path, true)?
+        .seal_in_place_append_tag(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::from(ENVELOPE),
+            &mut data,
+        )
+        .map_err(|_| "cannot seal identity")?;
+    Ok([ENVELOPE, &nonce, &data].concat())
+}
+
+#[cfg(not(windows))]
+fn unprotect_secret(path: &Path, bytes: &[u8]) -> Result<Vec<u8>> {
+    use ring::aead;
+    let Some(body) = bytes.strip_prefix(ENVELOPE) else {
+        // Legacy PKCS#8 must validate before the migration writes anything.
+        return Ok(bytes.to_vec());
+    };
+    let (nonce, ciphertext) = body.split_at_checked(12).ok_or("truncated identity")?;
+    let mut data = ciphertext.to_vec();
+    Ok(local_key(path, false)?
+        .open_in_place(
+            aead::Nonce::try_assume_unique_for_key(nonce).map_err(|_| "invalid nonce")?,
+            aead::Aad::from(ENVELOPE),
+            &mut data,
+        )
+        .map_err(|_| "cannot authenticate identity")?
+        .to_vec())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn migrate_identity_and_reject_damage() -> Result<()> {
+    use ring::signature::KeyPair;
+    let dir = tempfile::tempdir()?;
+    let db = dir.path().join(DB_NAME);
+    let v = Vault::new()?;
+    open_db(&db)?.execute("INSERT INTO meta VALUES('identity_secret',?1)", [&v.secret])?;
+    assert_eq!(
+        load_from_path(&db)?.key()?.public_key().as_ref(),
+        v.key()?.public_key().as_ref()
+    );
+    let mut blob: Vec<u8> = open_db(&db)?.query_row(
+        "SELECT value FROM meta WHERE key='identity_secret'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert!(blob.starts_with(ENVELOPE));
+    assert!(
+        !std::fs::read(&db)?
+            .windows(v.secret.len())
+            .any(|w| w == v.secret)
+    );
+    *blob.last_mut().unwrap() ^= 1;
+    assert!(unprotect_secret(&db, &blob).is_err());
+    std::fs::remove_file(db.with_extension("identity-key"))?;
+    assert!(load_from_path(&db).is_err());
+    Ok(())
 }
 
 #[cfg(test)]
