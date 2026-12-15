@@ -24,6 +24,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         };
 
         let toggle_dispatch = dispatch.clone();
+        let key_dispatch = dispatch.clone();
         let edge_dispatch = dispatch.clone();
         let hz_dispatch = dispatch.clone();
 
@@ -55,6 +56,14 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                         toggle_dispatch(Command::SetShareEnabled(enabled))
                                     },
                                 ),
+                            ))
+                            .child(line())
+                            .child(setting_row(
+                                t.sharing_kb_title,
+                                t.keyboard_hint,
+                                toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
+                                    key_dispatch(Command::SetKeyboard(v))
+                                }),
                             ))
                             .child(line())
                             .child(setting_row(
@@ -125,12 +134,6 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                     } else {
                         group()
                             .child(setting_row(
-                                t.sharing_kb_title,
-                                t.sharing_kb_desc,
-                                pill(t.sharing_soon),
-                            ))
-                            .child(line())
-                            .child(setting_row(
                                 t.sharing_audio_title,
                                 t.sharing_audio_desc,
                                 pill(t.sharing_soon),
@@ -193,6 +196,7 @@ mod tests {
         .unwrap();
         app.wait_for("双向鼠标共享").unwrap();
         app.press("双向鼠标共享").unwrap();
+        app.press("键盘跟随鼠标").unwrap();
         app.press("左侧").unwrap();
         app.press("500 Hz  ⌄").unwrap();
         app.choose_menu_item("1000 Hz").unwrap();
@@ -202,6 +206,7 @@ mod tests {
             commands.as_slice(),
             [
                 Command::SetShareEnabled(false),
+                Command::SetKeyboard(true),
                 Command::SetShareConfig(ShareConfig {
                     edge: Edge::Left,
                     hz: 500

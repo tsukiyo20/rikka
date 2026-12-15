@@ -35,14 +35,41 @@ pub fn refresh() {
 }
 
 #[cfg(any(windows, target_os = "macos", test))]
-fn fingerprint(edid: &[u8]) -> Option<String> {
-    use ring::digest::{SHA256, digest};
+fn base_block(edid: &[u8]) -> Option<&[u8]> {
     let e = edid.get(..128)?;
     if e[..8] != [0, 255, 255, 255, 255, 255, 255, 0]
         || e.iter().fold(0u8, |a, b| a.wrapping_add(*b)) != 0
     {
         return None;
     }
+    Some(e)
+}
+
+#[cfg(any(windows, test))]
+fn model_name(edid: &[u8]) -> Option<String> {
+    base_block(edid)?[54..126]
+        .as_chunks::<18>()
+        .0
+        .iter()
+        .filter(|d| d[..5] == [0, 0, 0, 0xfc, 0])
+        .find_map(|d| {
+            let bytes = d[5..].split(|b| matches!(b, 0 | 10 | 13)).next()?;
+            let name = std::str::from_utf8(bytes).ok()?.trim();
+            (!name.is_empty() && name.bytes().all(|b| (32..127).contains(&b)))
+                .then(|| name.to_owned())
+        })
+}
+
+#[cfg(any(windows, test))]
+pub(super) fn generic(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.contains("pnp") || n.starts_with("generic") || n.starts_with("display ") || n.is_empty()
+}
+
+#[cfg(any(windows, target_os = "macos", test))]
+fn fingerprint(edid: &[u8]) -> Option<String> {
+    use ring::digest::{SHA256, digest};
+    let e = base_block(edid)?;
     // Inputs can advertise different modes, extension blocks and color data.
     // Only compare vendor/product plus a non-placeholder serial, never the model alone.
     let text = e[54..126]
@@ -90,6 +117,13 @@ fn physical_identity_ignores_timing_and_rejects_bad_or_generic_serials() {
     let seal = |e: &mut [u8; 128]| e[127] = e[..127].iter().fold(0u8, |a, b| a.wrapping_sub(*b));
     seal(&mut e);
     assert_eq!(fingerprint(&e), None);
+    e[57] = 0xfc;
+    e[59..67].copy_from_slice(b"R32U81\n ");
+    assert_eq!(model_name(&e), None);
+    seal(&mut e);
+    assert_eq!(model_name(&e).as_deref(), Some("R32U81"));
+    assert!(generic("Generic PnP Monitor"));
+    assert!(!generic("TCL R32U81"));
     e[12] = 1;
     seal(&mut e);
     assert_eq!(fingerprint(&e), None);

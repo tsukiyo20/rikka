@@ -9,6 +9,8 @@ pub(super) struct Layout {
     #[serde(default)]
     pub plan: PanelPlan,
     pub displays: Vec<DisplayInfo>,
+    #[serde(default)]
+    pub keyboard: bool,
     pub enabled: bool,
 }
 

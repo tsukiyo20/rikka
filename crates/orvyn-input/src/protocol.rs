@@ -56,6 +56,8 @@ pub const REST: u8 = 3;
 pub const DOWN: u8 = 4;
 pub const UP: u8 = 5;
 pub const WHEEL: u8 = 6;
+pub const KEY_DOWN: u8 = 7;
+pub const KEY_UP: u8 = 8;
 pub const LEN: usize = 37;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +99,7 @@ impl Frame {
             || !match kind {
                 MOVE | ENTER | EXIT | REST => value == 0,
                 DOWN | UP => (0..=2).contains(&value),
+                KEY_DOWN | KEY_UP => crate::keys::apple(value).is_some(),
                 WHEEL => (-12000..=12000).contains(&value),
                 _ => false,
             }
@@ -149,10 +152,11 @@ impl Gate {
             if !self.active {
                 return Err("no focus".into());
             }
-            let button = matches!(f.kind, DOWN | UP | WHEEL).then_some(Button {
-                usage: if f.kind == WHEEL { 3 } else { f.value as u16 },
-                down: f.kind == DOWN,
-            });
+            let button =
+                matches!(f.kind, DOWN | UP | WHEEL | KEY_DOWN | KEY_UP).then_some(Button {
+                    usage: if f.kind == WHEEL { 3 } else { f.value as u16 },
+                    down: matches!(f.kind, DOWN | KEY_DOWN),
+                });
             let action = self.receiver.boundary(Boundary { at: f.at, button });
             if action.is_none() {
                 if f.kind == REST {

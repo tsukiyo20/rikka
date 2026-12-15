@@ -1,6 +1,6 @@
 # Orvyn Desktop
 
-A native Rust and NSH app for macOS and Windows. This build discovers nearby devices, pairs them and keeps a trusted QUIC connection open. Trusted peers can share mouse input in either direction. Orvyn checks Esc for emergency pause. Keyboard forwarding and physical monitor input switching are still planned. Use this build on both computers for display exchange.
+A native Rust and NSH app for macOS and Windows. This build discovers nearby devices, pairs them and keeps a trusted QUIC connection open. Trusted peers can share mouse input in either direction. Orvyn checks Esc for emergency pause. Optional keyboard sharing follows remote pointer focus. Physical monitor input switching is still planned. Use this build on both computers for display exchange.
 
 ## Pair two computers
 
@@ -12,13 +12,19 @@ A native Rust and NSH app for macOS and Windows. This build discovers nearby dev
 
 If a device does not appear, choose Search again (重新搜索). Check that both apps are open, the network allows multicast DNS and direct UDP between devices, and that neither computer is on an isolated guest network. The app publishes its computer name, public identity and temporary certificate through mDNS on enabled interfaces. Use a trusted LAN.
 
+## Share a keyboard
+
+Turn on **Keyboard follows mouse** under Sharing on both computers. This preference defaults to off. It applies to paired computers with active mouse sharing that also opt in. Move across the seam, click a text field and test typing, Shift, Backspace and arrow keys. Return while holding Shift, then release it and verify normal typing. Repeat in reverse. Press Esc to pause both input channels.
+
+The app sends physical key transitions over the ordered QUIC stream during remote focus. The destination determines keyboard layout and input language. Command maps to Windows, Option maps to Alt and Control maps to Ctrl. Esc stays local. Media keys, Fn, Caps Lock and some international keys are outside this first mapping. Test in ordinary applications. Secure input fields and elevated windows may block sharing.
+
 ## Link two connections to one physical display
 
 Install this build on both computers. Leave at least one visible display on each. In Workspace, open **Link display** or **Match found** for a local output. Select the corresponding output on the peer and the computer whose picture you can see. Repeat for the other display. A unique matching EDID fingerprint suggests a connection. Confirm manually if the serial is missing, generic or duplicated. Check the names, numbers and resolutions before linking.
 
 Each linked screen appears once on the canvas after synchronization. Drag the peer group until a blue seam touches the local display. The paired apps save the links, current owners and mirrored placement. **Reset Layout** resets positions and manual hiding. **Unlink** removes one association. If a cable moves or the monitor changes inputs outside Orvyn, check the associations again. To swap both owners, unlink both before assigning the new split.
 
-The app reads DDC/CI input code 0x60 on startup, display changes and **Refresh inputs**. Each computer refreshes its own readings. A background worker uses IOKit on Apple Silicon and DXVA2 on Windows. An unreadable input gives no evidence about which computer is visible. The apps exchange display geometry, names, OS-derived IDs, optional hashed panel identifiers and input readings over the paired connection. They never send raw EDID blocks.
+The app reads DDC/CI input code 0x60 on startup, display changes and **Refresh inputs**. Each computer refreshes its own readings. A background worker uses IOKit on Apple Silicon and DXVA2 on Windows. “Offline here” reflects a saved assignment to the peer. It does not measure power or detect a physical source change. An unreadable input gives no evidence about which computer is visible. The apps exchange display geometry, names, OS-derived IDs, optional hashed panel identifiers and input readings over the paired connection. They never send raw EDID blocks.
 
 Test fast movement across the seam, a local drag, a non-overlapping edge and Esc. The invisible-desktop guard runs during active two-computer sharing. Pausing or losing the session releases the hooks. The OS still manages its extended desktop and windows. If the display has a built-in USB KVM, its physical input determines where the mouse is attached. Orvyn leaves that switch alone. Both screens on one computer with a mouse fixed to the other computer will require a future handoff mode.
 

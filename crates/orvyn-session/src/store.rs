@@ -34,6 +34,9 @@ pub enum LanguagePref {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Probe {
+    // Local discovery hint. Only the resolved DisplayInfo name is advertised.
+    #[serde(skip)]
+    pub model: Option<String>,
     pub fingerprint: Option<String>,
     pub input: InputStatus,
 }
@@ -82,6 +85,8 @@ pub struct TrustedDevice {
 pub struct Vault {
     secret: Vec<u8>,
     pub trusted: BTreeMap<Id, TrustedDevice>,
+    #[serde(default)]
+    pub keyboard: bool,
     pub share_enabled: bool,
     pub share_config: ShareConfig,
     #[serde(default)]
@@ -103,6 +108,7 @@ impl Vault {
         Ok(Self {
             secret: secret.as_ref().to_vec(),
             trusted: BTreeMap::new(),
+            keyboard: false,
             share_enabled: true,
             share_config: ShareConfig::default(),
             hide_offline: false,
@@ -310,6 +316,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     }
 
+    let mut keyboard = false;
     let mut share_enabled = true;
     let mut default_edge = Edge::default_for_host();
     let mut default_hz = ShareConfig::default().hz;
@@ -326,6 +333,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     for row in rows {
         let (k, v) = row?;
         match k.as_str() {
+            "keyboard" => keyboard = v == "true",
             "share_enabled" => share_enabled = v != "false",
             "default_edge" => default_edge = edge_from_str(&v),
             "default_hz" => {
@@ -389,6 +397,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
         panels,
         secret,
         trusted,
+        keyboard,
         share_enabled,
         share_config,
         hide_offline,
@@ -412,6 +421,7 @@ pub(crate) fn save_to_path(path: &Path, vault: &Vault) -> Result<()> {
     )?;
 
     for (k, v) in [
+        ("keyboard", vault.keyboard.to_string()),
         (
             "share_enabled",
             if vault.share_enabled { "true" } else { "false" }.to_owned(),
@@ -654,6 +664,8 @@ mod tests {
         assert!(vault.share_enabled);
         assert!(!vault.hide_offline);
 
+        assert!(!vault.keyboard);
+        vault.keyboard = true;
         vault.share_enabled = false;
         vault.hide_offline = true;
         vault.theme_mode = ThemeMode::Dark;
@@ -698,6 +710,7 @@ mod tests {
         let reloaded = load_from_path(&db)?;
         assert_eq!(reloaded.key()?.public_key().as_ref(), pubkey.as_slice());
         assert!(!reloaded.share_enabled);
+        assert!(reloaded.keyboard);
         assert!(reloaded.hide_offline);
         assert_eq!(reloaded.theme_mode, ThemeMode::Dark);
         assert_eq!(reloaded.language, LanguagePref::Ja);

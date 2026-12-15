@@ -45,6 +45,7 @@ pub struct Snapshot {
     pub devices: Vec<Device>,
     pub notice: String,
     pub ready: bool,
+    pub keyboard: bool,
     pub share_enabled: bool,
     pub share_config: ShareConfig,
     pub share_state: ShareState,
@@ -62,6 +63,7 @@ impl Default for Snapshot {
             devices: Vec::new(),
             notice: String::new(),
             ready: false,
+            keyboard: false,
             share_enabled: true,
             share_config: ShareConfig::default(),
             share_state: ShareState::Idle,
@@ -103,6 +105,7 @@ pub enum Command {
     Allow(Id, u64),
     Cancel(Id, u64),
     Forget(Id),
+    SetKeyboard(bool),
     SetShareEnabled(bool),
     SetShareConfig(ShareConfig),
     SetPeerEdge(Id, Edge),
@@ -260,6 +263,7 @@ impl Quality {
 struct Active {
     quality: Quality,
     announce: Option<(mpsc::Sender<Layout>, Layout)>,
+    keyboard: bool,
     willing: bool,
     failed: bool,
     generation: u64,
@@ -337,6 +341,7 @@ impl Hub {
             let id = &d.id;
             let a = self.live.get_mut(id).unwrap();
             let layout = Layout {
+                keyboard: s.keyboard,
                 plan: self.vault.panels.get(id).cloned().unwrap_or_default(),
                 enabled: s.share_enabled
                     && !d.hidden
@@ -391,6 +396,10 @@ impl Hub {
                 });
                 ShareSession { generation, stop }
             });
+            session.stop.keyboard.store(
+                s.keyboard && a.keyboard,
+                std::sync::atomic::Ordering::Release,
+            );
             session
                 .stop
                 .rate
@@ -496,6 +505,7 @@ impl Hub {
             devices,
             notice: self.notice.clone(),
             ready: true,
+            keyboard: self.vault.keyboard,
             share_enabled: self.vault.share_enabled,
             share_config: self.vault.share_config,
             share_state: self.share_state(),
@@ -585,6 +595,7 @@ impl Hub {
             Active {
                 quality: Quality::default(),
                 announce: None,
+                keyboard: false,
                 willing: false,
                 failed: false,
                 generation: n,
@@ -651,6 +662,7 @@ impl Hub {
             {
                 let a = self.live.get_mut(&id).unwrap();
                 layout::listen(tasks, a.conn.clone(), id.clone(), n);
+                a.keyboard = layout.keyboard;
                 a.willing = layout.enabled;
                 let newer = layout.plan.version
                     > self.vault.panels.get(&id).map_or((0, false), |p| p.version);
@@ -738,6 +750,16 @@ impl Hub {
                 self.dialing.remove(&id);
                 if self.remove_trusted(&id).is_err() {
                     self.notice = "解除失败，无法写入本地数据库。".into()
+                }
+            }
+            Command::SetKeyboard(enabled) => {
+                let mut next = self.vault.clone();
+                next.keyboard = enabled;
+                if self.persist(next).is_err() {
+                    self.notice = "保存键盘共享设置失败。".into();
+                    if !enabled {
+                        self.vault.keyboard = false;
+                    }
                 }
             }
             Command::SetShareEnabled(enabled) => {
@@ -857,15 +879,22 @@ impl Hub {
                         .find(|(id, _)| id == &d.id)
                         .map(|(_, p)| p.clone())
                         .unwrap_or_default();
+                    if let Some(model) = &d.probe.model {
+                        d.name = model.clone();
+                    }
                 }
             }
             Command::ReportLocalDisplays(mut displays) => {
                 for d in &mut displays {
                     if let Some(old) = self.local_displays.iter().find(|old| old.id == d.id) {
                         d.probe = old.probe.clone();
+                        if let Some(model) = &d.probe.model {
+                            d.name = model.clone();
+                        }
                     }
                 }
                 if (Layout {
+                    keyboard: false,
                     plan: Default::default(),
                     enabled: true,
                     displays: displays.clone(),

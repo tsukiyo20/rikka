@@ -59,6 +59,9 @@ unsafe extern "C" {
         wheel_count: u32,
         wheel1: i32,
     ) -> Event;
+    fn CGEventCreateKeyboardEvent(source: *mut c_void, key: u16, down: bool) -> Event;
+    fn CGEventGetFlags(event: Event) -> u64;
+    fn CGEventSetFlags(event: Event, flags: u64);
     fn CGEventPost(tap: u32, event: Event);
 }
 
@@ -117,8 +120,10 @@ struct Capture {
     back: (i32, i32),
     receiving: Arc<AtomicBool>,
     remote: bool,
+    detached: bool,
     hidden: bool,
     failed: bool,
+    captured: crate::keys::Captured,
     held: u8,
     epoch: u64,
     source: Source,
@@ -137,13 +142,23 @@ impl Capture {
         }
     }
 
+    fn key_active(&self) -> bool {
+        self.remote
+            && !self.failed
+            && !self.control.is_stopped()
+            && self.control.keyboard.load(Ordering::Acquire)
+    }
     fn ordered(&mut self, kind: u8, value: i32) -> Result<()> {
+        // Deliver pending motion before a key boundary advances the receiver.
+        if matches!(kind, KEY_DOWN | KEY_UP) && (self.dirty || self.rest.is_some()) {
+            self.out.try_send(self.frame(REST, 0))?;
+        }
         let frame = self.frame(kind, value);
-        if matches!(kind, DOWN | UP | WHEEL) {
+        if matches!(kind, DOWN | UP | WHEEL | KEY_DOWN | KEY_UP) {
             self.source
                 .button(Button {
                     usage: if kind == WHEEL { 3 } else { value as u16 },
-                    down: kind == DOWN,
+                    down: matches!(kind, DOWN | KEY_DOWN),
                 })
                 .ok_or("button overflow")?;
         }
@@ -216,20 +231,37 @@ impl Capture {
         self.remote = true;
         self.control.engaged.store(true, Ordering::Release);
         self.hidden = CGDisplay::main().hide_cursor().is_ok();
+        self.detached = CGDisplay::associate_mouse_and_mouse_cursor_position(false).is_ok();
+        if let Some(tile) = self.routes.excluded.first() {
+            // On a shared physical panel park the cursor outside visible outputs.
+            let point = (tile.x + tile.width / 2, tile.y + tile.height / 2);
+            if self.routes.blocked(point) {
+                let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(
+                    point.0.into(),
+                    point.1.into(),
+                ));
+            }
+        }
         Ok(true)
     }
     fn restore(&mut self) {
         if self.remote {
+            self.captured = Default::default();
             self.remote = false;
             self.control.engaged.store(false, Ordering::Release);
+            if self.detached {
+                let _ = CGDisplay::associate_mouse_and_mouse_cursor_position(true);
+                self.detached = false;
+            }
             let (x, y) = self.back;
             let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(x.into(), y.into()));
         }
-        self.lease = None;
+
         if self.hidden {
             let _ = CGDisplay::main().show_cursor();
             self.hidden = false;
         }
+        self.lease = None;
     }
 
     fn event(&mut self, t: u32, e: Event) -> Result<bool> {
@@ -239,6 +271,32 @@ impl Capture {
             return Ok(false);
         }
         let field = |id| unsafe { CGEventGetIntegerValueField(e, id) } as i32;
+        if matches!(t, 10..=12) {
+            if !self.key_active() {
+                return Ok(false);
+            }
+            let code = field(Field::KEYBOARD_EVENT_KEYCODE) as u16;
+            let Some(scan) = crate::keys::scan(code) else {
+                return Ok(false);
+            };
+            let down = if t == 12 {
+                let Some((bit, _)) = modifier(code) else {
+                    return Ok(false);
+                };
+                unsafe { CGEventGetFlags(e) & bit != 0 }
+            } else {
+                t == 10
+            };
+            if !self.captured.forward(
+                scan,
+                down,
+                t == 10 && field(Field::KEYBOARD_EVENT_AUTOREPEAT) != 0,
+            ) {
+                return Ok(false);
+            }
+            self.ordered(if down { KEY_DOWN } else { KEY_UP }, scan)?;
+            return Ok(true);
+        }
         let dx = field(Field::MOUSE_EVENT_DELTA_X);
         let dy = field(Field::MOUSE_EVENT_DELTA_Y);
         if !self.remote {
@@ -337,6 +395,7 @@ pub fn run_capture(
     receiving: Arc<AtomicBool>,
     stop: StopHandle,
 ) -> Result<()> {
+    allow_background_cursor();
     let mut state = Capture {
         conn,
         out,
@@ -346,8 +405,10 @@ pub fn run_capture(
         back: (0, 0),
         receiving,
         remote: false,
+        detached: false,
         hidden: false,
         failed: false,
+        captured: Default::default(),
         held: 0,
         epoch: 0,
         source: Source::default(),
@@ -384,6 +445,8 @@ pub fn run_capture(
     let mode = unsafe { kCFRunLoopDefaultMode };
     current.add_source(&source, mode);
     unsafe { CGEventTapEnable(raw, true) };
+    // Keep keyboard interception scoped to a negotiated remote focus.
+    let mut keyboard = None;
     let mut check = Instant::now();
     let result = loop {
         let now = Instant::now();
@@ -415,6 +478,33 @@ pub fn run_capture(
         if let Err(err) = state.flush(now) {
             break Err(err);
         }
+        if state.key_active() && keyboard.is_none() {
+            let tap = unsafe {
+                CGEventTapCreate(
+                    1,
+                    0,
+                    0,
+                    (1 << 10) | (1 << 11) | (1 << 12),
+                    callback,
+                    (&raw mut state).cast(),
+                )
+            };
+            if tap.is_null() {
+                break Err("keyboard tap unavailable".into());
+            }
+            let port = unsafe { CFMachPort::wrap_under_create_rule(tap) };
+            let Ok(src) = port.create_runloop_source(0) else {
+                break Err("keyboard run loop unavailable".into());
+            };
+            current.add_source(&src, mode);
+            state.captured = Default::default();
+            keyboard = Some((port, src));
+        } else if !state.key_active()
+            && let Some((port, src)) = keyboard.take()
+        {
+            unsafe { CFMachPortInvalidate(port.as_concrete_TypeRef()) };
+            current.remove_source(&src, mode);
+        }
         let deadline = if state.dirty {
             state.next.min(check)
         } else {
@@ -423,6 +513,10 @@ pub fn run_capture(
         CFRunLoop::run_in_mode(mode, deadline.saturating_duration_since(now), true);
     };
     unsafe {
+        if let Some((port, src)) = keyboard.take() {
+            CFMachPortInvalidate(port.as_concrete_TypeRef());
+            current.remove_source(&src, mode);
+        }
         CGEventTapEnable(raw, false);
         CFMachPortInvalidate(raw)
     };
@@ -558,6 +652,7 @@ pub async fn run_inject(
     let bounds = desktop_bounds()?;
     let mut mouse = MacMouse::new((bounds.x, bounds.y));
     let mut lease = None;
+    let mut keys = Keyboard::default();
     let mut gate = Gate::default();
     let mut tick = tokio::time::interval(Duration::from_millis(16));
     let mut bytes = [0; LEN];
@@ -567,6 +662,7 @@ pub async fn run_inject(
             biased;
             _ = stop.cancelled() => return Ok(()),
             _ = tick.tick() => {
+                if !stop.keyboard.load(Ordering::Acquire){keys.release()?;}
                 // SAFETY: reading local Esc state as an emergency stop.
                 if unsafe { CGEventSourceKeyState(0, KeyCode::ESCAPE) } {stop.emergency.store(true,Ordering::Release);
                     return Ok(());
@@ -591,11 +687,110 @@ pub async fn run_inject(
         }
         gate.apply(f, |event| {
             stop.validate_target(&event)?;
+            if matches!(event.kind, KEY_DOWN | KEY_UP) {
+                if stop.keyboard.load(Ordering::Acquire) {
+                    keys.apply(event)?;
+                }
+                return Ok(());
+            }
             mouse.inject(event)
         })?;
-        if !gate.is_active() && lease.take().is_some() {
+        if !gate.is_active() && lease.is_some() {
+            keys.release()?;
+            lease = None;
             stop.engaged.store(false, Ordering::Release);
         }
         receiving.store(gate.is_active(), Ordering::SeqCst);
+    }
+}
+
+// The public cursor APIs may be ignored for background apps. Resolve
+// WindowServer's optional per-connection property without a hard dependency.
+fn allow_background_cursor() {
+    use core_foundation::{boolean::CFBoolean, string::CFString};
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, name: *const std::ffi::c_char) -> *mut c_void;
+    }
+    type Connection = unsafe extern "C" fn() -> i32;
+    type Set = unsafe extern "C" fn(i32, i32, *const c_void, *const c_void) -> i32;
+    // SAFETY: Darwin RTLD_DEFAULT, checked pointers and the CGS C ABI.
+    unsafe {
+        let handle = (-2isize) as *mut c_void;
+        let get = dlsym(handle, c"_CGSDefaultConnection".as_ptr());
+        let set = dlsym(handle, c"CGSSetConnectionProperty".as_ptr());
+        if get.is_null() || set.is_null() {
+            return;
+        }
+        let id = std::mem::transmute::<*mut c_void, Connection>(get)();
+        let property = CFString::new("SetsCursorInBackground");
+        let value = CFBoolean::true_value();
+        std::mem::transmute::<*mut c_void, Set>(set)(
+            id,
+            id,
+            property.as_CFTypeRef(),
+            value.as_CFTypeRef(),
+        );
+    }
+}
+
+// NX device masks distinguish left/right even if both are pressed.
+fn modifier(code: u16) -> Option<(u64, u64)> {
+    Some(match code {
+        56 => (2, 1 << 17),
+        60 => (4, 1 << 17),
+        59 => (1, 1 << 18),
+        62 => (0x2000, 1 << 18),
+        58 => (0x20, 1 << 19),
+        61 => (0x40, 1 << 19),
+        55 => (8, 1 << 20),
+        54 => (16, 1 << 20),
+        _ => return None,
+    })
+}
+
+#[derive(Default)]
+struct Keyboard {
+    held: crate::keys::Held,
+    flags: u64,
+}
+impl Keyboard {
+    fn send(flags: &mut u64, scan: i32, down: bool) -> Result<()> {
+        let key = crate::keys::apple(scan).ok_or("unsupported key")?;
+        let mut next = *flags;
+        if let Some((bit, group)) = modifier(key) {
+            if down {
+                next |= bit | group;
+            } else {
+                next &= !bit;
+                if !(54..=62)
+                    .filter_map(modifier)
+                    .any(|(b, g)| g == group && next & b != 0)
+                {
+                    next &= !group;
+                }
+            }
+        }
+        // SAFETY: own the created event until post_tagged consumes it.
+        unsafe {
+            let e = CGEventCreateKeyboardEvent(null_mut(), key, down);
+            if !e.is_null() {
+                CGEventSetFlags(e, next);
+            }
+            post_tagged(e)?;
+        }
+        *flags = next;
+        Ok(())
+    }
+    fn apply(&mut self, f: Frame) -> Result<()> {
+        self.held
+            .transition(f.kind, f.value, |k, d| Self::send(&mut self.flags, k, d))
+    }
+    fn release(&mut self) -> Result<()> {
+        self.held.release(|k, d| Self::send(&mut self.flags, k, d))
+    }
+}
+impl Drop for Keyboard {
+    fn drop(&mut self) {
+        let _ = self.release();
     }
 }

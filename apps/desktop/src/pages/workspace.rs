@@ -798,14 +798,24 @@ pub fn page(
                                 .flex_col()
                                 .gap(px(2.))
                                 .child(
-                                    text(disp.name.clone())
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(if disp.hidden {
+                                    text(match panel {
+                                        Some((dev, link)) if link.on_peer => format!(
+                                            "{}  ·  {} {}",
+                                            disp.name,
+                                            t.panel_inactive,
+                                            os_label(&dev.os)
+                                        ),
+                                        _ => disp.name.clone(),
+                                    })
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(
+                                        if disp.hidden {
                                             theme::muted()
                                         } else {
                                             theme::ink()
-                                        }),
+                                        },
+                                    ),
                                 )
                                 .child(caption(sub)),
                         )

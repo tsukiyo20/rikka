@@ -84,6 +84,7 @@ pub struct StopHandle {
     pub rate: Arc<std::sync::atomic::AtomicU32>,
     pub ready: Arc<AtomicBool>,
     pub emergency: Arc<AtomicBool>,
+    pub keyboard: Arc<AtomicBool>,
     pub engaged: Arc<AtomicBool>,
 }
 

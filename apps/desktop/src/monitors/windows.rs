@@ -9,7 +9,7 @@ use windows_sys::Win32::{
     System::Registry::*,
 };
 
-fn edid_id(path: &str) -> Option<String> {
+fn edid(path: &str) -> Option<Vec<u8>> {
     let mut parts = path.strip_prefix(r"\\?\")?.split('#');
     if !parts.next()?.eq_ignore_ascii_case("DISPLAY") {
         return None;
@@ -36,9 +36,10 @@ fn edid_id(path: &str) -> Option<String> {
     {
         return None;
     }
-    fingerprint(data.get(..len as usize)?)
+    Some(data.get(..len as usize)?.to_vec())
 }
-fn probe(m: HMONITOR) -> Option<(String, Probe)> {
+type Names = std::collections::BTreeMap<String, String>;
+fn probe(m: HMONITOR, names: &Names) -> Option<(String, Probe)> {
     let mut info = MONITORINFOEXW::default();
     info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
     let mut device = DISPLAY_DEVICEW {
@@ -58,8 +59,13 @@ fn probe(m: HMONITOR) -> Option<(String, Probe)> {
         if path.is_empty() {
             return None;
         }
+        let block = edid(&path);
         let mut probe = Probe {
-            fingerprint: edid_id(&path),
+            model: names
+                .get(&path.to_ascii_lowercase())
+                .cloned()
+                .or_else(|| block.as_deref().and_then(model_name)),
+            fingerprint: block.as_deref().and_then(fingerprint),
             input: InputStatus::Unknown,
         };
         let mut n = 0;
@@ -92,17 +98,67 @@ fn probe(m: HMONITOR) -> Option<(String, Probe)> {
 }
 pub(super) fn read() -> Vec<(String, Probe)> {
     unsafe extern "system" fn collect(m: HMONITOR, _: HDC, _: *mut RECT, data: isize) -> i32 {
-        if let Some(item) = probe(m) {
-            unsafe {
-                (*(data as *mut Vec<(String, Probe)>)).push(item);
-            }
+        let (names, out) = unsafe { &mut *(data as *mut (Names, Vec<(String, Probe)>)) };
+        if let Some(item) = probe(m, names) {
+            out.push(item)
         }
         1
     }
-    let mut out = vec![];
+    let mut names = Names::new();
+    resolve_names(&mut names);
+    let mut out = (names, Vec::<(String, Probe)>::new());
     // SAFETY: enumeration is synchronous and the callback has exclusive access to out.
     unsafe {
         EnumDisplayMonitors(null_mut(), null(), Some(collect), (&raw mut out) as isize);
     }
-    out
+    out.1
+}
+
+fn resolve_names(names: &mut Names) {
+    fn text(buf: &[u16]) -> String {
+        String::from_utf16_lossy(&buf[..buf.iter().position(|&v| v == 0).unwrap_or(buf.len())])
+    }
+    let (mut np, mut nm) = (0, 0);
+    // SAFETY: the API supplies array sizes. A concurrent mode change can
+    // invalidate them, in which case we retain the names from NSH.
+    unsafe {
+        if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm) != 0
+            || np > 512
+            || nm > 2048
+        {
+            return;
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
+        let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
+        if QueryDisplayConfig(
+            QDC_ONLY_ACTIVE_PATHS,
+            &mut np,
+            paths.as_mut_ptr(),
+            &mut nm,
+            modes.as_mut_ptr(),
+            null_mut(),
+        ) != 0
+        {
+            return;
+        }
+        for p in paths.iter().take(np as usize) {
+            let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME {
+                header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                    r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+                    size: size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32,
+                    adapterId: p.targetInfo.adapterId,
+                    id: p.targetInfo.id,
+                },
+                ..Default::default()
+            };
+            if DisplayConfigGetDeviceInfo(&mut target.header) != 0 {
+                continue;
+            }
+            let path = text(&target.monitorDevicePath);
+            let friendly = text(&target.monitorFriendlyDeviceName);
+            if !generic(friendly.trim()) && !friendly.chars().any(char::is_control) {
+                names.insert(path.to_ascii_lowercase(), friendly.trim().to_owned());
+            }
+        }
+    }
 }

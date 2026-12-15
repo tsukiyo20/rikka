@@ -249,7 +249,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{DOWN, ENTER, EXIT, Gate, LEN, MOVE, UP};
+    use crate::protocol::{DOWN, ENTER, EXIT, Gate, KEY_DOWN, KEY_UP, LEN, MOVE, UP};
     use orvyn_core::pointer::{Button, Source};
     use std::sync::Mutex;
 
@@ -411,6 +411,25 @@ mod tests {
                         value: 0,
                     };
                     out.blocking_send(up)?;
+                    for kind in [KEY_DOWN, KEY_UP] {
+                        let key = Frame {
+                            kind,
+                            value: 30,
+                            at: src
+                                .button(Button {
+                                    usage: 30,
+                                    down: kind == KEY_DOWN,
+                                })
+                                .unwrap()
+                                .at,
+                        };
+                        assert!(Frame::parse(&key.bytes(), remote, true).is_err());
+                        assert!(
+                            Frame::parse(&Frame { value: 1, ..key }.bytes(), remote, false)
+                                .is_err()
+                        );
+                        out.blocking_send(key)?;
+                    }
                     let exit = Frame {
                         kind: EXIT,
                         at: src.snapshot(),
@@ -476,7 +495,9 @@ mod tests {
         timeout(Duration::from_secs(3), b_done_rx).await??;
         // Wait briefly for frames to drain through mock injectors.
         for _ in 0..40 {
-            if log_a.lock().unwrap().len() >= 2 && log_b.lock().unwrap().len() >= 3 {
+            if log_a.lock().unwrap().len() >= 2
+                && log_b.lock().unwrap().iter().any(|v| v.0 == KEY_UP)
+            {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -490,7 +511,7 @@ mod tests {
         let seen_b = log_b.lock().unwrap().clone();
         assert!(seen_b.contains(&(ENTER, 10)));
         assert!(seen_b.contains(&(DOWN, 60)));
-        assert!(seen_b.contains(&(UP, 60)));
+        assert!(seen_b.ends_with(&[(UP, 60), (KEY_DOWN, 60), (KEY_UP, 60)]));
 
         let seen_a = log_a.lock().unwrap().clone();
         assert!(seen_a.contains(&(ENTER, 300)));

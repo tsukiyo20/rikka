@@ -144,6 +144,7 @@ pub async fn run_inject(
         held: [false; 3],
     };
     let mut lease = None;
+    let mut keys = Keyboard::default();
     let mut gate = Gate::default();
     let mut tick = tokio::time::interval(Duration::from_millis(16));
     let mut bytes = [0; LEN];
@@ -153,6 +154,7 @@ pub async fn run_inject(
             biased;
             _ = stop.cancelled() => return Ok(()),
             _ = tick.tick() => {
+                if !stop.keyboard.load(Ordering::Acquire){keys.release()?;}
                 // SAFETY: only the local emergency key is queried.
                 if unsafe { GetAsyncKeyState(VK_ESCAPE.into()) } < 0 { stop.emergency.store(true,Ordering::Release);
                     return Ok(());
@@ -178,9 +180,17 @@ pub async fn run_inject(
         }
         gate.apply(f, |event| {
             stop.validate_target(&event)?;
+            if matches!(event.kind, KEY_DOWN | KEY_UP) {
+                if stop.keyboard.load(Ordering::Acquire) {
+                    keys.apply(event)?;
+                }
+                return Ok(());
+            }
             mouse.inject(event)
         })?;
-        if !gate.is_active() && lease.take().is_some() {
+        if !gate.is_active() && lease.is_some() {
+            keys.release()?;
+            lease = None;
             stop.engaged.store(false, Ordering::Release);
         }
         receiving.store(gate.is_active(), Ordering::SeqCst);
@@ -202,6 +212,7 @@ struct WinCapture {
     receiving: Arc<AtomicBool>,
     remote: bool,
     failed: bool,
+    captured: crate::keys::Captured,
     held: u8,
     epoch: u64,
     source: Source,
@@ -221,13 +232,23 @@ impl WinCapture {
         }
     }
 
+    fn key_active(&self) -> bool {
+        self.remote
+            && !self.failed
+            && !self.control.is_stopped()
+            && self.control.keyboard.load(Ordering::Acquire)
+    }
     fn ordered(&mut self, kind: u8, value: i32) -> Result<()> {
+        // Deliver pending motion before a key boundary advances the receiver.
+        if matches!(kind, KEY_DOWN | KEY_UP) && (self.dirty || self.rest.is_some()) {
+            self.out.try_send(self.frame(REST, 0))?;
+        }
         let frame = self.frame(kind, value);
-        if matches!(kind, DOWN | UP | WHEEL) {
+        if matches!(kind, DOWN | UP | WHEEL | KEY_DOWN | KEY_UP) {
             self.source
                 .button(Button {
                     usage: if kind == WHEEL { 3 } else { value as u16 },
-                    down: kind == DOWN,
+                    down: matches!(kind, DOWN | KEY_DOWN),
                 })
                 .ok_or("button overflow")?;
         }
@@ -315,11 +336,14 @@ impl WinCapture {
         // SAFETY: moves cursor to the center anchor so subsequent deltas stay unclamped.
         unsafe {
             SetCursorPos(self.anchor.0, self.anchor.1);
+            // Wake GetMessage immediately to arm the negotiated keyboard hook.
+            PostMessageW(null_mut(), WM_NULL, 0, 0);
         }
         Ok(true)
     }
     fn restore(&mut self) {
         if self.remote {
+            self.captured = Default::default();
             self.remote = false;
             self.control.engaged.store(false, Ordering::Release);
             let (x, y) = self.back;
@@ -461,6 +485,7 @@ pub fn run_capture(
         receiving,
         remote: false,
         failed: false,
+        captured: Default::default(),
         held: 0,
         epoch: 0,
         source: Source::default(),
@@ -494,6 +519,7 @@ pub fn run_capture(
         }
         return Err("capture timer unavailable".into());
     }
+    let mut keyboard: HHOOK = null_mut();
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     let result = loop {
         let now = Instant::now();
@@ -513,6 +539,19 @@ pub fn run_capture(
         if let Err(err) = state.flush(now) {
             break Err(err);
         }
+        if state.key_active() && keyboard.is_null() {
+            state.captured = Default::default();
+            keyboard =
+                unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), null_mut(), 0) };
+            if keyboard.is_null() {
+                break Err("keyboard hook unavailable".into());
+            }
+        } else if !state.key_active() && !keyboard.is_null() {
+            unsafe {
+                UnhookWindowsHookEx(keyboard);
+            }
+            keyboard = null_mut();
+        }
         // SAFETY: standard Win32 message loop for this capture thread.
         let status = unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) };
         if status <= 0 {
@@ -526,10 +565,97 @@ pub fn run_capture(
 
     // SAFETY: clean up timer and hook before dropping `WinCapture`.
     unsafe {
+        if !keyboard.is_null() {
+            UnhookWindowsHookEx(keyboard);
+        }
         if timer != 0 {
             KillTimer(null_mut(), timer);
         }
         UnhookWindowsHookEx(hook);
     }
     result
+}
+
+unsafe extern "system" fn keyboard_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let ptr = HOOK_STATE.with(Cell::get);
+    if code == HC_ACTION as i32 && !ptr.is_null() {
+        // SAFETY: this hook runs on the capture thread only while WinCapture lives.
+        let state = unsafe { &mut *ptr };
+        let info = unsafe { &*(l as *const KBDLLHOOKSTRUCT) };
+        if state.key_active()
+            && info.flags & LLKHF_INJECTED == 0
+            && info.vkCode != VK_ESCAPE as u32
+            && info.scanCode <= 0xff
+        {
+            let scan = info.scanCode as i32
+                | if info.flags & LLKHF_EXTENDED != 0 {
+                    256
+                } else {
+                    0
+                };
+            if crate::keys::apple(scan).is_some()
+                && state
+                    .captured
+                    .forward(scan, info.flags & LLKHF_UP == 0, false)
+            {
+                let kind = if info.flags & LLKHF_UP == 0 {
+                    KEY_DOWN
+                } else {
+                    KEY_UP
+                };
+                if !matches!(
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                        || state.ordered(kind, scan)
+                    )),
+                    Ok(Ok(()))
+                ) {
+                    state.failed = true;
+                }
+                return 1;
+            }
+        }
+    }
+    unsafe { CallNextHookEx(null_mut(), code, w, l) }
+}
+
+#[derive(Default)]
+struct Keyboard(crate::keys::Held);
+impl Keyboard {
+    fn send(key: i32, down: bool) -> Result<()> {
+        let mut flags = KEYEVENTF_SCANCODE;
+        if key & 256 != 0 {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        if !down {
+            flags |= KEYEVENTF_KEYUP;
+        }
+        let event = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: 0,
+                    wScan: (key & 255) as u16,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: INJECTED_TAG as usize,
+                },
+            },
+        };
+        // SAFETY: event contains the keyboard variant with the correct INPUT size.
+        if unsafe { SendInput(1, &event, size_of::<INPUT>() as i32) } != 1 {
+            return Err("keyboard injection unavailable".into());
+        }
+        Ok(())
+    }
+    fn apply(&mut self, f: Frame) -> Result<()> {
+        self.0.transition(f.kind, f.value, Self::send)
+    }
+    fn release(&mut self) -> Result<()> {
+        self.0.release(Self::send)
+    }
+}
+impl Drop for Keyboard {
+    fn drop(&mut self) {
+        let _ = self.release();
+    }
 }

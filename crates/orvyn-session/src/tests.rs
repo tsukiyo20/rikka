@@ -193,6 +193,22 @@ async fn auto_start_pause_reconfigure_and_failure_keep_connection() -> Result<()
         ShareState::Active(a.local.id.clone())
     );
 
+    let allowed = |node: &Node, peer: &Node| {
+        node.hub.shares[&peer.local.id]
+            .stop
+            .keyboard
+            .load(std::sync::atomic::Ordering::Acquire)
+    };
+    a.command(Command::SetKeyboard(true));
+    b.step().await?;
+    assert!(!allowed(&a, &b) && !allowed(&b, &a));
+    b.command(Command::SetKeyboard(true));
+    a.step().await?;
+    assert!(allowed(&a, &b) && allowed(&b, &a));
+    b.command(Command::SetKeyboard(false));
+    a.step().await?;
+    assert!(!allowed(&a, &b) && !allowed(&b, &a));
+
     // Pausing stops sharing while preserving the trusted QUIC connection.
     a.command(Command::SetShareEnabled(false));
     assert_eq!(a.hub.snapshot(&a.local).share_state, ShareState::Paused);
@@ -378,6 +394,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         hidden: false,
     };
     let mut layout = Layout {
+        keyboard: false,
         plan: Default::default(),
         enabled: true,
         displays: vec![d.clone()],
@@ -539,10 +556,12 @@ async fn probe_failure_and_hotplug_do_not_reassign_an_invisible_desktop() -> Res
     a.command(Command::ProbeResults(vec![(
         tcl.id.clone(),
         Probe {
+            model: Some("R32U81".into()),
             input: InputStatus::Source(17),
             fingerprint: None,
         },
     )]));
+    assert_eq!(a.hub.local_displays[1].name, "R32U81");
     a.command(Command::ProbeResults(vec![]));
     assert_eq!(a.hub.live[&b.local.id].generation, generation);
     assert_eq!(a.hub.local_displays[1].probe.input, InputStatus::Unknown);

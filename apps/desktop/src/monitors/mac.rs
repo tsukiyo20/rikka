@@ -132,6 +132,7 @@ fn probe(obj: u32, ids: &[u32]) -> Option<(String, Probe)> {
         Some((
             display_id(&key),
             Probe {
+                model: None,
                 fingerprint: fingerprint(&e),
                 input: input(&service, addr),
             },
