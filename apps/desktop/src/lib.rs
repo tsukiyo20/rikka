@@ -315,7 +315,7 @@ fn native_windows_bounds(displays: &mut [DisplayInfo]) -> bool {
         d.y = r.top;
         d.width = r.right - r.left;
         d.height = r.bottom - r.top;
-        d.scale = 1.;
+        // Preserve Windows scale for motion in logical units.
     }
     true
 }

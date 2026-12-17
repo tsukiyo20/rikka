@@ -66,7 +66,10 @@ fn group_bounds(displays: &[DisplayInfo]) -> Rect {
 }
 
 /// Backing resolution can differ from native panel resolution on scaled displays.
-pub(crate) fn format_resolution(d: &DisplayInfo) -> String {
+pub(crate) fn format_resolution(d: &DisplayInfo, os: &str) -> String {
+    if os == "windows" {
+        return format!("{}×{}", d.width, d.height);
+    }
     let scale = if d.scale > 0.1 { d.scale } else { 1.0 };
     let phys_w = (d.width as f32 * scale).round() as i32;
     let phys_h = (d.height as f32 * scale).round() as i32;
@@ -353,7 +356,7 @@ fn panel_menu(
                     device.name,
                     index + 1,
                     remote.name,
-                    format_resolution(remote),
+                    format_resolution(remote, &device.os),
                     owner
                 );
                 choices.push((
@@ -546,7 +549,7 @@ pub fn page(
             } else if s.local_displays.is_empty() {
                 "—".into()
             } else {
-                format_resolution(disp)
+                format_resolution(disp, &s.os)
             };
             let title = if local_visible.len() == 1 {
                 local_name.clone()
@@ -711,11 +714,15 @@ pub fn page(
                     .and_then(|plan| plan.links.iter().find(|l| l.remote == disp.id))
                     .and_then(|l| s.local_displays.iter().find(|d| d.id == l.local));
                 let subtitle = if let Some(panel) = linked {
-                    format!("{} · {}", panel.name, format_resolution(disp))
+                    format!("{} · {}", panel.name, format_resolution(disp, &dev.os))
                 } else if dev.displays.is_empty() {
                     os_label(&dev.os).to_owned()
                 } else if p.displays.len() == 1 {
-                    format!("{} · {}", os_label(&dev.os), format_resolution(disp))
+                    format!(
+                        "{} · {}",
+                        os_label(&dev.os),
+                        format_resolution(disp, &dev.os)
+                    )
                 } else {
                     disp.name.clone()
                 };
@@ -975,7 +982,7 @@ pub fn page(
                 let can_hide = disp.hidden || visible_count > 1;
                 let mut sub = format!(
                     "{}{}",
-                    format_resolution(disp),
+                    format_resolution(disp, &s.os),
                     if disp.primary {
                         format!(" · {}", t.ws_primary_display)
                     } else {
@@ -1135,7 +1142,7 @@ mod tests {
             primary: true,
             hidden: false,
         };
-        assert_eq!(format_resolution(&d), "≈3840×2160 · 2.0x");
+        assert_eq!(format_resolution(&d, "macos"), "≈3840×2160 · 2.0x");
     }
 
     #[component]

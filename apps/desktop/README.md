@@ -12,6 +12,22 @@ A native Rust and NSH app for macOS and Windows. This build discovers nearby dev
 
 If a device does not appear, choose Search again (重新搜索). Check that both apps are open, the network allows multicast DNS and direct UDP between devices, and that neither computer is on an isolated guest network. The app publishes its computer name, public identity and temporary certificate through mDNS on enabled interfaces. Use a trusted LAN.
 
+## Tune pointer motion
+
+Sharing offers **Protect corners** and **Lock in full screen**. Both default to off. The first keeps up to 16 units at each screen corner local. The second blocks outward crossings while the foreground app is full-screen. It checks the focused window periodically using Accessibility on macOS and window bounds on Windows. Some borderless games or apps with custom windows may behave differently. Both settings leave return travel and explicitly configured forwarding from a computer with no visible screen available.
+
+Adjust **Remote pointer speed** per paired computer from 50% to 200%. Re-enter that computer to apply a change. The sender accounts for Windows display scaling and macOS point coordinates, retaining fractional movement between samples. This does not calibrate physical monitor size or OS acceleration.
+
+## Share a clipboard
+
+Under Sharing, find the other computer and enable **Share clipboard** on both ends. Check the name and identity prefix. This permission is independent of mouse and keyboard sharing and persists across restarts. **Pausing pointer sharing leaves clipboard sync running.** Disable clipboard sharing on either end or unpair to stop it.
+
+Once both ends show **Sync active**, copy new content in either direction. Existing contents are skipped on connect. A new copy automatically offers a revision to the paired computer, which requests it immediately. The latest local copy takes precedence over an older incoming transfer. Imported revisions are excluded from forwarding. Only authorize devices you trust with everything you copy. Orvyn skips files and common clipboard exclusion markers, but sensitive content without markers can still sync. A remote copy replaces the system clipboard and other apps may retain it.
+
+Supported formats are Unicode text, HTML, RTF and images sent as PNG. Text takes priority when multiple representations include text and an image. Each text representation is limited to 2 MiB, the encoded text bundle to 6 MiB and a PNG transfer to 16 MiB. Images must fit within 8192 pixels per side and 16,777,216 pixels total. Unsupported or oversized copies may be skipped. Clipboard traffic uses a lower-priority QUIC stream with paced chunks. The app does not save clipboard history or log clipboard contents.
+
+For a two-computer check, start with one side disabled. Copy a unique non-sensitive test string and verify it stays local. Enable the other side, wait for sync, then copy fresh multiline text with emoji, formatted text and a screenshot in both directions. Test rapid copies and disable sharing mid-transfer. Check that pointer control remains responsive and that reconnecting skips copies made while offline.
+
 ## Share a keyboard
 
 Turn on **Keyboard follows mouse** under Sharing on both computers. This preference defaults to off. It applies to paired computers with active mouse sharing that also opt in. Move across the seam, click a text field and test typing, Shift, Backspace and arrow keys. Return while holding Shift, then release it and verify normal typing. Repeat in reverse. Press Esc to dismiss a menu on the destination and verify that sharing continues. Update both computers before testing. Earlier receivers reject the Esc scan code.
@@ -65,7 +81,7 @@ Existing plaintext SQLite identities migrate on first open. Migration preserves 
 1. Only pair computers you trust with mouse input. Both sides must enable sharing. Allow Accessibility on the Mac. The app can reconnect after a restart.
 2. Drag the remote group to an edge and release at the snap outline. Linked computers mirror their relative positions. Other computers maintain independent arrangements. Cross a blue segment, click, scroll and return. Test a partial overlap and check that the rest of the edge stays local. Each reachable peer needs a direct seam with a local display.
 3. Test a second peer on another edge. Hiding a device suspends its input channel. Pause sharing from the tray on either computer to stop the shared channel. Resume on the computer that paused.
-4. Check Devices for QUIC round-trip time, smoothed variation between RTT samples (Δ), and the configured sending cap. These are transport estimates. Measure actual delivery separately. Fixed 500 Hz is the default. Auto backs off to 250 Hz on elevated delay, variation or packet loss, then returns to 500 Hz after three healthy samples. Rates above 1000 Hz are experimental.
+4. Check Devices for QUIC round-trip time, smoothed variation between RTT samples (Δ), and the configured sending cap. These are transport estimates. Measure actual delivery separately. Fixed 500 Hz is the default. Auto chooses 125, 250, 500 or 1000 Hz. It backs off on loss or elevated delay and recovers one step at a time after sustained clean traffic. Sharing displays estimated packet loss and the peak local pointer injection call time over the last two-second interval. Zero can indicate insufficient traffic. These readings do not measure end-to-end latency. Rates above 1000 Hz are experimental.
 5. Check connection recovery after sleep and display hotplug. The ≈ mark denotes an estimated backing resolution on scaled displays. The canvas uses OS pointer coordinates.
 
 The app runs without a JavaScript runtime. From the repository root:

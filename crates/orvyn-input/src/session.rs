@@ -103,44 +103,64 @@ pub async fn run_bidirectional(
 ) -> Result<()> {
     preflight()?;
     let local = local_screen()?;
-    run_with_backends(
-        conn,
-        initiator,
-        local,
-        config,
-        stop,
-        |conn, out, remote, config, receiving, stop| {
-            #[cfg(target_os = "macos")]
+    let monitor = stop.clone();
+    let result = async {
+        run_with_backends(
+            conn,
+            initiator,
+            local,
+            config,
+            stop,
+            |conn, out, remote, config, receiving, stop| {
+                #[cfg(target_os = "macos")]
+                {
+                    crate::mac::run_capture(conn, out, remote, config, receiving, stop)
+                }
+                #[cfg(windows)]
+                {
+                    crate::windows::run_capture(conn, out, remote, config, receiving, stop)
+                }
+                #[cfg(not(any(target_os = "macos", windows)))]
+                {
+                    let _ = (conn, out, remote, config, receiving, stop);
+                    Err("鼠标共享仅支持 macOS 和 Windows。".into())
+                }
+            },
+            |conn, rx, local, receiving, stop| async move {
+                #[cfg(target_os = "macos")]
+                {
+                    crate::mac::run_inject(&conn, rx, local, receiving, stop).await
+                }
+                #[cfg(windows)]
+                {
+                    crate::windows::run_inject(&conn, rx, local, receiving, stop).await
+                }
+                #[cfg(not(any(target_os = "macos", windows)))]
+                {
+                    let _ = (conn, rx, local, receiving, stop);
+                    Err("鼠标共享仅支持 macOS 和 Windows。".into())
+                }
+            },
+        )
+        .await
+    };
+    // Probe outside the hooks and the network actor, only when opted in.
+    let poll = async {
+        loop {
+            if monitor.fullscreen.load(Ordering::Relaxed)
+                && !monitor.engaged.load(Ordering::Relaxed)
             {
-                crate::mac::run_capture(conn, out, remote, config, receiving, stop)
+                let active = tokio::task::spawn_blocking(crate::fullscreen::active)
+                    .await
+                    .unwrap_or(false);
+                monitor.locked.store(active, Ordering::Relaxed);
+            } else {
+                monitor.locked.store(false, Ordering::Relaxed);
             }
-            #[cfg(windows)]
-            {
-                crate::windows::run_capture(conn, out, remote, config, receiving, stop)
-            }
-            #[cfg(not(any(target_os = "macos", windows)))]
-            {
-                let _ = (conn, out, remote, config, receiving, stop);
-                Err("鼠标共享仅支持 macOS 和 Windows。".into())
-            }
-        },
-        |conn, rx, local, receiving, stop| async move {
-            #[cfg(target_os = "macos")]
-            {
-                crate::mac::run_inject(&conn, rx, local, receiving, stop).await
-            }
-            #[cfg(windows)]
-            {
-                crate::windows::run_inject(&conn, rx, local, receiving, stop).await
-            }
-            #[cfg(not(any(target_os = "macos", windows)))]
-            {
-                let _ = (conn, rx, local, receiving, stop);
-                Err("鼠标共享仅支持 macOS 和 Windows。".into())
-            }
-        },
-    )
-    .await
+            tokio::time::sleep(Duration::from_millis(350)).await;
+        }
+    };
+    tokio::select! {r=result=>r,_=poll=>unreachable!()}
 }
 
 pub(crate) async fn run_with_backends<C, I, IFut>(

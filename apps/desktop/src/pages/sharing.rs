@@ -28,6 +28,76 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         let edge_dispatch = dispatch.clone();
         let hz_dispatch = dispatch.clone();
 
+        let corners = dispatch.clone();
+        let fullscreen = dispatch.clone();
+        let mut peers = view().flex_col().gap(px(16.));
+        for peer in s.devices.iter().filter(|d| d.trusted) {
+            let speed = dispatch.clone();
+            let clip = dispatch.clone();
+            let peer_id = peer.id.clone();
+            let clip_id = peer.id.clone();
+            let enabled = s.options.clipboard.contains(&peer.id);
+            let diag = s.diagnostics.get(&peer.id);
+            let hint = if !enabled {
+                t.clip_hint
+            } else if diag.is_some_and(|d| d.clipboard) {
+                t.clip_on
+            } else {
+                t.clip_wait
+            };
+            let link = if let Some(d) = diag {
+                format!(
+                    "{} {:.1}% · {} {} μs",
+                    t.loss,
+                    d.loss_permille as f32 / 10.,
+                    t.peak,
+                    d.peak_inject_us
+                )
+            } else {
+                t.dev_status_offline.to_owned()
+            };
+            peers = peers.child(
+                view()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(caption(format!(
+                        "{} · {}",
+                        peer.name,
+                        &peer.id[..peer.id.len().min(6)]
+                    )))
+                    .child(
+                        group()
+                            .child(setting_row(
+                                t.clip,
+                                hint,
+                                toggle_switch(t.clip, enabled, move |v| {
+                                    clip(Command::SetClipboard(clip_id.clone(), v))
+                                }),
+                            ))
+                            .child(line())
+                            .child(setting_row(
+                                t.speed,
+                                link,
+                                crate::ui::choice_menu(
+                                    t.speed,
+                                    [
+                                        ("50%", 50),
+                                        ("75%", 75),
+                                        ("90%", 90),
+                                        ("100%", 100),
+                                        ("110%", 110),
+                                        ("125%", 125),
+                                        ("150%", 150),
+                                        ("175%", 175),
+                                        ("200%", 200),
+                                    ],
+                                    s.options.speed.get(&peer.id).copied().unwrap_or(100),
+                                    move |v| speed(Command::SetSpeed(peer_id.clone(), v)),
+                                ),
+                            )),
+                    ),
+            );
+        }
         let input = group()
             .child(setting_row(
                 t.sharing_mouse_title,
@@ -119,8 +189,27 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                     },
                                 )
                             })),
+                    )
+                    .child(
+                        group()
+                            .child(setting_row(
+                                t.corners,
+                                t.corners_hint,
+                                toggle_switch(t.corners, s.options.corners, move |v| {
+                                    corners(Command::SetCorners(v))
+                                }),
+                            ))
+                            .child(line())
+                            .child(setting_row(
+                                t.fullscreen,
+                                t.fullscreen_hint,
+                                toggle_switch(t.fullscreen, s.options.fullscreen, move |v| {
+                                    fullscreen(Command::SetFullscreen(v))
+                                }),
+                            )),
                     ),
             )
+            .child(peers)
             .child(
                 view()
                     .flex_col()
@@ -246,6 +335,11 @@ mod tests {
         app.press("500 Hz  ⌄").unwrap();
         app.choose_menu_item("1000 Hz").unwrap();
 
+        app.press("保护屏幕四角").unwrap();
+        app.press("全屏时锁定鼠标").unwrap();
+        app.press("共享剪贴板").unwrap();
+        app.press("100%  ⌄").unwrap();
+        app.choose_menu_item("125%").unwrap();
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(
             commands.as_slice(),
@@ -261,6 +355,10 @@ mod tests {
                     edge: Edge::Right,
                     hz: 1000
                 }),
+                Command::SetCorners(true),
+                Command::SetFullscreen(true),
+                Command::SetClipboard(_, true),
+                Command::SetSpeed(_, 125),
             ]
         ));
     }

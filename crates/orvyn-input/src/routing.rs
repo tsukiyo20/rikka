@@ -25,6 +25,10 @@ impl Drop for Lease {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Routes {
+    pub corners: bool,
+    pub speed: u16,
+    pub local_scale: Vec<f64>,
+    pub remote_scale: Vec<f64>,
     pub excluded: Vec<Rect>,
     // With multiple hooks, never let a different peer swallow a seam crossing.
     pub guard: bool,
@@ -75,6 +79,7 @@ impl Routes {
             local: vec![Rect::new(0, 0, local.width, local.height)],
             remote: vec![Rect::new(0, 0, remote.width, remote.height)],
             offset,
+            ..Default::default()
         }
     }
     pub(crate) fn visible_point(&self, p: (i32, i32)) -> (i32, i32) {
@@ -117,6 +122,16 @@ impl Routes {
                 };
                 if !along(s, p) {
                     continue;
+                }
+                if self.corners {
+                    let (v, start, end) = match s.side {
+                        Side::Left | Side::Right => (p.1, l.y, l.bottom()),
+                        _ => (p.0, l.x, l.right()),
+                    };
+                    let margin = 16.min((s.end - s.start) / 4);
+                    if v < start + margin || v >= end - margin {
+                        continue;
+                    }
                 }
                 let (x, y) = (p.0 - self.offset.0, p.1 - self.offset.1);
                 let entry = match s.side {
@@ -182,6 +197,7 @@ mod tests {
             local: vec![Rect::new(-800, 0, 800, 600)],
             remote: vec![Rect::new(0, 0, 600, 600), Rect::new(600, 0, 300, 600)],
             offset: (0, 300),
+            ..Default::default()
         };
         assert!(a.enter((-1, 299), (1, 0)).is_none());
         assert_eq!(a.enter((-1, 300), (1, 0)).unwrap().0, (2, 0));
@@ -199,6 +215,7 @@ mod tests {
             excluded: vec![Rect::new(0, 0, 1920, 1080)],
             guard: true,
             origin: (-1080, 0),
+            ..Default::default()
         };
         assert_eq!(r.enter((83, 500), (100, 0)).unwrap().0, (1922, 300));
         assert_eq!(r.enter((83, 10), (100, 0)), None);
@@ -231,4 +248,68 @@ fn relay_waits_for_motion_and_does_not_exit_into_an_unseen_screen() {
     assert_eq!(r.enter((2, 1), (1, 0)), Some(((600, 200), (2, 1))));
     assert_eq!(r.step((300, 50), (-500, 0), false), Step::Move((300, 50)));
     assert!(!r.accepts(300, 1));
+}
+
+// Windows reports physical pixels, macOS points. Retain fractional motion
+// across samples so slow one-pixel movements survive downscaling.
+#[derive(Default)]
+pub(crate) struct Motion {
+    gain: f64,
+    remainder: [f64; 2],
+}
+impl Motion {
+    pub fn start(routes: &Routes, back: (i32, i32)) -> Self {
+        let scale = routes
+            .local
+            .iter()
+            .position(|r| contains(*r, back))
+            .and_then(|i| routes.local_scale.get(i))
+            .copied()
+            .unwrap_or(1.);
+        let speed = if routes.speed == 0 { 100 } else { routes.speed };
+        Self {
+            gain: f64::from(speed) / 100. / scale.clamp(1., 4.),
+            ..Self::default()
+        }
+    }
+    pub fn scale(&mut self, routes: &Routes, p: (i32, i32), d: (i32, i32)) -> (i32, i32) {
+        let gain = self.gain
+            * routes
+                .remote
+                .iter()
+                .position(|r| contains(*r, p))
+                .and_then(|i| routes.remote_scale.get(i))
+                .copied()
+                .unwrap_or(1.)
+                .clamp(1., 4.);
+        let mut axis = |i: usize, v: i32| {
+            let value = f64::from(v) * gain + self.remainder[i];
+            self.remainder[i] = value - value.trunc();
+            value.trunc() as i32
+        };
+        (axis(0, d.0), axis(1, d.1))
+    }
+}
+#[test]
+fn corners_and_fractional_motion() {
+    let mut r = Routes::single(
+        Screen {
+            width: 800,
+            height: 600,
+        },
+        Screen {
+            width: 800,
+            height: 600,
+        },
+        Edge::Right,
+    );
+    r.corners = true;
+    assert!(r.enter((799, 5), (1, 0)).is_none());
+    assert!(r.enter((799, 20), (1, 0)).is_some());
+    r.local_scale = vec![2.];
+    r.remote_scale = vec![1.5];
+    let mut m = Motion::start(&r, (500, 100));
+    let samples: Vec<_> = (0..4).map(|_| m.scale(&r, (50, 50), (1, -1))).collect();
+    assert_eq!(samples.iter().map(|p| p.0).sum::<i32>(), 3);
+    assert_eq!(samples.iter().map(|p| p.1).sum::<i32>(), -3);
 }

@@ -4,6 +4,8 @@ Orvyn (pronounced **OR-vin**) is a desktop coordination prototype for paired com
 
 **Share a mouse in either direction** from the desktop app. Start at 500 Hz, arrange the screens and cross a blue seam. Pause sharing from the tray or Sharing settings. The [one-way CLI experiment](apps/pointer/README.md) remains available for testing.
 
+**Share a clipboard** by enabling it for the paired computer on both ends. New text, HTML, RTF and images sync automatically. [Review permissions and limits](apps/desktop/README.md#share-a-clipboard) before enabling it.
+
 **Testing two computers?** Start with [Orvyn Link](tools/orvyn-link/README.md). For a two-way comparison across eight rates, use the [automatic frequency sweep](tools/orvyn-link/README.md#automatic-frequency-sweep). The layout preview leaves physical display inputs unchanged.
 
 ## Run the desktop app

@@ -1,5 +1,20 @@
 //! A single background actor owns discovery, pending approvals and live connections.
+mod clipboard;
 mod panels;
+#[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Options {
+    pub corners: bool,
+    pub fullscreen: bool,
+    pub speed: BTreeMap<Id, u16>,
+    pub clipboard: BTreeSet<Id>,
+}
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Diagnostics {
+    pub loss_permille: u32,
+    pub peak_inject_us: u32,
+    pub clipboard: bool,
+}
 mod presets;
 pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
 mod layout;
@@ -39,6 +54,8 @@ pub enum ShareState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
+    pub options: Options,
+    pub diagnostics: BTreeMap<Id, Diagnostics>,
     pub presets: Vec<String>,
     pub relay: Option<Id>,
     pub panels: BTreeMap<Id, PanelPlan>,
@@ -65,6 +82,8 @@ impl Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
+            options: Default::default(),
+            diagnostics: Default::default(),
             presets: vec![],
             relay: None,
             panels: Default::default(),
@@ -121,6 +140,10 @@ pub enum Command {
     SavePreset(String),
     ApplyPreset(String),
     DeletePreset(String),
+    SetCorners(bool),
+    SetFullscreen(bool),
+    SetSpeed(Id, u16),
+    SetClipboard(Id, bool),
     SetKeyboard(bool),
     SetMacShortcuts(bool),
     SetShareEnabled(bool),
@@ -248,7 +271,8 @@ struct Quality {
     jitter: u32,
     loss_permille: u32,
     healthy: u8,
-    reduced: bool,
+    auto: u32,
+    peak: u32,
 }
 impl Quality {
     fn sample(&mut self, sent: u64, lost: u64, rtt: u32) {
@@ -262,13 +286,31 @@ impl Quality {
         } else {
             0
         };
-        if self.loss_permille >= 10 || rtt >= 35 || self.jitter >= 8 {
+        let limit = if self.loss_permille >= 50 || rtt >= 80 || self.jitter >= 18 {
+            125
+        } else if self.loss_permille >= 10 || rtt >= 35 || self.jitter >= 8 {
+            250
+        } else if rtt >= 20 || self.jitter >= 4 || self.loss_permille > 2 {
+            500
+        } else if rtt <= 6 && self.jitter <= 1 && self.loss_permille == 0 && count >= 256 {
+            1000
+        } else {
+            500
+        };
+        let current = self.rate(0);
+        if limit < current {
+            self.auto = limit;
             self.healthy = 0;
-            self.reduced = true;
-        } else if rtt < 20 && self.jitter < 4 && self.loss_permille <= 2 {
-            self.healthy = self.healthy.saturating_add(1);
-            if self.healthy >= 3 {
-                self.reduced = false;
+        } else if limit > current
+            && count >= 32
+            && rtt < 20
+            && self.jitter < 4
+            && self.loss_permille <= 2
+        {
+            self.healthy += 1;
+            if self.healthy >= if current == 500 { 5 } else { 3 } {
+                self.auto = current * 2;
+                self.healthy = 0;
             }
         } else {
             self.healthy = 0;
@@ -276,13 +318,14 @@ impl Quality {
     }
     fn rate(&self, requested: u32) -> u32 {
         match requested {
-            0 if self.reduced => 250,
+            0 if self.auto != 0 => self.auto,
             0 => 500,
             other => other,
         }
     }
 }
 struct Active {
+    clip: clipboard::Channel,
     quality: Quality,
     announce: Option<(mpsc::Sender<Layout>, Layout)>,
     keyboard: bool,
@@ -366,7 +409,13 @@ impl Hub {
             let id = &d.id;
             let a = self.live.get_mut(id).unwrap();
             let relay = s.relaying_to(id);
+            a.clip.update(
+                &a.conn,
+                local.id > *id,
+                s.options.clipboard.contains(id) && d.trusted,
+            );
             let layout = Layout {
+                clipboard: a.clip.local,
                 handoff: true,
                 extended_keys: true,
                 relay,
@@ -435,6 +484,10 @@ impl Hub {
                 });
                 ShareSession { generation, stop }
             });
+            session
+                .stop
+                .fullscreen
+                .store(s.options.fullscreen, std::sync::atomic::Ordering::Relaxed);
             session.stop.mac_shortcuts.store(
                 s.mac_shortcuts && s.can_map_mac(d),
                 std::sync::atomic::Ordering::Release,
@@ -550,6 +603,22 @@ impl Hub {
             }
         }
         Snapshot {
+            options: self.vault.options.clone(),
+            diagnostics: self
+                .live
+                .iter()
+                .filter(|(_, a)| a.state == State::Connected)
+                .map(|(id, a)| {
+                    (
+                        id.clone(),
+                        Diagnostics {
+                            loss_permille: a.quality.loss_permille,
+                            peak_inject_us: a.quality.peak,
+                            clipboard: a.clip.ready(),
+                        },
+                    )
+                })
+                .collect(),
             presets: self.vault.presets.keys().cloned().collect(),
             relay: self.vault.relay.clone().filter(|_| {
                 self.vault.relay_outputs.len() == self.local_displays.len()
@@ -622,6 +691,8 @@ impl Hub {
     fn remove_trusted(&mut self, local: &Id, id: &Id) -> Result<()> {
         let mut next = self.vault.clone();
         next.trusted.remove(id);
+        next.options.clipboard.remove(id);
+        next.options.speed.remove(id);
         if let Some(plan) = next.panels.remove(id) {
             for link in plan.links {
                 if link.on_peer {
@@ -674,6 +745,7 @@ impl Hub {
         self.live.insert(
             id.clone(),
             Active {
+                clip: Default::default(),
                 quality: Quality::default(),
                 announce: None,
                 keyboard: false,
@@ -746,6 +818,7 @@ impl Hub {
             {
                 let a = self.live.get_mut(&id).unwrap();
                 layout::listen(tasks, a.conn.clone(), id.clone(), n);
+                a.clip.remote = layout.clipboard;
                 a.keyboard = layout.keyboard;
                 a.handoff = layout.handoff;
                 a.extended_keys = layout.extended_keys;
@@ -855,6 +928,32 @@ impl Hub {
             | Command::DeletePreset(_)) => {
                 if let Err(err) = self.workspace(&local.id, cmd) {
                     self.notice = err.to_string();
+                }
+            }
+            cmd @ (Command::SetCorners(_)
+            | Command::SetFullscreen(_)
+            | Command::SetSpeed(..)
+            | Command::SetClipboard(..)) => {
+                let mut next = self.vault.clone();
+                match cmd {
+                    Command::SetCorners(v) => next.options.corners = v,
+                    Command::SetFullscreen(v) => next.options.fullscreen = v,
+                    Command::SetSpeed(id, v)
+                        if next.trusted.contains_key(&id) && (50..=200).contains(&v) =>
+                    {
+                        next.options.speed.insert(id, v);
+                    }
+                    Command::SetClipboard(id, true) if next.trusted.contains_key(&id) => {
+                        next.options.clipboard.insert(id);
+                    }
+                    Command::SetClipboard(id, false) => {
+                        self.vault.options.clipboard.remove(&id);
+                        next.options.clipboard.remove(&id);
+                    }
+                    _ => return,
+                }
+                if self.persist(next).is_err() {
+                    self.notice = "无法保存协同设置。".into();
                 }
             }
             Command::SetMacShortcuts(enabled) => {
@@ -1015,6 +1114,7 @@ impl Hub {
                     }
                 }
                 if (Layout {
+                    clipboard: 0,
                     handoff: true,
                     extended_keys: true,
                     relay: false,
@@ -1145,6 +1245,7 @@ async fn run_actor(
                     let path=a.conn.stats().path;
                     a.quality.sample(path.sent_packets,path.lost_packets,path.rtt.as_millis() as u32);
                     if let Some(session)=hub.shares.get(id){
+                        a.quality.peak=session.stop.inject_us.swap(0,std::sync::atomic::Ordering::Relaxed);
                         session.stop.rate.store(a.quality.rate(hub.vault.share_config.hz),std::sync::atomic::Ordering::Relaxed);
                     }
                 }

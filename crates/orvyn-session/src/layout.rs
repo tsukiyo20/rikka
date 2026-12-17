@@ -12,6 +12,8 @@ pub(super) struct Layout {
     #[serde(default)]
     pub keyboard: bool,
     #[serde(default)]
+    pub clipboard: u64,
+    #[serde(default)]
     pub handoff: bool,
     #[serde(default)]
     pub extended_keys: bool,
@@ -148,7 +150,23 @@ impl Snapshot {
             .reduce(Rect::union)?;
         let l = l.unwrap_or(desktop);
         let visible = visible.unwrap_or(all);
+        let scales = |list: &[DisplayInfo], os: &str| {
+            list.iter()
+                .filter(|v| !v.hidden)
+                .map(|v| {
+                    if os == "windows" {
+                        f64::from(v.scale)
+                    } else {
+                        1.
+                    }
+                })
+                .collect()
+        };
         Some(Routes {
+            corners: self.options.corners,
+            speed: self.options.speed.get(&d.id).copied().unwrap_or(100),
+            local_scale: scales(&self.local_displays, &self.os),
+            remote_scale: scales(&d.displays, &d.os),
             excluded: self
                 .local_displays
                 .iter()

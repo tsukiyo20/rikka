@@ -87,6 +87,8 @@ pub struct Vault {
     pub trusted: BTreeMap<Id, TrustedDevice>,
     #[serde(default)]
     pub keyboard: bool,
+    #[serde(default)]
+    pub options: super::Options,
     pub mac_shortcuts: bool,
     pub share_enabled: bool,
     pub share_config: ShareConfig,
@@ -116,6 +118,7 @@ impl Vault {
             secret: secret.as_ref().to_vec(),
             trusted: BTreeMap::new(),
             keyboard: false,
+            options: Default::default(),
             mac_shortcuts: false,
             share_enabled: true,
             share_config: ShareConfig::default(),
@@ -327,6 +330,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     }
 
+    let mut options = super::Options::default();
     let mut keyboard = false;
     let mut mac_shortcuts = false;
     let mut share_enabled = true;
@@ -348,6 +352,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     for row in rows {
         let (k, v) = row?;
         match k.as_str() {
+            "options" => options = serde_json::from_str(&v).unwrap_or_default(),
             "mac_shortcuts" => mac_shortcuts = v == "true",
             "keyboard" => keyboard = v == "true",
             "share_enabled" => share_enabled = v != "false",
@@ -412,7 +417,12 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     }
 
     panels.retain(|id, p| trusted.contains_key(id) && p.valid());
+    options.clipboard.retain(|id| trusted.contains_key(id));
+    options
+        .speed
+        .retain(|id, v| trusted.contains_key(id) && (50..=200).contains(v));
     Ok(Vault {
+        options,
         relay_outputs,
         relay: relay.filter(|id| trusted.contains_key(id)),
         presets,
@@ -444,6 +454,7 @@ pub(crate) fn save_to_path(path: &Path, vault: &Vault) -> Result<()> {
     )?;
 
     for (k, v) in [
+        ("options", serde_json::to_string(&vault.options)?),
         ("keyboard", vault.keyboard.to_string()),
         ("mac_shortcuts", vault.mac_shortcuts.to_string()),
         (
@@ -698,6 +709,10 @@ mod tests {
         vault.keyboard = true;
         assert!(!vault.mac_shortcuts);
         vault.mac_shortcuts = true;
+        vault.options.clipboard.insert("peer-1".into());
+        vault.options.speed.insert("peer-1".into(), 125);
+        vault.options.fullscreen = true;
+        vault.options.corners = true;
         vault.share_enabled = false;
         vault.hide_offline = true;
         vault.theme_mode = ThemeMode::Dark;
@@ -743,6 +758,7 @@ mod tests {
         assert_eq!(reloaded.key()?.public_key().as_ref(), pubkey.as_slice());
         assert!(!reloaded.share_enabled);
         assert!(reloaded.keyboard);
+        assert_eq!(vault.options, reloaded.options);
         assert!(reloaded.mac_shortcuts);
         assert!(reloaded.hide_offline);
         assert_eq!(reloaded.theme_mode, ThemeMode::Dark);
@@ -757,6 +773,7 @@ mod tests {
         next.trusted.remove("peer-1");
         save_to_path(&db, &next)?;
         let after_revoke = load_from_path(&db)?;
+        assert!(after_revoke.options.clipboard.is_empty() && after_revoke.options.speed.is_empty());
         assert_eq!(after_revoke.trusted.len(), 1);
         assert!(!after_revoke.trusted.contains_key("peer-1"));
         Ok(())

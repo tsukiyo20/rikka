@@ -205,7 +205,13 @@ pub async fn run_inject(
                 }
                 return Ok(());
             }
-            mouse.inject(event)
+            let start = Instant::now();
+            let result = mouse.inject(event);
+            stop.inject_us.fetch_max(
+                start.elapsed().as_micros().min(u32::MAX as u128) as u32,
+                Ordering::Relaxed,
+            );
+            result
         })?;
         if !gate.is_active() && lease.is_some() {
             stop.incoming.store(0, Ordering::Release);
@@ -227,6 +233,7 @@ struct WinCapture {
     out: Sender<Frame>,
     anchor: (i32, i32),
     control: StopHandle,
+    motion: crate::routing::Motion,
     routes: Routes,
     lease: Option<Lease>,
     back: (i32, i32),
@@ -330,7 +337,10 @@ impl WinCapture {
             .read()
             .map_err(|_| "routing unavailable")?;
         let routes = current.as_ref().unwrap_or(&self.routes);
-        let Some(((x, y), back)) = routes.enter(p, delta) else {
+        let locked = !routes.local.is_empty()
+            && self.control.fullscreen.load(Ordering::Relaxed)
+            && self.control.locked.load(Ordering::Relaxed);
+        let Some(((x, y), back)) = routes.enter(p, delta).filter(|_| !locked) else {
             if routes.guard && routes.blocked(p) {
                 let (x, y) = routes.visible_point(p);
                 self.last_local = Some((x, y));
@@ -354,6 +364,7 @@ impl WinCapture {
                 .ok_or("no visible anchor")?;
             self.anchor = (r.x + r.width / 2, r.y + r.height / 2);
         }
+        self.motion = crate::routing::Motion::start(routes, back);
         self.routes = routes.clone();
         drop(current);
         self.lease = Some(lease);
@@ -421,7 +432,11 @@ impl WinCapture {
                 if dx != 0 || dy != 0 {
                     let m = self.source.snapshot().motion;
                     let at = (m.x as i32, m.y as i32);
-                    let step = self.routes.step(at, (dx, dy), self.held != 0);
+                    let step = self.routes.step(
+                        at,
+                        self.motion.scale(&self.routes, at, (dx, dy)),
+                        self.held != 0,
+                    );
                     if let Step::Move((x, y)) = step {
                         if (x, y) != at {
                             self.source
@@ -506,6 +521,7 @@ pub fn run_capture(
     let mut state = WinCapture {
         conn,
         out,
+        motion: Default::default(),
         routes: Routes::single(screen()?, remote_screen, config.edge),
         anchor: unsafe {
             (
