@@ -142,6 +142,12 @@ impl Capture {
         }
     }
 
+    fn key_monitor(&self) -> bool {
+        self.key_active()
+            || (self.control.handoff
+                && self.receiving.load(Ordering::Acquire)
+                && self.control.keyboard.load(Ordering::Acquire))
+    }
     fn key_active(&self) -> bool {
         self.remote
             && !self.failed
@@ -169,6 +175,12 @@ impl Capture {
     }
 
     fn flush(&mut self, now: Instant) -> Result<()> {
+        if self.remote && self.control.returning.swap(0, Ordering::AcqRel) == self.epoch {
+            self.ordered(EXIT, 0)?;
+            self.held = 0;
+            self.restore();
+            return Ok(());
+        }
         if self.remote && self.held == 0 {
             let current = self
                 .control
@@ -271,6 +283,15 @@ impl Capture {
             return Ok(false);
         }
         let field = |id| unsafe { CGEventGetIntegerValueField(e, id) } as i32;
+        if self.receiving.load(Ordering::Acquire) {
+            if t != 5
+                || field(Field::MOUSE_EVENT_DELTA_X) != 0
+                || field(Field::MOUSE_EVENT_DELTA_Y) != 0
+            {
+                self.control.take_back(&self.out)?;
+            }
+            return Ok(false);
+        }
         if matches!(t, 10..=12) {
             if !self.key_active() {
                 return Ok(false);
@@ -300,9 +321,6 @@ impl Capture {
         let dx = field(Field::MOUSE_EVENT_DELTA_X);
         let dy = field(Field::MOUSE_EVENT_DELTA_Y);
         if !self.remote {
-            if self.receiving.load(Ordering::Relaxed) {
-                return Ok(false);
-            }
             if matches!(t, 6 | 7 | 27) {
                 // Local drags cannot transfer; clip the drag to visible screens.
                 let p = unsafe { CGEventGetLocation(e) };
@@ -478,7 +496,7 @@ pub fn run_capture(
         if let Err(err) = state.flush(now) {
             break Err(err);
         }
-        if state.key_active() && keyboard.is_none() {
+        if state.key_monitor() && keyboard.is_none() {
             let tap = unsafe {
                 CGEventTapCreate(
                     1,
@@ -499,7 +517,7 @@ pub fn run_capture(
             current.add_source(&src, mode);
             state.captured = Default::default();
             keyboard = Some((port, src));
-        } else if !state.key_active()
+        } else if !state.key_monitor()
             && let Some((port, src)) = keyboard.take()
         {
             unsafe { CFMachPortInvalidate(port.as_concrete_TypeRef()) };
@@ -619,6 +637,11 @@ impl MacMouse {
 
 impl Drop for MacMouse {
     fn drop(&mut self) {
+        self.release_buttons();
+    }
+}
+impl MacMouse {
+    fn release_buttons(&mut self) {
         for (i, held) in self.held.iter().enumerate() {
             if *held {
                 let kind = match i {
@@ -631,6 +654,7 @@ impl Drop for MacMouse {
                 let _ = post_tagged(ev);
             }
         }
+        self.held = [false; 3];
     }
 }
 
@@ -662,7 +686,9 @@ pub async fn run_inject(
             biased;
             _ = stop.cancelled() => return Ok(()),
             _ = tick.tick() => {
-                if !stop.keyboard.load(Ordering::Acquire){keys.release()?;}
+                if stop.reclaim.load(Ordering::Acquire)!=0{
+                    mouse.release_buttons();keys.release()?;
+                }else if !stop.keyboard.load(Ordering::Acquire){keys.release()?;}
                 // SAFETY: reading local Esc state as an emergency stop.
                 if unsafe { CGEventSourceKeyState(0, KeyCode::ESCAPE) } {stop.emergency.store(true,Ordering::Release);
                     return Ok(());
@@ -678,14 +704,29 @@ pub async fn run_inject(
             }
             packet = conn.read_datagram() => Frame::parse(&packet?, screen, true)?
         };
+        if f.kind == RECLAIM {
+            if stop.handoff {
+                stop.returning
+                    .fetch_max(f.at.motion.epoch, Ordering::AcqRel);
+            }
+            continue;
+        }
+        if stop.reclaim.load(Ordering::Acquire) != 0 {
+            mouse.release_buttons();
+            keys.release()?;
+        }
         if f.kind == EXIT && mouse.held.contains(&true) {
             return Err("exit during drag".into());
         }
         if f.kind == ENTER {
+            stop.incoming.store(f.at.motion.epoch, Ordering::Release);
             lease = Some(stop.focus.acquire().ok_or("another pointer is active")?);
             stop.engaged.store(true, Ordering::Release);
         }
         gate.apply(f, |event| {
+            if stop.reclaim.load(Ordering::Acquire) != 0 {
+                return Ok(());
+            }
             stop.validate_target(&event)?;
             if matches!(event.kind, KEY_DOWN | KEY_UP) {
                 if stop.keyboard.load(Ordering::Acquire) {
@@ -696,6 +737,8 @@ pub async fn run_inject(
             mouse.inject(event)
         })?;
         if !gate.is_active() && lease.is_some() {
+            stop.incoming.store(0, Ordering::Release);
+            stop.reclaim.store(0, Ordering::Release);
             keys.release()?;
             lease = None;
             stop.engaged.store(false, Ordering::Release);

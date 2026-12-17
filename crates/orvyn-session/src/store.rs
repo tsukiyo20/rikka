@@ -94,6 +94,12 @@ pub struct Vault {
     #[serde(default)]
     pub panels: BTreeMap<Id, super::PanelPlan>,
     #[serde(default)]
+    pub relay: Option<Id>,
+    #[serde(default)]
+    pub relay_outputs: BTreeSet<Id>,
+    #[serde(default)]
+    pub presets: BTreeMap<String, super::presets::Preset>,
+    #[serde(default)]
     pub local_hidden_displays: BTreeSet<String>,
     #[serde(default)]
     pub theme_mode: ThemeMode,
@@ -112,6 +118,9 @@ impl Vault {
             share_enabled: true,
             share_config: ShareConfig::default(),
             hide_offline: false,
+            relay: None,
+            relay_outputs: Default::default(),
+            presets: Default::default(),
             panels: Default::default(),
             local_hidden_displays: BTreeSet::new(),
             theme_mode: ThemeMode::System,
@@ -321,6 +330,9 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     let mut default_edge = Edge::default_for_host();
     let mut default_hz = ShareConfig::default().hz;
     let mut hide_offline = false;
+    let mut relay = None;
+    let mut relay_outputs = BTreeSet::new();
+    let mut presets = BTreeMap::new();
     let mut panels: BTreeMap<Id, super::PanelPlan> = BTreeMap::new();
     let mut local_hidden_displays = BTreeSet::new();
     let mut theme_mode = ThemeMode::System;
@@ -344,6 +356,9 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
                 }
             }
             "hide_offline" => hide_offline = v == "true",
+            "relay_outputs" => relay_outputs = serde_json::from_str(&v)?,
+            "relay" => relay = serde_json::from_str(&v)?,
+            "presets" => presets = serde_json::from_str(&v)?,
             "panels" => panels = serde_json::from_str(&v)?,
             "local_hidden_displays" => {
                 if let Ok(ids) = serde_json::from_str::<BTreeSet<String>>(&v) {
@@ -394,6 +409,9 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
 
     panels.retain(|id, p| trusted.contains_key(id) && p.valid());
     Ok(Vault {
+        relay_outputs,
+        relay: relay.filter(|id| trusted.contains_key(id)),
+        presets,
         panels,
         secret,
         trusted,
@@ -435,6 +453,12 @@ pub(crate) fn save_to_path(path: &Path, vault: &Vault) -> Result<()> {
             "hide_offline",
             if vault.hide_offline { "true" } else { "false" }.to_owned(),
         ),
+        (
+            "relay_outputs",
+            serde_json::to_string(&vault.relay_outputs)?,
+        ),
+        ("relay", serde_json::to_string(&vault.relay)?),
+        ("presets", serde_json::to_string(&vault.presets)?),
         ("panels", serde_json::to_string(&vault.panels)?),
         ("local_hidden_displays", local_hidden_json),
         ("theme_mode", theme_to_str(vault.theme_mode).to_owned()),

@@ -8,6 +8,9 @@ pub struct PanelLink {
     pub local: String,
     pub remote: String,
     pub on_peer: bool,
+    /// Another connection to this panel is visible. Its identity stays private.
+    #[serde(default)]
+    pub elsewhere: bool,
     #[serde(default)]
     pub wiring: Wiring,
 }
@@ -26,7 +29,6 @@ pub struct PanelPlan {
 pub struct Wiring {
     pub here: Option<u16>,
     pub there: Option<u16>,
-    pub kvm: bool,
 }
 impl Wiring {
     pub fn valid(self) -> bool {
@@ -46,7 +48,7 @@ pub enum PanelEdit {
     Swap,
 }
 
-fn opposite(edge: Edge) -> Edge {
+pub(super) fn opposite(edge: Edge) -> Edge {
     match edge {
         Edge::Left => Edge::Right,
         Edge::Right => Edge::Left,
@@ -56,7 +58,8 @@ fn opposite(edge: Edge) -> Edge {
 }
 impl PanelPlan {
     pub fn can_swap(&self, here: &[DisplayInfo], there: &[DisplayInfo]) -> bool {
-        self.links.len() == 2
+        self.links.iter().all(|l| !l.elsewhere)
+            && self.links.len() == 2
             && here.len() == 2
             && there.len() == 2
             && self.links[0].on_peer != self.links[1].on_peer
@@ -73,7 +76,8 @@ impl PanelPlan {
             && (self.version.0 != 0 || self == &Self::default())
             && self.links.len() <= 32
             && self.links.iter().all(|l| {
-                l.wiring.valid()
+                !(l.elsewhere && l.on_peer)
+                    && l.wiring.valid()
                     && valid(&l.local)
                     && valid(&l.remote)
                     && a.insert(&l.local)
@@ -85,7 +89,7 @@ impl PanelPlan {
         for l in &mut self.links {
             std::mem::swap(&mut l.wiring.here, &mut l.wiring.there);
             std::mem::swap(&mut l.local, &mut l.remote);
-            l.on_peer = !l.on_peer;
+            l.on_peer = !l.elsewhere && !l.on_peer;
         }
         self.placement = self
             .placement
@@ -106,22 +110,69 @@ impl Vault {
             self.revise(local, peer)
         }
     }
+    // A screen can have cables to several trusted peers. Only advertise
+    // whether either endpoint owns it. Do not disclose other peers' IDs.
+    pub(super) fn propagate(
+        &mut self,
+        local: &Id,
+        source: &Id,
+        screen: &str,
+        remote: bool,
+        port: Option<Option<u16>>,
+    ) {
+        let mut changed = Vec::new();
+        for (id, plan) in &mut self.panels {
+            if id == source {
+                continue;
+            }
+            if let Some(l) = plan.links.iter_mut().find(|l| l.local == screen) {
+                let old = l.clone();
+                l.elsewhere = remote;
+                l.on_peer = false;
+                if let Some(p) = port {
+                    l.wiring.here = p;
+                }
+                if old != *l {
+                    changed.push(id.clone());
+                }
+            }
+        }
+        for id in changed {
+            self.revise(local, &id);
+        }
+    }
+    pub(super) fn wiring_valid(&self) -> bool {
+        let mut ports = BTreeSet::new();
+        self.panels.values().all(|p| {
+            p.valid()
+                && p.links.iter().all(|l| {
+                    l.wiring
+                        .there
+                        .is_none_or(|port| ports.insert((&l.local, port)))
+                })
+        })
+    }
     pub(super) fn excluded(&self, id: &str) -> bool {
-        self.panels
-            .values()
-            .any(|p| p.links.iter().any(|l| l.local == id && l.on_peer))
+        self.panels.values().any(|p| {
+            p.links
+                .iter()
+                .any(|l| l.local == id && (l.on_peer || l.elsewhere))
+        })
     }
 }
 impl Snapshot {
     pub fn panel(&self, id: &str) -> Option<(&Device, &PanelLink)> {
-        self.devices.iter().find_map(|d| {
-            self.panels
-                .get(&d.id)?
-                .links
-                .iter()
-                .find(|l| l.local == id)
-                .map(|l| (d, l))
-        })
+        self.devices
+            .iter()
+            .filter_map(|d| {
+                self.panels
+                    .get(&d.id)?
+                    .links
+                    .iter()
+                    .find(|l| l.local == id)
+                    .map(|l| (d, l))
+            })
+            .max_by_key(|(_, l)| (l.on_peer, !l.elsewhere))
     }
     /// A serial match suggests a connection. It cannot tell which PC is visible.
     pub fn matching_display<'a>(
@@ -171,6 +222,22 @@ impl Hub {
                     .find(|l| l.local == screen)
                     .ok_or("unknown screen")?;
                 link.wiring = wiring;
+                for (id, p) in &mut next.panels {
+                    if id != peer
+                        && let Some(l) = p.links.iter_mut().find(|l| l.local == screen)
+                    {
+                        l.wiring.here = wiring.here;
+                    }
+                }
+                for id in self.vault.panels.keys().filter(|id| {
+                    *id != peer
+                        && self.vault.panels[*id]
+                            .links
+                            .iter()
+                            .any(|l| l.local == screen)
+                }) {
+                    next.revise(local, id);
+                }
             }
             PanelEdit::Swap => {
                 if !plan.can_swap(&self.local_displays, &dev.displays)
@@ -193,10 +260,18 @@ impl Hub {
                 }
                 dev.edge = opposite(dev.edge);
                 dev.pos = None;
+                let assignments: Vec<_> = plan
+                    .links
+                    .iter()
+                    .map(|l| (l.local.clone(), l.on_peer))
+                    .collect();
+                for (screen, owner) in assignments {
+                    next.propagate(local, peer, &screen, owner, None);
+                }
             }
         }
         next.revise(local, peer);
-        if !next.panels[peer].valid() {
+        if !next.wiring_valid() {
             return Err("invalid panel plan".into());
         }
         self.persist(next)
@@ -211,6 +286,12 @@ impl Hub {
     ) -> Result<()> {
         let mut next = self.vault.clone();
         let dev = next.trusted.get(peer).ok_or("unknown peer")?;
+        let here = next
+            .panels
+            .values()
+            .flat_map(|p| &p.links)
+            .find(|l| l.local == screen)
+            .and_then(|l| l.wiring.here);
         let plan = next.panels.entry(peer.clone()).or_default();
         let previous = plan.links.iter().find(|l| l.local == screen).cloned();
         plan.links.retain(|l| l.local != screen);
@@ -225,36 +306,22 @@ impl Hub {
                 wiring: previous
                     .filter(|l| l.remote == remote)
                     .map(|l| l.wiring)
-                    .unwrap_or_default(),
+                    .unwrap_or(Wiring { here, there: None }),
+                elsewhere: false,
                 local: screen.clone(),
                 remote,
                 on_peer,
             });
-            if dev
-                .displays
-                .iter()
-                .all(|d| plan.links.iter().any(|l| l.remote == d.id && !l.on_peer))
-            {
-                return Err("keep one visible display per computer".into());
-            }
             next.local_hidden_displays.remove(&screen);
-            if self
-                .local_displays
-                .iter()
-                .all(|d| next.excluded(&d.id) || next.local_hidden_displays.contains(&d.id))
-                || next
-                    .panels
-                    .iter()
-                    .any(|(id, p)| id != peer && p.links.iter().any(|l| l.local == screen))
-            {
-                return Err("invalid physical display assignment".into());
-            }
+            next.propagate(local, peer, &screen, on_peer, None);
+        } else if previous.as_ref().is_some_and(|l| l.on_peer) {
+            next.propagate(local, peer, &screen, false, None);
         }
         // The old canvas offset includes the duplicate output. Keeping it
         // after a merge can leave a gap with no usable seam.
         next.trusted.get_mut(peer).unwrap().pos = None;
         next.revise(local, peer);
-        if !next.panels[peer].valid() {
+        if !next.wiring_valid() {
             return Err("invalid panel plan".into());
         }
         self.persist(next)

@@ -94,6 +94,15 @@ impl Routes {
         p: (i32, i32),
         (dx, dy): (i32, i32),
     ) -> Option<((i32, i32), (i32, i32))> {
+        // The session grants a route without local displays only to the
+        // locally approved relay target. Wait for real motion before capture.
+        if self.local.is_empty() {
+            if (dx, dy) == (0, 0) {
+                return None;
+            }
+            let r = self.remote.first()?;
+            return Some(((r.x + r.width / 2, r.y + r.height / 2), p));
+        }
         // An OS still driving a hidden output lets a fast sample land many pixels
         // beyond the seam. Project it back before testing the visible edge.
         let p = if self.blocked(p) {
@@ -209,4 +218,17 @@ mod tests {
         drop(lease);
         assert!(f.acquire().is_some());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn relay_waits_for_motion_and_does_not_exit_into_an_unseen_screen() {
+    let r = Routes {
+        remote: vec![Rect::new(300, 0, 600, 400)],
+        ..Default::default()
+    };
+    assert_eq!(r.enter((2, 1), (0, 0)), None);
+    assert_eq!(r.enter((2, 1), (1, 0)), Some(((600, 200), (2, 1))));
+    assert_eq!(r.step((300, 50), (-500, 0), false), Step::Move((300, 50)));
+    assert!(!r.accepts(300, 1));
 }

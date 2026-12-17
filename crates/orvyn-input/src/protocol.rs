@@ -58,6 +58,7 @@ pub const UP: u8 = 5;
 pub const WHEEL: u8 = 6;
 pub const KEY_DOWN: u8 = 7;
 pub const KEY_UP: u8 = 8;
+pub const RECLAIM: u8 = 9;
 pub const LEN: usize = 37;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +69,21 @@ pub struct Frame {
 }
 
 impl Frame {
+    pub fn reclaim(epoch: u64) -> Self {
+        Self {
+            kind: RECLAIM,
+            value: 0,
+            at: Snapshot {
+                after: 0,
+                motion: Motion {
+                    epoch,
+                    seq: 1,
+                    x: 0,
+                    y: 0,
+                },
+            },
+        }
+    }
     pub fn bytes(self) -> [u8; LEN] {
         let m = self.at.motion;
         let mut b = [0; LEN];
@@ -97,6 +113,7 @@ impl Frame {
             || !(0..screen.width).contains(&x)
             || !(0..screen.height).contains(&y)
             || !match kind {
+                RECLAIM => value == 0 && x == 0 && y == 0 && seq == 1 && after == 0,
                 MOVE | ENTER | EXIT | REST => value == 0,
                 DOWN | UP => (0..=2).contains(&value),
                 KEY_DOWN | KEY_UP => crate::keys::apple(value).is_some(),

@@ -1,5 +1,6 @@
 //! A single background actor owns discovery, pending approvals and live connections.
 mod panels;
+mod presets;
 pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
 mod layout;
 use layout::Layout;
@@ -38,6 +39,8 @@ pub enum ShareState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
+    pub presets: Vec<String>,
+    pub relay: Option<Id>,
     pub panels: BTreeMap<Id, PanelPlan>,
     pub name: String,
     pub os: String,
@@ -56,6 +59,8 @@ pub struct Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
+            presets: vec![],
+            relay: None,
             panels: Default::default(),
             name: String::new(),
             os: std::env::consts::OS.to_owned(),
@@ -105,6 +110,10 @@ pub enum Command {
     Allow(Id, u64),
     Cancel(Id, u64),
     Forget(Id),
+    SetRelay(Option<Id>),
+    SavePreset(String),
+    ApplyPreset(String),
+    DeletePreset(String),
     SetKeyboard(bool),
     SetShareEnabled(bool),
     SetShareConfig(ShareConfig),
@@ -269,6 +278,8 @@ struct Active {
     quality: Quality,
     announce: Option<(mpsc::Sender<Layout>, Layout)>,
     keyboard: bool,
+    handoff: bool,
+    relay: bool,
     willing: bool,
     failed: bool,
     generation: u64,
@@ -345,13 +356,16 @@ impl Hub {
         for d in s.devices.iter().filter(|d| d.state == State::Connected) {
             let id = &d.id;
             let a = self.live.get_mut(id).unwrap();
+            let relay = s.relaying_to(id);
             let layout = Layout {
+                handoff: true,
+                relay,
                 keyboard: s.keyboard,
                 plan: self.vault.panels.get(id).cloned().unwrap_or_default(),
                 enabled: s.share_enabled
                     && !d.hidden
                     && !a.failed
-                    && s.local_displays.iter().any(|d| !d.hidden),
+                    && (relay || s.local_displays.iter().any(|d| !d.hidden)),
                 displays: s.local_displays.clone(),
             };
             let enabled = layout.enabled;
@@ -371,7 +385,13 @@ impl Hub {
                 }
                 *previous = layout;
             }
-            if !enabled || !a.willing {
+            if !enabled
+                || !a.willing
+                || (relay && !a.handoff)
+                || (!a.relay
+                    && d.displays.iter().all(|d| d.hidden)
+                    && !self.shares.contains_key(id))
+            {
                 continue;
             }
             let Some(routes) = positions.get(id).and_then(|&pos| s.routes(d, pos)) else {
@@ -387,6 +407,8 @@ impl Hub {
                 let generation = self.seq;
                 let mut stop = StopHandle::new();
                 stop.focus = self.focus.clone();
+                stop.handoff = a.handoff;
+                *stop.routes.write().unwrap() = Some(routes.clone());
                 let runner = self.run_share;
                 let conn = a.conn.clone();
                 let initiator = local.id < *id;
@@ -512,6 +534,14 @@ impl Hub {
             }
         }
         Snapshot {
+            presets: self.vault.presets.keys().cloned().collect(),
+            relay: self.vault.relay.clone().filter(|_| {
+                self.vault.relay_outputs.len() == self.local_displays.len()
+                    && self
+                        .local_displays
+                        .iter()
+                        .all(|d| self.vault.relay_outputs.contains(&d.id))
+            }),
             panels: self.vault.panels.clone(),
             name: local.name.clone(),
             os: std::env::consts::OS.to_owned(),
@@ -543,10 +573,19 @@ impl Hub {
             .or_else(|| next.trusted.get(id).map(|t| t.os.clone()))
             .unwrap_or_default();
         let existing = next.trusted.get(id).cloned();
-        let edge = existing
-            .as_ref()
-            .map(|t| t.edge)
-            .unwrap_or(next.share_config.edge);
+        let edge = existing.as_ref().map(|t| t.edge).unwrap_or_else(|| {
+            // Default placement follows the pairing direction regardless
+            // of platform. Existing user placements survive reconnection.
+            if self
+                .live
+                .get(id)
+                .is_some_and(|a| a.conn.side() == quinn::Side::Server)
+            {
+                panels::opposite(next.share_config.edge)
+            } else {
+                next.share_config.edge
+            }
+        });
         let pos = existing.as_ref().and_then(|t| t.pos);
         let hidden = existing.as_ref().is_some_and(|t| t.hidden);
         let displays = existing.map(|t| t.displays).unwrap_or_default();
@@ -563,10 +602,21 @@ impl Hub {
         );
         self.persist(next)
     }
-    fn remove_trusted(&mut self, id: &Id) -> Result<()> {
+    fn remove_trusted(&mut self, local: &Id, id: &Id) -> Result<()> {
         let mut next = self.vault.clone();
         next.trusted.remove(id);
-        next.panels.remove(id);
+        if let Some(plan) = next.panels.remove(id) {
+            for link in plan.links {
+                if link.on_peer {
+                    next.propagate(local, id, &link.local, false, None);
+                }
+            }
+        }
+        if next.relay.as_ref() == Some(id) {
+            next.relay = None;
+            next.relay_outputs.clear();
+        }
+        next.presets.retain(|_, p| !p.devices.contains_key(id));
         self.persist(next)
     }
     fn dial(&mut self, local: &Arc<Local>, id: Id, manual: bool, tasks: &mut JoinSet<Event>) {
@@ -610,6 +660,8 @@ impl Hub {
                 quality: Quality::default(),
                 announce: None,
                 keyboard: false,
+                handoff: false,
+                relay: false,
                 willing: false,
                 failed: false,
                 generation: n,
@@ -677,6 +729,8 @@ impl Hub {
                 let a = self.live.get_mut(&id).unwrap();
                 layout::listen(tasks, a.conn.clone(), id.clone(), n);
                 a.keyboard = layout.keyboard;
+                a.handoff = layout.handoff;
+                a.relay = layout.relay && layout.handoff;
                 a.willing = layout.enabled;
                 let newer = layout.plan.version
                     > self.vault.panels.get(&id).map_or((0, false), |p| p.version);
@@ -698,7 +752,28 @@ impl Hub {
                         for link in &plan.links {
                             next.local_hidden_displays.remove(&link.local);
                         }
-                        next.panels.insert(id.clone(), plan);
+                        let changes = plan.links.clone();
+                        let previous = next.panels.insert(id.clone(), plan).unwrap_or_default();
+                        for l in &changes {
+                            if !l.elsewhere && !previous.links.contains(l) {
+                                next.propagate(
+                                    &local.id,
+                                    &id,
+                                    &l.local,
+                                    l.on_peer,
+                                    Some(l.wiring.here),
+                                );
+                            }
+                        }
+                        for l in previous.links {
+                            if l.on_peer && !changes.iter().any(|c| c.local == l.local) {
+                                next.propagate(&local.id, &id, &l.local, false, None);
+                            }
+                        }
+                        if !next.wiring_valid() {
+                            self.notice = "显示器端口冲突，请重新检查接线。".into();
+                            return;
+                        }
                     }
                     if self.persist(next).is_err() {
                         self.live.remove(&id);
@@ -762,8 +837,16 @@ impl Hub {
             Command::Forget(id) => {
                 self.live.remove(&id);
                 self.dialing.remove(&id);
-                if self.remove_trusted(&id).is_err() {
+                if self.remove_trusted(&local.id, &id).is_err() {
                     self.notice = "解除失败，无法写入本地数据库。".into()
+                }
+            }
+            cmd @ (Command::SetRelay(_)
+            | Command::SavePreset(_)
+            | Command::ApplyPreset(_)
+            | Command::DeletePreset(_)) => {
+                if let Err(err) = self.workspace(&local.id, cmd) {
+                    self.notice = err.to_string();
                 }
             }
             Command::SetKeyboard(enabled) => {
@@ -891,8 +974,7 @@ impl Hub {
                     .configure_panel(&local.id, &peer, screen, target)
                     .is_err()
                 {
-                    self.notice =
-                        "无法关联，请保留每台电脑至少一块可见屏幕，并检查是否重复关联。".into();
+                    self.notice = "无法关联，请检查屏幕和端口是否重复。".into();
                 }
             }
             Command::ProbeResults(results) => {
@@ -918,6 +1000,8 @@ impl Hub {
                     }
                 }
                 if (Layout {
+                    handoff: true,
+                    relay: false,
                     keyboard: false,
                     plan: Default::default(),
                     enabled: true,

@@ -28,11 +28,7 @@ pub enum Edge {
 
 impl Edge {
     pub fn default_for_host() -> Self {
-        if cfg!(windows) {
-            Self::Left
-        } else {
-            Self::Right
-        }
+        Self::Right
     }
 
     pub fn is_left(self) -> bool {
@@ -85,6 +81,10 @@ pub struct StopHandle {
     pub ready: Arc<AtomicBool>,
     pub emergency: Arc<AtomicBool>,
     pub keyboard: Arc<AtomicBool>,
+    pub handoff: bool,
+    pub(crate) incoming: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) reclaim: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) returning: Arc<std::sync::atomic::AtomicU64>,
     pub engaged: Arc<AtomicBool>,
 }
 
@@ -93,6 +93,23 @@ impl StopHandle {
         Self::default()
     }
 
+    /// Reclaim only an incoming focus. No local event content is transmitted.
+    pub(crate) fn take_back(&self, out: &tokio::sync::mpsc::Sender<crate::Frame>) -> Result<()> {
+        if !self.handoff {
+            return Ok(());
+        }
+        let epoch = self.incoming.load(Ordering::Acquire);
+        if epoch != 0 && self.reclaim.swap(epoch, Ordering::AcqRel) != epoch {
+            if self.incoming.load(Ordering::Acquire) != epoch {
+                let _ =
+                    self.reclaim
+                        .compare_exchange(epoch, 0, Ordering::AcqRel, Ordering::Relaxed);
+                return Ok(());
+            }
+            out.try_send(crate::Frame::reclaim(epoch))?;
+        }
+        Ok(())
+    }
     pub(crate) fn validate_target(&self, frame: &crate::Frame) -> Result<()> {
         let m = frame.at.motion;
         if self
@@ -151,4 +168,26 @@ mod tests {
         stop.stop();
         assert!(stop.is_stopped());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn one_reclaim_per_incoming_epoch_on_reliable_stream() {
+    let mut stop = StopHandle::new();
+    let (out, mut rx) = tokio::sync::mpsc::channel(2);
+    stop.incoming.store(9, Ordering::Release);
+    stop.take_back(&out).unwrap();
+    assert!(rx.try_recv().is_err());
+    stop.handoff = true;
+    stop.take_back(&out).unwrap();
+    stop.take_back(&out).unwrap();
+    let f = rx.try_recv().unwrap();
+    assert_eq!(f, crate::Frame::reclaim(9));
+    assert!(rx.try_recv().is_err());
+    let screen = crate::Screen {
+        width: 1080,
+        height: 1920,
+    };
+    assert!(crate::Frame::parse(&f.bytes(), screen, true).is_err());
+    assert_eq!(crate::Frame::parse(&f.bytes(), screen, false).unwrap(), f);
 }

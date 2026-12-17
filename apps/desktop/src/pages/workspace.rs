@@ -98,97 +98,218 @@ fn wiring_menu(
 ) -> Option<impl IntoElement> {
     use nsh_core::element::desktop::{MenuItem, popup_menu};
     use orvyn_session::{InputStatus, PanelEdit};
-    let (dev, link) = s.panel(&screen.id)?;
-    let plan = s.panels.get(&dev.id)?.clone();
-    let can_swap = dev.state == State::Connected
-        && !s.devices.iter().any(|d| d.controlling)
-        && plan.can_swap(&s.local_displays, &dev.displays);
-    let peer = dev.id.clone();
-    let screen_id = screen.id.clone();
-    let wiring = link.wiring;
-    let remote = dev.displays.iter().find(|d| d.id == link.remote);
-    let live = dev.state == State::Connected;
-    let readings = [
-        screen.probe.input,
-        remote
-            .filter(|_| live)
-            .map_or(InputStatus::Unknown, |d| d.probe.input),
-    ];
-    let conflict = readings.iter().any(|&r| wiring.conflicts(r, link.on_peer));
-    let mut sources = vec![15, 16, 17, 18, 27];
-    for value in readings {
-        if let InputStatus::Source(n) = value
-            && n != 0
-            && !sources.contains(&n)
-        {
-            sources.push(n);
-        }
+    let mut groups = vec![];
+    let mut conflict = false;
+    for dev in &s.devices {
+        let Some(plan) = s.panels.get(&dev.id) else {
+            continue;
+        };
+        let Some(link) = plan.links.iter().find(|l| l.local == screen.id) else {
+            continue;
+        };
+        let remote = dev
+            .displays
+            .iter()
+            .find(|d| d.id == link.remote && dev.state == State::Connected);
+        let readings = [
+            screen.probe.input,
+            remote.map_or(InputStatus::Unknown, |d| d.probe.input),
+        ];
+        conflict |= !link.elsewhere
+            && readings
+                .iter()
+                .any(|&r| link.wiring.conflicts(r, link.on_peer));
+        let swap = dev.state == State::Connected
+            && !s.devices.iter().any(|d| d.controlling)
+            && plan.can_swap(&s.local_displays, &dev.displays);
+        groups.push((
+            dev.id.clone(),
+            dev.name.clone(),
+            plan.clone(),
+            link.clone(),
+            readings,
+            swap,
+        ));
+    }
+    if groups.is_empty() {
+        return None;
     }
     let label = if conflict { t.check_input } else { t.ports };
-    let names = [t.panel_here.to_owned(), dev.name.clone()];
-    let swap = t.swap_split;
     Some(
         nsh_base::button()
             .accessibility_label(t.ports)
             .on_press(move || {
-                let item = |name: String, edit: PanelEdit| {
-                    let cmd = Command::EditPanel {
-                        peer: peer.clone(),
-                        expected: plan.clone(),
-                        edit,
+                let mut menu = vec![];
+                for (peer, name, plan, link, readings, swap) in &groups {
+                    let item = |label: String, edit: PanelEdit| {
+                        let cmd = Command::EditPanel {
+                            peer: peer.clone(),
+                            expected: plan.clone(),
+                            edit,
+                        };
+                        let send = dispatch.clone();
+                        MenuItem::new(label).on_select(move || send(cmd.clone()))
                     };
-                    let send = dispatch.clone();
-                    MenuItem::new(name).on_select(move || send(cmd.clone()))
-                };
-                let port_name = |port: Option<u16>| {
-                    port.map_or_else(
-                        || t.unassigned.to_owned(),
-                        |n| input_label(InputStatus::Source(n), t),
-                    )
-                };
-                let mut menu = Vec::new();
-                for (index, port) in [wiring.here, wiring.there].into_iter().enumerate() {
-                    let mut values = sources.clone();
-                    if let Some(value) = port
-                        && !values.contains(&value)
+                    let mut ports = vec![];
+                    for (i, port) in [link.wiring.here, link.wiring.there]
+                        .into_iter()
+                        .enumerate()
                     {
-                        values.push(value);
-                    }
-                    let choices = std::iter::once(None)
-                        .chain(values.into_iter().map(Some))
-                        .map(|value| {
-                            let mut next = wiring;
-                            if index == 0 {
-                                next.here = value
-                            } else {
-                                next.there = value
+                        let mut values = vec![15, 16, 17, 18, 27];
+                        let mut detected = None;
+                        for reading in readings {
+                            if let InputStatus::Source(n) = *reading
+                                && n != 0
+                            {
+                                if !values.contains(&n) {
+                                    values.push(n);
+                                }
+                                if !link.elsewhere
+                                    && (i == 1) == link.on_peer
+                                    && readings
+                                        .iter()
+                                        .all(|r| !matches!(r,InputStatus::Source(v) if *v!=n))
+                                {
+                                    detected = Some(n);
+                                }
                             }
-                            item(port_name(value), PanelEdit::Wiring(screen_id.clone(), next))
-                                .checked(port == value)
-                                .disabled(!next.valid())
-                        });
-                    menu.push(MenuItem::submenu(
-                        format!("{} · {}", names[index], port_name(port)),
-                        choices,
-                    ));
-                }
-                let mut next = wiring;
-                next.kvm = !next.kvm;
-                menu.push(MenuItem::separator());
-                menu.push(
-                    item(
-                        t.follow_kvm.into(),
-                        PanelEdit::Wiring(screen_id.clone(), next),
-                    )
-                    .checked(wiring.kvm),
-                );
-                if can_swap {
-                    menu.push(MenuItem::separator());
-                    menu.push(item(swap.into(), PanelEdit::Swap));
+                        }
+                        if let Some(n) = port
+                            && !values.contains(&n)
+                        {
+                            values.push(n);
+                        }
+                        let port_name = |p: Option<u16>| {
+                            p.map_or_else(
+                                || t.unassigned.to_owned(),
+                                |n| input_label(InputStatus::Source(n), t),
+                            )
+                        };
+                        let choices = std::iter::once(None)
+                            .chain(values.into_iter().map(Some))
+                            .map(|value| {
+                                let mut w = link.wiring;
+                                if i == 0 {
+                                    w.here = value
+                                } else {
+                                    w.there = value
+                                }
+                                let mut text = port_name(value);
+                                if value.is_some() && value == detected {
+                                    text = format!("{} · {text}", t.detected)
+                                }
+                                item(text, PanelEdit::Wiring(link.local.clone(), w))
+                                    .checked(value == port)
+                                    .disabled(!w.valid())
+                            });
+                        let device = if i == 0 { t.panel_here } else { name.as_str() };
+                        ports.push(MenuItem::submenu(
+                            format!("{} · {}", device, port_name(port)),
+                            choices,
+                        ));
+                    }
+                    if *swap {
+                        ports.push(MenuItem::separator());
+                        ports.push(item(t.swap_split.into(), PanelEdit::Swap));
+                    }
+                    if groups.len() == 1 {
+                        menu.extend(ports)
+                    } else {
+                        menu.push(MenuItem::submenu(name.clone(), ports))
+                    }
                 }
                 drop(popup_menu(menu));
             })
             .child(pill(format!("{label}  ⌄"))),
+    )
+}
+
+fn preset_row(
+    s: &Snapshot,
+    t: &'static i18n::Strings,
+    draft: Signal<String>,
+    dispatch: Dispatcher,
+) -> impl IntoElement {
+    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    let names = s.presets.clone();
+    let save = dispatch.clone();
+    let mut row = view()
+        .flex_row()
+        .items_center()
+        .gap(px(8.))
+        .child(
+            nsh_core::element::input()
+                .value(move || draft.get())
+                .on_change(move |v: &str| draft.set(v.to_owned()))
+                .placeholder(t.preset_name.to_owned())
+                .flex_1()
+                .min_h(px(30.))
+                .px(px(10.))
+                .rounded(px(7.))
+                .bg(theme::surface())
+                .text_size(px(13.))
+                .text_color(theme::ink()),
+        )
+        .child(action(t.preset_save, Kind::Quiet, move || {
+            save(Command::SavePreset(draft.get_untracked()));
+        }));
+    if !names.is_empty() {
+        row = row.child(action(t.preset_apply, Kind::Quiet, move || {
+            let choice = |name: &String, delete: bool| {
+                let cmd = if delete {
+                    Command::DeletePreset(name.clone())
+                } else {
+                    Command::ApplyPreset(name.clone())
+                };
+                let send = dispatch.clone();
+                MenuItem::new(name.clone()).on_select(move || send(cmd.clone()))
+            };
+            let mut menu: Vec<_> = names.iter().map(|n| choice(n, false)).collect();
+            menu.push(MenuItem::separator());
+            menu.push(MenuItem::submenu(
+                t.preset_delete,
+                names.iter().map(|n| choice(n, true)),
+            ));
+            drop(popup_menu(menu));
+        }));
+    }
+    row
+}
+fn relay_row(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatcher) -> impl IntoElement {
+    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    let mut options = vec![(None, t.relay_off.to_owned())];
+    options.extend(
+        s.devices
+            .iter()
+            .filter(|d| d.trusted)
+            .map(|d| (Some(d.id.clone()), d.name.clone())),
+    );
+    let selected = s.relay.clone();
+    let label = options
+        .iter()
+        .find(|(id, _)| id == &selected)
+        .map(|(_, name)| name.as_str())
+        .unwrap_or(t.relay_off);
+    let title = format!("{label}  ⌄");
+    setting_row(
+        t.relay_target,
+        t.relay_hint,
+        nsh_base::button()
+            .accessibility_label(t.relay_target)
+            .on_press(move || {
+                let menu = options
+                    .iter()
+                    .map(|(id, name)| {
+                        let target = id.clone();
+                        let send = dispatch.clone();
+                        MenuItem::new(name.clone())
+                            .checked(id == &selected)
+                            .on_select(move || send(Command::SetRelay(target.clone())))
+                    })
+                    .collect();
+                drop(popup_menu(menu));
+            })
+            .child(pill(title)),
     )
 }
 
@@ -205,9 +326,7 @@ fn panel_menu(
     for device in s.devices.iter().filter(|d| d.trusted) {
         let matched = s.matching_display(screen, device);
         let plan = s.panels.get(&device.id);
-        if current.is_some_and(|(d, _)| d.id != device.id) {
-            continue;
-        }
+        let linked = plan.and_then(|p| p.links.iter().find(|l| l.local == screen.id));
         for (index, remote) in device.displays.iter().enumerate() {
             if plan.is_some_and(|p| {
                 p.links
@@ -222,22 +341,8 @@ fn panel_menu(
                 label = t.panel_match.to_owned()
             }
             for on_peer in [false, true] {
-                let selected =
-                    current.is_some_and(|(_, l)| l.remote == remote.id && l.on_peer == on_peer);
-                if !selected
-                    && (if on_peer {
-                        !s.local_displays
-                            .iter()
-                            .any(|d| !d.hidden && d.id != screen.id)
-                    } else {
-                        !device
-                            .displays
-                            .iter()
-                            .any(|d| !d.hidden && d.id != remote.id)
-                    })
-                {
-                    continue;
-                }
+                let selected = linked
+                    .is_some_and(|l| !l.elsewhere && l.remote == remote.id && l.on_peer == on_peer);
                 let owner = if on_peer {
                     device.name.as_str()
                 } else {
@@ -266,22 +371,26 @@ fn panel_menu(
                 ));
             }
         }
+        if linked.is_some() {
+            choices.push((
+                format!("{} · {}", t.panel_unlink, device.name),
+                false,
+                Command::ConfigurePanel {
+                    peer: device.id.clone(),
+                    screen: screen.id.clone(),
+                    target: None,
+                },
+            ));
+        }
     }
     if let Some((d, l)) = current {
-        label = if l.on_peer {
+        label = if l.elsewhere {
+            t.other_device.into()
+        } else if l.on_peer {
             d.name.clone()
         } else {
             t.panel_here.into()
         };
-        choices.push((
-            t.panel_unlink.into(),
-            false,
-            Command::ConfigurePanel {
-                peer: d.id.clone(),
-                screen: screen.id.clone(),
-                target: None,
-            },
-        ));
     }
     if choices.is_empty() {
         return None;
@@ -347,6 +456,9 @@ fn compute_layout<'a>(
 
     for &dev in peers {
         let displays = visible_displays(&dev.displays, &dev.name);
+        if displays.is_empty() {
+            continue;
+        }
         let raw = group_bounds(&displays);
         let (ox, oy) = positions[&dev.id];
         let bounds = raw.translated(ox, oy);
@@ -384,6 +496,7 @@ pub fn page(
     let canvas_width = signal(CANVAS_W);
     let preview: Signal<Option<Rect>> = signal(None);
     let drag_token = signal(0u64);
+    let draft = signal(String::new());
 
     page_shell(view().child(dynamic(move || {
         let s = state.get();
@@ -842,6 +955,7 @@ pub fn page(
                 view()
                     .flex_col()
                     .gap(px(8.))
+                    .child(preset_row(&s, t, draft, dispatch.clone()))
                     .child(section_label(t.ws_section_topology))
                     .child(topology_card),
             );
@@ -880,9 +994,6 @@ pub fn page(
                         t.ddc_unknown.into()
                     };
                     sub.push_str(&format!(" · {} {status}", os_label(&dev.os)));
-                    if link.wiring.kvm {
-                        sub.push_str(" · KVM");
-                    }
                 }
                 let mut controls = view().flex_row().gap(px(6.)).items_center();
                 if let Some(menu) = wiring_menu(&s, disp, t, dispatch.clone()) {
@@ -909,10 +1020,11 @@ pub fn page(
                                     text(match panel {
                                         Some((dev, link)) if link.on_peer => format!(
                                             "{}  ·  {} {}",
-                                            disp.name,
-                                            t.panel_inactive,
-                                            os_label(&dev.os)
+                                            disp.name, t.panel_inactive, dev.name
                                         ),
+                                        Some((_, link)) if link.elsewhere => {
+                                            format!("{} · {}", disp.name, t.other_device)
+                                        }
                                         _ => disp.name.clone(),
                                     })
                                     .text_size(px(13.))
@@ -982,13 +1094,18 @@ pub fn page(
                 .flex_col()
                 .gap(px(8.))
                 .child(section_label(t.ws_section_quick))
-                .child(group().child(setting_row(
-                    t.ws_auto_share,
-                    status_text,
-                    toggle_switch(t.ws_auto_share, s.share_enabled, move |enabled| {
-                        toggle_dispatch(Command::SetShareEnabled(enabled))
-                    }),
-                ))),
+                .child(
+                    group()
+                        .child(relay_row(&s, t, dispatch.clone()))
+                        .child(line())
+                        .child(setting_row(
+                            t.ws_auto_share,
+                            status_text,
+                            toggle_switch(t.ws_auto_share, s.share_enabled, move |enabled| {
+                                toggle_dispatch(Command::SetShareEnabled(enabled))
+                            }),
+                        )),
+                ),
         )
     })))
 }
@@ -1026,6 +1143,7 @@ mod tests {
         let log = RECORDED.get_or_init(|| Mutex::new(Vec::new()));
         log.lock().unwrap().clear();
         let state = signal(Snapshot {
+            presets: vec!["Work".into()],
             name: "StudioMac".into(),
             os: "macos".into(),
             ready: true,
@@ -1104,8 +1222,12 @@ mod tests {
 
     #[test]
     fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
-        let mut app =
-            Headless::start(EngineConfig::new(windowed_root::<MultiDisplayFixture>())).unwrap();
+        let mut app = Headless::start({
+            let mut config = EngineConfig::new(windowed_root::<MultiDisplayFixture>());
+            config.environment.os = nsh_core::platform::Os::MacOs;
+            config
+        })
+        .unwrap();
         app.wait_for("Studio Display").unwrap();
         let texts = app.screen().texts();
         assert!(texts.contains(&"Built-in Retina"));
@@ -1123,6 +1245,12 @@ mod tests {
         app.press("隐藏此屏 >> nth=1").unwrap();
         app.press("下 >> nth=0").unwrap();
         app.press("重置排列").unwrap();
+        app.type_text("text:工作空间名称", "桌面").unwrap();
+        app.press("保存当前布局").unwrap();
+        app.press("应用布局").unwrap();
+        app.choose_menu_item("Work").unwrap();
+        app.press("无可见屏时转发至").unwrap();
+        app.choose_menu_item("MacBook").unwrap();
 
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(
@@ -1136,7 +1264,8 @@ mod tests {
                 },
                 Command::SetPeerEdge(id, Edge::Bottom),
                 Command::ResetLayout,
-            ] if display_id == "mac-side" && id == "peer-mac-2"
+                Command::SavePreset(name),Command::ApplyPreset(work),Command::SetRelay(Some(target)),
+            ] if name=="桌面" && work=="Work" && target=="peer-mac-2" && display_id == "mac-side" && id == "peer-mac-2"
         ));
     }
 }

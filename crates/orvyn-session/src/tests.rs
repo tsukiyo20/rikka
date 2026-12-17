@@ -64,6 +64,15 @@ impl Node {
     fn command(&mut self, c: Command) {
         self.hub.command(c, &self.local, &mut self.tasks)
     }
+    async fn until(&mut self, ready: impl Fn(&Hub) -> bool) -> Result<()> {
+        timeout(Duration::from_secs(3), async {
+            while !ready(&self.hub) {
+                self.step().await?;
+            }
+            Ok::<_, Error>(())
+        })
+        .await?
+    }
     async fn step(&mut self) -> Result<()> {
         let event = timeout(Duration::from_secs(3), self.tasks.join_next())
             .await?
@@ -394,6 +403,8 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         hidden: false,
     };
     let mut layout = Layout {
+        handoff: true,
+        relay: false,
         keyboard: false,
         plan: Default::default(),
         enabled: true,
@@ -488,11 +499,6 @@ async fn physical_pair_converges_persists_and_unlinks() -> Result<()> {
         100,
         Edge::Right,
     ));
-    a.command(link("Mac", "Win", true));
-    assert!(
-        !a.hub.notice.is_empty(),
-        "refuse hiding final visible screen"
-    );
     for _ in 0..3 {
         b.step().await?;
         a.step().await?;
@@ -576,6 +582,7 @@ async fn probe_failure_and_hotplug_do_not_reassign_an_invisible_desktop() -> Res
 fn panel_updates_are_bounded_and_reversible() {
     let link = PanelLink {
         wiring: Default::default(),
+        elsewhere: false,
         local: "A".into(),
         remote: "B".into(),
         on_peer: true,
@@ -599,6 +606,17 @@ fn legacy_links_have_no_assumed_ports_and_mismatches_require_a_reading() -> Resu
     let mut link: PanelLink =
         serde_json::from_str(r#"{"local":"A","remote":"B","on_peer":false}"#)?;
     assert_eq!(link.wiring, Wiring::default());
+    let old: PanelLink = serde_json::from_str(
+        r#"{"local":"Desk","remote":"PC","on_peer":true,"wiring":{"here":15,"there":18,"kvm":true}}"#,
+    )?;
+    assert_eq!(
+        old.wiring,
+        Wiring {
+            here: Some(15),
+            there: Some(18)
+        }
+    );
+    assert!(!serde_json::to_string(&old)?.contains("kvm"));
     link.wiring.here = Some(18);
     assert!(!link.wiring.conflicts(InputStatus::NoReply, false));
     assert!(!link.wiring.conflicts(InputStatus::Source(15), true));
@@ -646,7 +664,6 @@ async fn port_calibration_and_manual_swap_converge_without_relinking() -> Result
     let wiring = Wiring {
         here: Some(15),
         there: Some(17),
-        kvm: true,
     };
     a.command(edit(&before, PanelEdit::Wiring("M2".into(), wiring)));
     b.step().await?;
@@ -658,7 +675,6 @@ async fn port_calibration_and_manual_swap_converge_without_relinking() -> Result
         Wiring {
             here: Some(17),
             there: Some(15),
-            kvm: true
         }
     );
     let dir = tempfile::tempdir()?;
@@ -685,5 +701,122 @@ async fn port_calibration_and_manual_swap_converge_without_relinking() -> Result
     assert_eq!(sa.panels[&peer].links[1].wiring, wiring);
     assert_eq!(sa.local_displays, sb.devices[0].displays);
     assert_eq!(sb.local_displays, sa.devices[0].displays);
+    Ok(())
+}
+
+#[tokio::test]
+async fn named_layout_restores_owners_and_relay_needs_local_opt_in() -> Result<()> {
+    let mut a = Node::new("Desk", Vault::new()?)?;
+    let mut b = Node::new("Laptop", Vault::new()?)?;
+    let peer = b.local.id.clone();
+    let owner = a.local.id.clone();
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(peer.clone(), a.confirm().0));
+    b.command(Command::Allow(owner.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+    assert_eq!(a.hub.vault.trusted[&peer].edge, Edge::Right);
+    assert_eq!(b.hub.vault.trusted[&owner].edge, Edge::Left);
+    let assign = |on_peer| Command::ConfigurePanel {
+        peer: peer.clone(),
+        screen: "Desk".into(),
+        target: Some(("Laptop".into(), on_peer)),
+    };
+    a.command(assign(true));
+    assert!(a.hub.shares.is_empty());
+    b.step().await?;
+    a.step().await?;
+    assert!(b.hub.shares.is_empty());
+    a.command(Command::SavePreset("Studio".into()));
+    a.command(Command::SetRelay(Some(peer.clone())));
+    b.until(|h| h.shares.contains_key(&owner)).await?;
+    assert!(a.hub.shares[&peer].stop.handoff);
+    let routes = a.hub.shares[&peer]
+        .stop
+        .routes
+        .read()
+        .unwrap()
+        .clone()
+        .unwrap();
+    assert!(routes.local.is_empty() && !routes.guard && routes.remote.len() == 1);
+    let incoming = b.hub.shares[&owner]
+        .stop
+        .routes
+        .read()
+        .unwrap()
+        .clone()
+        .unwrap();
+    assert!(incoming.remote.is_empty() && incoming.local.len() == 1);
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("desk.db");
+    store::save_to_path(&path, &a.hub.vault)?;
+    let loaded = store::load_from_path(&path)?;
+    assert!(loaded.presets.contains_key("Studio"));
+    assert_eq!(loaded.relay, Some(peer.clone()));
+    assert!(loaded.relay_outputs.contains("Desk"));
+    let mut other = a.hub.local_displays[0].clone();
+    other.id = "detached".into();
+    a.hub.local_displays.push(other);
+    assert!(a.hub.snapshot(&a.local).relay.is_none());
+    a.hub.local_displays.pop();
+    let stop = a.hub.shares[&peer].stop.clone();
+    a.command(Command::SetRelay(None));
+    assert!(stop.is_stopped());
+    a.command(assign(false));
+    a.command(Command::SavePreset("Solo".into()));
+    a.command(Command::ApplyPreset("Studio".into()));
+    assert!(a.hub.snapshot(&a.local).local_displays[0].hidden);
+    assert!(a.hub.shares.is_empty() && a.hub.vault.relay.is_none());
+    a.command(Command::ApplyPreset("Solo".into()));
+    assert!(!a.hub.snapshot(&a.local).local_displays[0].hidden);
+    a.command(Command::ConfigurePanel {
+        peer: peer.clone(),
+        screen: "Desk".into(),
+        target: None,
+    });
+    a.command(Command::ApplyPreset("Studio".into()));
+    assert!(!a.hub.notice.is_empty());
+    assert!(a.hub.vault.panels[&peer].links.is_empty());
+    a.command(Command::Forget(peer));
+    assert!(a.hub.vault.presets.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn three_devices_share_one_panel_and_forgetting_owner_recovers_local_output() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let mut c = Node::new("C", Vault::new()?)?;
+    for d in [&mut b, &mut c] {
+        a.open(d, true).await?;
+        a.command(Command::Allow(d.local.id.clone(), a.confirm().0));
+        d.command(Command::Allow(a.local.id.clone(), d.confirm().0));
+        tokio::try_join!(a.step(), d.step())?;
+        tokio::try_join!(a.step(), d.step())?;
+    }
+    let link = |d: &Node, name: &str| Command::ConfigurePanel {
+        peer: d.local.id.clone(),
+        screen: "A".into(),
+        target: Some((name.into(), true)),
+    };
+    a.command(link(&b, "B"));
+    tokio::try_join!(b.step(), c.step())?;
+    a.command(link(&c, "C"));
+    let b_id = b.local.id.clone();
+    let c_id = c.local.id.clone();
+    tokio::try_join!(
+        b.until(|h| h.vault.panels.get(&a.local.id)
+            == Some(&a.hub.vault.panels[&b_id].clone().reverse())),
+        c.until(|h| h.vault.panels.get(&a.local.id)
+            == Some(&a.hub.vault.panels[&c_id].clone().reverse()))
+    )?;
+    let sa = a.hub.snapshot(&a.local);
+    assert_eq!(sa.panel("A").unwrap().0.id, c.local.id);
+    assert!(sa.local_displays[0].hidden);
+    assert!(b.hub.snapshot(&b.local).local_displays[0].hidden);
+    assert!(!c.hub.snapshot(&c.local).local_displays[0].hidden);
+    assert!(b.hub.vault.panels[&a.local.id].links[0].elsewhere);
+    a.command(Command::Forget(c.local.id.clone()));
+    assert!(!a.hub.snapshot(&a.local).local_displays[0].hidden);
     Ok(())
 }

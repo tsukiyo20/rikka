@@ -11,6 +11,10 @@ pub(super) struct Layout {
     pub displays: Vec<DisplayInfo>,
     #[serde(default)]
     pub keyboard: bool,
+    #[serde(default)]
+    pub handoff: bool,
+    #[serde(default)]
+    pub relay: bool,
     pub enabled: bool,
 }
 
@@ -64,7 +68,11 @@ impl Snapshot {
         let size = |ds: &[DisplayInfo]| bounds(ds).unwrap_or(Rect::new(0, 0, 1920, 1080));
         let raw = size(&self.local_displays);
         let local = raw.translated(0, 0);
-        let mut occupied = vec![local];
+        let mut occupied = if bounds(&self.local_displays).is_some() {
+            vec![local]
+        } else {
+            vec![]
+        };
         let mut result = BTreeMap::new();
         let mut peers: Vec<_> = self
             .devices
@@ -75,7 +83,16 @@ impl Snapshot {
             .collect();
         peers.sort_by_key(|d| (d.state != State::Connected, d.pos.is_none()));
         for d in peers {
+            if !d.displays.is_empty() && d.displays.iter().all(|d| d.hidden) {
+                result.insert(d.id.clone(), (0, 0));
+                continue;
+            }
             let r = size(&d.displays);
+            if occupied.is_empty() {
+                occupied.push(r.translated(0, 0));
+                result.insert(d.id.clone(), (0, 0));
+                continue;
+            }
             let side = match d.edge {
                 Edge::Left => Side::Left,
                 Edge::Right => Side::Right,
@@ -91,9 +108,32 @@ impl Snapshot {
         }
         result
     }
+    pub fn relaying_to(&self, peer: &Id) -> bool {
+        self.relay.as_ref() == Some(peer)
+            && !self.local_displays.is_empty()
+            && self.local_displays.iter().all(|d| {
+                d.hidden
+                    && self
+                        .panels
+                        .values()
+                        .any(|p| p.links.iter().any(|l| l.local == d.id && l.on_peer))
+            })
+            && self
+                .panels
+                .values()
+                .flat_map(|p| &p.links)
+                .all(|l| self.local_displays.iter().any(|d| d.id == l.local))
+            && self
+                .panels
+                .get(peer)
+                .is_some_and(|p| p.links.iter().any(|l| l.on_peer))
+    }
     pub(super) fn routes(&self, d: &Device, pos: (i32, i32)) -> Option<Routes> {
-        let l = bounds(&self.local_displays)?;
-        let visible = bounds(&d.displays)?;
+        let l = bounds(&self.local_displays);
+        let visible = bounds(&d.displays);
+        if l.is_none() && (!self.relaying_to(&d.id) || visible.is_none()) {
+            return None;
+        }
         let all = d
             .displays
             .iter()
@@ -104,6 +144,8 @@ impl Snapshot {
             .iter()
             .map(DisplayInfo::rect)
             .reduce(Rect::union)?;
+        let l = l.unwrap_or(desktop);
+        let visible = visible.unwrap_or(all);
         Some(Routes {
             excluded: self
                 .local_displays
@@ -111,12 +153,13 @@ impl Snapshot {
                 .filter(|v| v.hidden)
                 .map(DisplayInfo::rect)
                 .collect(),
-            guard: self
-                .devices
-                .iter()
-                .filter(|p| p.state == State::Connected && !p.hidden)
-                .count()
-                == 1,
+            guard: bounds(&self.local_displays).is_some()
+                && self
+                    .devices
+                    .iter()
+                    .filter(|p| p.state == State::Connected && !p.hidden)
+                    .count()
+                    == 1,
             origin: (desktop.x, desktop.y),
             local: self
                 .local_displays

@@ -116,11 +116,17 @@ impl Mouse {
 
 impl Drop for Mouse {
     fn drop(&mut self) {
+        self.release_buttons();
+    }
+}
+impl Mouse {
+    fn release_buttons(&mut self) {
         for (held, flag) in self.held.iter().zip(RELEASE) {
             if *held {
                 let _ = send(flag, 0, 0, 0);
             }
         }
+        self.held = [false; 3];
     }
 }
 
@@ -154,7 +160,9 @@ pub async fn run_inject(
             biased;
             _ = stop.cancelled() => return Ok(()),
             _ = tick.tick() => {
-                if !stop.keyboard.load(Ordering::Acquire){keys.release()?;}
+                if stop.reclaim.load(Ordering::Acquire)!=0{
+                    mouse.release_buttons();keys.release()?;
+                }else if !stop.keyboard.load(Ordering::Acquire){keys.release()?;}
                 // SAFETY: only the local emergency key is queried.
                 if unsafe { GetAsyncKeyState(VK_ESCAPE.into()) } < 0 { stop.emergency.store(true,Ordering::Release);
                     return Ok(());
@@ -171,14 +179,29 @@ pub async fn run_inject(
             }
             packet = conn.read_datagram() => Frame::parse(&packet?, screen, true)?
         };
+        if f.kind == RECLAIM {
+            if stop.handoff {
+                stop.returning
+                    .fetch_max(f.at.motion.epoch, Ordering::AcqRel);
+            }
+            continue;
+        }
+        if stop.reclaim.load(Ordering::Acquire) != 0 {
+            mouse.release_buttons();
+            keys.release()?;
+        }
         if f.kind == EXIT && mouse.held.contains(&true) {
             return Err("exit during drag".into());
         }
         if f.kind == ENTER {
+            stop.incoming.store(f.at.motion.epoch, Ordering::Release);
             lease = Some(stop.focus.acquire().ok_or("another pointer is active")?);
             stop.engaged.store(true, Ordering::Release);
         }
         gate.apply(f, |event| {
+            if stop.reclaim.load(Ordering::Acquire) != 0 {
+                return Ok(());
+            }
             stop.validate_target(&event)?;
             if matches!(event.kind, KEY_DOWN | KEY_UP) {
                 if stop.keyboard.load(Ordering::Acquire) {
@@ -189,6 +212,8 @@ pub async fn run_inject(
             mouse.inject(event)
         })?;
         if !gate.is_active() && lease.is_some() {
+            stop.incoming.store(0, Ordering::Release);
+            stop.reclaim.store(0, Ordering::Release);
             keys.release()?;
             lease = None;
             stop.engaged.store(false, Ordering::Release);
@@ -232,6 +257,12 @@ impl WinCapture {
         }
     }
 
+    fn key_monitor(&self) -> bool {
+        self.key_active()
+            || (self.control.handoff
+                && self.receiving.load(Ordering::Acquire)
+                && self.control.keyboard.load(Ordering::Acquire))
+    }
     fn key_active(&self) -> bool {
         self.remote
             && !self.failed
@@ -259,6 +290,12 @@ impl WinCapture {
     }
 
     fn flush(&mut self, now: Instant) -> Result<()> {
+        if self.remote && self.control.returning.swap(0, Ordering::AcqRel) == self.epoch {
+            self.ordered(EXIT, 0)?;
+            self.held = 0;
+            self.restore();
+            return Ok(());
+        }
         if self.remote && self.held == 0 {
             let current = self
                 .control
@@ -311,7 +348,7 @@ impl WinCapture {
         let Some(lease) = self.control.focus.acquire() else {
             return Ok(false);
         };
-        if routes.blocked(self.anchor) {
+        if !routes.local.is_empty() && routes.blocked(self.anchor) {
             let r = routes
                 .local
                 .iter()
@@ -356,11 +393,12 @@ impl WinCapture {
         self.last_local = None;
     }
     fn handle_event(&mut self, msg: u32, info: &MSLLHOOKSTRUCT) -> Result<bool> {
-        if info.dwExtraInfo == INJECTED_TAG as usize {
+        if info.dwExtraInfo == INJECTED_TAG as usize || info.flags & LLMHF_INJECTED != 0 {
             return Ok(false);
         }
         if !self.remote {
             if self.receiving.load(Ordering::Relaxed) {
+                self.control.take_back(&self.out)?;
                 self.last_local = None;
                 return Ok(false);
             }
@@ -539,14 +577,14 @@ pub fn run_capture(
         if let Err(err) = state.flush(now) {
             break Err(err);
         }
-        if state.key_active() && keyboard.is_null() {
+        if state.key_monitor() && keyboard.is_null() {
             state.captured = Default::default();
             keyboard =
                 unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), null_mut(), 0) };
             if keyboard.is_null() {
                 break Err("keyboard hook unavailable".into());
             }
-        } else if !state.key_active() && !keyboard.is_null() {
+        } else if !state.key_monitor() && !keyboard.is_null() {
             unsafe {
                 UnhookWindowsHookEx(keyboard);
             }
@@ -582,6 +620,12 @@ unsafe extern "system" fn keyboard_hook(code: i32, w: WPARAM, l: LPARAM) -> LRES
         // SAFETY: this hook runs on the capture thread only while WinCapture lives.
         let state = unsafe { &mut *ptr };
         let info = unsafe { &*(l as *const KBDLLHOOKSTRUCT) };
+        if state.receiving.load(Ordering::Acquire)
+            && info.flags & LLKHF_INJECTED == 0
+            && state.control.take_back(&state.out).is_err()
+        {
+            state.failed = true;
+        }
         if state.key_active()
             && info.flags & LLKHF_INJECTED == 0
             && info.vkCode != VK_ESCAPE as u32
