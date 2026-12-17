@@ -341,6 +341,7 @@ mod tests {
 
     #[tokio::test]
     async fn bidirectional_crossing_and_stop_preserves_quic_connection() -> Result<()> {
+        const KEYS: [i32; 6] = [1, crate::keys::CAPS, crate::keys::FN, 0x122, 0x130, 0x6b];
         let (_s, conn_a, _c, conn_b) = quic_pair().await?;
         let screen_a = Screen {
             width: 1440,
@@ -411,24 +412,26 @@ mod tests {
                         value: 0,
                     };
                     out.blocking_send(up)?;
-                    for kind in [KEY_DOWN, KEY_UP] {
-                        let key = Frame {
-                            kind,
-                            value: 1, // Escape
-                            at: src
-                                .button(Button {
-                                    usage: 1,
-                                    down: kind == KEY_DOWN,
-                                })
-                                .unwrap()
-                                .at,
-                        };
-                        assert!(Frame::parse(&key.bytes(), remote, true).is_err());
-                        assert!(
-                            Frame::parse(&Frame { value: 0, ..key }.bytes(), remote, false)
-                                .is_err()
-                        );
-                        out.blocking_send(key)?;
+                    for value in KEYS {
+                        for kind in [KEY_DOWN, KEY_UP] {
+                            let key = Frame {
+                                kind,
+                                value,
+                                at: src
+                                    .button(Button {
+                                        usage: value as u16,
+                                        down: kind == KEY_DOWN,
+                                    })
+                                    .unwrap()
+                                    .at,
+                            };
+                            assert!(Frame::parse(&key.bytes(), remote, true).is_err());
+                            assert!(
+                                Frame::parse(&Frame { value: 0, ..key }.bytes(), remote, false)
+                                    .is_err()
+                            );
+                            out.blocking_send(key)?;
+                        }
                     }
                     let exit = Frame {
                         kind: EXIT,
@@ -496,7 +499,13 @@ mod tests {
         // Wait briefly for frames to drain through mock injectors.
         for _ in 0..40 {
             if log_a.lock().unwrap().len() >= 2
-                && log_b.lock().unwrap().iter().any(|v| v.0 == KEY_UP)
+                && log_b
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|v| v.0 == KEY_UP)
+                    .count()
+                    == KEYS.len()
             {
                 break;
             }
@@ -511,7 +520,11 @@ mod tests {
         let seen_b = log_b.lock().unwrap().clone();
         assert!(seen_b.contains(&(ENTER, 10)));
         assert!(seen_b.contains(&(DOWN, 60)));
-        assert!(seen_b.ends_with(&[(UP, 60), (KEY_DOWN, 60), (KEY_UP, 60)]));
+        let mut expected = vec![(UP, 60)];
+        for _ in KEYS {
+            expected.extend([(KEY_DOWN, 60), (KEY_UP, 60)]);
+        }
+        assert!(seen_b.ends_with(&expected));
 
         let seen_a = log_a.lock().unwrap().clone();
         assert!(seen_a.contains(&(ENTER, 300)));

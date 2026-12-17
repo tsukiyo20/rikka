@@ -404,6 +404,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
     };
     let mut layout = Layout {
         handoff: true,
+        extended_keys: true,
         relay: false,
         keyboard: false,
         plan: Default::default(),
@@ -731,6 +732,7 @@ async fn named_layout_restores_owners_and_relay_needs_local_opt_in() -> Result<(
     a.command(Command::SetRelay(Some(peer.clone())));
     b.until(|h| h.shares.contains_key(&owner)).await?;
     assert!(a.hub.shares[&peer].stop.handoff);
+    assert!(a.hub.shares[&peer].stop.extended_keys);
     let routes = a.hub.shares[&peer]
         .stop
         .routes

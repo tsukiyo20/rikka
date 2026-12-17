@@ -101,14 +101,149 @@ const MAP: &[(u16, u16)] = &[
     (0x15b, 55),
     (0x15c, 54),
 ];
+// Additional set-1 keys. Fn has no portable PC scan, reserve a wire-only value.
+pub const FN: i32 = 0x1ff;
+pub const CAPS: i32 = 58;
+const EXTRA: &[(u16, u16)] = &[
+    (CAPS as u16, 57),
+    (FN as u16, 63),
+    (0x145, 71),
+    (0x152, 114),
+    (0x15d, 110), // Num Lock/Clear, Insert/Help, Menu
+    (0x56, 10),
+    (0x7d, 93),
+    (0x73, 94),
+    (0x7e, 95),
+    (0x70, 104),
+    (0x7b, 102), // ISO and JIS
+    (0x59, 81),  // keypad equals
+    (0x64, 105),
+    (0x65, 107),
+    (0x66, 113),
+    (0x67, 106),
+    (0x68, 64),
+    (0x69, 79),
+    (0x6a, 80),
+    (0x6b, 90), // F13–F20
+];
+// PC scan, Windows virtual key, NX auxiliary key type.
+pub const MEDIA: &[(i32, u16, u16)] = &[
+    (0x120, 0xad, 7),
+    (0x12e, 0xae, 1),
+    (0x130, 0xaf, 0),
+    (0x122, 0xb3, 16),
+    (0x119, 0xb0, 17),
+    (0x110, 0xb1, 18),
+];
+
+pub fn supported(scan: i32, extended: bool) -> bool {
+    if !extended {
+        return MAP.iter().any(|&(s, _)| scan == i32::from(s));
+    }
+    apple(scan).is_some()
+        || MEDIA.iter().any(|&(s, _, _)| s == scan)
+        || matches!(scan, 0x137 | 0x46 | 0x1fe | 0x124 | 0x6c..=0x6e | 0x76)
+}
+
+// Use VKs for keys whose hardware scan is absent or ambiguous (Pause vs Num Lock).
+#[cfg(any(windows, test))]
+const WINDOWS: &[(i32, u16)] = &[
+    (CAPS, 0x14),
+    (0x145, 0x90),
+    (0x137, 0x2c),
+    (0x46, 0x91),
+    (0x1fe, 0x13),
+    (0x124, 0xb2),
+    (0x15d, 0x5d),
+    (0x152, 0x2d),
+    (0x64, 0x7c),
+    (0x65, 0x7d),
+    (0x66, 0x7e),
+    (0x67, 0x7f),
+    (0x68, 0x80),
+    (0x69, 0x81),
+    (0x6a, 0x82),
+    (0x6b, 0x83),
+    (0x6c, 0x84),
+    (0x6d, 0x85),
+    (0x6e, 0x86),
+    (0x76, 0x87),
+];
+#[cfg(any(windows, test))]
+pub fn windows_vk(scan: i32) -> Option<u16> {
+    MEDIA
+        .iter()
+        .find(|m| m.0 == scan)
+        .map(|m| m.1)
+        .or_else(|| WINDOWS.iter().find(|m| m.0 == scan).map(|m| m.1))
+}
+#[cfg(any(windows, test))]
+pub fn windows_scan(raw: i32, vk: u16, peer_mac: bool, extended: bool) -> Option<i32> {
+    // Keypad zero also reports VK_INSERT with Num Lock off.
+    if raw == 82 && vk == 0x2d {
+        return Some(raw);
+    }
+    let scan = MEDIA
+        .iter()
+        .find(|m| m.1 == vk)
+        .map(|m| m.0)
+        .or_else(|| WINDOWS.iter().find(|m| m.1 == vk).map(|m| m.0))
+        .unwrap_or(raw);
+    if !supported(scan, extended) || matches!(scan, FN | 0x1fe) && vk != 0x13 {
+        return None;
+    }
+    if peer_mac {
+        return match scan {
+            0x137 => Some(0x64),
+            0x46 => Some(0x65),
+            0x1fe => Some(0x66),
+            0x124 | 0x6c..=0x6e | 0x76 => None,
+            _ => Some(scan),
+        };
+    }
+    Some(scan)
+}
+
+#[test]
+fn windows_extended_and_legacy() {
+    for (scan, vk) in WINDOWS
+        .iter()
+        .copied()
+        .chain(MEDIA.iter().map(|m| (m.0, m.1)))
+    {
+        assert_eq!(windows_scan(0, vk, false, true), Some(scan));
+        assert_eq!(windows_vk(scan), Some(vk));
+        assert_eq!(windows_scan(0, vk, false, false), None);
+    }
+    assert_eq!(windows_scan(0x45, 0x13, true, true), Some(0x66));
+    assert_eq!(windows_scan(0x45, 0x90, true, true), Some(0x145));
+    assert_eq!(windows_scan(0, 0xb2, true, true), None);
+    assert_eq!(windows_scan(0, 0x87, true, true), None);
+    assert_eq!(windows_scan(1, 0x1b, true, false), Some(1));
+    assert_eq!(windows_scan(82, 0x2d, true, true), Some(82));
+    assert!(!supported(0x1fd, true));
+}
+
 pub fn apple(scan: i32) -> Option<u16> {
     MAP.iter()
+        .chain(EXTRA)
         .find(|&&(s, _)| i32::from(s) == scan)
         .map(|&(_, a)| a)
 }
 #[cfg(any(target_os = "macos", test))]
+pub fn mac_scan(code: u16, extended: bool) -> Option<i32> {
+    let scan = match code {
+        72 => 0x130,
+        73 => 0x12e,
+        74 => 0x120,
+        _ => scan(code)?,
+    };
+    supported(scan, extended).then_some(scan)
+}
+#[cfg(any(target_os = "macos", test))]
 pub fn scan(apple: u16) -> Option<i32> {
     MAP.iter()
+        .chain(EXTRA)
         .find(|&&(_, a)| a == apple)
         .map(|&(s, _)| i32::from(s))
 }
@@ -117,6 +252,10 @@ pub fn scan(apple: u16) -> Option<i32> {
 #[derive(Default)]
 pub struct Captured {
     pressed: [u64; 8],
+    #[cfg(any(target_os = "macos", test))]
+    navigation: [Option<i32>; 5],
+    #[cfg(target_os = "macos")]
+    pub function_down: bool,
     #[cfg(any(windows, test))]
     mac_shortcuts: bool,
 }
@@ -124,7 +263,7 @@ pub struct Captured {
 #[cfg(any(windows, test))]
 impl Captured {
     pub fn windows_key(&mut self, scan: i32, down: bool, mac_shortcuts: bool) -> Option<i32> {
-        apple(scan)?;
+        supported(scan, true).then_some(())?;
         // Keep one bijection throughout a chord, including repeats and releases.
         if self.pressed == [0; 8] {
             self.mac_shortcuts = mac_shortcuts;
@@ -167,6 +306,25 @@ fn shortcuts_follow_the_entire_chord() {
     }
 }
 impl Captured {
+    #[cfg(any(target_os = "macos", test))]
+    pub fn navigation(&mut self, scan: i32, down: bool, function: bool) -> i32 {
+        const NAV: [(i32, i32); 5] = [
+            (14, 0x153),
+            (0x14b, 0x147),
+            (0x14d, 0x14f),
+            (0x148, 0x149),
+            (0x150, 0x151),
+        ];
+        let Some(i) = NAV.iter().position(|m| m.0 == scan) else {
+            return scan;
+        };
+        let slot = &mut self.navigation[i];
+        if down {
+            *slot.get_or_insert(if function { NAV[i].1 } else { scan })
+        } else {
+            slot.take().unwrap_or(scan)
+        }
+    }
     pub fn forward(&mut self, scan: i32, down: bool, repeat: bool) -> bool {
         let Some(slot) = self.pressed.get_mut((scan as usize) >> 6) else {
             return false;
@@ -197,7 +355,32 @@ fn local_press_keeps_its_release() {
 
 #[derive(Default)]
 pub struct Held(Vec<i32>);
+#[test]
+fn fn_navigation_keeps_release_after_fn_up() {
+    let mut keys = Captured::default();
+    for (input, translated) in [
+        (14, 0x153),
+        (0x14b, 0x147),
+        (0x14d, 0x14f),
+        (0x148, 0x149),
+        (0x150, 0x151),
+    ] {
+        assert_eq!(keys.navigation(input, true, true), translated);
+        assert_eq!(keys.navigation(input, true, false), translated);
+        assert_eq!(keys.navigation(input, false, false), translated);
+        assert_eq!(keys.navigation(input, true, false), input);
+        assert_eq!(keys.navigation(input, false, true), input);
+    }
+    for &(pc, mac) in EXTRA {
+        assert_eq!(mac_scan(mac, false), None);
+        assert_eq!(mac_scan(mac, true), Some(pc.into()));
+    }
+}
 impl Held {
+    #[cfg(target_os = "macos")]
+    pub fn contains(&self, key: i32) -> bool {
+        self.0.contains(&key)
+    }
     pub fn transition(
         &mut self,
         kind: u8,
@@ -230,7 +413,7 @@ impl Held {
 #[cfg(test)]
 #[test]
 fn mapping_and_repeat_cleanup() {
-    for &(pc, mac) in MAP {
+    for &(pc, mac) in MAP.iter().chain(EXTRA) {
         assert_eq!(scan(mac), Some(pc.into()));
         assert_eq!(apple(pc.into()), Some(mac));
     }

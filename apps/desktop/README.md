@@ -18,7 +18,17 @@ Turn on **Keyboard follows mouse** under Sharing on both computers. This prefere
 
 The app sends physical key transitions over the ordered QUIC stream during remote focus. The destination determines keyboard layout and input language. Command maps to Windows, Option maps to Alt and Control maps to Ctrl. Esc follows keyboard focus.
 
-On Windows, **Mac keyboard mapping** appears in Sharing while a paired Mac is connected. It defaults to off and is remembered locally. Enable it to send Ctrl as Command and Win as Control to Macs. Both left and right modifiers are supported. Alt still sends Option. For example, Ctrl+C copies and Win+C sends Control+C. A change takes effect after all held keys are released. Media keys, Fn, Caps Lock and some international keys are outside this first mapping. Test in ordinary applications. Secure input fields and elevated windows may block sharing.
+On Windows, **Mac keyboard mapping** appears in Sharing while a paired Mac is connected. It defaults to off and is remembered locally. Enable it to send Ctrl as Command and Win as Control to Macs. Both left and right modifiers are supported. Alt still sends Option. For example, Ctrl+C copies and Win+C sends Control+C. A change takes effect after all held keys are released. Test in ordinary applications. Secure input fields and elevated windows may block sharing.
+
+### Extended keyboard support
+
+Update both computers and enable keyboard sharing on each. Extended keys are negotiated automatically. Unsupported keys stay local when an older receiver lacks the extension.
+
+- Caps Lock toggles case. On a Mac receiver, Orvyn tracks Caps Lock for the forwarded session. Hardware LEDs and the local lock state can differ.
+- Volume up/down, mute, play/pause, next and previous track use the destination media controls. The active player and audio device determine the result. Media Stop works between Windows computers.
+- On a Mac controlling Windows, Fn + Left/Right sends Home/End, Fn + Up/Down sends Page Up/Page Down and Fn + Backspace sends Delete. Macs can forward an exposed Fn modifier to another Mac. If the keyboard firmware consumes Fn, Orvyn can forward only the key it produces.
+- F13–F20, Insert/Help, Num Lock/Clear, Menu, keypad equals and selected ISO/JIS keys use the destination layout. Windows Print Screen, Scroll Lock and Pause send F13, F14 and F15 to a Mac. F21–F24 are Windows-only.
+- Test each direction in an ordinary editor. Check Caps Lock twice, plain arrows, Fn navigation and releasing Fn before the arrow. Check media keys with a player open. Verify that leaving the destination while holding a modifier releases it.
 
 ## Link computers and displays
 

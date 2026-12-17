@@ -6,6 +6,8 @@ pub mod session;
 
 #[cfg(target_os = "macos")]
 pub mod mac;
+#[cfg(target_os = "macos")]
+mod media;
 #[cfg(windows)]
 pub mod windows;
 

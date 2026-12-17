@@ -618,14 +618,23 @@ unsafe extern "system" fn keyboard_hook(code: i32, w: WPARAM, l: LPARAM) -> LRES
         {
             state.failed = true;
         }
-        if state.key_active() && info.flags & LLKHF_INJECTED == 0 && info.scanCode <= 0xff {
-            let scan = info.scanCode as i32
-                | if info.flags & LLKHF_EXTENDED != 0 {
-                    256
-                } else {
-                    0
-                };
-            if let Some(scan) = state.captured.windows_key(
+        if state.key_active() && info.flags & LLKHF_INJECTED == 0 {
+            let scan = if info.scanCode > 0xff {
+                0
+            } else {
+                info.scanCode as i32
+                    | if info.flags & LLKHF_EXTENDED != 0 {
+                        256
+                    } else {
+                        0
+                    }
+            };
+            if let Some(scan) = crate::keys::windows_scan(
+                scan,
+                info.vkCode as u16,
+                state.control.peer_mac,
+                state.control.extended_keys,
+            ) && let Some(scan) = state.captured.windows_key(
                 scan,
                 info.flags & LLKHF_UP == 0,
                 state.control.mac_shortcuts.load(Ordering::Acquire),
@@ -654,8 +663,12 @@ unsafe extern "system" fn keyboard_hook(code: i32, w: WPARAM, l: LPARAM) -> LRES
 struct Keyboard(crate::keys::Held);
 impl Keyboard {
     fn send(key: i32, down: bool) -> Result<()> {
-        let mut flags = KEYEVENTF_SCANCODE;
-        if key & 256 != 0 {
+        if key == crate::keys::FN {
+            return Ok(());
+        }
+        let vk = crate::keys::windows_vk(key);
+        let mut flags = if vk.is_some() { 0 } else { KEYEVENTF_SCANCODE };
+        if key & 256 != 0 && key != 0x1fe {
             flags |= KEYEVENTF_EXTENDEDKEY;
         }
         if !down {
@@ -665,8 +678,8 @@ impl Keyboard {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 {
                 ki: KEYBDINPUT {
-                    wVk: 0,
-                    wScan: (key & 255) as u16,
+                    wVk: vk.unwrap_or(0),
+                    wScan: if vk.is_some() { 0 } else { (key & 255) as u16 },
                     dwFlags: flags,
                     time: 0,
                     dwExtraInfo: INJECTED_TAG as usize,

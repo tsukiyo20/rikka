@@ -14,6 +14,8 @@ pub(super) struct Layout {
     #[serde(default)]
     pub handoff: bool,
     #[serde(default)]
+    pub extended_keys: bool,
+    #[serde(default)]
     pub relay: bool,
     pub enabled: bool,
 }

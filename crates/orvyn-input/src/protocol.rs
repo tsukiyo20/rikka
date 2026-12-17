@@ -116,7 +116,7 @@ impl Frame {
                 RECLAIM => value == 0 && x == 0 && y == 0 && seq == 1 && after == 0,
                 MOVE | ENTER | EXIT | REST => value == 0,
                 DOWN | UP => (0..=2).contains(&value),
-                KEY_DOWN | KEY_UP => crate::keys::apple(value).is_some(),
+                KEY_DOWN | KEY_UP => crate::keys::supported(value, true),
                 WHEEL => (-12000..=12000).contains(&value),
                 _ => false,
             }

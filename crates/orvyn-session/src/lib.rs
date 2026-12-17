@@ -287,6 +287,7 @@ struct Active {
     announce: Option<(mpsc::Sender<Layout>, Layout)>,
     keyboard: bool,
     handoff: bool,
+    extended_keys: bool,
     relay: bool,
     willing: bool,
     failed: bool,
@@ -367,6 +368,7 @@ impl Hub {
             let relay = s.relaying_to(id);
             let layout = Layout {
                 handoff: true,
+                extended_keys: true,
                 relay,
                 keyboard: s.keyboard,
                 plan: self.vault.panels.get(id).cloned().unwrap_or_default(),
@@ -416,6 +418,8 @@ impl Hub {
                 let mut stop = StopHandle::new();
                 stop.focus = self.focus.clone();
                 stop.handoff = a.handoff;
+                stop.extended_keys = a.extended_keys;
+                stop.peer_mac = d.os == "macos";
                 *stop.routes.write().unwrap() = Some(routes.clone());
                 let runner = self.run_share;
                 let conn = a.conn.clone();
@@ -674,6 +678,7 @@ impl Hub {
                 announce: None,
                 keyboard: false,
                 handoff: false,
+                extended_keys: false,
                 relay: false,
                 willing: false,
                 failed: false,
@@ -743,6 +748,7 @@ impl Hub {
                 layout::listen(tasks, a.conn.clone(), id.clone(), n);
                 a.keyboard = layout.keyboard;
                 a.handoff = layout.handoff;
+                a.extended_keys = layout.extended_keys;
                 a.relay = layout.relay && layout.handoff;
                 a.willing = layout.enabled;
                 let newer = layout.plan.version
@@ -1010,6 +1016,7 @@ impl Hub {
                 }
                 if (Layout {
                     handoff: true,
+                    extended_keys: true,
                     relay: false,
                     keyboard: false,
                     plan: Default::default(),

@@ -28,7 +28,7 @@ use tokio::sync::mpsc::Sender;
 
 // The high-level event tap wrapper passes through events on None. An active
 // filter must return a null event to suppress a mouse action on the Mac.
-type Event = *mut c_void;
+pub(super) type Event = *mut c_void;
 type Callback = unsafe extern "C" fn(*mut c_void, u32, Event, *mut c_void) -> Event;
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -60,6 +60,7 @@ unsafe extern "C" {
     ) -> Event;
     fn CGEventCreateKeyboardEvent(source: *mut c_void, key: u16, down: bool) -> Event;
     fn CGEventGetFlags(event: Event) -> u64;
+    fn CGEventSetType(event: Event, kind: u32);
     fn CGEventSetFlags(event: Event, flags: u64);
     fn CGEventPost(tap: u32, event: Event);
 }
@@ -281,6 +282,17 @@ impl Capture {
         if user_data as u64 == INJECTED_TAG {
             return Ok(false);
         }
+        let media = if t == 14 {
+            if !self.control.extended_keys {
+                return Ok(false);
+            }
+            let Some(key) = crate::media::read(e) else {
+                return Ok(false);
+            };
+            Some(key)
+        } else {
+            None
+        };
         let field = |id| unsafe { CGEventGetIntegerValueField(e, id) } as i32;
         if self.receiving.load(Ordering::Acquire) {
             if t != 5
@@ -291,14 +303,36 @@ impl Capture {
             }
             return Ok(false);
         }
+        if let Some((scan, down, repeat)) = media {
+            if !self.key_active() || !self.captured.forward(scan, down, repeat) {
+                return Ok(false);
+            }
+            self.ordered(if down { KEY_DOWN } else { KEY_UP }, scan)?;
+            return Ok(true);
+        }
         if matches!(t, 10..=12) {
             if !self.key_active() {
                 return Ok(false);
             }
             let code = field(Field::KEYBOARD_EVENT_KEYCODE) as u16;
-            let Some(scan) = crate::keys::scan(code) else {
+            let Some(scan) = crate::keys::mac_scan(code, self.control.extended_keys) else {
                 return Ok(false);
             };
+            // Caps Lock emits a flags change per toggle, not a physical up/down pair.
+            if t == 12 && scan == crate::keys::CAPS {
+                self.ordered(KEY_DOWN, scan)?;
+                self.ordered(KEY_UP, scan)?;
+                return Ok(true);
+            }
+            if scan == crate::keys::FN && !self.control.peer_mac {
+                // Arrows also carry the secondary Fn flag. Only key 63 tracks physical Fn.
+                self.captured.function_down = if t == 12 {
+                    unsafe { CGEventGetFlags(e) & (1 << 23) != 0 }
+                } else {
+                    t == 10
+                };
+                return Ok(true);
+            }
             let down = if t == 12 {
                 let Some((bit, _)) = modifier(code) else {
                     return Ok(false);
@@ -314,6 +348,9 @@ impl Capture {
             ) {
                 return Ok(false);
             }
+            let scan = self
+                .captured
+                .navigation(scan, down, self.captured.function_down);
             self.ordered(if down { KEY_DOWN } else { KEY_UP }, scan)?;
             return Ok(true);
         }
@@ -497,7 +534,7 @@ pub fn run_capture(
                     1,
                     0,
                     0,
-                    (1 << 10) | (1 << 11) | (1 << 12),
+                    (1 << 10) | (1 << 11) | (1 << 12) | (1 << 14),
                     callback,
                     (&raw mut state).cast(),
                 )
@@ -541,14 +578,21 @@ const K_CG_HID_EVENT_TAP: u32 = 0;
 const K_CG_SCROLL_UNIT_PIXEL: u32 = 0;
 const K_CG_SCROLL_UNIT_LINE: u32 = 1;
 
+pub(super) fn post_borrowed(event: Event) {
+    // SAFETY: the caller retains the event until posting completes.
+    unsafe {
+        CGEventSetIntegerValueField(event, Field::EVENT_SOURCE_USER_DATA, INJECTED_TAG as i64);
+        CGEventPost(K_CG_HID_EVENT_TAP, event);
+    }
+}
+
 fn post_tagged(event: Event) -> Result<()> {
     if event.is_null() {
         return Err("failed to create CGEvent".into());
     }
     // SAFETY: `event` is a freshly created, non-null CGEventRef owned here.
     unsafe {
-        CGEventSetIntegerValueField(event, Field::EVENT_SOURCE_USER_DATA, INJECTED_TAG as i64);
-        CGEventPost(K_CG_HID_EVENT_TAP, event);
+        post_borrowed(event);
         CFRelease(event.cast());
     }
     Ok(())
@@ -778,6 +822,7 @@ fn modifier(code: u16) -> Option<(u64, u64)> {
         61 => (0x40, 1 << 19),
         55 => (8, 1 << 20),
         54 => (16, 1 << 20),
+        63 => (1 << 23, 1 << 23),
         _ => return None,
     })
 }
@@ -788,9 +833,13 @@ struct Keyboard {
     flags: u64,
 }
 impl Keyboard {
-    fn send(flags: &mut u64, scan: i32, down: bool) -> Result<()> {
-        let key = crate::keys::apple(scan).ok_or("unsupported key")?;
-        let mut next = *flags;
+    fn next_flags(mut next: u64, key: u16, down: bool, repeat: bool) -> Option<u64> {
+        if key == 57 {
+            if !down || repeat {
+                return None;
+            }
+            next ^= 1 << 16;
+        }
         if let Some((bit, group)) = modifier(key) {
             if down {
                 next |= bit | group;
@@ -804,10 +853,25 @@ impl Keyboard {
                 }
             }
         }
+        Some(next)
+    }
+    fn send(flags: &mut u64, scan: i32, down: bool, repeat: bool) -> Result<()> {
+        if let Some(&(_, _, nx)) = crate::keys::MEDIA.iter().find(|m| m.0 == scan) {
+            return crate::media::send(nx, down, repeat);
+        }
+        let Some(key) = crate::keys::apple(scan) else {
+            return Ok(());
+        };
+        let Some(next) = Self::next_flags(*flags, key, down, repeat) else {
+            return Ok(());
+        };
         // SAFETY: own the created event until post_tagged consumes it.
         unsafe {
             let e = CGEventCreateKeyboardEvent(null_mut(), key, down);
             if !e.is_null() {
+                if matches!(scan, crate::keys::CAPS | crate::keys::FN) {
+                    CGEventSetType(e, 12);
+                }
                 CGEventSetFlags(e, next);
             }
             post_tagged(e)?;
@@ -816,15 +880,30 @@ impl Keyboard {
         Ok(())
     }
     fn apply(&mut self, f: Frame) -> Result<()> {
-        self.held
-            .transition(f.kind, f.value, |k, d| Self::send(&mut self.flags, k, d))
+        let repeat = f.kind == KEY_DOWN && self.held.contains(f.value);
+        self.held.transition(f.kind, f.value, |k, d| {
+            Self::send(&mut self.flags, k, d, repeat)
+        })
     }
     fn release(&mut self) -> Result<()> {
-        self.held.release(|k, d| Self::send(&mut self.flags, k, d))
+        self.held
+            .release(|k, d| Self::send(&mut self.flags, k, d, false))
     }
 }
 impl Drop for Keyboard {
     fn drop(&mut self) {
         let _ = self.release();
     }
+}
+
+#[test]
+fn caps_is_a_toggle_and_fn_is_momentary() {
+    let caps = Keyboard::next_flags(0, 57, true, false).unwrap();
+    assert_eq!(caps, 1 << 16);
+    assert_eq!(Keyboard::next_flags(caps, 57, true, true), None);
+    assert_eq!(Keyboard::next_flags(caps, 57, false, false), None);
+    let both = Keyboard::next_flags(caps, 63, true, false).unwrap();
+    assert_eq!(both, caps | (1 << 23));
+    assert_eq!(Keyboard::next_flags(both, 63, false, false), Some(caps));
+    assert_eq!(Keyboard::next_flags(caps, 57, true, false), Some(0));
 }
