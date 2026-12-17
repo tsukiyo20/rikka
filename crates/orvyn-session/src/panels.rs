@@ -8,6 +8,8 @@ pub struct PanelLink {
     pub local: String,
     pub remote: String,
     pub on_peer: bool,
+    #[serde(default)]
+    pub wiring: Wiring,
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,7 +20,50 @@ pub struct PanelPlan {
     pub(crate) placement: Option<(Edge, Option<(i32, i32)>)>,
 }
 
+/// Port numbers are VCP 0x60 values for the two physical cables. A
+/// reading is the selected input, not necessarily the cable querying it.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wiring {
+    pub here: Option<u16>,
+    pub there: Option<u16>,
+    pub kvm: bool,
+}
+impl Wiring {
+    pub fn valid(self) -> bool {
+        self.here != Some(0)
+            && self.there != Some(0)
+            && (self.here.is_none() || self.here != self.there)
+    }
+    pub fn conflicts(self, status: InputStatus, on_peer: bool) -> bool {
+        let expected = if on_peer { self.there } else { self.here };
+        matches!((expected,status),(Some(port),InputStatus::Source(actual)) if port!=actual && actual!=0)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum PanelEdit {
+    Wiring(String, Wiring),
+    Swap,
+}
+
+fn opposite(edge: Edge) -> Edge {
+    match edge {
+        Edge::Left => Edge::Right,
+        Edge::Right => Edge::Left,
+        Edge::Top => Edge::Bottom,
+        Edge::Bottom => Edge::Top,
+    }
+}
 impl PanelPlan {
+    pub fn can_swap(&self, here: &[DisplayInfo], there: &[DisplayInfo]) -> bool {
+        self.links.len() == 2
+            && here.len() == 2
+            && there.len() == 2
+            && self.links[0].on_peer != self.links[1].on_peer
+            && self.links.iter().all(|link| {
+                here.iter().any(|d| d.id == link.local) && there.iter().any(|d| d.id == link.remote)
+            })
+    }
     pub(super) fn valid(&self) -> bool {
         let mut a = BTreeSet::new();
         let mut b = BTreeSet::new();
@@ -28,26 +73,23 @@ impl PanelPlan {
             && (self.version.0 != 0 || self == &Self::default())
             && self.links.len() <= 32
             && self.links.iter().all(|l| {
-                valid(&l.local) && valid(&l.remote) && a.insert(&l.local) && b.insert(&l.remote)
+                l.wiring.valid()
+                    && valid(&l.local)
+                    && valid(&l.remote)
+                    && a.insert(&l.local)
+                    && b.insert(&l.remote)
             })
             && !matches!(self.placement,Some((_,Some((x,y)))) if x.unsigned_abs()>262144 || y.unsigned_abs()>262144)
     }
     pub(super) fn reverse(mut self) -> Self {
         for l in &mut self.links {
+            std::mem::swap(&mut l.wiring.here, &mut l.wiring.there);
             std::mem::swap(&mut l.local, &mut l.remote);
             l.on_peer = !l.on_peer;
         }
-        self.placement = self.placement.map(|(edge, pos)| {
-            (
-                match edge {
-                    Edge::Left => Edge::Right,
-                    Edge::Right => Edge::Left,
-                    Edge::Top => Edge::Bottom,
-                    Edge::Bottom => Edge::Top,
-                },
-                pos.map(|(x, y)| (-x, -y)),
-            )
-        });
+        self.placement = self
+            .placement
+            .map(|(edge, pos)| (opposite(edge), pos.map(|(x, y)| (-x, -y))));
         self
     }
 }
@@ -107,6 +149,59 @@ impl Snapshot {
 }
 
 impl Hub {
+    pub(super) fn edit_panel(
+        &mut self,
+        local: &Id,
+        peer: &Id,
+        expected: &PanelPlan,
+        edit: PanelEdit,
+    ) -> Result<()> {
+        let mut next = self.vault.clone();
+        let dev = next.trusted.get_mut(peer).ok_or("unknown peer")?;
+        let plan = next
+            .panels
+            .get_mut(peer)
+            .filter(|p| *p == expected)
+            .ok_or("layout changed")?;
+        match edit {
+            PanelEdit::Wiring(screen, wiring) => {
+                let link = plan
+                    .links
+                    .iter_mut()
+                    .find(|l| l.local == screen)
+                    .ok_or("unknown screen")?;
+                link.wiring = wiring;
+            }
+            PanelEdit::Swap => {
+                if !plan.can_swap(&self.local_displays, &dev.displays)
+                    || !self
+                        .live
+                        .get(peer)
+                        .is_some_and(|a| a.state == State::Connected)
+                    || self
+                        .shares
+                        .values()
+                        .any(|s| s.stop.engaged.load(std::sync::atomic::Ordering::Acquire))
+                {
+                    return Err("swap unavailable".into());
+                }
+                // Both physical screens stay in place while the computers
+                // trade sides. Recompute the seam for the new resolutions.
+                for link in &mut plan.links {
+                    link.on_peer = !link.on_peer;
+                    next.local_hidden_displays.remove(&link.local);
+                }
+                dev.edge = opposite(dev.edge);
+                dev.pos = None;
+            }
+        }
+        next.revise(local, peer);
+        if !next.panels[peer].valid() {
+            return Err("invalid panel plan".into());
+        }
+        self.persist(next)
+    }
+
     pub(super) fn configure_panel(
         &mut self,
         local: &Id,
@@ -117,6 +212,7 @@ impl Hub {
         let mut next = self.vault.clone();
         let dev = next.trusted.get(peer).ok_or("unknown peer")?;
         let plan = next.panels.entry(peer.clone()).or_default();
+        let previous = plan.links.iter().find(|l| l.local == screen).cloned();
         plan.links.retain(|l| l.local != screen);
         if let Some((remote, on_peer)) = target {
             if !self.local_displays.iter().any(|d| d.id == screen)
@@ -126,6 +222,10 @@ impl Hub {
                 return Err("invalid or already linked display".into());
             }
             plan.links.push(PanelLink {
+                wiring: previous
+                    .filter(|l| l.remote == remote)
+                    .map(|l| l.wiring)
+                    .unwrap_or_default(),
                 local: screen.clone(),
                 remote,
                 on_peer,

@@ -90,6 +90,108 @@ fn input_label(status: orvyn_session::InputStatus, t: &i18n::Strings) -> String 
     }
 }
 
+fn wiring_menu(
+    s: &Snapshot,
+    screen: &DisplayInfo,
+    t: &'static i18n::Strings,
+    dispatch: Dispatcher,
+) -> Option<impl IntoElement> {
+    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    use orvyn_session::{InputStatus, PanelEdit};
+    let (dev, link) = s.panel(&screen.id)?;
+    let plan = s.panels.get(&dev.id)?.clone();
+    let can_swap = dev.state == State::Connected
+        && !s.devices.iter().any(|d| d.controlling)
+        && plan.can_swap(&s.local_displays, &dev.displays);
+    let peer = dev.id.clone();
+    let screen_id = screen.id.clone();
+    let wiring = link.wiring;
+    let remote = dev.displays.iter().find(|d| d.id == link.remote);
+    let live = dev.state == State::Connected;
+    let readings = [
+        screen.probe.input,
+        remote
+            .filter(|_| live)
+            .map_or(InputStatus::Unknown, |d| d.probe.input),
+    ];
+    let conflict = readings.iter().any(|&r| wiring.conflicts(r, link.on_peer));
+    let mut sources = vec![15, 16, 17, 18, 27];
+    for value in readings {
+        if let InputStatus::Source(n) = value
+            && n != 0
+            && !sources.contains(&n)
+        {
+            sources.push(n);
+        }
+    }
+    let label = if conflict { t.check_input } else { t.ports };
+    let names = [t.panel_here.to_owned(), dev.name.clone()];
+    let swap = t.swap_split;
+    Some(
+        nsh_base::button()
+            .accessibility_label(t.ports)
+            .on_press(move || {
+                let item = |name: String, edit: PanelEdit| {
+                    let cmd = Command::EditPanel {
+                        peer: peer.clone(),
+                        expected: plan.clone(),
+                        edit,
+                    };
+                    let send = dispatch.clone();
+                    MenuItem::new(name).on_select(move || send(cmd.clone()))
+                };
+                let port_name = |port: Option<u16>| {
+                    port.map_or_else(
+                        || t.unassigned.to_owned(),
+                        |n| input_label(InputStatus::Source(n), t),
+                    )
+                };
+                let mut menu = Vec::new();
+                for (index, port) in [wiring.here, wiring.there].into_iter().enumerate() {
+                    let mut values = sources.clone();
+                    if let Some(value) = port
+                        && !values.contains(&value)
+                    {
+                        values.push(value);
+                    }
+                    let choices = std::iter::once(None)
+                        .chain(values.into_iter().map(Some))
+                        .map(|value| {
+                            let mut next = wiring;
+                            if index == 0 {
+                                next.here = value
+                            } else {
+                                next.there = value
+                            }
+                            item(port_name(value), PanelEdit::Wiring(screen_id.clone(), next))
+                                .checked(port == value)
+                                .disabled(!next.valid())
+                        });
+                    menu.push(MenuItem::submenu(
+                        format!("{} · {}", names[index], port_name(port)),
+                        choices,
+                    ));
+                }
+                let mut next = wiring;
+                next.kvm = !next.kvm;
+                menu.push(MenuItem::separator());
+                menu.push(
+                    item(
+                        t.follow_kvm.into(),
+                        PanelEdit::Wiring(screen_id.clone(), next),
+                    )
+                    .checked(wiring.kvm),
+                );
+                if can_swap {
+                    menu.push(MenuItem::separator());
+                    menu.push(item(swap.into(), PanelEdit::Swap));
+                }
+                drop(popup_menu(menu));
+            })
+            .child(pill(format!("{label}  ⌄"))),
+    )
+}
+
 fn panel_menu(
     s: &Snapshot,
     screen: &DisplayInfo,
@@ -778,8 +880,14 @@ pub fn page(
                         t.ddc_unknown.into()
                     };
                     sub.push_str(&format!(" · {} {status}", os_label(&dev.os)));
+                    if link.wiring.kvm {
+                        sub.push_str(" · KVM");
+                    }
                 }
                 let mut controls = view().flex_row().gap(px(6.)).items_center();
+                if let Some(menu) = wiring_menu(&s, disp, t, dispatch.clone()) {
+                    controls = controls.child(menu);
+                }
                 if let Some(menu) = panel_menu(&s, disp, t, dispatch.clone()) {
                     controls = controls.child(menu)
                 }

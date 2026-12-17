@@ -1,6 +1,6 @@
 //! A single background actor owns discovery, pending approvals and live connections.
 mod panels;
-pub use panels::{PanelLink, PanelPlan};
+pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
 mod layout;
 use layout::Layout;
 mod store;
@@ -116,6 +116,11 @@ pub enum Command {
         peer_id: Option<Id>,
         display_id: String,
         hidden: bool,
+    },
+    EditPanel {
+        peer: Id,
+        expected: PanelPlan,
+        edit: PanelEdit,
     },
     ConfigurePanel {
         peer: Id,
@@ -446,7 +451,16 @@ impl Hub {
                 .unwrap_or(self.vault.share_config.edge);
             let pos = trusted.and_then(|t| t.pos);
             let hidden = trusted.is_some_and(|t| t.hidden);
-            let displays = trusted.map(|t| t.displays.clone()).unwrap_or_default();
+            let mut displays = trusted.map(|t| t.displays.clone()).unwrap_or_default();
+            // During a swap the last announcement still describes the old
+            // owners. Never route to a duplicate screen while waiting for it.
+            if let Some(plan) = self.vault.panels.get(id) {
+                for link in &plan.links {
+                    if let Some(display) = displays.iter_mut().find(|d| d.id == link.remote) {
+                        display.hidden = !link.on_peer;
+                    }
+                }
+            }
             let control = self.shares.get(id).map(|s| &s.stop);
             devices.push(Device {
                 jitter_ms: self.live.get(id).map_or(0, |a| a.quality.jitter),
@@ -856,6 +870,16 @@ impl Hub {
                 }
                 if self.persist(next).is_err() {
                     self.notice = "保存显示器可见性失败。".into();
+                }
+            }
+            Command::EditPanel {
+                peer,
+                expected,
+                edit,
+            } => {
+                if self.edit_panel(&local.id, &peer, &expected, edit).is_err() {
+                    self.notice =
+                        "接线或布局未保存。请将鼠标移回本机，检查连接并重新打开菜单。".into();
                 }
             }
             Command::ConfigurePanel {

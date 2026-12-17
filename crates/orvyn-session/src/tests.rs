@@ -575,6 +575,7 @@ async fn probe_failure_and_hotplug_do_not_reassign_an_invisible_desktop() -> Res
 #[test]
 fn panel_updates_are_bounded_and_reversible() {
     let link = PanelLink {
+        wiring: Default::default(),
         local: "A".into(),
         remote: "B".into(),
         on_peer: true,
@@ -591,4 +592,98 @@ fn panel_updates_are_bounded_and_reversible() {
     plan.links.pop();
     plan.placement = Some((Edge::Top, Some((0, i32::MIN))));
     assert!(!plan.valid());
+}
+
+#[test]
+fn legacy_links_have_no_assumed_ports_and_mismatches_require_a_reading() -> Result<()> {
+    let mut link: PanelLink =
+        serde_json::from_str(r#"{"local":"A","remote":"B","on_peer":false}"#)?;
+    assert_eq!(link.wiring, Wiring::default());
+    link.wiring.here = Some(18);
+    assert!(!link.wiring.conflicts(InputStatus::NoReply, false));
+    assert!(!link.wiring.conflicts(InputStatus::Source(15), true));
+    assert!(link.wiring.conflicts(InputStatus::Source(15), false));
+    link.wiring.there = Some(18);
+    assert!(!link.wiring.valid());
+    link.wiring.there = Some(0);
+    assert!(!link.wiring.valid());
+    Ok(())
+}
+
+#[tokio::test]
+async fn port_calibration_and_manual_swap_converge_without_relinking() -> Result<()> {
+    let mut a = Node::new("M", Vault::new()?)?;
+    let mut b = Node::new("W", Vault::new()?)?;
+    let peer = b.local.id.clone();
+    let owner = a.local.id.clone();
+    for node in [&mut a, &mut b] {
+        let mut d = node.hub.local_displays[0].clone();
+        d.id.push('2');
+        d.x = 1920;
+        d.primary = false;
+        node.hub.local_displays.push(d);
+    }
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(peer.clone(), a.confirm().0));
+    b.command(Command::Allow(owner.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+    for (here, there, on_peer) in [("M", "W", false), ("M2", "W2", true)] {
+        a.command(Command::ConfigurePanel {
+            peer: peer.clone(),
+            screen: here.into(),
+            target: Some((there.into(), on_peer)),
+        });
+        b.step().await?;
+        a.step().await?;
+    }
+    let before = a.hub.vault.panels[&peer].clone();
+    let edit = |expected: &PanelPlan, edit| Command::EditPanel {
+        peer: peer.clone(),
+        expected: expected.clone(),
+        edit,
+    };
+    let wiring = Wiring {
+        here: Some(15),
+        there: Some(17),
+        kvm: true,
+    };
+    a.command(edit(&before, PanelEdit::Wiring("M2".into(), wiring)));
+    b.step().await?;
+    let after = a.hub.vault.panels[&peer].clone();
+    let mirror = &b.hub.vault.panels[&owner];
+    assert_eq!(after.clone().reverse(), *mirror);
+    assert_eq!(
+        mirror.links[1].wiring,
+        Wiring {
+            here: Some(17),
+            there: Some(15),
+            kvm: true
+        }
+    );
+    let dir = tempfile::tempdir()?;
+    let db = dir.path().join("wiring.db");
+    store::save_to_path(&db, &a.hub.vault)?;
+    assert_eq!(store::load_from_path(&db)?.panels[&peer], after);
+    a.command(edit(&before, PanelEdit::Swap));
+    assert_eq!(a.hub.vault.panels[&peer], after);
+    let held = a.hub.shares[&peer].stop.engaged.clone();
+    held.store(true, std::sync::atomic::Ordering::Release);
+    a.command(edit(&after, PanelEdit::Swap));
+    assert_eq!(a.hub.vault.panels[&peer], after);
+    held.store(false, std::sync::atomic::Ordering::Release);
+    let old_edge = a.hub.vault.trusted[&peer].edge;
+    a.command(edit(&after, PanelEdit::Swap));
+    let pending = a.hub.snapshot(&a.local);
+    assert!(pending.local_displays[0].hidden && pending.devices[0].displays[1].hidden);
+    b.step().await?;
+    a.step().await?;
+    let sa = a.hub.snapshot(&a.local);
+    let sb = b.hub.snapshot(&b.local);
+    assert_eq!(sa.panels[&peer].clone().reverse(), sb.panels[&owner]);
+    assert_ne!(sa.devices[0].edge, old_edge);
+    assert_eq!(sa.panels[&peer].links[1].wiring, wiring);
+    assert_eq!(sa.local_displays, sb.devices[0].displays);
+    assert_eq!(sb.local_displays, sa.devices[0].displays);
+    Ok(())
 }
