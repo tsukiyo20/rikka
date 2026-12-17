@@ -1,6 +1,6 @@
 # Orvyn Desktop
 
-A native Rust and NSH app for macOS and Windows. This build discovers nearby devices, pairs them and keeps a trusted QUIC connection open. Trusted peers can share mouse input in either direction. Orvyn checks Esc for emergency pause. Optional keyboard sharing follows remote pointer focus. Physical monitor input switching is still planned. Use this build on both computers for display exchange.
+A native Rust and NSH app for macOS and Windows. This build discovers nearby devices, pairs them and keeps a trusted QUIC connection open. Trusted peers can share mouse input in either direction. Optional keyboard sharing follows remote pointer focus. Physical monitor input switching is still planned. Use this build on both computers for display exchange.
 
 ## Pair two computers
 
@@ -14,9 +14,11 @@ If a device does not appear, choose Search again (重新搜索). Check that both
 
 ## Share a keyboard
 
-Turn on **Keyboard follows mouse** under Sharing on both computers. This preference defaults to off. It applies to paired computers with active mouse sharing that also opt in. Move across the seam, click a text field and test typing, Shift, Backspace and arrow keys. Return while holding Shift, then release it and verify normal typing. Repeat in reverse. Press Esc to pause both input channels.
+Turn on **Keyboard follows mouse** under Sharing on both computers. This preference defaults to off. It applies to paired computers with active mouse sharing that also opt in. Move across the seam, click a text field and test typing, Shift, Backspace and arrow keys. Return while holding Shift, then release it and verify normal typing. Repeat in reverse. Press Esc to dismiss a menu on the destination and verify that sharing continues. Update both computers before testing. Earlier receivers reject the Esc scan code.
 
-The app sends physical key transitions over the ordered QUIC stream during remote focus. The destination determines keyboard layout and input language. Command maps to Windows, Option maps to Alt and Control maps to Ctrl. Esc stays local. Media keys, Fn, Caps Lock and some international keys are outside this first mapping. Test in ordinary applications. Secure input fields and elevated windows may block sharing.
+The app sends physical key transitions over the ordered QUIC stream during remote focus. The destination determines keyboard layout and input language. Command maps to Windows, Option maps to Alt and Control maps to Ctrl. Esc follows keyboard focus.
+
+On Windows, **Mac keyboard mapping** appears in Sharing while a paired Mac is connected. It defaults to off and is remembered locally. Enable it to send Ctrl as Command and Win as Control to Macs. Both left and right modifiers are supported. Alt still sends Option. For example, Ctrl+C copies and Win+C sends Control+C. A change takes effect after all held keys are released. Media keys, Fn, Caps Lock and some international keys are outside this first mapping. Test in ordinary applications. Secure input fields and elevated windows may block sharing.
 
 ## Link computers and displays
 
@@ -38,7 +40,7 @@ Arrange the displays, enter a unique name and choose **Save layout**. Save up to
 
 ## Forward input when all local displays show other computers
 
-By default, a computer with no visible output stops sharing. If a keyboard and mouse stay attached to that computer, first choose a trusted destination under **Forward when no screen is visible** in Workspace. Enable sharing on both ends. If needed, enable keyboard sharing separately on both. Assign every local output to its actual owner. The destination must own at least one of those outputs. Move the mouse to begin controlling that destination. Esc pauses input sharing. To disable forwarding, choose **Off**. The destination preference is saved only on the computer providing input.
+By default, a computer with no visible output stops sharing. If a keyboard and mouse stay attached to that computer, first choose a trusted destination under **Forward when no screen is visible** in Workspace. Enable sharing on both ends. If needed, enable keyboard sharing separately on both. Assign every local output to its actual owner. The destination must own at least one of those outputs. Move the mouse to begin controlling that destination. Pause sharing from the tray or Sharing settings on the destination. To disable forwarding, choose **Off**. The destination preference is saved only on the computer providing input.
 
 Each linked display must still be enumerated by the operating system. Manual hiding, an unplugged monitor or an empty display inventory cannot activate this mode by themselves. The relay sends input directly to one peer. It does not forward an injected event to a third computer. Losing the connection stops forwarding. Keep access to the monitor's controls for recovery.
 
@@ -52,7 +54,7 @@ Existing plaintext SQLite identities migrate on first open. Migration preserves 
 
 1. Only pair computers you trust with mouse input. Both sides must enable sharing. Allow Accessibility on the Mac. The app can reconnect after a restart.
 2. Drag the remote group to an edge and release at the snap outline. Linked computers mirror their relative positions. Other computers maintain independent arrangements. Cross a blue segment, click, scroll and return. Test a partial overlap and check that the rest of the edge stays local. Each reachable peer needs a direct seam with a local display.
-3. Test a second peer on another edge. Hiding a device suspends its input channel. Press Esc on either end to pause locally and stop the shared channel. Resume on the computer that paused.
+3. Test a second peer on another edge. Hiding a device suspends its input channel. Pause sharing from the tray on either computer to stop the shared channel. Resume on the computer that paused.
 4. Check Devices for QUIC round-trip time, smoothed variation between RTT samples (Δ), and the configured sending cap. These are transport estimates. Measure actual delivery separately. Fixed 500 Hz is the default. Auto backs off to 250 Hz on elevated delay, variation or packet loss, then returns to 500 Hz after three healthy samples. Rates above 1000 Hz are experimental.
 5. Check connection recovery after sleep and display hotplug. The ≈ mark denotes an estimated backing resolution on scaled displays. The canvas uses OS pointer coordinates.
 

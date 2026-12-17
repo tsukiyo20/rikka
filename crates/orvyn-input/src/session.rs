@@ -414,10 +414,10 @@ mod tests {
                     for kind in [KEY_DOWN, KEY_UP] {
                         let key = Frame {
                             kind,
-                            value: 30,
+                            value: 1, // Escape
                             at: src
                                 .button(Button {
-                                    usage: 30,
+                                    usage: 1,
                                     down: kind == KEY_DOWN,
                                 })
                                 .unwrap()
@@ -425,7 +425,7 @@ mod tests {
                         };
                         assert!(Frame::parse(&key.bytes(), remote, true).is_err());
                         assert!(
-                            Frame::parse(&Frame { value: 1, ..key }.bytes(), remote, false)
+                            Frame::parse(&Frame { value: 0, ..key }.bytes(), remote, false)
                                 .is_err()
                         );
                         out.blocking_send(key)?;

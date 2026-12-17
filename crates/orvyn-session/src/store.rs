@@ -87,6 +87,7 @@ pub struct Vault {
     pub trusted: BTreeMap<Id, TrustedDevice>,
     #[serde(default)]
     pub keyboard: bool,
+    pub mac_shortcuts: bool,
     pub share_enabled: bool,
     pub share_config: ShareConfig,
     #[serde(default)]
@@ -115,6 +116,7 @@ impl Vault {
             secret: secret.as_ref().to_vec(),
             trusted: BTreeMap::new(),
             keyboard: false,
+            mac_shortcuts: false,
             share_enabled: true,
             share_config: ShareConfig::default(),
             hide_offline: false,
@@ -326,6 +328,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     }
 
     let mut keyboard = false;
+    let mut mac_shortcuts = false;
     let mut share_enabled = true;
     let mut default_edge = Edge::default_for_host();
     let mut default_hz = ShareConfig::default().hz;
@@ -345,6 +348,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     for row in rows {
         let (k, v) = row?;
         match k.as_str() {
+            "mac_shortcuts" => mac_shortcuts = v == "true",
             "keyboard" => keyboard = v == "true",
             "share_enabled" => share_enabled = v != "false",
             "default_edge" => default_edge = edge_from_str(&v),
@@ -416,6 +420,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
         secret,
         trusted,
         keyboard,
+        mac_shortcuts,
         share_enabled,
         share_config,
         hide_offline,
@@ -440,6 +445,7 @@ pub(crate) fn save_to_path(path: &Path, vault: &Vault) -> Result<()> {
 
     for (k, v) in [
         ("keyboard", vault.keyboard.to_string()),
+        ("mac_shortcuts", vault.mac_shortcuts.to_string()),
         (
             "share_enabled",
             if vault.share_enabled { "true" } else { "false" }.to_owned(),
@@ -690,6 +696,8 @@ mod tests {
 
         assert!(!vault.keyboard);
         vault.keyboard = true;
+        assert!(!vault.mac_shortcuts);
+        vault.mac_shortcuts = true;
         vault.share_enabled = false;
         vault.hide_offline = true;
         vault.theme_mode = ThemeMode::Dark;
@@ -735,6 +743,7 @@ mod tests {
         assert_eq!(reloaded.key()?.public_key().as_ref(), pubkey.as_slice());
         assert!(!reloaded.share_enabled);
         assert!(reloaded.keyboard);
+        assert!(reloaded.mac_shortcuts);
         assert!(reloaded.hide_offline);
         assert_eq!(reloaded.theme_mode, ThemeMode::Dark);
         assert_eq!(reloaded.language, LanguagePref::Ja);

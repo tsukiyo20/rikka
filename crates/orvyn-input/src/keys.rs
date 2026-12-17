@@ -1,8 +1,9 @@
 // Physical PC set-1 scan codes on the wire. Bit 8 denotes an E0 prefix.
-// Only the intersection of supported keys is accepted. Esc stays local.
+// Only the intersection of supported keys is accepted.
 use crate::{Result, protocol::KEY_DOWN};
 const MAP: &[(u16, u16)] = &[
     // PC scan, Apple virtual key
+    (1, 53), // Escape
     (2, 18),
     (3, 19),
     (4, 20),
@@ -114,10 +115,60 @@ pub fn scan(apple: u16) -> Option<i32> {
 // Only suppress releases for keys pressed during this focus. For example,
 // a Shift held before crossing must still be released on the local desktop.
 #[derive(Default)]
-pub struct Captured([u64; 8]);
+pub struct Captured {
+    pressed: [u64; 8],
+    #[cfg(any(windows, test))]
+    mac_shortcuts: bool,
+}
+
+#[cfg(any(windows, test))]
+impl Captured {
+    pub fn windows_key(&mut self, scan: i32, down: bool, mac_shortcuts: bool) -> Option<i32> {
+        apple(scan)?;
+        // Keep one bijection throughout a chord, including repeats and releases.
+        if self.pressed == [0; 8] {
+            self.mac_shortcuts = mac_shortcuts;
+        }
+        if !self.forward(scan, down, false) {
+            return None;
+        }
+        Some(if self.mac_shortcuts {
+            match scan {
+                29 => 0x15b,
+                0x15b => 29,
+                0x11d => 0x15c,
+                0x15c => 0x11d,
+                _ => scan,
+            }
+        } else {
+            scan
+        })
+    }
+}
+
+#[test]
+fn shortcuts_follow_the_entire_chord() {
+    let mut c = Captured::default();
+    for (pc, mac) in [
+        (29, 55),
+        (0x11d, 54),
+        (0x15b, 59),
+        (0x15c, 62),
+        (1, 53),
+        (56, 58),
+        (46, 8),
+    ] {
+        let mapped = scan(mac);
+        assert_eq!(c.windows_key(pc, true, true), mapped);
+        assert_eq!(c.windows_key(pc, true, false), mapped);
+        assert_eq!(c.windows_key(pc, false, false), mapped);
+        assert_eq!(c.windows_key(pc, true, false), Some(pc));
+        assert_eq!(c.windows_key(pc, false, true), Some(pc));
+    }
+}
 impl Captured {
     pub fn forward(&mut self, scan: i32, down: bool, repeat: bool) -> bool {
-        let Some(slot) = self.0.get_mut((scan as usize) >> 6) else {
+        let Some(slot) = self.pressed.get_mut((scan as usize) >> 6) else {
             return false;
         };
         let bit = 1u64 << (scan & 63);
@@ -183,8 +234,8 @@ fn mapping_and_repeat_cleanup() {
         assert_eq!(scan(mac), Some(pc.into()));
         assert_eq!(apple(pc.into()), Some(mac));
     }
-    assert_eq!(scan(53), None);
-    assert_eq!(apple(1), None);
+    assert_eq!(scan(53), Some(1));
+    assert_eq!(apple(1), Some(53));
     let mut keys = Held::default();
     for k in [42, 30, 30] {
         keys.transition(KEY_DOWN, k, |_, _| Ok(())).unwrap();

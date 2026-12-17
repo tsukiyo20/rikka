@@ -163,10 +163,6 @@ pub async fn run_inject(
                 if stop.reclaim.load(Ordering::Acquire)!=0{
                     mouse.release_buttons();keys.release()?;
                 }else if !stop.keyboard.load(Ordering::Acquire){keys.release()?;}
-                // SAFETY: only the local emergency key is queried.
-                if unsafe { GetAsyncKeyState(VK_ESCAPE.into()) } < 0 { stop.emergency.store(true,Ordering::Release);
-                    return Ok(());
-                }
                 continue;
             }
             // read is cancellation safe; keep a partial frame across datagrams.
@@ -548,7 +544,7 @@ pub fn run_capture(
     if hook.is_null() {
         return Err("SetWindowsHookExW failed".into());
     }
-    // SAFETY: 10ms timer wakes GetMessageW to flush motion and check stop/Esc conditions.
+    // SAFETY: 10ms timer wakes GetMessageW to flush motion and check stop conditions.
     let timer = unsafe { SetTimer(null_mut(), 0, 10, None) };
 
     if timer == 0 {
@@ -564,11 +560,7 @@ pub fn run_capture(
         if state.failed {
             break Err("mouse hook or transport stopped".into());
         }
-        let escape = unsafe { GetAsyncKeyState(VK_ESCAPE.into()) } < 0;
-        if escape {
-            stop.emergency.store(true, Ordering::Release);
-        }
-        if stop.is_stopped() || state.conn.close_reason().is_some() || escape {
+        if stop.is_stopped() || state.conn.close_reason().is_some() {
             if state.remote {
                 let _ = state.ordered(EXIT, 0);
             }
@@ -626,22 +618,18 @@ unsafe extern "system" fn keyboard_hook(code: i32, w: WPARAM, l: LPARAM) -> LRES
         {
             state.failed = true;
         }
-        if state.key_active()
-            && info.flags & LLKHF_INJECTED == 0
-            && info.vkCode != VK_ESCAPE as u32
-            && info.scanCode <= 0xff
-        {
+        if state.key_active() && info.flags & LLKHF_INJECTED == 0 && info.scanCode <= 0xff {
             let scan = info.scanCode as i32
                 | if info.flags & LLKHF_EXTENDED != 0 {
                     256
                 } else {
                     0
                 };
-            if crate::keys::apple(scan).is_some()
-                && state
-                    .captured
-                    .forward(scan, info.flags & LLKHF_UP == 0, false)
-            {
+            if let Some(scan) = state.captured.windows_key(
+                scan,
+                info.flags & LLKHF_UP == 0,
+                state.control.mac_shortcuts.load(Ordering::Acquire),
+            ) {
                 let kind = if info.flags & LLKHF_UP == 0 {
                     KEY_DOWN
                 } else {

@@ -11,7 +11,7 @@ use core_foundation::{
 };
 use core_graphics::{
     display::CGDisplay,
-    event::{CGEventType as E, EventField as Field, KeyCode},
+    event::{CGEventType as E, EventField as Field},
     geometry::CGPoint,
 };
 use orvyn_core::pointer::{Button, Source};
@@ -46,7 +46,6 @@ unsafe extern "C" {
     fn CGEventGetLocation(event: Event) -> CGPoint;
     fn CGEventGetIntegerValueField(event: Event, field: u32) -> i64;
     fn CGEventSetIntegerValueField(event: Event, field: u32, value: i64);
-    fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
     fn CGEventCreateMouseEvent(
         source: *mut c_void,
         mouse_type: u32,
@@ -478,11 +477,7 @@ pub fn run_capture(
             break Ok(());
         }
         if now >= check {
-            let escape = unsafe { CGEventSourceKeyState(0, KeyCode::ESCAPE) };
-            if escape {
-                stop.emergency.store(true, Ordering::Release);
-            }
-            if state.conn.close_reason().is_some() || escape {
+            if state.conn.close_reason().is_some() {
                 if state.remote {
                     let _ = state.ordered(EXIT, 0);
                 }
@@ -689,10 +684,6 @@ pub async fn run_inject(
                 if stop.reclaim.load(Ordering::Acquire)!=0{
                     mouse.release_buttons();keys.release()?;
                 }else if !stop.keyboard.load(Ordering::Acquire){keys.release()?;}
-                // SAFETY: reading local Esc state as an emergency stop.
-                if unsafe { CGEventSourceKeyState(0, KeyCode::ESCAPE) } {stop.emergency.store(true,Ordering::Release);
-                    return Ok(());
-                }
                 continue;
             }
             n = rx.read(&mut bytes[used..]) => {

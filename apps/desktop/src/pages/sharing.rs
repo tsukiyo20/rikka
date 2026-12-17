@@ -28,6 +28,35 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         let edge_dispatch = dispatch.clone();
         let hz_dispatch = dispatch.clone();
 
+        let input = group()
+            .child(setting_row(
+                t.sharing_mouse_title,
+                status_text,
+                toggle_switch(t.sharing_mouse_title, s.share_enabled, move |enabled| {
+                    toggle_dispatch(Command::SetShareEnabled(enabled))
+                }),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.sharing_kb_title,
+                t.keyboard_hint,
+                toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
+                    key_dispatch(Command::SetKeyboard(v))
+                }),
+            ));
+        let input = if s.devices.iter().any(|d| s.can_map_mac(d)) {
+            let map = dispatch.clone();
+            input.child(line()).child(setting_row(
+                t.mac_shortcuts_title,
+                t.mac_shortcuts_desc,
+                toggle_switch(t.mac_shortcuts_title, s.mac_shortcuts, move |v| {
+                    map(Command::SetMacShortcuts(v))
+                }),
+            ))
+        } else {
+            input
+        };
+
         view()
             .flex_col()
             .gap(px(20.))
@@ -45,26 +74,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                     .gap(px(8.))
                     .child(section_label(t.sharing_section_input))
                     .child(
-                        group()
-                            .child(setting_row(
-                                t.sharing_mouse_title,
-                                status_text,
-                                toggle_switch(
-                                    t.sharing_mouse_title,
-                                    s.share_enabled,
-                                    move |enabled| {
-                                        toggle_dispatch(Command::SetShareEnabled(enabled))
-                                    },
-                                ),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.sharing_kb_title,
-                                t.keyboard_hint,
-                                toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
-                                    key_dispatch(Command::SetKeyboard(v))
-                                }),
-                            ))
+                        input
                             .child(line())
                             .child(setting_row(
                                 t.sharing_edge_title,
@@ -108,13 +118,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                         }))
                                     },
                                 )
-                            }))
-                            .child(line())
-                            .child(setting_row(
-                                t.sharing_esc_title,
-                                t.sharing_esc_desc,
-                                pill("Esc"),
-                            )),
+                            })),
                     ),
             )
             .child(
@@ -160,12 +164,26 @@ mod tests {
 
     static RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
 
-    #[component]
-    fn SharingFixture() -> impl IntoElement {
-        let log = RECORDED.get_or_init(|| Mutex::new(Vec::new()));
-        log.lock().unwrap().clear();
-        let state = signal(Snapshot {
-            name: "Mac".into(),
+    fn connected_snapshot() -> Snapshot {
+        Snapshot {
+            name: "PC".into(),
+            os: "windows".into(),
+            devices: vec![orvyn_session::Device {
+                jitter_ms: 0,
+                effective_hz: 0,
+                rtt_ms: None,
+                sharing: false,
+                controlling: false,
+                id: "0123456789".into(),
+                name: "Office".into(),
+                os: "macos".into(),
+                edge: orvyn_session::Edge::Right,
+                pos: None,
+                hidden: false,
+                displays: vec![],
+                trusted: true,
+                state: orvyn_session::State::Connected,
+            }],
             ready: true,
             language: LanguagePref::ZhHans,
             share_enabled: true,
@@ -175,7 +193,33 @@ mod tests {
             },
             share_state: ShareState::Active("0123456789".into()),
             ..Snapshot::default()
-        });
+        }
+    }
+
+    #[test]
+    fn mapping_requires_a_connected_trusted_mac_destination() {
+        let mut s = connected_snapshot();
+        let mut d = s.devices.remove(0);
+        assert!(!s.mac_shortcuts);
+        assert!(s.can_map_mac(&d));
+        d.state = orvyn_session::State::Offline;
+        assert!(!s.can_map_mac(&d));
+        d.state = orvyn_session::State::Connected;
+        d.trusted = false;
+        assert!(!s.can_map_mac(&d));
+        d.trusted = true;
+        d.os = "windows".into();
+        assert!(!s.can_map_mac(&d));
+        d.os = "macos".into();
+        s.os = "macos".into();
+        assert!(!s.can_map_mac(&d));
+    }
+
+    #[component]
+    fn SharingFixture() -> impl IntoElement {
+        let log = RECORDED.get_or_init(|| Mutex::new(Vec::new()));
+        log.lock().unwrap().clear();
+        let state = signal(connected_snapshot());
         let dispatch: Dispatcher = Arc::new(|cmd| {
             if let Some(log) = RECORDED.get() {
                 log.lock().unwrap().push(cmd);
@@ -197,6 +241,7 @@ mod tests {
         app.wait_for("双向鼠标共享").unwrap();
         app.press("双向鼠标共享").unwrap();
         app.press("键盘跟随鼠标").unwrap();
+        app.press("Mac 键盘自动映射").unwrap();
         app.press("左侧").unwrap();
         app.press("500 Hz  ⌄").unwrap();
         app.choose_menu_item("1000 Hz").unwrap();
@@ -207,6 +252,7 @@ mod tests {
             [
                 Command::SetShareEnabled(false),
                 Command::SetKeyboard(true),
+                Command::SetMacShortcuts(true),
                 Command::SetShareConfig(ShareConfig {
                     edge: Edge::Left,
                     hz: 500

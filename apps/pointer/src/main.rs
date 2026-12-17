@@ -44,7 +44,7 @@ async fn main() -> Result<()> {
         tokio::time::timeout(Duration::from_secs(10), rx.read_exact(&mut size)).await??;
         let screen = Screen::decode(size)?;
         println!(
-            "Paired. Windows on the {} at up to {} Hz. Esc stops sharing.",
+            "Paired. Windows on the {} at up to {} Hz. Ctrl+C stops sharing.",
             if config.edge.is_left() {
                 "left"
             } else {
@@ -93,7 +93,7 @@ async fn main() -> Result<()> {
             pair::join((ip.parse::<std::net::Ipv4Addr>()?, PORT).into()).await?;
         let screen = orvyn_input::windows::screen()?;
         tx.write_all(&screen.bytes()).await?;
-        println!("Mouse sharing active. Press Esc to disconnect.");
+        println!("Mouse sharing active. Press Ctrl+C to disconnect.");
         let stop = StopHandle::new();
         let receiving = Arc::new(AtomicBool::new(false));
         let result = tokio::select! {

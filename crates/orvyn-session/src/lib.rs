@@ -49,12 +49,18 @@ pub struct Snapshot {
     pub notice: String,
     pub ready: bool,
     pub keyboard: bool,
+    pub mac_shortcuts: bool,
     pub share_enabled: bool,
     pub share_config: ShareConfig,
     pub share_state: ShareState,
     pub hide_offline: bool,
     pub theme_mode: ThemeMode,
     pub language: LanguagePref,
+}
+impl Snapshot {
+    pub fn can_map_mac(&self, peer: &Device) -> bool {
+        self.os == "windows" && peer.trusted && peer.state == State::Connected && peer.os == "macos"
+    }
 }
 impl Default for Snapshot {
     fn default() -> Self {
@@ -69,6 +75,7 @@ impl Default for Snapshot {
             notice: String::new(),
             ready: false,
             keyboard: false,
+            mac_shortcuts: false,
             share_enabled: true,
             share_config: ShareConfig::default(),
             share_state: ShareState::Idle,
@@ -115,6 +122,7 @@ pub enum Command {
     ApplyPreset(String),
     DeletePreset(String),
     SetKeyboard(bool),
+    SetMacShortcuts(bool),
     SetShareEnabled(bool),
     SetShareConfig(ShareConfig),
     SetPeerEdge(Id, Edge),
@@ -423,6 +431,10 @@ impl Hub {
                 });
                 ShareSession { generation, stop }
             });
+            session.stop.mac_shortcuts.store(
+                s.mac_shortcuts && s.can_map_mac(d),
+                std::sync::atomic::Ordering::Release,
+            );
             session.stop.keyboard.store(
                 s.keyboard && a.keyboard,
                 std::sync::atomic::Ordering::Release,
@@ -550,6 +562,7 @@ impl Hub {
             notice: self.notice.clone(),
             ready: true,
             keyboard: self.vault.keyboard,
+            mac_shortcuts: self.vault.mac_shortcuts,
             share_enabled: self.vault.share_enabled,
             share_config: self.vault.share_config,
             share_state: self.share_state(),
@@ -784,19 +797,8 @@ impl Hub {
             Event::ShareEnded(id, n, err)
                 if self.shares.get(&id).is_some_and(|s| s.generation == n) =>
             {
-                let session = self.shares.remove(&id).unwrap();
-                if session
-                    .stop
-                    .emergency
-                    .load(std::sync::atomic::Ordering::Acquire)
-                {
-                    let mut next = self.vault.clone();
-                    next.share_enabled = false;
-                    if self.persist(next).is_err() {
-                        self.vault.share_enabled = false;
-                    }
-                    self.share_error = None;
-                } else if let Some(msg) = err
+                self.shares.remove(&id);
+                if let Some(msg) = err
                     && let Some(a) = self.live.get_mut(&id)
                     && a.conn.close_reason().is_none()
                 {
@@ -847,6 +849,13 @@ impl Hub {
             | Command::DeletePreset(_)) => {
                 if let Err(err) = self.workspace(&local.id, cmd) {
                     self.notice = err.to_string();
+                }
+            }
+            Command::SetMacShortcuts(enabled) => {
+                let mut next = self.vault.clone();
+                next.mac_shortcuts = enabled;
+                if self.persist(next).is_err() {
+                    self.notice = "保存 Mac 键盘映射设置失败。".into();
                 }
             }
             Command::SetKeyboard(enabled) => {

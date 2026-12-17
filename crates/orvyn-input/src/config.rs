@@ -79,7 +79,7 @@ pub struct StopHandle {
     pub routes: Arc<std::sync::RwLock<Option<Routes>>>,
     pub rate: Arc<std::sync::atomic::AtomicU32>,
     pub ready: Arc<AtomicBool>,
-    pub emergency: Arc<AtomicBool>,
+    pub mac_shortcuts: Arc<AtomicBool>,
     pub keyboard: Arc<AtomicBool>,
     pub handoff: bool,
     pub(crate) incoming: Arc<std::sync::atomic::AtomicU64>,

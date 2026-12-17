@@ -2,7 +2,7 @@
 
 Orvyn (pronounced **OR-vin**) is a desktop coordination prototype for paired computers and shared displays. You can save named layouts using device identities, screen connections and positions. The current native input backends support macOS and Windows. The [native desktop app](apps/desktop/README.md) discovers nearby devices, pairs them and reconnects over QUIC.
 
-**Share a mouse in either direction** from the desktop app. Start at 500 Hz, arrange the screens and cross a blue seam. Press Esc to pause. The [one-way CLI experiment](apps/pointer/README.md) remains available for testing.
+**Share a mouse in either direction** from the desktop app. Start at 500 Hz, arrange the screens and cross a blue seam. Pause sharing from the tray or Sharing settings. The [one-way CLI experiment](apps/pointer/README.md) remains available for testing.
 
 **Testing two computers?** Start with [Orvyn Link](tools/orvyn-link/README.md). For a two-way comparison across eight rates, use the [automatic frequency sweep](tools/orvyn-link/README.md#automatic-frequency-sweep). The layout preview leaves physical display inputs unchanged.
 
