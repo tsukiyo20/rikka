@@ -84,6 +84,8 @@ pub struct StopHandle {
     pub ready: Arc<AtomicBool>,
     pub mac_shortcuts: Arc<AtomicBool>,
     pub keyboard: Arc<AtomicBool>,
+    pub game: Arc<AtomicBool>,
+    pub in_game: Arc<AtomicBool>,
     pub handoff: bool,
     pub extended_keys: bool,
     pub peer_mac: bool,

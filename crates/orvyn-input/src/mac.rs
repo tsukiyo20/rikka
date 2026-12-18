@@ -128,6 +128,7 @@ struct Capture {
     held: u8,
     epoch: u64,
     source: Source,
+    relative: Relative,
     hz: u32,
     next: Instant,
     dirty: bool,
@@ -136,11 +137,11 @@ struct Capture {
 
 impl Capture {
     fn frame(&self, kind: u8, value: i32) -> Frame {
-        Frame {
+        self.relative.frame(Frame {
             at: self.source.snapshot(),
             kind,
             value,
-        }
+        })
     }
 
     fn key_monitor(&self) -> bool {
@@ -156,12 +157,26 @@ impl Capture {
             && self.control.keyboard.load(Ordering::Acquire)
     }
     fn ordered(&mut self, kind: u8, value: i32) -> Result<()> {
-        // Deliver pending motion before a key boundary advances the receiver.
-        if matches!(kind, KEY_DOWN | KEY_UP) && (self.dirty || self.rest.is_some()) {
+        if matches!(kind, KEY_DOWN | KEY_UP)
+            && let Some(toggle) = self.captured.game_key(
+                value,
+                kind == KEY_DOWN,
+                self.control.game.load(Ordering::Acquire) && self.held == 0,
+            )
+        {
+            if toggle {
+                self.set_game(!self.relative.active())?;
+            }
+            return Ok(());
+        }
+        if kind != REST
+            && (self.relative.active() || matches!(kind, GAME | KEY_DOWN | KEY_UP))
+            && (self.dirty || self.rest.is_some())
+        {
             self.out.try_send(self.frame(REST, 0))?;
         }
         let frame = self.frame(kind, value);
-        if matches!(kind, DOWN | UP | WHEEL | KEY_DOWN | KEY_UP) {
+        if matches!(kind, GAME | DOWN | UP | WHEEL | KEY_DOWN | KEY_UP) {
             self.source
                 .button(Button {
                     usage: if kind == WHEEL { 3 } else { value as u16 },
@@ -175,7 +190,18 @@ impl Capture {
         Ok(())
     }
 
+    fn set_game(&mut self, enabled: bool) -> Result<()> {
+        self.ordered(GAME, i32::from(enabled))?;
+        self.relative.set(enabled, self.epoch);
+        self.control.in_game.store(enabled, Ordering::Release);
+        Ok(())
+    }
     fn flush(&mut self, now: Instant) -> Result<()> {
+        if self.relative.active()
+            && (!self.control.game.load(Ordering::Acquire) || !self.key_active())
+        {
+            self.set_game(false)?;
+        }
         if self.remote && self.control.returning.swap(0, Ordering::AcqRel) == self.epoch {
             self.ordered(EXIT, 0)?;
             self.held = 0;
@@ -264,6 +290,8 @@ impl Capture {
     fn restore(&mut self) {
         if self.remote {
             self.captured = Default::default();
+            self.relative.set(false, 0);
+            self.control.in_game.store(false, Ordering::Release);
             self.remote = false;
             self.control.engaged.store(false, Ordering::Release);
             if self.detached {
@@ -375,6 +403,16 @@ impl Capture {
         }
         match t {
             5 | 6 | 7 | 27 => {
+                if self.relative.active() {
+                    if (dx, dy) != (0, 0) {
+                        self.relative.sample(dx, dy)?;
+                        let now = Instant::now();
+                        self.dirty = true;
+                        self.rest = Some(now + Duration::from_millis(18));
+                        self.flush(now)?;
+                    }
+                    return Ok(true);
+                }
                 let m = self.source.snapshot().motion;
                 let at = (m.x as i32, m.y as i32);
 
@@ -476,6 +514,7 @@ pub fn run_capture(
         held: 0,
         epoch: 0,
         source: Source::default(),
+        relative: Default::default(),
         hz: config.hz,
         next: Instant::now(),
         dirty: false,
@@ -610,6 +649,7 @@ fn post_tagged(event: Event) -> Result<()> {
 
 struct MacMouse {
     origin: (i32, i32),
+    game: bool,
     held: [bool; 3],
     last: CGPoint,
 }
@@ -618,6 +658,7 @@ impl MacMouse {
     fn new(origin: (i32, i32)) -> Self {
         Self {
             origin,
+            game: false,
             held: [false; 3],
             last: CGPoint::new(0., 0.),
         }
@@ -635,16 +676,37 @@ impl MacMouse {
         }
     }
 
+    fn motion_event(&self, pos: CGPoint, f: Frame) -> Event {
+        let (move_type, move_btn) = self.move_event_type();
+        // SAFETY: creating a standalone CoreGraphics mouse event.
+        let mv = unsafe { CGEventCreateMouseEvent(null_mut(), move_type, pos, move_btn) };
+        if f.kind == REL_MOVE && !mv.is_null() {
+            // Keep the cursor anchored for clients reading CGEvent deltas.
+            unsafe {
+                CGEventSetIntegerValueField(mv, Field::MOUSE_EVENT_DELTA_X, f.at.motion.x);
+                CGEventSetIntegerValueField(mv, Field::MOUSE_EVENT_DELTA_Y, f.at.motion.y);
+            }
+        }
+        mv
+    }
+
     fn inject(&mut self, f: Frame) -> Result<()> {
+        if f.kind == ENTER {
+            self.game = false;
+        }
+        if f.kind == GAME {
+            self.game = f.value == 1;
+        }
         let pos = CGPoint::new(
             f.at.motion.x as f64 + self.origin.0 as f64,
             f.at.motion.y as f64 + self.origin.1 as f64,
         );
+        let pos = if self.game { self.last } else { pos };
         self.last = pos;
-        let (move_type, move_btn) = self.move_event_type();
-        // SAFETY: creating a standalone CoreGraphics mouse event.
-        let mv = unsafe { CGEventCreateMouseEvent(null_mut(), move_type, pos, move_btn) };
-        post_tagged(mv)?;
+        if !self.game || f.kind == REL_MOVE {
+            let mv = self.motion_event(pos, f);
+            post_tagged(mv)?;
+        }
 
         match f.kind {
             DOWN | UP => {
@@ -772,12 +834,23 @@ pub async fn run_inject(
             if stop.reclaim.load(Ordering::Acquire) != 0 {
                 return Ok(());
             }
-            stop.validate_target(&event)?;
+            if event.kind != REL_MOVE {
+                stop.validate_target(&event)?;
+            }
+            if event.kind == GAME && event.value == 1 && !stop.game.load(Ordering::Acquire) {
+                return Err("relative input not enabled".into());
+            }
+            if event.kind == REL_MOVE && !stop.game.load(Ordering::Acquire) {
+                return Ok(());
+            }
             if matches!(event.kind, KEY_DOWN | KEY_UP) {
                 if stop.keyboard.load(Ordering::Acquire) {
                     keys.apply(event)?;
                 }
                 return Ok(());
+            }
+            if event.kind == GAME {
+                stop.in_game.store(event.value == 1, Ordering::Release);
             }
             let start = Instant::now();
             let result = mouse.inject(event);
@@ -788,6 +861,7 @@ pub async fn run_inject(
             result
         })?;
         if !gate.is_active() && lease.is_some() {
+            stop.in_game.store(false, Ordering::Release);
             stop.incoming.store(0, Ordering::Release);
             stop.reclaim.store(0, Ordering::Release);
             keys.release()?;
@@ -922,4 +996,30 @@ fn caps_is_a_toggle_and_fn_is_momentary() {
     assert_eq!(both, caps | (1 << 23));
     assert_eq!(Keyboard::next_flags(both, 63, false, false), Some(caps));
     assert_eq!(Keyboard::next_flags(caps, 57, true, false), Some(0));
+}
+
+#[test]
+fn relative_event_exposes_signed_deltas_without_moving_the_anchor() {
+    let mouse = MacMouse::new((0, 0));
+    let mut f = Frame::reclaim(1);
+    f.kind = REL_MOVE;
+    f.at.motion.x = -251;
+    f.at.motion.y = 379;
+    let anchor = CGPoint::new(100., 150.);
+    let event = mouse.motion_event(anchor, f);
+    assert!(!event.is_null());
+    // Read the constructed event without posting it into the user's session.
+    unsafe {
+        assert_eq!(
+            CGEventGetIntegerValueField(event, Field::MOUSE_EVENT_DELTA_X),
+            -251
+        );
+        assert_eq!(
+            CGEventGetIntegerValueField(event, Field::MOUSE_EVENT_DELTA_Y),
+            379
+        );
+        let point = CGEventGetLocation(event);
+        assert_eq!((point.x, point.y), (anchor.x, anchor.y));
+        CFRelease(event.cast());
+    }
 }

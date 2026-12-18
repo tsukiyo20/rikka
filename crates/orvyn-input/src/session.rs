@@ -269,7 +269,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{DOWN, ENTER, EXIT, Gate, KEY_DOWN, KEY_UP, LEN, MOVE, UP};
+    use crate::protocol::{
+        DOWN, ENTER, EXIT, GAME, Gate, KEY_DOWN, KEY_UP, LEN, MOVE, REL_MOVE, REL_REST, UP,
+    };
     use orvyn_core::pointer::{Button, Source};
     use std::sync::Mutex;
 
@@ -453,6 +455,29 @@ mod tests {
                             out.blocking_send(key)?;
                         }
                     }
+                    let mode = |src: &mut Source, value| Frame {
+                        kind: GAME,
+                        value,
+                        at: src
+                            .button(Button {
+                                usage: 0,
+                                down: value == 1,
+                            })
+                            .unwrap()
+                            .at,
+                    };
+                    out.blocking_send(mode(&mut src, 1))?;
+                    let mut relative = Source::new(1);
+                    let mut rel = Frame {
+                        kind: REL_MOVE,
+                        value: 0,
+                        at: src.snapshot(),
+                    };
+                    rel.at.motion = relative.sample(-2400, 1700).unwrap().motion;
+                    conn.send_datagram(rel.bytes().to_vec().into())?;
+                    rel.kind = REL_REST;
+                    out.blocking_send(rel)?;
+                    out.blocking_send(mode(&mut src, 0))?;
                     let exit = Frame {
                         kind: EXIT,
                         at: src.snapshot(),
@@ -519,13 +544,7 @@ mod tests {
         // Wait briefly for frames to drain through mock injectors.
         for _ in 0..40 {
             if log_a.lock().unwrap().len() >= 2
-                && log_b
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|v| v.0 == KEY_UP)
-                    .count()
-                    == KEYS.len()
+                && log_b.lock().unwrap().iter().filter(|v| v.0 == GAME).count() == 2
             {
                 break;
             }
@@ -544,6 +563,7 @@ mod tests {
         for _ in KEYS {
             expected.extend([(KEY_DOWN, 60), (KEY_UP, 60)]);
         }
+        expected.extend([(GAME, 60), (REL_MOVE, -2400), (GAME, 60)]);
         assert!(seen_b.ends_with(&expected));
 
         let seen_a = log_a.lock().unwrap().clone();

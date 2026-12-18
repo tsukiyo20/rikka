@@ -14,6 +14,8 @@ pub(super) struct Layout {
     #[serde(default)]
     pub clipboard: u64,
     #[serde(default)]
+    pub game: bool,
+    #[serde(default)]
     pub handoff: bool,
     #[serde(default)]
     pub extended_keys: bool,

@@ -32,6 +32,8 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         let fullscreen = dispatch.clone();
         let mut peers = view().flex_col().gap(px(16.));
         for peer in s.devices.iter().filter(|d| d.trusted) {
+            let game = dispatch.clone();
+            let game_id = peer.id.clone();
             let speed = dispatch.clone();
             let clip = dispatch.clone();
             let peer_id = peer.id.clone();
@@ -44,6 +46,13 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                 t.clip_on
             } else {
                 t.clip_wait
+            };
+            let game_hint = if diag.is_some_and(|d| d.playing) {
+                t.playing
+            } else if diag.is_some_and(|d| d.game_ready) {
+                t.game_ready
+            } else {
+                t.game_hint
             };
             let link = if let Some(d) = diag {
                 format!(
@@ -61,9 +70,10 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                     .flex_col()
                     .gap(px(8.))
                     .child(caption(format!(
-                        "{} · {}",
+                        "{} · {}{}",
                         peer.name,
-                        &peer.id[..peer.id.len().min(6)]
+                        &peer.id[..peer.id.len().min(6)],
+                        diag.map(|d| format!("    {}", d.path)).unwrap_or_default()
                     )))
                     .child(
                         group()
@@ -73,6 +83,16 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                 toggle_switch(t.clip, enabled, move |v| {
                                     clip(Command::SetClipboard(clip_id.clone(), v))
                                 }),
+                            ))
+                            .child(line())
+                            .child(setting_row(
+                                t.game,
+                                game_hint,
+                                toggle_switch(
+                                    t.game,
+                                    s.options.game.contains(&peer.id),
+                                    move |v| game(Command::SetGame(game_id.clone(), v)),
+                                ),
                             ))
                             .child(line())
                             .child(setting_row(
@@ -338,6 +358,7 @@ mod tests {
         app.press("保护屏幕四角").unwrap();
         app.press("全屏时锁定鼠标").unwrap();
         app.press("共享剪贴板").unwrap();
+        app.press("游戏相对输入 · β").unwrap();
         app.press("100%  ⌄").unwrap();
         app.choose_menu_item("125%").unwrap();
         let commands = RECORDED.get().unwrap().lock().unwrap();
@@ -358,6 +379,7 @@ mod tests {
                 Command::SetCorners(true),
                 Command::SetFullscreen(true),
                 Command::SetClipboard(_, true),
+                Command::SetGame(_, true),
                 Command::SetSpeed(_, 125),
             ]
         ));

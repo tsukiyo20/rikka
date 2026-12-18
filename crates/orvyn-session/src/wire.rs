@@ -6,10 +6,9 @@ use mdns_sd::{ResolvedService, ServiceInfo};
 use quinn::{Connection, Endpoint, RecvStream, SendStream};
 use ring::signature::{self, Ed25519KeyPair, KeyPair};
 use std::{collections::HashMap, net::SocketAddr, sync::Arc, time::Duration};
-use tokio::time::timeout;
 
 pub const SERVICE: &str = "_orvyn._udp.local.";
-const DNS: &str = "desktop.orvyn.invalid";
+pub(super) const DNS: &str = "desktop.orvyn.invalid";
 pub struct Local {
     pub id: Id,
     pub name: String,
@@ -27,6 +26,7 @@ pub struct Peer {
     pub cert: Vec<u8>,
 }
 pub struct Link {
+    pub source: Option<std::net::Ipv4Addr>,
     pub id: Id,
     pub name: String,
     pub conn: Connection,
@@ -96,24 +96,27 @@ impl Local {
         )?
         .enable_addr_auto())
     }
+    #[cfg(test)]
     pub async fn dial(&self, peer: &Peer, manual: bool) -> Result<Link> {
+        self.dial_ranked(peer, manual, Default::default()).await
+    }
+    pub async fn dial_ranked(
+        &self,
+        peer: &Peer,
+        manual: bool,
+        history: super::paths::History,
+    ) -> Result<Link> {
         let mut roots = rustls::RootCertStore::empty();
         roots.add(peer.cert.clone().into())?;
         let mut cfg = quinn::ClientConfig::with_root_certificates(Arc::new(roots))?;
         cfg.transport_config(transport());
-        for addr in &peer.addrs {
-            let Ok(connecting) = self.ep.connect_with(cfg.clone(), *addr, DNS) else {
-                continue;
-            };
-            if let Ok(Ok(conn)) = timeout(Duration::from_secs(3), connecting).await {
-                let link = self.identify(conn, Some(manual)).await?;
-                if link.id != peer.id {
-                    return Err("unexpected identity".into());
-                }
-                return Ok(link);
-            }
+        let (conn, bind) = super::paths::race(&self.ep, cfg, &peer.addrs, history).await?;
+        let mut link = self.identify(conn, Some(manual)).await?;
+        if link.id != peer.id {
+            return Err("unexpected identity".into());
         }
-        Err("unreachable peer".into())
+        link.source = bind.or(link.source);
+        Ok(link)
     }
     pub async fn identify(&self, conn: Connection, mode: Option<bool>) -> Result<Link> {
         let initiator = mode.is_some();
@@ -169,6 +172,7 @@ impl Local {
         )
         .map_err(|_| "no code")?;
         Ok(Link {
+            source: super::paths::source(&conn),
             id,
             name,
             conn,
@@ -201,7 +205,7 @@ impl Peer {
             .map(|ip| SocketAddr::from((ip, info.port)))
             .collect();
         addrs.sort();
-        addrs.truncate(4);
+        addrs.truncate(8);
         if addrs.is_empty() || cert.is_empty() {
             return None;
         }

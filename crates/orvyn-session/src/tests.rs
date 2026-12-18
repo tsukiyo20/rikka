@@ -403,6 +403,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         hidden: false,
     };
     let mut layout = Layout {
+        game: false,
         clipboard: 0,
         handoff: true,
         extended_keys: true,
@@ -915,5 +916,66 @@ async fn paired_clipboards_skip_existing_data_sync_once_and_revoke() -> Result<(
     assert_eq!(b.state(), State::Connected);
     b.command(Command::Forget(aid));
     assert!(b.hub.vault.options.clipboard.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn unreachable_first_path_does_not_delay_authenticated_pairing() -> Result<()> {
+    let a = Node::new("A", Vault::new()?)?;
+    let b = Node::new("B", Vault::new()?)?;
+    let silent = std::net::UdpSocket::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    let mut peer = b.peer()?;
+    let good = peer.addrs[0];
+    peer.addrs.insert(0, silent.local_addr()?);
+    let inbound = async {
+        let incoming = b.local.ep.accept().await.unwrap().await?;
+        b.local.identify(incoming, None).await
+    };
+    let (client, server) = timeout(Duration::from_secs(2), async {
+        tokio::try_join!(a.local.dial(&peer, true), inbound)
+    })
+    .await??;
+    assert_eq!(client.code, server.code);
+    assert_eq!(client.conn.remote_address(), good);
+    assert_eq!(client.source, Some(std::net::Ipv4Addr::LOCALHOST));
+    Ok(())
+}
+
+#[tokio::test]
+async fn game_mode_requires_both_permissions_on_each_side() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    a.open(&mut b, true).await?;
+    let (aid, bid) = (a.local.id.clone(), b.local.id.clone());
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    let active = |node: &Node, id: &Id| {
+        node.hub.shares[id]
+            .stop
+            .game
+            .load(std::sync::atomic::Ordering::Acquire)
+    };
+    a.command(Command::SetGame(bid.clone(), true));
+    b.command(Command::SetGame(aid.clone(), true));
+    assert!(!active(&a, &bid) && !active(&b, &aid));
+    a.command(Command::SetKeyboard(true));
+    b.step().await?;
+    assert!(!active(&a, &bid) && !active(&b, &aid));
+    b.command(Command::SetKeyboard(true));
+    a.step().await?;
+    assert!(active(&a, &bid) && active(&b, &aid));
+    a.command(Command::SetGame(bid.clone(), false));
+    b.step().await?;
+    assert!(!active(&a, &bid) && !active(&b, &aid));
+    assert!(active_keyboard(&a, &bid));
+    fn active_keyboard(node: &Node, id: &Id) -> bool {
+        node.hub.shares[id]
+            .stop
+            .keyboard
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
     Ok(())
 }

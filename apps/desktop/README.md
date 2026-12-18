@@ -12,6 +12,21 @@ A native Rust and NSH app for macOS and Windows. This build discovers nearby dev
 
 If a device does not appear, choose Search again (重新搜索). Check that both apps are open, the network allows multicast DNS and direct UDP between devices, and that neither computer is on an isolated guest network. The app publishes its computer name, public identity and temporary certificate through mDNS on enabled interfaces. Use a trusted LAN.
 
+## Multiple network interfaces
+
+Orvyn automatically compares local IPv4 paths at pairing and reconnection. It races certificate-checked QUIC handshakes to up to eight advertised private or link-local addresses and up to eight additional same-subnet source bindings. The OS route stays available. Once the first handshake succeeds, the comparison waits at most another 35 ms. Recent path stability, packet loss, handshake time and RTT influence the choice. Only the winning connection enters the identity and pairing flow.
+
+Sharing shows the selected local and remote IP addresses when available. The default source address is inferred from OS routing. The OS controls physical interface selection. An established session stays on its current connection. On link loss, wait for disconnection and automatic reconnection before resuming. Test with both Ethernet and Wi-Fi, disconnect the active network and verify the address changes without another pairing prompt.
+
+## Relative game input (beta)
+
+1. On both computers, enable **Keyboard follows mouse** and **Relative game input** for the paired device under Sharing. The game option defaults to off.
+2. Cross to the other computer normally, focus a game, release the mouse buttons and press physical **Ctrl + Shift + G**. On a Mac use Control, not Command. The G key is reserved for this chord only while enabled on a remote focus. The modifiers themselves are forwarded.
+3. Move continuously beyond a desktop width, turn in both directions, click and scroll. Relative mode keeps focus on that computer. Esc is still sent to the game.
+4. Release the mouse buttons and press **Ctrl + Shift + G** again to restore the pre-game pointer position and ordinary edge crossing. Local takeover, loss of keyboard permission, pause or disconnect also ends relative control.
+
+Relative movement bypasses Orvyn's desktop scaling and speed controls. It uses OS mouse deltas and synthetic relative events via SendInput on Windows and CoreGraphics delta fields on macOS. OS acceleration can affect the result. Hardware-only input, exclusive games and applications that reject synthetic events may not work. Orvyn does not install a mouse driver.
+
 ## Tune pointer motion
 
 Sharing offers **Protect corners** and **Lock in full screen**. Both default to off. The first keeps up to 16 units at each screen corner local. The second blocks outward crossings while the foreground app is full-screen. It checks the focused window periodically using Accessibility on macOS and window bounds on Windows. Some borderless games or apps with custom windows may behave differently. Both settings leave return travel and explicitly configured forwarding from a computer with no visible screen available.

@@ -59,6 +59,9 @@ pub const WHEEL: u8 = 6;
 pub const KEY_DOWN: u8 = 7;
 pub const KEY_UP: u8 = 8;
 pub const RECLAIM: u8 = 9;
+pub(crate) const GAME: u8 = 10;
+pub(crate) const REL_MOVE: u8 = 11;
+pub(crate) const REL_REST: u8 = 12;
 pub const LEN: usize = 37;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,7 +101,7 @@ impl Frame {
     }
 
     pub fn parse(b: &[u8], screen: Screen, datagram: bool) -> Result<Self> {
-        if b.len() != LEN || (b[0] == MOVE) != datagram {
+        if b.len() != LEN || matches!(b[0], MOVE | REL_MOVE) != datagram {
             return Err("wrong pointer channel or length".into());
         }
         let kind = b[0];
@@ -110,11 +113,12 @@ impl Frame {
         let value = i32::from_be_bytes(b[33..].try_into()?);
         if epoch == 0
             || seq == 0
-            || !(0..screen.width).contains(&x)
-            || !(0..screen.height).contains(&y)
+            || (!matches!(kind, REL_MOVE | REL_REST)
+                && (!(0..screen.width).contains(&x) || !(0..screen.height).contains(&y)))
             || !match kind {
                 RECLAIM => value == 0 && x == 0 && y == 0 && seq == 1 && after == 0,
-                MOVE | ENTER | EXIT | REST => value == 0,
+                GAME => matches!(value, 0 | 1),
+                REL_MOVE | REL_REST | MOVE | ENTER | EXIT | REST => value == 0,
                 DOWN | UP => (0..=2).contains(&value),
                 KEY_DOWN | KEY_UP => crate::keys::supported(value, true),
                 WHEEL => (-12000..=12000).contains(&value),
@@ -144,6 +148,8 @@ pub struct Gate {
     epoch: u64,
     active: bool,
     receiver: Receiver,
+    relative: Option<Motion>,
+    barrier: u64,
 }
 
 impl Gate {
@@ -153,16 +159,46 @@ impl Gate {
 
     pub fn apply(&mut self, f: Frame, mut inject: impl FnMut(Frame) -> Result<()>) -> Result<()> {
         let epoch = f.at.motion.epoch;
+        // Relative motion has an independent sequence space. The ordered
+        // lane sends the cumulative total before each button or mode change.
+        if matches!(f.kind, REL_MOVE | REL_REST) {
+            let Some(last) = self.relative.as_mut() else {
+                return Ok(());
+            };
+            let m = f.at.motion;
+            if !self.active
+                || epoch != self.epoch
+                || f.at.after != self.barrier
+                || m.seq <= last.seq
+            {
+                return Ok(());
+            }
+            let (dx, dy) = (m.x - last.x, m.y - last.y);
+            if dx.abs() > 65536 || dy.abs() > 65536 {
+                return Err("relative motion out of range".into());
+            }
+            *last = m;
+            if dx != 0 || dy != 0 {
+                let mut delta = f;
+                delta.kind = REL_MOVE;
+                delta.at.motion.x = dx;
+                delta.at.motion.y = dy;
+                inject(delta)?;
+            }
+            return Ok(());
+        }
         if f.kind == ENTER {
             if self.active || epoch <= self.epoch {
                 return Err("unexpected entry".into());
             }
             self.epoch = epoch;
+            self.relative = None;
+            self.barrier = 0;
             self.receiver = Receiver::new(epoch);
             self.active = true;
         }
         if f.kind == MOVE {
-            if self.active {
+            if self.active && self.relative.is_none() {
                 self.receiver.offer(f.at);
             }
         } else {
@@ -170,7 +206,7 @@ impl Gate {
                 return Err("no focus".into());
             }
             let button =
-                matches!(f.kind, DOWN | UP | WHEEL | KEY_DOWN | KEY_UP).then_some(Button {
+                matches!(f.kind, GAME | DOWN | UP | WHEEL | KEY_DOWN | KEY_UP).then_some(Button {
                     usage: if f.kind == WHEEL { 3 } else { f.value as u16 },
                     down: matches!(f.kind, DOWN | KEY_DOWN),
                 });
@@ -180,6 +216,18 @@ impl Gate {
                     return Ok(());
                 }
                 return Err("invalid ordered event".into());
+            }
+            if button.is_some() {
+                self.barrier += 1;
+            }
+            if f.kind == GAME {
+                if (f.value == 1) == self.relative.is_some() {
+                    return Err("invalid game transition".into());
+                }
+                self.relative = (f.value == 1).then_some(Motion {
+                    epoch,
+                    ..Default::default()
+                });
             }
             if f.kind == EXIT {
                 self.active = false;
@@ -282,4 +330,120 @@ mod tests {
         assert!(Frame::parse(&[], SCREEN, false).is_err());
         Ok(())
     }
+}
+
+// The desktop source stays parked at the pre-game position. This independent
+// accumulator can cross zero and is never clamped to the desktop dimensions.
+#[derive(Default)]
+pub(crate) struct Relative(Option<orvyn_core::pointer::Source>);
+impl Relative {
+    pub fn active(&self) -> bool {
+        self.0.is_some()
+    }
+    pub fn set(&mut self, enabled: bool, epoch: u64) {
+        self.0 = enabled.then(|| orvyn_core::pointer::Source::new(epoch));
+    }
+    pub fn sample(&mut self, dx: i32, dy: i32) -> Result<()> {
+        let m = self
+            .0
+            .as_mut()
+            .ok_or("relative mode inactive")?
+            .sample(dx, dy)
+            .ok_or("relative overflow")?
+            .motion;
+        i32::try_from(m.x)?;
+        i32::try_from(m.y)?;
+        Ok(())
+    }
+    pub fn frame(&self, mut frame: Frame) -> Frame {
+        if let Some(source) = &self.0
+            && matches!(frame.kind, MOVE | REST)
+        {
+            frame.at.motion = source.snapshot().motion;
+            frame.kind = if frame.kind == MOVE {
+                REL_MOVE
+            } else {
+                REL_REST
+            };
+        }
+        frame
+    }
+}
+
+#[test]
+fn relative_is_unbounded_ordered_and_cannot_leak_into_desktop() -> Result<()> {
+    use orvyn_core::pointer::Source;
+    let screen = Screen {
+        width: 800,
+        height: 600,
+    };
+    let mut gate = Gate::default();
+    let mut anchor = Source::new(5);
+    anchor.sample(17, 10).unwrap();
+    let mut game = Relative::default();
+    let mut observed = Vec::new();
+    let mut apply = |frame: Frame| -> Result<()> {
+        let f = Frame::parse(
+            &frame.bytes(),
+            screen,
+            matches!(frame.kind, REL_MOVE | MOVE),
+        )?;
+        gate.apply(f, |e| {
+            observed.push((e.kind, e.at.motion.x, e.at.motion.y));
+            Ok(())
+        })
+    };
+    let frame = |s: &Source, kind, value| Frame {
+        kind,
+        value,
+        at: s.snapshot(),
+    };
+    let advance = |s: &mut Source| {
+        s.button(Button {
+            usage: 0,
+            down: true,
+        })
+        .unwrap();
+    };
+    apply(frame(&anchor, ENTER, 0))?;
+    apply(frame(&anchor, GAME, 1))?;
+    advance(&mut anchor);
+    game.set(true, 5);
+    game.sample(-1500, 700)?;
+    let old = game.frame(frame(&anchor, MOVE, 0));
+    assert!(Frame::parse(&old.bytes(), screen, false).is_err());
+    game.sample(7, -8)?;
+    apply(game.frame(frame(&anchor, MOVE, 0)))?;
+    apply(old)?;
+    game.sample(-1, 3)?;
+    apply(game.frame(frame(&anchor, REST, 0)))?;
+    apply(frame(&anchor, DOWN, 0))?;
+    advance(&mut anchor);
+    game.sample(5, -11)?;
+    let later = game.frame(frame(&anchor, MOVE, 0));
+    apply(later)?;
+    apply(game.frame(frame(&anchor, REST, 0)))?;
+    apply(frame(&anchor, UP, 0))?;
+    advance(&mut anchor);
+    apply(frame(&anchor, GAME, 0))?;
+    advance(&mut anchor);
+    apply(later)?;
+    anchor.sample(1, 1).unwrap();
+    apply(frame(&anchor, MOVE, 0))?;
+    apply(frame(&anchor, EXIT, 0))?;
+    assert_eq!(
+        observed,
+        vec![
+            (ENTER, 17, 10),
+            (GAME, 17, 10),
+            (REL_MOVE, -1493, 692),
+            (REL_MOVE, -1, 3),
+            (DOWN, 17, 10),
+            (REL_MOVE, 5, -11),
+            (UP, 17, 10),
+            (GAME, 17, 10),
+            (MOVE, 18, 11)
+        ]
+    );
+    Ok(())
 }

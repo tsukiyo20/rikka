@@ -7,6 +7,7 @@ edition = "2024"
 orvyn-core = { workspace = true }
 orvyn-input = { workspace = true }
 mdns-sd = "=0.17.2"
+if-addrs = "0.14"
 quinn = { workspace = true }
 rustls = { workspace = true }
 rcgen = { workspace = true }

@@ -84,19 +84,36 @@ fn send(flags: u32, dx: i32, dy: i32, data: i32) -> Result<()> {
 
 struct Mouse {
     screen: Screen,
+    game: bool,
     held: [bool; 3],
 }
 
 impl Mouse {
     fn inject(&mut self, f: Frame) -> Result<()> {
+        if f.kind == ENTER {
+            self.game = false;
+        }
+        if f.kind == GAME {
+            self.game = f.value == 1;
+        }
         let m = f.at.motion;
-        let scale = |v: i64, n: i32| ((2 * v + 1) * 32768 / i64::from(n)) as i32;
-        send(
-            MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
-            scale(m.x, self.screen.width),
-            scale(m.y, self.screen.height),
-            0,
-        )?;
+        if f.kind == REL_MOVE {
+            return send(
+                MOUSEEVENTF_MOVE | MOUSEEVENTF_MOVE_NOCOALESCE,
+                m.x as i32,
+                m.y as i32,
+                0,
+            );
+        }
+        if !self.game {
+            let scale = |v: i64, n: i32| ((2 * v + 1) * 32768 / i64::from(n)) as i32;
+            send(
+                MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                scale(m.x, self.screen.width),
+                scale(m.y, self.screen.height),
+                0,
+            )?;
+        }
         match f.kind {
             DOWN | UP => {
                 let i = f.value as usize;
@@ -147,6 +164,7 @@ pub async fn run_inject(
 
     let mut mouse = Mouse {
         screen,
+        game: false,
         held: [false; 3],
     };
     let mut lease = None;
@@ -198,12 +216,23 @@ pub async fn run_inject(
             if stop.reclaim.load(Ordering::Acquire) != 0 {
                 return Ok(());
             }
-            stop.validate_target(&event)?;
+            if event.kind != REL_MOVE {
+                stop.validate_target(&event)?;
+            }
+            if event.kind == GAME && event.value == 1 && !stop.game.load(Ordering::Acquire) {
+                return Err("relative input not enabled".into());
+            }
+            if event.kind == REL_MOVE && !stop.game.load(Ordering::Acquire) {
+                return Ok(());
+            }
             if matches!(event.kind, KEY_DOWN | KEY_UP) {
                 if stop.keyboard.load(Ordering::Acquire) {
                     keys.apply(event)?;
                 }
                 return Ok(());
+            }
+            if event.kind == GAME {
+                stop.in_game.store(event.value == 1, Ordering::Release);
             }
             let start = Instant::now();
             let result = mouse.inject(event);
@@ -214,6 +243,7 @@ pub async fn run_inject(
             result
         })?;
         if !gate.is_active() && lease.is_some() {
+            stop.in_game.store(false, Ordering::Release);
             stop.incoming.store(0, Ordering::Release);
             stop.reclaim.store(0, Ordering::Release);
             keys.release()?;
@@ -244,6 +274,7 @@ struct WinCapture {
     held: u8,
     epoch: u64,
     source: Source,
+    relative: Relative,
     hz: u32,
     next: Instant,
     dirty: bool,
@@ -253,11 +284,11 @@ struct WinCapture {
 
 impl WinCapture {
     fn frame(&self, kind: u8, value: i32) -> Frame {
-        Frame {
+        self.relative.frame(Frame {
             at: self.source.snapshot(),
             kind,
             value,
-        }
+        })
     }
 
     fn key_monitor(&self) -> bool {
@@ -273,12 +304,26 @@ impl WinCapture {
             && self.control.keyboard.load(Ordering::Acquire)
     }
     fn ordered(&mut self, kind: u8, value: i32) -> Result<()> {
-        // Deliver pending motion before a key boundary advances the receiver.
-        if matches!(kind, KEY_DOWN | KEY_UP) && (self.dirty || self.rest.is_some()) {
+        if matches!(kind, KEY_DOWN | KEY_UP)
+            && let Some(toggle) = self.captured.game_key(
+                value,
+                kind == KEY_DOWN,
+                self.control.game.load(Ordering::Acquire) && self.held == 0,
+            )
+        {
+            if toggle {
+                self.set_game(!self.relative.active())?;
+            }
+            return Ok(());
+        }
+        if kind != REST
+            && (self.relative.active() || matches!(kind, GAME | KEY_DOWN | KEY_UP))
+            && (self.dirty || self.rest.is_some())
+        {
             self.out.try_send(self.frame(REST, 0))?;
         }
         let frame = self.frame(kind, value);
-        if matches!(kind, DOWN | UP | WHEEL | KEY_DOWN | KEY_UP) {
+        if matches!(kind, GAME | DOWN | UP | WHEEL | KEY_DOWN | KEY_UP) {
             self.source
                 .button(Button {
                     usage: if kind == WHEEL { 3 } else { value as u16 },
@@ -292,7 +337,18 @@ impl WinCapture {
         Ok(())
     }
 
+    fn set_game(&mut self, enabled: bool) -> Result<()> {
+        self.ordered(GAME, i32::from(enabled))?;
+        self.relative.set(enabled, self.epoch);
+        self.control.in_game.store(enabled, Ordering::Release);
+        Ok(())
+    }
     fn flush(&mut self, now: Instant) -> Result<()> {
+        if self.relative.active()
+            && (!self.control.game.load(Ordering::Acquire) || !self.key_active())
+        {
+            self.set_game(false)?;
+        }
         if self.remote && self.control.returning.swap(0, Ordering::AcqRel) == self.epoch {
             self.ordered(EXIT, 0)?;
             self.held = 0;
@@ -388,6 +444,8 @@ impl WinCapture {
     fn restore(&mut self) {
         if self.remote {
             self.captured = Default::default();
+            self.relative.set(false, 0);
+            self.control.in_game.store(false, Ordering::Release);
             self.remote = false;
             self.control.engaged.store(false, Ordering::Release);
             let (x, y) = self.back;
@@ -430,6 +488,16 @@ impl WinCapture {
                 let dx = info.pt.x - self.anchor.0;
                 let dy = info.pt.y - self.anchor.1;
                 if dx != 0 || dy != 0 {
+                    if self.relative.active() {
+                        if (dx, dy) != (0, 0) {
+                            self.relative.sample(dx, dy)?;
+                            let now = Instant::now();
+                            self.dirty = true;
+                            self.rest = Some(now + Duration::from_millis(18));
+                            self.flush(now)?;
+                        }
+                        return Ok(true);
+                    }
                     let m = self.source.snapshot().motion;
                     let at = (m.x as i32, m.y as i32);
                     let step = self.routes.step(
@@ -539,6 +607,7 @@ pub fn run_capture(
         held: 0,
         epoch: 0,
         source: Source::default(),
+        relative: Default::default(),
         hz: config.hz,
         next: Instant::now(),
         dirty: false,

@@ -252,6 +252,8 @@ pub fn scan(apple: u16) -> Option<i32> {
 #[derive(Default)]
 pub struct Captured {
     pressed: [u64; 8],
+    game_chord: bool,
+    forwarded_g: bool,
     #[cfg(any(target_os = "macos", test))]
     navigation: [Option<i32>; 5],
     #[cfg(target_os = "macos")]
@@ -324,6 +326,27 @@ impl Captured {
         } else {
             slot.take().unwrap_or(scan)
         }
+    }
+    // Test physical modifiers even when Windows shortcut remapping is enabled.
+    pub fn game_key(&mut self, scan: i32, down: bool, enabled: bool) -> Option<bool> {
+        if scan != 34 {
+            return None;
+        }
+        if self.forwarded_g {
+            self.forwarded_g = down;
+            return None;
+        }
+        if self.game_chord {
+            self.game_chord = down;
+            return Some(false);
+        }
+        let pressed = |key: usize| self.pressed[key / 64] & (1 << (key % 64)) != 0;
+        if enabled && down && (pressed(29) || pressed(0x11d)) && (pressed(42) || pressed(54)) {
+            self.game_chord = true;
+            return Some(true);
+        }
+        self.forwarded_g = down;
+        None
     }
     pub fn forward(&mut self, scan: i32, down: bool, repeat: bool) -> bool {
         let Some(slot) = self.pressed.get_mut((scan as usize) >> 6) else {
@@ -431,4 +454,19 @@ fn mapping_and_repeat_cleanup() {
     })
     .unwrap();
     assert_eq!(released, [30, 42]);
+}
+#[test]
+fn game_chord_requires_permission_and_preserves_escape() {
+    let mut c = Captured::default();
+    assert!(c.forward(29, true, false) && c.forward(54, true, false));
+    assert_eq!(c.game_key(1, true, true), None);
+    assert_eq!(c.game_key(34, true, false), None);
+    // Enabling a shortcut mid-repeat must never swallow the original key-up.
+    assert_eq!(c.game_key(34, true, true), None);
+    assert_eq!(c.game_key(34, false, true), None);
+    assert_eq!(c.game_key(34, true, true), Some(true));
+    assert_eq!(c.game_key(34, true, true), Some(false));
+    assert_eq!(c.game_key(34, false, false), Some(false));
+    assert!(c.forward(29, false, false));
+    assert_eq!(c.game_key(34, true, true), None);
 }

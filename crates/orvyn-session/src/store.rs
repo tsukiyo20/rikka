@@ -417,6 +417,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     }
 
     panels.retain(|id, p| trusted.contains_key(id) && p.valid());
+    options.game.retain(|id| trusted.contains_key(id));
     options.clipboard.retain(|id| trusted.contains_key(id));
     options
         .speed
@@ -709,6 +710,7 @@ mod tests {
         vault.keyboard = true;
         assert!(!vault.mac_shortcuts);
         vault.mac_shortcuts = true;
+        vault.options.game.insert("peer-1".into());
         vault.options.clipboard.insert("peer-1".into());
         vault.options.speed.insert("peer-1".into(), 125);
         vault.options.fullscreen = true;
@@ -773,6 +775,7 @@ mod tests {
         next.trusted.remove("peer-1");
         save_to_path(&db, &next)?;
         let after_revoke = load_from_path(&db)?;
+        assert!(after_revoke.options.game.is_empty());
         assert!(after_revoke.options.clipboard.is_empty() && after_revoke.options.speed.is_empty());
         assert_eq!(after_revoke.trusted.len(), 1);
         assert!(!after_revoke.trusted.contains_key("peer-1"));

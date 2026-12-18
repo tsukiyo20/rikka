@@ -1,16 +1,21 @@
 //! A single background actor owns discovery, pending approvals and live connections.
 mod clipboard;
 mod panels;
+mod paths;
 #[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Options {
     pub corners: bool,
     pub fullscreen: bool,
     pub speed: BTreeMap<Id, u16>,
+    pub game: BTreeSet<Id>,
     pub clipboard: BTreeSet<Id>,
 }
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Diagnostics {
+    pub game_ready: bool,
+    pub playing: bool,
+    pub path: String,
     pub loss_permille: u32,
     pub peak_inject_us: u32,
     pub clipboard: bool,
@@ -143,6 +148,7 @@ pub enum Command {
     SetCorners(bool),
     SetFullscreen(bool),
     SetSpeed(Id, u16),
+    SetGame(Id, bool),
     SetClipboard(Id, bool),
     SetKeyboard(bool),
     SetMacShortcuts(bool),
@@ -325,6 +331,8 @@ impl Quality {
     }
 }
 struct Active {
+    source: Option<std::net::Ipv4Addr>,
+    game: bool,
     clip: clipboard::Channel,
     quality: Quality,
     announce: Option<(mpsc::Sender<Layout>, Layout)>,
@@ -351,6 +359,7 @@ struct Hub {
     found: BTreeMap<Id, Peer>,
     live: BTreeMap<Id, Active>,
     dialing: BTreeMap<Id, u64>,
+    history: BTreeMap<Id, paths::History>,
     retry: BTreeMap<Id, Instant>,
     notice: String,
     seq: u64,
@@ -371,6 +380,7 @@ impl Hub {
             found: BTreeMap::new(),
             live: BTreeMap::new(),
             dialing: BTreeMap::new(),
+            history: BTreeMap::new(),
             retry: BTreeMap::new(),
             notice: String::new(),
             seq: 0,
@@ -415,6 +425,7 @@ impl Hub {
                 s.options.clipboard.contains(id) && d.trusted,
             );
             let layout = Layout {
+                game: s.keyboard && s.options.game.contains(id),
                 clipboard: a.clip.local,
                 handoff: true,
                 extended_keys: true,
@@ -490,6 +501,10 @@ impl Hub {
                 .store(s.options.fullscreen, std::sync::atomic::Ordering::Relaxed);
             session.stop.mac_shortcuts.store(
                 s.mac_shortcuts && s.can_map_mac(d),
+                std::sync::atomic::Ordering::Release,
+            );
+            session.stop.game.store(
+                s.keyboard && a.game && s.options.game.contains(id),
                 std::sync::atomic::Ordering::Release,
             );
             session.stop.keyboard.store(
@@ -612,6 +627,16 @@ impl Hub {
                     (
                         id.clone(),
                         Diagnostics {
+                            game_ready: self.shares.get(id).is_some_and(|s| {
+                                s.stop.game.load(std::sync::atomic::Ordering::Acquire)
+                            }),
+                            playing: self.shares.get(id).is_some_and(|s| {
+                                s.stop.in_game.load(std::sync::atomic::Ordering::Acquire)
+                            }),
+                            path: a.source.map_or_else(
+                                || a.conn.remote_address().ip().to_string(),
+                                |ip| format!("{} → {}", ip, a.conn.remote_address().ip()),
+                            ),
                             loss_permille: a.quality.loss_permille,
                             peak_inject_us: a.quality.peak,
                             clipboard: a.clip.ready(),
@@ -690,7 +715,9 @@ impl Hub {
     }
     fn remove_trusted(&mut self, local: &Id, id: &Id) -> Result<()> {
         let mut next = self.vault.clone();
+        self.history.remove(id);
         next.trusted.remove(id);
+        next.options.game.remove(id);
         next.options.clipboard.remove(id);
         next.options.speed.remove(id);
         if let Some(plan) = next.panels.remove(id) {
@@ -717,12 +744,16 @@ impl Hub {
         self.seq += 1;
         let n = self.seq;
         self.dialing.insert(id.clone(), n);
+        let history = self.history.get(&id).copied().unwrap_or_default();
         let local = local.clone();
         tasks.spawn(async move {
-            let link = timeout(Duration::from_secs(14), local.dial(&peer, manual))
-                .await
-                .ok()
-                .and_then(Result::ok);
+            let link = timeout(
+                Duration::from_secs(9),
+                local.dial_ranked(&peer, manual, history),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok);
             Event::Dialed(id, n, manual, link)
         });
     }
@@ -745,6 +776,8 @@ impl Hub {
         self.live.insert(
             id.clone(),
             Active {
+                source: link.source,
+                game: false,
                 clip: Default::default(),
                 quality: Quality::default(),
                 announce: None,
@@ -812,12 +845,14 @@ impl Hub {
             }
             Event::Closed(id, n) if self.live.get(&id).is_some_and(|a| a.generation == n) => {
                 self.live.remove(&id);
+                self.retry.remove(&id);
             }
             Event::Layout(id, n, layout)
                 if self.live.get(&id).is_some_and(|a| a.generation == n) =>
             {
                 let a = self.live.get_mut(&id).unwrap();
                 layout::listen(tasks, a.conn.clone(), id.clone(), n);
+                a.game = layout.game && layout.keyboard;
                 a.clip.remote = layout.clipboard;
                 a.keyboard = layout.keyboard;
                 a.handoff = layout.handoff;
@@ -933,6 +968,7 @@ impl Hub {
             cmd @ (Command::SetCorners(_)
             | Command::SetFullscreen(_)
             | Command::SetSpeed(..)
+            | Command::SetGame(..)
             | Command::SetClipboard(..)) => {
                 let mut next = self.vault.clone();
                 match cmd {
@@ -942,6 +978,13 @@ impl Hub {
                         if next.trusted.contains_key(&id) && (50..=200).contains(&v) =>
                     {
                         next.options.speed.insert(id, v);
+                    }
+                    Command::SetGame(id, true) if next.trusted.contains_key(&id) => {
+                        next.options.game.insert(id);
+                    }
+                    Command::SetGame(id, false) => {
+                        self.vault.options.game.remove(&id);
+                        next.options.game.remove(&id);
                     }
                     Command::SetClipboard(id, true) if next.trusted.contains_key(&id) => {
                         next.options.clipboard.insert(id);
@@ -1114,6 +1157,7 @@ impl Hub {
                     }
                 }
                 if (Layout {
+                    game: false,
                     clipboard: 0,
                     handoff: true,
                     extended_keys: true,
@@ -1225,6 +1269,9 @@ async fn run_actor(
                 ServiceEvent::ServiceResolved(info)=>{
                     if let Some(peer)=Peer::parse(&info).filter(|p|p.id!=local.id)
                         &&(hub.found.len()<128||hub.found.contains_key(&peer.id)||hub.vault.trusted.contains_key(&peer.id)){
+                        if hub.found.get(&peer.id).is_none_or(|old|old.addrs!=peer.addrs||old.cert!=peer.cert){
+                            hub.retry.remove(&peer.id);
+                        }
                         hub.found.insert(peer.id.clone(),peer);
                     }
                 }
@@ -1244,6 +1291,15 @@ async fn run_actor(
                     if a.state!=State::Connected{continue}
                     let path=a.conn.stats().path;
                     a.quality.sample(path.sent_packets,path.lost_packets,path.rtt.as_millis() as u32);
+                    if local.id<*id && let std::net::IpAddr::V4(ip)=a.conn.remote_address().ip(){
+                        let h=hub.history.entry(id.clone()).or_default();
+                        let key=(a.source,ip);
+                        if h.last!=Some(key){h.penalty=0;}
+                        h.last=Some(key);
+                        h.sampled=Some(Instant::now());
+                        let penalty=(a.quality.jitter*2+a.quality.loss_permille/2).min(100);
+                        h.penalty=(h.penalty*3/4).max(penalty);
+                    }
                     if let Some(session)=hub.shares.get(id){
                         a.quality.peak=session.stop.inject_us.swap(0,std::sync::atomic::Ordering::Relaxed);
                         session.stop.rate.store(a.quality.rate(hub.vault.share_config.hz),std::sync::atomic::Ordering::Relaxed);

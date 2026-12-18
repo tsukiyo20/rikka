@@ -2811,6 +2811,7 @@ dependencies = [
  "dirs",
  "gethostname",
  "hex",
+ "if-addrs",
  "image",
  "mdns-sd",
  "objc2",
