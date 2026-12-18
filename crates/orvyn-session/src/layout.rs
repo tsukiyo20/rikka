@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Layout {
     #[serde(default)]
+    pub ddc: switching::Signal,
+    #[serde(default)]
     pub plan: PanelPlan,
     pub displays: Vec<DisplayInfo>,
     #[serde(default)]
@@ -41,6 +43,7 @@ impl Layout {
     pub fn valid(&self) -> bool {
         let mut ids = BTreeSet::new();
         self.plan.valid()
+            && self.ddc.valid(&self.plan)
             && self.displays.len() <= 32
             && self.displays.iter().all(|d| {
                 d.probe

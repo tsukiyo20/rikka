@@ -321,8 +321,8 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
     };
     timeout(Duration::from_secs(25), async {
         tokio::try_join!(
-            run_actor(a.clone(), av, ar, &ax, |_| Ok(())),
-            run_actor(b.clone(), bv, br, &bx, |_| Ok(())),
+            run_actor(a.clone(), av, ar, &ax, |_| Ok(()), |_, _, _| false),
+            run_actor(b.clone(), bv, br, &bx, |_| Ok(()), |_, _, _| false),
             drive
         )
     })
@@ -403,6 +403,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         hidden: false,
     };
     let mut layout = Layout {
+        ddc: Default::default(),
         game: false,
         clipboard: 0,
         handoff: true,
@@ -977,5 +978,126 @@ async fn game_mode_requires_both_permissions_on_each_side() -> Result<()> {
             .keyboard
             .load(std::sync::atomic::Ordering::Acquire)
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn ddc_round_trip_and_rollback_over_quic() -> Result<()> {
+    use std::sync::atomic::{AtomicU16, Ordering::SeqCst};
+    static PORT: AtomicU16 = AtomicU16::new(18);
+    fn monitor(_: &str, expected: u16, target: u16) -> bool {
+        PORT.compare_exchange(expected, target, SeqCst, SeqCst)
+            .is_ok()
+    }
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    a.hub.monitor_io = monitor;
+    b.hub.monitor_io = monitor;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+    a.command(Command::ConfigurePanel {
+        peer: bid.clone(),
+        screen: "Mac".into(),
+        target: Some(("Win".into(), false)),
+    });
+    a.command(Command::EditPanel {
+        peer: bid.clone(),
+        expected: a.hub.vault.panels[&bid].clone(),
+        edit: PanelEdit::Wiring(
+            "Mac".into(),
+            Wiring {
+                here: Some(18),
+                there: Some(15),
+            },
+        ),
+    });
+    b.until(|h| {
+        h.vault
+            .panels
+            .get(&aid)
+            .is_some_and(|p| p.links[0].wiring.here == Some(15))
+    })
+    .await?;
+    let click = |node: &mut Node, id: &Id, grant| {
+        node.command(Command::Monitor {
+            peer: id.clone(),
+            generation: node.hub.live[id].generation,
+            expected: node.hub.vault.panels[id].clone(),
+            screen: node.local.name.clone(),
+            grant,
+        });
+    };
+    a.command(Command::Monitor {
+        peer: bid.clone(),
+        generation: a.hub.live[&bid].generation + 1,
+        expected: a.hub.vault.panels[&bid].clone(),
+        screen: "Mac".into(),
+        grant: Some(true),
+    });
+    assert!(a.hub.permissions().is_empty());
+    click(&mut a, &bid, Some(true));
+    b.step().await?;
+    click(&mut a, &bid, None);
+    assert_eq!(a.hub.switch_status, SwitchStatus::Failed);
+    assert_eq!(PORT.load(SeqCst), 18);
+    click(&mut b, &aid, Some(true));
+    a.until(|h| h.permissions().values().any(|v| *v)).await?;
+    b.until(|h| h.permissions().values().any(|v| *v)).await?;
+    async fn complete(a: &mut Node, b: &mut Node) -> Result<()> {
+        timeout(Duration::from_secs(4), async {
+            while ![&*a, &*b].iter().all(|node| {
+                node.hub.switch_status == SwitchStatus::Verified
+                    && node.hub.permissions().values().any(|v| *v)
+            }) {
+                tokio::select! {r=a.step()=>r?,r=b.step()=>r?}
+            }
+            Ok::<_, Error>(())
+        })
+        .await?
+    }
+    // Destination requests the input from the owner.
+    click(&mut b, &aid, None);
+    complete(&mut a, &mut b).await?;
+    assert_eq!(PORT.load(SeqCst), 15);
+    assert!(a.hub.vault.panels[&bid].links[0].on_peer);
+    // Current owner initiates the return.
+    click(&mut b, &aid, None);
+    complete(&mut a, &mut b).await?;
+    assert_eq!(PORT.load(SeqCst), 18);
+    // Simulate a lost acknowledgement and a user selecting a third input.
+    click(&mut a, &bid, None);
+    a.until(|_| PORT.load(SeqCst) == 15).await?;
+    PORT.store(27, SeqCst);
+    let serial = a.hub.switch_job.as_ref().unwrap().serial;
+    a.hub.handle(
+        Event::Monitor(serial, switching::Completion::Timeout),
+        &a.local,
+        &mut a.tasks,
+    );
+    a.until(|h| h.switch_status == SwitchStatus::CheckMonitor)
+        .await?;
+    assert_eq!(PORT.load(SeqCst), 27);
+    assert!(!a.hub.vault.panels[&bid].links[0].on_peer);
+    // A disconnected destination cannot confirm a change.
+    PORT.store(18, SeqCst);
+    click(&mut a, &bid, None);
+    a.until(|_| PORT.load(SeqCst) == 15).await?;
+    assert!(!a.hub.vault.panels[&bid].links[0].on_peer);
+    let generation = a.hub.live[&bid].generation;
+    a.hub.handle(
+        Event::Closed(bid.clone(), generation),
+        &a.local,
+        &mut a.tasks,
+    );
+    a.until(|h| h.switch_status == SwitchStatus::Restored)
+        .await?;
+    assert_eq!(PORT.load(SeqCst), 18);
+    assert!(a.hub.permissions().is_empty());
+    assert!(!a.hub.vault.panels[&bid].links[0].on_peer);
     Ok(())
 }

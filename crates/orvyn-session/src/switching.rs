@@ -1,0 +1,401 @@
+//! Volatile grants are bound to the authenticated connection and cable pair.
+//! Only the current owner writes. The destination independently reads back.
+use super::*;
+use serde::{Deserialize, Serialize};
+
+/// Equal port numbers request a read-only comparison. A change returns true
+/// if the command was attempted, even when the monitor dropped the link.
+pub type MonitorIo = fn(&str, u16, u16) -> bool;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SwitchStatus {
+    #[default]
+    Idle,
+    Pending,
+    Verified,
+    Failed,
+    Restored,
+    CheckMonitor,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(super) struct Signal {
+    grants: BTreeSet<String>,
+    action: Option<(String, u64, Phase)>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+enum Phase {
+    Request,
+    Verify,
+    Ack,
+    Failed,
+}
+
+impl Signal {
+    pub fn valid(&self, plan: &PanelPlan) -> bool {
+        let known = |s: &String| plan.links.iter().any(|l| &l.local == s);
+        self.grants.iter().all(known) && self.action.as_ref().is_none_or(|(s, _, _)| known(s))
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Channel {
+    allowed: BTreeMap<String, (String, Wiring)>,
+    outgoing: Signal,
+    incoming: Signal,
+    mirrored: Option<PanelPlan>,
+    last: Option<(String, u64, Phase)>,
+}
+impl Channel {
+    pub fn signal(&self) -> Signal {
+        self.outgoing.clone()
+    }
+    fn ready(&self, p: &PanelPlan, l: &PanelLink) -> bool {
+        self.mirrored.as_ref() == Some(p)
+            && self.incoming.grants.contains(&l.remote)
+            && self.allowed.contains_key(&l.local)
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Job {
+    peer: Id,
+    generation: u64,
+    version: (u64, bool),
+    link: PanelLink,
+    token: u64,
+    pub(super) serial: u64,
+    stage: Stage,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Request,
+    Writing,
+    Waiting,
+    Reading,
+    Ack,
+    Restoring,
+}
+pub(super) enum Completion {
+    Written(bool),
+    Read(bool),
+    Timeout,
+    Restored(bool),
+}
+
+fn eligible(l: &PanelLink, here: &[DisplayInfo], there: &[DisplayInfo]) -> bool {
+    let Some(a) = here.iter().find(|d| d.id == l.local) else {
+        return false;
+    };
+    let Some(b) = there.iter().find(|d| d.id == l.remote) else {
+        return false;
+    };
+    !l.elsewhere
+        && l.wiring.valid()
+        && l.wiring.here.is_some()
+        && l.wiring.there.is_some()
+        && !matches!((&a.probe.fingerprint,&b.probe.fingerprint),(Some(x),Some(y)) if x!=y)
+}
+impl Hub {
+    pub(super) fn permissions(&self) -> BTreeMap<(Id, String), bool> {
+        let mut out = BTreeMap::new();
+        for (id, a) in &self.live {
+            if let Some(p) = self.vault.panels.get(id) {
+                for l in &p.links {
+                    if a.ddc.allowed.contains_key(&l.local) {
+                        out.insert((id.clone(), l.local.clone()), a.ddc.ready(p, l));
+                    }
+                }
+            }
+        }
+        out
+    }
+    pub(super) fn switch_command(
+        &mut self,
+        id: Id,
+        plan: PanelPlan,
+        screen: String,
+        grant: Option<bool>,
+        tasks: &mut JoinSet<Event>,
+    ) {
+        let Some(a) = self
+            .live
+            .get_mut(&id)
+            .filter(|a| a.state == State::Connected)
+        else {
+            return;
+        };
+        let Some(l) = plan.links.iter().find(|l| l.local == screen) else {
+            return;
+        };
+        if self.switch_job.is_some()
+            || self.vault.panels.get(&id) != Some(&plan)
+            || !eligible(l, &self.local_displays, &self.vault.trusted[&id].displays)
+        {
+            if self.switch_job.is_none() {
+                self.switch_status = SwitchStatus::Failed
+            }
+            return;
+        }
+        if let Some(enable) = grant {
+            if enable {
+                a.ddc.allowed.insert(screen, (l.remote.clone(), l.wiring));
+            } else {
+                a.ddc.allowed.remove(&screen);
+            }
+            self.switch_status = SwitchStatus::Idle;
+        } else if a.ddc.ready(&plan, l) {
+            self.seq += 1;
+            self.begin(id, l.clone(), self.seq, tasks);
+        } else {
+            self.switch_status = SwitchStatus::Failed
+        }
+    }
+    fn begin(&mut self, id: Id, l: PanelLink, token: u64, tasks: &mut JoinSet<Event>) {
+        let a = self.live.get_mut(&id).unwrap();
+        self.seq += 1;
+        let serial = self.seq;
+        self.switch_status = SwitchStatus::Pending;
+        let stage = if l.on_peer {
+            a.ddc.outgoing.action = Some((l.local.clone(), token, Phase::Request));
+            Stage::Request
+        } else {
+            let io = self.monitor_io;
+            let screen = l.local.clone();
+            let w = l.wiring;
+            let conn = a.conn.clone();
+            let start = Instant::now();
+            tasks.spawn_blocking(move || {
+                let sent = start.elapsed() < Duration::from_secs(1)
+                    && conn.close_reason().is_none()
+                    && io(&screen, w.here.unwrap(), w.there.unwrap());
+                Event::Monitor(serial, Completion::Written(sent))
+            });
+            Stage::Writing
+        };
+        self.switch_job = Some(Job {
+            peer: id.clone(),
+            generation: a.generation,
+            version: self.vault.panels[&id].version,
+            link: l,
+            token,
+            serial,
+            stage,
+        });
+        tasks.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(12)).await;
+            Event::Monitor(serial, Completion::Timeout)
+        });
+    }
+    fn finish_switch(&mut self, status: SwitchStatus) {
+        let Some(j) = self.switch_job.take() else {
+            return;
+        };
+        self.switch_status = status;
+        if let Some(a) = self
+            .live
+            .get_mut(&j.peer)
+            .filter(|a| a.generation == j.generation)
+        {
+            a.ddc.outgoing.action = if status != SwitchStatus::Verified
+                && self
+                    .vault
+                    .panels
+                    .get(&j.peer)
+                    .is_some_and(|p| p.version == j.version)
+            {
+                Some((j.link.local, j.token, Phase::Failed))
+            } else {
+                None
+            };
+        }
+    }
+    fn restore(&mut self, tasks: &mut JoinSet<Event>) {
+        let j = self.switch_job.as_mut().unwrap();
+        if j.stage == Stage::Restoring {
+            return;
+        }
+        j.stage = Stage::Restoring;
+        let serial = j.serial;
+        let screen = j.link.local.clone();
+        let w = j.link.wiring;
+        let io = self.monitor_io;
+        tasks.spawn_blocking(move || {
+            let (from, to) = (w.there.unwrap(), w.here.unwrap());
+            // Compare before writing. A third input or an unreachable screen
+            // requires manual recovery.
+            if io(&screen, from, to) {
+                std::thread::sleep(Duration::from_millis(900))
+            }
+            Event::Monitor(serial, Completion::Restored(io(&screen, to, to)))
+        });
+    }
+    pub(super) fn monitor_event(&mut self, n: u64, c: Completion, tasks: &mut JoinSet<Event>) {
+        let Some(j) = self.switch_job.as_mut().filter(|j| j.serial == n) else {
+            return;
+        };
+        match c {
+            Completion::Written(true) if j.stage == Stage::Writing => {
+                j.stage = Stage::Waiting;
+                if let Some(a) = self
+                    .live
+                    .get_mut(&j.peer)
+                    .filter(|a| a.generation == j.generation)
+                {
+                    a.ddc.outgoing.action = Some((j.link.local.clone(), j.token, Phase::Verify));
+                }
+            }
+            Completion::Written(false) if j.stage == Stage::Writing => {
+                self.finish_switch(SwitchStatus::Failed)
+            }
+            Completion::Read(true) if j.stage == Stage::Reading => {
+                j.stage = Stage::Ack;
+                if let Some(a) = self
+                    .live
+                    .get_mut(&j.peer)
+                    .filter(|a| a.generation == j.generation)
+                {
+                    a.ddc.outgoing.action = Some((j.link.local.clone(), j.token, Phase::Ack))
+                }
+            }
+            Completion::Read(false) if j.stage == Stage::Reading => {
+                self.finish_switch(SwitchStatus::CheckMonitor)
+            }
+            Completion::Timeout if j.stage == Stage::Waiting => self.restore(tasks),
+            Completion::Timeout if j.stage != Stage::Restoring => {
+                self.finish_switch(SwitchStatus::CheckMonitor)
+            }
+            Completion::Restored(ok) if j.stage == Stage::Restoring => self.finish_switch(if ok {
+                SwitchStatus::Restored
+            } else {
+                SwitchStatus::CheckMonitor
+            }),
+            _ => {}
+        }
+    }
+    pub(super) fn receive_signal(&mut self, id: &Id, signal: Signal, plan: &PanelPlan) {
+        let a = &mut self.live.get_mut(id).unwrap().ddc;
+        a.incoming = signal;
+        a.mirrored = Some(plan.clone().reverse());
+    }
+    pub(super) fn drive_switch(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
+        for (id, a) in &mut self.live {
+            let ch = &mut a.ddc;
+            let Some(p) = self.vault.panels.get(id) else {
+                *ch = Channel::default();
+                continue;
+            };
+            ch.allowed.retain(|s, (remote, w)| {
+                p.links.iter().any(|l| {
+                    l.local == *s
+                        && l.remote == *remote
+                        && l.wiring == *w
+                        && eligible(l, &self.local_displays, &self.vault.trusted[id].displays)
+                })
+            });
+            ch.outgoing.grants = ch.allowed.keys().cloned().collect();
+            if !ch.outgoing.valid(p) {
+                ch.outgoing.action = None
+            }
+        }
+        if let Some(j) = self.switch_job.clone() {
+            let current = self.vault.panels.get(&j.peer);
+            if j.stage == Stage::Ack
+                && current.is_some_and(|p| {
+                    p.version > j.version
+                        && p.links.iter().any(|l| {
+                            l.local == j.link.local
+                                && l.remote == j.link.remote
+                                && !l.on_peer
+                                && !l.elsewhere
+                                && l.wiring == j.link.wiring
+                        })
+                })
+            {
+                self.finish_switch(SwitchStatus::Verified);
+            } else if !self.live.get(&j.peer).is_some_and(|a| {
+                a.generation == j.generation
+                    && current.is_some_and(|p| p.version == j.version && a.ddc.ready(p, &j.link))
+            }) {
+                match j.stage {
+                    Stage::Waiting => self.restore(tasks),
+                    Stage::Writing | Stage::Restoring => {}
+                    _ => self.finish_switch(SwitchStatus::CheckMonitor),
+                }
+            }
+        }
+        let mut changes = vec![];
+        for (id, a) in &mut self.live {
+            let ch = &mut a.ddc;
+            if ch.last == ch.incoming.action {
+                continue;
+            }
+            ch.last = ch.incoming.action.clone();
+            let Some((screen, token, phase)) = &ch.last else {
+                continue;
+            };
+            let Some(p) = self.vault.panels.get(id) else {
+                continue;
+            };
+            if let Some(l) = p
+                .links
+                .iter()
+                .find(|l| l.remote == *screen && ch.ready(p, l))
+            {
+                changes.push((id.clone(), l.clone(), *token, *phase))
+            }
+        }
+        for (id, l, token, phase) in changes {
+            if self.switch_job.is_none()
+                && ((phase == Phase::Request && !l.on_peer)
+                    || (phase == Phase::Verify && l.on_peer))
+            {
+                self.begin(id.clone(), l.clone(), token, tasks);
+            }
+            // Concurrent clicks on both ends describe the same operation.
+            // The writer's token wins, even if the requester chose another.
+            let Some(j) = self.switch_job.as_mut().filter(|j| {
+                j.peer == id
+                    && j.link == l
+                    && (j.token == token || (j.stage == Stage::Request && phase == Phase::Verify))
+            }) else {
+                continue;
+            };
+            match (phase, j.stage) {
+                (Phase::Verify, Stage::Request) => {
+                    j.token = token;
+                    j.stage = Stage::Reading;
+                    let serial = j.serial;
+                    let io = self.monitor_io;
+                    let port = l.wiring.here.unwrap();
+                    tasks.spawn_blocking(move || {
+                        let start = Instant::now();
+                        while start.elapsed() < Duration::from_secs(8) {
+                            std::thread::sleep(Duration::from_millis(400));
+                            if io(&l.local, port, port) {
+                                return Event::Monitor(serial, Completion::Read(true));
+                            }
+                        }
+                        Event::Monitor(serial, Completion::Read(false))
+                    });
+                }
+                (Phase::Ack, Stage::Waiting) => {
+                    if self
+                        .configure_panel(&local.id, &id, l.local, Some((l.remote, true)))
+                        .is_ok()
+                    {
+                        self.finish_switch(SwitchStatus::Verified)
+                    } else {
+                        self.restore(tasks)
+                    }
+                }
+                (Phase::Failed, Stage::Waiting) => self.restore(tasks),
+                (Phase::Failed, Stage::Request) => self.finish_switch(SwitchStatus::Failed),
+                (Phase::Failed, Stage::Reading | Stage::Ack) => {
+                    self.finish_switch(SwitchStatus::CheckMonitor)
+                }
+                _ => {}
+            }
+        }
+    }
+}

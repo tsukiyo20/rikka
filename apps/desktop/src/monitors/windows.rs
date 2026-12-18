@@ -39,7 +39,7 @@ fn edid(path: &str) -> Option<Vec<u8>> {
     Some(data.get(..len as usize)?.to_vec())
 }
 type Names = std::collections::BTreeMap<String, String>;
-fn probe(m: HMONITOR, names: &Names) -> Option<(String, Probe)> {
+fn probe(m: HMONITOR, names: &Names, change: Option<&mut Change>) -> Option<(String, Probe)> {
     let mut info = MONITORINFOEXW::default();
     info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
     let mut device = DISPLAY_DEVICEW {
@@ -57,6 +57,10 @@ fn probe(m: HMONITOR, names: &Names) -> Option<(String, Probe)> {
             &device.DeviceID[..device.DeviceID.iter().position(|&x| x == 0)?],
         );
         if path.is_empty() {
+            return None;
+        }
+        let id = display_id(&path);
+        if change.as_ref().is_some_and(|job| job.screen != id) {
             return None;
         }
         let block = edid(&path);
@@ -91,22 +95,30 @@ fn probe(m: HMONITOR, names: &Names) -> Option<(String, Probe)> {
             } else {
                 InputStatus::NoReply
             };
+            if let Some(job) = change.filter(|j| j.permits(&id, probe.input)) {
+                job.attempted = true;
+                SetVCPFeature(monitor.hPhysicalMonitor, 0x60, job.target.into());
+            }
             DestroyPhysicalMonitors(1, &monitor);
         }
-        Some((display_id(&path), probe))
+        Some((id, probe))
     }
 }
 pub(super) fn read() -> Vec<(String, Probe)> {
+    scan(None)
+}
+pub(super) fn scan(change: Option<&mut Change>) -> Vec<(String, Probe)> {
+    type Scan<'a, 'b> = (Names, Vec<(String, Probe)>, Option<&'a mut Change<'b>>);
     unsafe extern "system" fn collect(m: HMONITOR, _: HDC, _: *mut RECT, data: isize) -> i32 {
-        let (names, out) = unsafe { &mut *(data as *mut (Names, Vec<(String, Probe)>)) };
-        if let Some(item) = probe(m, names) {
+        let (names, out, change) = unsafe { &mut *(data as *mut Scan) };
+        if let Some(item) = probe(m, names, change.as_deref_mut()) {
             out.push(item)
         }
         1
     }
     let mut names = Names::new();
     resolve_names(&mut names);
-    let mut out = (names, Vec::<(String, Probe)>::new());
+    let mut out = (names, Vec::<(String, Probe)>::new(), change);
     // SAFETY: enumeration is synchronous and the callback has exclusive access to out.
     unsafe {
         EnumDisplayMonitors(null_mut(), null(), Some(collect), (&raw mut out) as isize);

@@ -1,6 +1,8 @@
 //! A single background actor owns discovery, pending approvals and live connections.
 mod clipboard;
 mod panels;
+mod switching;
+pub use switching::{MonitorIo, SwitchStatus};
 mod paths;
 #[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -13,6 +15,7 @@ pub struct Options {
 }
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Diagnostics {
+    pub generation: u64,
     pub game_ready: bool,
     pub playing: bool,
     pub path: String,
@@ -59,6 +62,8 @@ pub enum ShareState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
+    pub grants: BTreeMap<(Id, String), bool>,
+    pub switch_status: SwitchStatus,
     pub options: Options,
     pub diagnostics: BTreeMap<Id, Diagnostics>,
     pub presets: Vec<String>,
@@ -87,6 +92,8 @@ impl Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
+            grants: Default::default(),
+            switch_status: Default::default(),
             options: Default::default(),
             diagnostics: Default::default(),
             presets: vec![],
@@ -137,6 +144,13 @@ pub enum State {
 }
 #[derive(Clone, Debug)]
 pub enum Command {
+    Monitor {
+        generation: u64,
+        peer: Id,
+        expected: PanelPlan,
+        screen: String,
+        grant: Option<bool>,
+    },
     Pair(Id),
     Allow(Id, u64),
     Cancel(Id, u64),
@@ -209,6 +223,9 @@ impl Client {
         }
     }
     pub fn start() -> Self {
+        Self::with_monitor(|_, _, _| false)
+    }
+    pub fn with_monitor(monitor_io: MonitorIo) -> Self {
         let (tx, commands) = mpsc::channel(32);
         let (updates, rx) = watch::channel(Snapshot::default());
         std::thread::spawn(move || {
@@ -227,7 +244,15 @@ impl Client {
                         },
                         vault.key()?,
                     )?;
-                    run_actor(Arc::new(local), vault, commands, &updates, Vault::save).await
+                    run_actor(
+                        Arc::new(local),
+                        vault,
+                        commands,
+                        &updates,
+                        Vault::save,
+                        monitor_io,
+                    )
+                    .await
                 })
             };
             if let Err(err) = run() {
@@ -331,6 +356,7 @@ impl Quality {
     }
 }
 struct Active {
+    ddc: switching::Channel,
     source: Option<std::net::Ipv4Addr>,
     game: bool,
     clip: clipboard::Channel,
@@ -354,6 +380,9 @@ impl Drop for Active {
     }
 }
 struct Hub {
+    monitor_io: MonitorIo,
+    switch_job: Option<switching::Job>,
+    switch_status: SwitchStatus,
     vault: Vault,
     local_displays: Vec<DisplayInfo>,
     found: BTreeMap<Id, Peer>,
@@ -375,6 +404,9 @@ impl Hub {
     }
     fn with_runner(vault: Vault, save: fn(&Vault) -> Result<()>, run_share: ShareRunner) -> Self {
         Self {
+            monitor_io: |_, _, _| false,
+            switch_job: None,
+            switch_status: Default::default(),
             vault,
             local_displays: Vec::new(),
             found: BTreeMap::new(),
@@ -412,6 +444,7 @@ impl Hub {
         self.shares.clear();
     }
     fn reconcile(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
+        self.drive_switch(local, tasks);
         let s = self.snapshot(local);
         let positions = s.positions();
         let mut keep = BTreeSet::new();
@@ -425,6 +458,7 @@ impl Hub {
                 s.options.clipboard.contains(id) && d.trusted,
             );
             let layout = Layout {
+                ddc: a.ddc.signal(),
                 game: s.keyboard && s.options.game.contains(id),
                 clipboard: a.clip.local,
                 handoff: true,
@@ -618,6 +652,8 @@ impl Hub {
             }
         }
         Snapshot {
+            grants: self.permissions(),
+            switch_status: self.switch_status,
             options: self.vault.options.clone(),
             diagnostics: self
                 .live
@@ -627,6 +663,7 @@ impl Hub {
                     (
                         id.clone(),
                         Diagnostics {
+                            generation: a.generation,
                             game_ready: self.shares.get(id).is_some_and(|s| {
                                 s.stop.game.load(std::sync::atomic::Ordering::Acquire)
                             }),
@@ -776,6 +813,7 @@ impl Hub {
         self.live.insert(
             id.clone(),
             Active {
+                ddc: Default::default(),
                 source: link.source,
                 game: false,
                 clip: Default::default(),
@@ -804,6 +842,7 @@ impl Hub {
     }
     fn handle(&mut self, event: Event, local: &Local, tasks: &mut JoinSet<Event>) {
         match event {
+            Event::Monitor(n, c) => self.monitor_event(n, c, tasks),
             Event::Inbound(Some(link)) => self.attach(link, tasks),
             Event::Dialed(id, n, manual, link) if self.dialing.get(&id) == Some(&n) => {
                 self.dialing.remove(&id);
@@ -850,6 +889,7 @@ impl Hub {
             Event::Layout(id, n, layout)
                 if self.live.get(&id).is_some_and(|a| a.generation == n) =>
             {
+                self.receive_signal(&id, layout.ddc, &layout.plan);
                 let a = self.live.get_mut(&id).unwrap();
                 layout::listen(tasks, a.conn.clone(), id.clone(), n);
                 a.game = layout.game && layout.keyboard;
@@ -934,6 +974,21 @@ impl Hub {
             self.notice.clear();
         }
         match cmd {
+            Command::Monitor {
+                generation,
+                peer,
+                expected,
+                screen,
+                grant,
+            } => {
+                if self
+                    .live
+                    .get(&peer)
+                    .is_some_and(|a| a.generation == generation)
+                {
+                    self.switch_command(peer, expected, screen, grant, tasks)
+                }
+            }
             Command::Pair(id) => self.dial(local, id, true, tasks),
             Command::Allow(id, n) => {
                 if let Some(a) = self.live.get_mut(&id).filter(|a| a.generation == n)
@@ -1157,6 +1212,7 @@ impl Hub {
                     }
                 }
                 if (Layout {
+                    ddc: Default::default(),
                     game: false,
                     clipboard: 0,
                     handoff: true,
@@ -1220,6 +1276,7 @@ impl Hub {
     }
 }
 enum Event {
+    Monitor(u64, switching::Completion),
     Layout(Id, u64, Layout),
     Inbound(Option<Link>),
     Dialed(Id, u64, bool, Option<Link>),
@@ -1233,6 +1290,7 @@ async fn run_actor(
     mut commands: mpsc::Receiver<Command>,
     updates: &watch::Sender<Snapshot>,
     save: fn(&Vault) -> Result<()>,
+    monitor_io: MonitorIo,
 ) -> Result<()> {
     let daemon = ServiceDaemon::new()?;
     daemon.disable_interface(vec![mdns_sd::IfKind::IPv6, mdns_sd::IfKind::LoopbackV4])?;
@@ -1241,6 +1299,7 @@ async fn run_actor(
     daemon.register(ad)?;
     let mut events = daemon.browse(SERVICE)?;
     let mut hub = Hub::new(vault, save);
+    hub.monitor_io = monitor_io;
     let mut tasks = JoinSet::new();
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     let mut verify = Instant::now() + Duration::from_secs(15);

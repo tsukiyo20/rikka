@@ -1,4 +1,4 @@
-//! Read-only physical monitor inventory. A single worker coalesces refresh requests.
+//! Physical monitor inventory and guarded input changes. A single worker coalesces refresh requests.
 //! No I/O on the UI, session, or input hook threads.
 use orvyn_session::{InputStatus, Probe};
 use std::sync::{
@@ -20,6 +20,7 @@ pub fn refresh() {
         let (tx, rx) = sync_channel(1);
         std::thread::spawn(move || {
             while rx.recv().is_ok() {
+                let _guard = BUS.lock().unwrap_or_else(|e| e.into_inner());
                 #[cfg(target_os = "macos")]
                 let results = mac::read();
                 #[cfg(windows)]
@@ -137,4 +138,71 @@ fn physical_identity_ignores_timing_and_rejects_bad_or_generic_serials() {
     e[12] += 1;
     seal(&mut e);
     assert_ne!(fingerprint(&e), Some(id));
+}
+
+static BUS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+struct Change<'a> {
+    started: std::time::Instant,
+    screen: &'a str,
+    expected: u16,
+    target: u16,
+    attempted: bool,
+}
+impl Change<'_> {
+    fn permits(&self, id: &str, status: InputStatus) -> bool {
+        self.started.elapsed() < std::time::Duration::from_secs(2)
+            && !self.attempted
+            && self.screen == id
+            && self.expected != self.target
+            && self.target != 0
+            && self.expected != 0
+            && status == InputStatus::Source(self.expected)
+    }
+}
+pub fn ddc(screen: &str, expected: u16, target: u16) -> bool {
+    let Ok(_guard) = BUS.try_lock() else {
+        return false;
+    };
+
+    #[cfg(target_os = "macos")]
+    use mac::scan;
+    #[cfg(windows)]
+    use windows::scan;
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let mut job = Change {
+            started: std::time::Instant::now(),
+            screen,
+            expected,
+            target,
+            attempted: false,
+        };
+        let results = scan(Some(&mut job));
+        if expected != target {
+            return job.attempted;
+        }
+        results.iter().filter(|(id, _)| id == screen).count() == 1
+            && results
+                .iter()
+                .any(|(id, p)| id == screen && p.input == InputStatus::Source(target))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    false
+}
+
+#[test]
+fn source_change_requires_exact_display_and_live_port() {
+    let mut job = Change {
+        started: std::time::Instant::now(),
+        screen: "panel",
+        expected: 18,
+        target: 15,
+        attempted: false,
+    };
+    assert!(!job.permits("other", InputStatus::Source(18)));
+    assert!(!job.permits("panel", InputStatus::Source(17)));
+    assert!(!job.permits("panel", InputStatus::NoReply));
+    assert!(job.permits("panel", InputStatus::Source(18)));
+    job.attempted = true;
+    assert!(!job.permits("panel", InputStatus::Source(18)));
 }

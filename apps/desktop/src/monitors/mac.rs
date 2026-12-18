@@ -1,5 +1,5 @@
 //! Apple Silicon external DCP displays. IOAVService is a private IOKit interface.
-//! The only DDC request constructed here is Get VCP Feature (01), never Set (03).
+//! A write requires an exact current input match on the same service.
 use super::*;
 use std::{
     ffi::{CStr, c_char, c_void},
@@ -89,7 +89,7 @@ fn input(service: &Owned, addr: u32) -> InputStatus {
     }
     InputStatus::NoReply
 }
-fn probe(obj: u32, ids: &[u32]) -> Option<(String, Probe)> {
+fn probe(obj: u32, ids: &[u32], change: Option<&mut Change>) -> Option<(String, Probe)> {
     if !matches(obj, c"Location", c"External") {
         return None;
     }
@@ -129,17 +129,43 @@ fn probe(obj: u32, ids: &[u32]) -> Option<(String, Probe)> {
             }
             IOObjectRelease(parent);
         }
+        let id = display_id(&key);
+        if change.as_ref().is_some_and(|job| job.screen != id) {
+            return None;
+        }
+        let current = input(&service, addr);
+        if let Some(job) = change.filter(|j| j.permits(&id, current)) {
+            let packet = set_input(job.target);
+            sleep(Duration::from_millis(50));
+            job.attempted = true;
+            // A monitor can drop the link before acknowledging. Verify separately.
+            IOAVServiceWriteI2C(service.0, addr, 0x51, packet.as_ptr(), 6);
+        }
         Some((
-            display_id(&key),
+            id,
             Probe {
                 model: None,
                 fingerprint: fingerprint(&e),
-                input: input(&service, addr),
+                input: current,
             },
         ))
     }
 }
 pub(super) fn read() -> Vec<(String, Probe)> {
+    scan(None)
+}
+fn set_input(port: u16) -> [u8; 6] {
+    let [hi, lo] = port.to_be_bytes();
+    [
+        0x84,
+        3,
+        0x60,
+        hi,
+        lo,
+        0x6e ^ 0x51 ^ 0x84 ^ 3 ^ 0x60 ^ hi ^ lo,
+    ]
+}
+pub(super) fn scan(mut change: Option<&mut Change>) -> Vec<(String, Probe)> {
     let mut out = vec![];
     let mut ids = [0; 32];
     let mut count = 0;
@@ -158,7 +184,7 @@ pub(super) fn read() -> Vec<(String, Probe)> {
             if obj == 0 {
                 break;
             }
-            if let Some(pair) = probe(obj, &ids[..count as usize]) {
+            if let Some(pair) = probe(obj, &ids[..count as usize], change.as_deref_mut()) {
                 out.push(pair)
             }
             IOObjectRelease(obj);
@@ -171,6 +197,7 @@ pub(super) fn read() -> Vec<(String, Probe)> {
 #[cfg(test)]
 #[test]
 fn validates_ddc_response() {
+    assert_eq!(set_input(18), [0x84, 3, 0x60, 0, 18, 0xca]);
     let mut b = [0x6e, 0x88, 2, 0, 0x60, 0, 0, 255, 0, 18, 0, 0];
     b[10] = b[..10].iter().fold(0x50, |a, x| a ^ x);
     assert_eq!(decode(b), InputStatus::Source(18));

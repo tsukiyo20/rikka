@@ -125,25 +125,36 @@ fn wiring_menu(
         let swap = dev.state == State::Connected
             && !s.devices.iter().any(|d| d.controlling)
             && plan.can_swap(&s.local_displays, &dev.displays);
+        let mismatch = matches!(
+            (&screen.probe.fingerprint,remote.and_then(|d|d.probe.fingerprint.as_ref())),
+            (Some(a),Some(b)) if a!=b
+        );
+        let connection = s
+            .diagnostics
+            .get(&dev.id)
+            .filter(|_| remote.is_some() && !link.elsewhere && !mismatch)
+            .map(|d| d.generation);
+        let permission = s.grants.get(&(dev.id.clone(), link.local.clone())).copied();
         groups.push((
             dev.id.clone(),
             dev.name.clone(),
             plan.clone(),
             link.clone(),
             readings,
-            swap,
+            (swap, connection, permission),
         ));
     }
     if groups.is_empty() {
         return None;
     }
+    let busy = s.switch_status == orvyn_session::SwitchStatus::Pending;
     let label = if conflict { t.check_input } else { t.ports };
     Some(
         nsh_base::button()
             .accessibility_label(t.ports)
             .on_press(move || {
                 let mut menu = vec![];
-                for (peer, name, plan, link, readings, swap) in &groups {
+                for (peer, name, plan, link, readings, (swap, online, permission)) in &groups {
                     let item = |label: String, edit: PanelEdit| {
                         let cmd = Command::EditPanel {
                             peer: peer.clone(),
@@ -210,6 +221,45 @@ fn wiring_menu(
                             format!("{} · {}", device, port_name(port)),
                             choices,
                         ));
+                    }
+                    if let Some(generation) = online
+                        && let (Some(here), Some(there)) = (link.wiring.here, link.wiring.there)
+                    {
+                        let control = |label: String, grant: Option<bool>| {
+                            let cmd = Command::Monitor {
+                                generation: *generation,
+                                peer: peer.clone(),
+                                expected: plan.clone(),
+                                screen: link.local.clone(),
+                                grant,
+                            };
+                            let send = dispatch.clone();
+                            MenuItem::new(label).on_select(move || send(cmd.clone()))
+                        };
+                        ports.push(MenuItem::separator());
+                        ports.push(
+                            control(t.allow_ddc.into(), Some(permission.is_none()))
+                                .checked(permission.is_some())
+                                .disabled(busy),
+                        );
+                        if let Some(ready) = permission {
+                            let (device, port) = if link.on_peer {
+                                (t.panel_here, here)
+                            } else {
+                                (name.as_str(), there)
+                            };
+                            let label = if *ready {
+                                format!(
+                                    "{} {} · {}",
+                                    t.switch_ddc,
+                                    device,
+                                    input_label(InputStatus::Source(port), t)
+                                )
+                            } else {
+                                t.wait_ddc.into()
+                            };
+                            ports.push(control(label, None).disabled(busy || !*ready));
+                        }
                     }
                     if *swap {
                         ports.push(MenuItem::separator());
@@ -966,6 +1016,17 @@ pub fn page(
                     .child(section_label(t.ws_section_topology))
                     .child(topology_card),
             );
+        use orvyn_session::SwitchStatus::*;
+        if let Some(message) = match s.switch_status {
+            Idle => None,
+            Pending => Some(t.busy_ddc),
+            Verified => Some(t.verified_ddc),
+            Failed => Some(t.failed_ddc),
+            Restored => Some(t.restored_ddc),
+            CheckMonitor => Some(t.manual_ddc),
+        } {
+            body = body.child(caption(message));
+        }
         if !s.notice.is_empty() {
             body = body.child(caption(s.notice.clone()));
         }

@@ -75,6 +75,15 @@ The app reads DDC/CI input code 0x60 on startup, display changes and **Refresh i
 
 Test fast movement across the seam, a local drag, a non-overlapping edge and Esc. The invisible-desktop guard runs during active two-computer sharing. Pausing or losing the session releases the hooks. The OS still manages its extended desktop and windows. A monitor with a built-in USB switch can move the physical mouse to a different computer. Local mouse activity at the receiver requests control back from the sender over the ordered stream. Local keyboard activity does the same when keyboard sharing is enabled on both ends. Orvyn releases forwarded keys and buttons. The app leaves monitor inputs and USB routing under your control.
 
+## Switch a physical input (beta)
+
+1. Keep access to the monitor buttons. Enable DDC/CI and verify both computers can display a picture on their respective ports. Start with a screen that leaves another recovery path. A built-in KVM may also move your keyboard and mouse.
+2. On both computers open **Workspace → Ports** for the same linked panel. Check the current owner and both cable assignments. Choose **Allow both computers to switch inputs this session** on each side. This grants the paired computer permission to switch this panel in either direction, even when input sharing is paused. Uncheck it to revoke. Disconnecting or changing cables in the app clears permission.
+3. Reopen **Ports** and select **Switch input to** with the intended computer and port. The current owner checks the live source before writing VCP 0x60. The destination polls for up to eight seconds. Only its confirmation allows the owner to save the new assignment. The reading confirms the selected port. Check the actual picture and USB devices separately.
+4. If confirmation fails, the writer attempts to restore the previous port only if it still reads the requested target. A lost DDC link, application exit or unplug can prevent recovery. Use the physical menu, refresh both apps and reconcile the owner manually if needed. Avoid concurrent changes while a switch is pending.
+
+Workspace presets continue to change layout only. This beta supports one explicit panel switch at a time.
+
 ## Named workspaces
 
 Arrange the displays, enter a unique name and choose **Save layout**. Save up to 64 local presets. Choose **Apply layout** to restore assignments, visibility and positions, or open its delete submenu. Presets leave port mappings and input permissions unchanged. The applied display assignments and linked placements synchronize to peers. Preset names stay on this computer. Use the same devices and cable links when restoring a layout. Unpairing a device removes presets that reference it.

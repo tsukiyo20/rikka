@@ -25,7 +25,7 @@ use ui::*;
 static CLIENT: OnceLock<Client> = OnceLock::new();
 
 pub fn start_network() {
-    CLIENT.get_or_init(Client::start);
+    CLIENT.get_or_init(|| Client::with_monitor(monitors::ddc));
 }
 
 pub fn stop_network() {
@@ -119,7 +119,13 @@ pub fn App() -> impl IntoElement {
 
     if let Some(mut client) = CLIENT.get().cloned() {
         spawn(async move {
+            let mut switching = false;
             while let Some(value) = client.changed().await {
+                let pending = value.switch_status == orvyn_session::SwitchStatus::Pending;
+                if switching && !pending {
+                    monitors::refresh();
+                }
+                switching = pending;
                 if value
                     .devices
                     .iter()
