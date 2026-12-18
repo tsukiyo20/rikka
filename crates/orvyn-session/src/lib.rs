@@ -1,7 +1,9 @@
 //! A single background actor owns discovery, pending approvals and live connections.
 mod clipboard;
 mod panels;
+mod scenes;
 mod switching;
+pub use scenes::{Progress, Scene};
 pub use switching::{MonitorIo, SwitchStatus};
 mod paths;
 #[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -62,6 +64,9 @@ pub enum ShareState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
+    pub shortcuts: BTreeMap<String, u8>,
+    pub scenes: BTreeMap<String, Scene>,
+    pub progress: Option<Progress>,
     pub grants: BTreeMap<(Id, String), bool>,
     pub switch_status: SwitchStatus,
     pub options: Options,
@@ -92,6 +97,9 @@ impl Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
+            shortcuts: Default::default(),
+            scenes: Default::default(),
+            progress: None,
             grants: Default::default(),
             switch_status: Default::default(),
             options: Default::default(),
@@ -158,6 +166,8 @@ pub enum Command {
     SetRelay(Option<Id>),
     SavePreset(String),
     ApplyPreset(String),
+    SwitchPreset(Scene),
+    BindPreset(String, u8),
     DeletePreset(String),
     SetCorners(bool),
     SetFullscreen(bool),
@@ -381,6 +391,7 @@ impl Drop for Active {
 }
 struct Hub {
     monitor_io: MonitorIo,
+    scene: Option<scenes::Batch>,
     switch_job: Option<switching::Job>,
     switch_status: SwitchStatus,
     vault: Vault,
@@ -405,6 +416,7 @@ impl Hub {
     fn with_runner(vault: Vault, save: fn(&Vault) -> Result<()>, run_share: ShareRunner) -> Self {
         Self {
             monitor_io: |_, _, _| false,
+            scene: None,
             switch_job: None,
             switch_status: Default::default(),
             vault,
@@ -445,6 +457,7 @@ impl Hub {
     }
     fn reconcile(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
         self.drive_switch(local, tasks);
+        self.advance_scene(local, tasks);
         let s = self.snapshot(local);
         let positions = s.positions();
         let mut keep = BTreeSet::new();
@@ -652,8 +665,21 @@ impl Hub {
             }
         }
         Snapshot {
+            shortcuts: self
+                .vault
+                .presets
+                .iter()
+                .filter(|(_, p)| (1..=9).contains(&p.slot))
+                .map(|(n, p)| (n.clone(), p.slot))
+                .collect(),
+            scenes: self.scenes(),
+            progress: self.scene.as_ref().map(|b| b.progress()),
             grants: self.permissions(),
-            switch_status: self.switch_status,
+            switch_status: if self.scene.is_some() {
+                SwitchStatus::Pending
+            } else {
+                self.switch_status
+            },
             options: self.vault.options.clone(),
             diagnostics: self
                 .live
@@ -842,6 +868,7 @@ impl Hub {
     }
     fn handle(&mut self, event: Event, local: &Local, tasks: &mut JoinSet<Event>) {
         match event {
+            Event::SceneWake => {}
             Event::Monitor(n, c) => self.monitor_event(n, c, tasks),
             Event::Inbound(Some(link)) => self.attach(link, tasks),
             Event::Dialed(id, n, manual, link) if self.dialing.get(&id) == Some(&n) => {
@@ -973,7 +1000,27 @@ impl Hub {
         ) {
             self.notice.clear();
         }
+        if (self.scene.is_some() || self.switch_job.is_some())
+            && matches!(
+                cmd,
+                Command::Monitor { .. }
+                    | Command::SwitchPreset(_)
+                    | Command::ApplyPreset(_)
+                    | Command::DeletePreset(_)
+                    | Command::SavePreset(_)
+                    | Command::SetPeerPosition(..)
+                    | Command::SetPeerEdge(..)
+                    | Command::SetPeerHidden(..)
+                    | Command::SetDisplayHidden { .. }
+                    | Command::ConfigurePanel { .. }
+                    | Command::EditPanel { .. }
+                    | Command::ResetLayout
+            )
+        {
+            return;
+        }
         match cmd {
+            Command::SwitchPreset(scene) => self.start_scene(&local.id, scene),
             Command::Monitor {
                 generation,
                 peer,
@@ -1014,6 +1061,7 @@ impl Hub {
             }
             cmd @ (Command::SetRelay(_)
             | Command::SavePreset(_)
+            | Command::BindPreset(..)
             | Command::ApplyPreset(_)
             | Command::DeletePreset(_)) => {
                 if let Err(err) = self.workspace(&local.id, cmd) {
@@ -1276,6 +1324,7 @@ impl Hub {
     }
 }
 enum Event {
+    SceneWake,
     Monitor(u64, switching::Completion),
     Layout(Id, u64, Layout),
     Inbound(Option<Link>),

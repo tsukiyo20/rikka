@@ -160,8 +160,19 @@ impl Change<'_> {
     }
 }
 pub fn ddc(screen: &str, expected: u16, target: u16) -> bool {
-    let Ok(_guard) = BUS.try_lock() else {
-        return false;
+    // A peer may have just finished another panel and triggered a refresh.
+    // Wait briefly on this worker, never queue a delayed hardware change.
+    let started = std::time::Instant::now();
+    let _guard = loop {
+        match BUS.try_lock() {
+            Ok(guard) => break guard,
+            Err(std::sync::TryLockError::WouldBlock)
+                if started.elapsed() < std::time::Duration::from_millis(800) =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(20))
+            }
+            Err(_) => return false,
+        }
     };
 
     #[cfg(target_os = "macos")]
@@ -171,7 +182,7 @@ pub fn ddc(screen: &str, expected: u16, target: u16) -> bool {
     #[cfg(any(windows, target_os = "macos"))]
     {
         let mut job = Change {
-            started: std::time::Instant::now(),
+            started,
             screen,
             expected,
             target,

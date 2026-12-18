@@ -82,11 +82,22 @@ Test fast movement across the seam, a local drag, a non-overlapping edge and Esc
 3. Reopen **Ports** and select **Switch input to** with the intended computer and port. The current owner checks the live source before writing VCP 0x60. The destination polls for up to eight seconds. Only its confirmation allows the owner to save the new assignment. The reading confirms the selected port. Check the actual picture and USB devices separately.
 4. If confirmation fails, the writer attempts to restore the previous port only if it still reads the requested target. A lost DDC link, application exit or unplug can prevent recovery. Use the physical menu, refresh both apps and reconcile the owner manually if needed. Avoid concurrent changes while a switch is pending.
 
-Workspace presets continue to change layout only. This beta supports one explicit panel switch at a time.
+Selecting a preset directly under **Apply layout** changes the logical layout only. Physical switching has a separate submenu.
 
 ## Named workspaces
 
 Arrange the displays, enter a unique name and choose **Save layout**. Save up to 64 local presets. Choose **Apply layout** to restore assignments, visibility and positions, or open its delete submenu. Presets leave port mappings and input permissions unchanged. The applied display assignments and linked placements synchronize to peers. Preset names stay on this computer. Use the same devices and cable links when restoring a layout. Unpairing a device removes presets that reference it.
+
+### Switch inputs and apply layout (beta)
+
+Save each layout while its assignments match the picture on each monitor. For example, save a split setup, use the individual **Ports** controls to bring both screens to one computer, then save a second layout. Keep both apps connected. Configure forwarding first if your keyboard and mouse will stay on a computer with no visible screen.
+
+1. Check the current assignments and enable switching on both ends for every panel that will change. Return pointer control to this computer.
+2. Choose **Apply layout → Switch inputs and apply layout** or the matching system tray submenu. Each available preset shows the number of inputs that will change. A preset with no ownership changes needs only the ordinary layout command. Check both grants and the saved display links if an expected entry is disabled. A switch directly between two other owners of the same panel requires manual steps.
+3. Watch the progress in Workspace or the tray. Orvyn acquires local screens first. After each target confirms its port, the apps update that screen's assignment. The final placement applies after all steps succeed. Keep the apps running and avoid other layout edits.
+4. On failure Orvyn attempts to reverse confirmed changes in reverse order using the original connections and permissions. A disconnected computer or a monitor that stops responding can leave a partial result. If prompted, verify each input with the monitor controls and correct the assignments in Workspace. The app cannot roll back a power loss or crash automatically.
+
+**Apply layout → Input switching shortcuts** assigns a local shortcut per preset. Choose Control + Option + Shift + 1–9 on macOS or Ctrl + Alt + Shift + 1–9 on Windows. Choose Off to clear it. All slots start unassigned. Bindings persist locally and register only when the preset can switch inputs. Check the tray for registration conflicts. A shortcut triggers the same physical changes as the tray command, including possible USB KVM handoff.
 
 ## Forward input when all local displays show other computers
 

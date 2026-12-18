@@ -277,6 +277,102 @@ fn wiring_menu(
     )
 }
 
+pub(crate) fn key_label(slot: u8) -> String {
+    if cfg!(target_os = "macos") {
+        format!("⌃⌥⇧{slot}")
+    } else {
+        format!("Ctrl+Alt+Shift+{slot}")
+    }
+}
+
+fn shortcut_items(
+    s: &Snapshot,
+    t: &i18n::Strings,
+    dispatch: Dispatcher,
+) -> Vec<nsh_core::element::desktop::MenuItem> {
+    use nsh_core::element::desktop::MenuItem;
+    s.presets
+        .iter()
+        .map(|name| {
+            let selected = s.shortcuts.get(name).copied().unwrap_or_default();
+            let label = if selected == 0 {
+                name.clone()
+            } else {
+                format!("{}  {}", name, key_label(selected))
+            };
+            MenuItem::submenu(
+                label,
+                (0..=9).map(|slot| {
+                    let used =
+                        slot != 0 && slot != selected && s.shortcuts.values().any(|v| *v == slot);
+                    let label = if slot == 0 {
+                        t.relay_off.to_string()
+                    } else {
+                        key_label(slot)
+                    };
+                    let cmd = Command::BindPreset(name.clone(), slot);
+                    let send = dispatch.clone();
+                    MenuItem::new(label)
+                        .checked(slot == selected)
+                        .disabled(used)
+                        .on_select(move || send(cmd.clone()))
+                }),
+            )
+        })
+        .collect()
+}
+pub(crate) fn scene_items(
+    s: &Snapshot,
+    t: &i18n::Strings,
+    dispatch: Dispatcher,
+) -> Vec<nsh_core::element::desktop::MenuItem> {
+    use nsh_core::element::desktop::MenuItem;
+    let mut items = Vec::new();
+    for name in &s.presets {
+        let item = if let Some(scene) = s.scenes.get(name) {
+            let scene = scene.clone();
+            let send = dispatch.clone();
+            let shortcut = s
+                .shortcuts
+                .get(name)
+                .map(|slot| format!("  {}", key_label(*slot)))
+                .unwrap_or_default();
+            MenuItem::new(format!("{name} · {} × DDC{shortcut}", scene.count()))
+                .on_select(move || send(Command::SwitchPreset(scene.clone())))
+        } else {
+            MenuItem::new(name.clone()).disabled(true)
+        };
+        items.push(item);
+    }
+    if s.scenes.len() < s.presets.len() {
+        items.push(MenuItem::separator());
+        items.push(MenuItem::new(t.scene_wait).disabled(true));
+    }
+    items
+}
+pub(crate) fn switch_message(s: &Snapshot, t: &i18n::Strings) -> Option<String> {
+    use orvyn_session::SwitchStatus::*;
+    if let Some(p) = &s.progress {
+        let status = if p.recovering {
+            t.scene_restore
+        } else {
+            t.busy_ddc
+        };
+        return Some(format!("{} · {}/{} · {status}", p.name, p.index, p.total));
+    }
+    Some(
+        match s.switch_status {
+            Idle => return None,
+            Pending => t.busy_ddc,
+            Verified => t.verified_ddc,
+            Failed => t.failed_ddc,
+            Restored => t.restored_ddc,
+            CheckMonitor => t.manual_ddc,
+        }
+        .into(),
+    )
+}
+
 fn preset_row(
     s: &Snapshot,
     t: &'static i18n::Strings,
@@ -285,6 +381,8 @@ fn preset_row(
 ) -> impl IntoElement {
     use nsh_core::element::desktop::{MenuItem, popup_menu};
     let names = s.presets.clone();
+    let scenes = scene_items(s, t, dispatch.clone());
+    let keys = shortcut_items(s, t, dispatch.clone());
     let save = dispatch.clone();
     let mut row = view()
         .flex_row()
@@ -319,6 +417,8 @@ fn preset_row(
             };
             let mut menu: Vec<_> = names.iter().map(|n| choice(n, false)).collect();
             menu.push(MenuItem::separator());
+            menu.push(MenuItem::submenu(t.scene_apply, scenes.clone()));
+            menu.push(MenuItem::submenu(t.scene_keys, keys.clone()));
             menu.push(MenuItem::submenu(
                 t.preset_delete,
                 names.iter().map(|n| choice(n, true)),
@@ -1016,15 +1116,7 @@ pub fn page(
                     .child(section_label(t.ws_section_topology))
                     .child(topology_card),
             );
-        use orvyn_session::SwitchStatus::*;
-        if let Some(message) = match s.switch_status {
-            Idle => None,
-            Pending => Some(t.busy_ddc),
-            Verified => Some(t.verified_ddc),
-            Failed => Some(t.failed_ddc),
-            Restored => Some(t.restored_ddc),
-            CheckMonitor => Some(t.manual_ddc),
-        } {
+        if let Some(message) = switch_message(&s, t) {
             body = body.child(caption(message));
         }
         if !s.notice.is_empty() {
@@ -1317,6 +1409,9 @@ mod tests {
         app.press("保存当前布局").unwrap();
         app.press("应用布局").unwrap();
         app.choose_menu_item("Work").unwrap();
+        app.press("应用布局").unwrap();
+        app.choose_menu_item(&format!("切源快捷键 > Work > {}", key_label(3)))
+            .unwrap();
         app.press("无可见屏时转发至").unwrap();
         app.choose_menu_item("MacBook").unwrap();
 
@@ -1332,8 +1427,8 @@ mod tests {
                 },
                 Command::SetPeerEdge(id, Edge::Bottom),
                 Command::ResetLayout,
-                Command::SavePreset(name),Command::ApplyPreset(work),Command::SetRelay(Some(target)),
-            ] if name=="桌面" && work=="Work" && target=="peer-mac-2" && display_id == "mac-side" && id == "peer-mac-2"
+                Command::SavePreset(name),Command::ApplyPreset(work),Command::BindPreset(bound,3),Command::SetRelay(Some(target)),
+            ] if name=="桌面" && work=="Work" && bound=="Work" && target=="peer-mac-2" && display_id == "mac-side" && id == "peer-mac-2"
         ));
     }
 }

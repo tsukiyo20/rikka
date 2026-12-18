@@ -1,4 +1,5 @@
 //! System tray icon, dynamic status menu, and background lifecycle wiring.
+use crate::pages::workspace::{key_label, scene_items, switch_message};
 use crate::{i18n, pages::devices::Dispatcher, ui::BRAND};
 use nsh_core::{
     desktop::QuitMode,
@@ -55,6 +56,38 @@ pub fn install(state: Signal<Snapshot>, window_open: Signal<bool>, dispatch: Dis
     desktop::set_quit_mode(QuitMode::Explicit);
     desktop::on_reopen(move || window_open.set(true));
 
+    // NSH unregisters shortcuts with their reactive owner. Only rerun
+    // registration when the set of usable bindings actually changes.
+    let bindings = computed(move || {
+        let s = state.get();
+        s.shortcuts
+            .into_iter()
+            .filter(|(name, _)| s.scenes.contains_key(name))
+            .collect::<Vec<_>>()
+    });
+    let conflicts = signal(Vec::<u8>::new());
+    let send = dispatch.clone();
+    effect(move || {
+        conflicts.set(Vec::new());
+        for (name, slot) in bindings.get() {
+            let send = send.clone();
+            let answer =
+                desktop::register_global_shortcut(&format!("ctrl+alt+shift+{slot}"), move || {
+                    let s = state.get_untracked();
+                    if s.shortcuts.get(&name) == Some(&slot)
+                        && let Some(scene) = s.scenes.get(&name)
+                    {
+                        send(Command::SwitchPreset(scene.clone()));
+                    }
+                });
+            spawn(async move {
+                if !answer.await {
+                    conflicts.update(|v| v.push(slot));
+                }
+            });
+        }
+    });
+
     effect(move || {
         let s = state.get();
         let lang = i18n::current(s.language);
@@ -84,41 +117,58 @@ pub fn install(state: Signal<Snapshot>, window_open: Signal<bool>, dispatch: Dis
                 .on_select(move || d(Command::SetShareConfig(ShareConfig { edge: cfg.edge, hz })))
         };
 
+        let mut menu = vec![
+            MenuItem::new(summary.clone()).disabled(true),
+            MenuItem::new(toggle_label)
+                .on_select(move || toggle_dispatch(Command::SetShareEnabled(toggle_next))),
+            MenuItem::separator(),
+            MenuItem::submenu(
+                t.tray_default_edge,
+                [
+                    edge_item(Edge::Left),
+                    edge_item(Edge::Right),
+                    edge_item(Edge::Top),
+                    edge_item(Edge::Bottom),
+                ],
+            ),
+            MenuItem::submenu(
+                t.tray_rate,
+                [
+                    hz_item(t.gen_lang_auto, 0),
+                    hz_item("125 Hz", 125),
+                    hz_item("250 Hz", 250),
+                    hz_item("500 Hz", 500),
+                    hz_item("1000 Hz", 1000),
+                    hz_item("2000 Hz · β", 2000),
+                    hz_item("4000 Hz · β", 4000),
+                    hz_item("8000 Hz · β", 8000),
+                ],
+            ),
+            MenuItem::separator(),
+            MenuItem::new(t.tray_open).on_select(move || window_open.set(true)),
+            MenuItem::new(t.tray_quit).on_select(desktop::quit),
+        ];
+        if !s.presets.is_empty() {
+            menu.insert(
+                2,
+                MenuItem::submenu(t.scene_apply, scene_items(&s, t, dispatch.clone()))
+                    .disabled(s.switch_status == orvyn_session::SwitchStatus::Pending),
+            );
+        }
+        if let Some(message) = switch_message(&s, t) {
+            menu.insert(1, MenuItem::new(message).disabled(true));
+        }
+        for slot in conflicts.get() {
+            menu.insert(
+                1,
+                MenuItem::new(format!("{} · {}", t.scene_conflict, key_label(slot))).disabled(true),
+            );
+        }
         desktop::set_tray(
             tray()
                 .icon(ImageSrc::svg_markup(BRAND))
                 .tooltip(format!("Orvyn — {summary}"))
-                .menu([
-                    MenuItem::new(summary).disabled(true),
-                    MenuItem::new(toggle_label)
-                        .on_select(move || toggle_dispatch(Command::SetShareEnabled(toggle_next))),
-                    MenuItem::separator(),
-                    MenuItem::submenu(
-                        t.tray_default_edge,
-                        [
-                            edge_item(Edge::Left),
-                            edge_item(Edge::Right),
-                            edge_item(Edge::Top),
-                            edge_item(Edge::Bottom),
-                        ],
-                    ),
-                    MenuItem::submenu(
-                        t.tray_rate,
-                        [
-                            hz_item(t.gen_lang_auto, 0),
-                            hz_item("125 Hz", 125),
-                            hz_item("250 Hz", 250),
-                            hz_item("500 Hz", 500),
-                            hz_item("1000 Hz", 1000),
-                            hz_item("2000 Hz · β", 2000),
-                            hz_item("4000 Hz · β", 4000),
-                            hz_item("8000 Hz · β", 8000),
-                        ],
-                    ),
-                    MenuItem::separator(),
-                    MenuItem::new(t.tray_open).on_select(move || window_open.set(true)),
-                    MenuItem::new(t.tray_quit).on_select(desktop::quit),
-                ]),
+                .menu(menu),
         );
     });
 }

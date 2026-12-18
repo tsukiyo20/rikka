@@ -1101,3 +1101,197 @@ async fn ddc_round_trip_and_rollback_over_quic() -> Result<()> {
     assert!(!a.hub.vault.panels[&bid].links[0].on_peer);
     Ok(())
 }
+
+#[tokio::test]
+async fn multi_panel_scene_preflight_rollback_and_retry() -> Result<()> {
+    use std::sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering::SeqCst},
+    };
+    type Hardware = ([u16; 2], Vec<(usize, u16)>);
+    static INPUTS: Mutex<Hardware> = Mutex::new(([15, 18], Vec::new()));
+    static REFUSE_SECOND: AtomicBool = AtomicBool::new(true);
+    fn io(screen: &str, expected: u16, target: u16) -> bool {
+        let i = usize::from(screen.ends_with('2'));
+        let mut state = INPUTS.lock().unwrap();
+        if state.0[i] != expected {
+            return false;
+        }
+        if expected != target {
+            state.1.push((i, target));
+            if i == 1 && REFUSE_SECOND.load(SeqCst) {
+                return false;
+            }
+            state.0[i] = target;
+        }
+        true
+    }
+    async fn pump(a: &mut Node, b: &mut Node, ready: impl Fn(&Hub, &Hub) -> bool) -> Result<()> {
+        timeout(Duration::from_secs(6), async {
+            while !ready(&a.hub, &b.hub) {
+                tokio::select! {r=a.step()=>r?,r=b.step()=>r?}
+            }
+            Ok::<_, Error>(())
+        })
+        .await?
+    }
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    for node in [&mut a, &mut b] {
+        node.hub.monitor_io = io;
+        let mut second = node.hub.local_displays[0].clone();
+        second.id.push('2');
+        second.x = 1920;
+        second.primary = false;
+        node.hub.local_displays.push(second);
+    }
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+    let assign = |suffix: &str, on_peer| Command::ConfigurePanel {
+        peer: bid.clone(),
+        screen: format!("A{suffix}"),
+        target: Some((format!("B{suffix}"), on_peer)),
+    };
+    for suffix in ["", "2"] {
+        a.command(assign(suffix, suffix == "2"));
+        a.command(Command::EditPanel {
+            peer: bid.clone(),
+            expected: a.hub.vault.panels[&bid].clone(),
+            edit: PanelEdit::Wiring(
+                format!("A{suffix}"),
+                Wiring {
+                    here: Some(18),
+                    there: Some(15),
+                },
+            ),
+        });
+    }
+    a.command(Command::SetPeerPosition(bid.clone(), 1920, 20, Edge::Right));
+    a.command(Command::SavePreset("Exchange".into()));
+    a.command(assign("2", false));
+    a.command(Command::SavePreset("Here".into()));
+    a.command(assign("", true));
+    a.command(assign("2", false));
+    a.command(Command::SetPeerPosition(bid.clone(), -1920, 10, Edge::Left));
+    a.command(Command::SavePreset("Original".into()));
+    pump(&mut a, &mut b, |h, k| {
+        k.vault.panels.get(&aid) == Some(&h.vault.panels[&bid].clone().reverse())
+    })
+    .await?;
+    let allow = |node: &mut Node, id: &Id, suffix: &str, value| {
+        node.command(Command::Monitor {
+            generation: node.hub.live[id].generation,
+            peer: id.clone(),
+            expected: node.hub.vault.panels[id].clone(),
+            screen: format!("{}{suffix}", node.local.name),
+            grant: Some(value),
+        });
+    };
+    for suffix in ["", "2"] {
+        allow(&mut a, &bid, suffix, true);
+    }
+    allow(&mut b, &aid, "", true);
+    pump(&mut a, &mut b, |h, _| h.permissions().values().any(|v| *v)).await?;
+    assert!(!a.hub.scenes().contains_key("Exchange"));
+    assert_eq!(a.hub.scenes()["Here"].count(), 1);
+    allow(&mut b, &aid, "2", true);
+    pump(&mut a, &mut b, |h, _| h.scenes().contains_key("Exchange")).await?;
+    let old = a.hub.scenes()["Exchange"].clone();
+    assert_eq!(old.count(), 2);
+    allow(&mut a, &bid, "2", false);
+    a.command(Command::SwitchPreset(old.clone()));
+    assert_eq!(a.hub.switch_status, SwitchStatus::Failed);
+    assert!(INPUTS.lock().unwrap().1.is_empty());
+    allow(&mut a, &bid, "2", true);
+    a.command(Command::SwitchPreset(old.clone()));
+    assert!(a.hub.scene.is_some());
+    a.command(Command::ApplyPreset("Exchange".into()));
+    assert!(a.hub.vault.panels[&bid].links[0].on_peer);
+    pump(&mut a, &mut b, |h, _| h.scene.is_none()).await?;
+    assert_eq!(a.hub.switch_status, SwitchStatus::Restored);
+    assert_eq!(
+        *INPUTS.lock().unwrap(),
+        ([15, 18], vec![(0, 18), (1, 15), (0, 15)])
+    );
+    assert_eq!(a.hub.vault.trusted[&bid].pos, Some((-1920, 10)));
+    pump(&mut a, &mut b, |h, _| h.scenes().contains_key("Exchange")).await?;
+    a.command(Command::SwitchPreset(old));
+    assert!(a.hub.scene.is_none());
+    REFUSE_SECOND.store(false, SeqCst);
+    a.command(Command::SwitchPreset(a.hub.scenes()["Exchange"].clone()));
+    pump(&mut a, &mut b, |h, _| {
+        h.scene.is_none() && h.scenes().contains_key("Original")
+    })
+    .await?;
+    assert_eq!(a.hub.switch_status, SwitchStatus::Verified);
+    assert_eq!(INPUTS.lock().unwrap().0, [18, 15]);
+    assert_eq!(a.hub.vault.trusted[&bid].pos, Some((1920, 20)));
+    assert_eq!(b.hub.vault.trusted[&aid].pos, Some((-1920, -20)));
+
+    // Both panels now display B after a manual input change. A asks B to
+    // switch both, then fails to read the second. B must finish restoring
+    // it before the first panel can be switched back.
+    a.command(assign("", true));
+    *INPUTS.lock().unwrap() = ([15, 15], vec![]);
+    pump(&mut a, &mut b, |h, _| {
+        h.scenes().get("Here").is_some_and(|s| s.count() == 2)
+    })
+    .await?;
+    a.command(Command::SwitchPreset(a.hub.scenes()["Here"].clone()));
+    pump(&mut a, &mut b, |h, _| {
+        h.scene
+            .as_ref()
+            .is_some_and(|batch| batch.progress().index == 2)
+            && h.switch_job.as_ref().is_some_and(|j| j.reading())
+    })
+    .await?;
+    let serial = a.hub.switch_job.as_ref().unwrap().serial;
+    a.hub.handle(
+        Event::Monitor(serial, switching::Completion::Read(false)),
+        &a.local,
+        &mut a.tasks,
+    );
+    pump(&mut a, &mut b, |h, k| {
+        h.scene.is_none() && k.switch_job.is_none()
+    })
+    .await?;
+    assert_eq!(
+        *INPUTS.lock().unwrap(),
+        ([15, 15], vec![(0, 18), (1, 18), (1, 15), (0, 15)])
+    );
+    assert_eq!(a.hub.switch_status, SwitchStatus::CheckMonitor);
+    assert!(a.hub.vault.panels[&bid].links.iter().all(|l| l.on_peer));
+    Ok(())
+}
+
+#[tokio::test]
+async fn workspace_keys_are_local_unique_and_persistent() -> Result<()> {
+    let mut node = Node::new("Desk", Vault::new()?)?;
+    for name in ["Split", "Solo"] {
+        node.command(Command::SavePreset(name.into()));
+    }
+    assert!(node.hub.snapshot(&node.local).shortcuts.is_empty());
+    node.command(Command::BindPreset("Solo".into(), 3));
+    node.command(Command::BindPreset("Split".into(), 3));
+    assert!(!node.hub.notice.is_empty());
+    node.command(Command::BindPreset("Split".into(), 10));
+    assert!(!node.hub.notice.is_empty());
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("bindings.db");
+    store::save_to_path(&path, &node.hub.vault)?;
+    let mut node = Node::new("Desk", store::load_from_path(&path)?)?;
+    assert_eq!(
+        node.hub.snapshot(&node.local).shortcuts,
+        BTreeMap::from([("Solo".into(), 3)])
+    );
+    node.command(Command::BindPreset("Solo".into(), 0));
+    node.command(Command::BindPreset("Split".into(), 3));
+    node.command(Command::DeletePreset("Split".into()));
+    assert!(node.hub.snapshot(&node.local).shortcuts.is_empty());
+    Ok(())
+}

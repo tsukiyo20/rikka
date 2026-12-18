@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Preset {
+    #[serde(default)]
+    pub(super) slot: u8,
     screens: BTreeSet<Id>,
     hidden: BTreeSet<Id>,
     pub(super) devices: BTreeMap<Id, Placement>,
@@ -28,6 +30,10 @@ fn ids(list: &[DisplayInfo]) -> BTreeSet<Id> {
 }
 impl Hub {
     pub(super) fn workspace(&mut self, local: &Id, cmd: Command) -> Result<()> {
+        let v = self.prepare_workspace(local, cmd)?;
+        self.persist(v)
+    }
+    pub(super) fn prepare_workspace(&self, local: &Id, cmd: Command) -> Result<Vault> {
         let mut v = self.vault.clone();
         match cmd {
             Command::SetRelay(target) => {
@@ -89,11 +95,20 @@ impl Hub {
                 v.presets.insert(
                     name.into(),
                     Preset {
+                        slot: 0,
                         screens: ids(&self.local_displays),
                         hidden: v.local_hidden_displays.clone(),
                         devices,
                     },
                 );
+            }
+            Command::BindPreset(name, slot) => {
+                if slot > 9
+                    || (slot != 0 && v.presets.iter().any(|(n, p)| *n != name && p.slot == slot))
+                {
+                    return Err("快捷键已被其他工作空间使用。".into());
+                }
+                v.presets.get_mut(&name).ok_or("工作空间已删除。")?.slot = slot;
             }
             Command::DeletePreset(name) => {
                 v.presets.remove(&name);
@@ -140,6 +155,70 @@ impl Hub {
             }
             _ => unreachable!(),
         }
-        self.persist(v)
+        Ok(v)
+    }
+}
+
+impl Hub {
+    pub(super) fn scenes(&self) -> BTreeMap<String, Scene> {
+        if self.scene.is_some() || self.switch_job.is_some() {
+            return BTreeMap::new();
+        }
+        self.vault
+            .presets
+            .iter()
+            .filter_map(|(name, preset)| {
+                let mut steps = vec![];
+                if preset.screens != ids(&self.local_displays)
+                    || preset.devices.len() != self.vault.trusted.len()
+                {
+                    return None;
+                }
+                for (id, placement) in &preset.devices {
+                    let d = self.vault.trusted.get(id)?;
+                    let links = self
+                        .vault
+                        .panels
+                        .get(id)
+                        .map_or(&[][..], |p| p.links.as_slice());
+                    if placement.outputs != ids(&d.displays)
+                        || placement.owners.len() != links.len()
+                    {
+                        return None;
+                    }
+                    for l in links {
+                        let owner = placement.owners.get(&l.local)?;
+                        if owner.remote != l.remote || owner.elsewhere != l.elsewhere {
+                            return None;
+                        }
+                        if owner.on_peer == l.on_peer {
+                            continue;
+                        }
+                        let a = self.live.get(id)?;
+                        let p = self.vault.panels.get(id)?;
+                        if l.elsewhere || a.state != State::Connected || !a.ddc.ready(p, l) {
+                            return None;
+                        }
+                        steps.push(scenes::Step {
+                            peer: id.clone(),
+                            generation: a.generation,
+                            version: p.version,
+                            link: l.clone(),
+                        });
+                    }
+                }
+                // Acquire local screens before giving up a visible one.
+                steps.sort_by_key(|s| (!s.link.on_peer, s.link.local.clone()));
+                (!steps.is_empty()).then(|| {
+                    (
+                        name.clone(),
+                        Scene {
+                            name: name.clone(),
+                            steps,
+                        },
+                    )
+                })
+            })
+            .collect()
     }
 }

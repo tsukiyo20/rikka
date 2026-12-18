@@ -50,7 +50,7 @@ impl Channel {
     pub fn signal(&self) -> Signal {
         self.outgoing.clone()
     }
-    fn ready(&self, p: &PanelPlan, l: &PanelLink) -> bool {
+    pub(super) fn ready(&self, p: &PanelPlan, l: &PanelLink) -> bool {
         self.mirrored.as_ref() == Some(p)
             && self.incoming.grants.contains(&l.remote)
             && self.allowed.contains_key(&l.local)
@@ -66,6 +66,7 @@ pub(super) struct Job {
     token: u64,
     pub(super) serial: u64,
     stage: Stage,
+    reader: Option<Arc<()>>,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Stage {
@@ -73,6 +74,7 @@ enum Stage {
     Writing,
     Waiting,
     Reading,
+    AwaitRecovery,
     Ack,
     Restoring,
 }
@@ -151,7 +153,7 @@ impl Hub {
             self.switch_status = SwitchStatus::Failed
         }
     }
-    fn begin(&mut self, id: Id, l: PanelLink, token: u64, tasks: &mut JoinSet<Event>) {
+    pub(super) fn begin(&mut self, id: Id, l: PanelLink, token: u64, tasks: &mut JoinSet<Event>) {
         let a = self.live.get_mut(&id).unwrap();
         self.seq += 1;
         let serial = self.seq;
@@ -181,6 +183,7 @@ impl Hub {
             token,
             serial,
             stage,
+            reader: None,
         });
         tasks.spawn(async move {
             tokio::time::sleep(Duration::from_secs(12)).await;
@@ -259,7 +262,17 @@ impl Hub {
                 }
             }
             Completion::Read(false) if j.stage == Stage::Reading => {
-                self.finish_switch(SwitchStatus::CheckMonitor)
+                // The writer needs the monitor bus to restore this input.
+                // Wait for its terminal signal before compensating earlier steps.
+                j.reader = None;
+                j.stage = Stage::AwaitRecovery;
+                if let Some(a) = self
+                    .live
+                    .get_mut(&j.peer)
+                    .filter(|a| a.generation == j.generation)
+                {
+                    a.ddc.outgoing.action = Some((j.link.local.clone(), j.token, Phase::Failed));
+                }
             }
             Completion::Timeout if j.stage == Stage::Waiting => self.restore(tasks),
             Completion::Timeout if j.stage != Stage::Restoring => {
@@ -346,7 +359,8 @@ impl Hub {
             }
         }
         for (id, l, token, phase) in changes {
-            if self.switch_job.is_none()
+            if self.scene.is_none()
+                && self.switch_job.is_none()
                 && ((phase == Phase::Request && !l.on_peer)
                     || (phase == Phase::Verify && l.on_peer))
             {
@@ -368,10 +382,14 @@ impl Hub {
                     let serial = j.serial;
                     let io = self.monitor_io;
                     let port = l.wiring.here.unwrap();
+                    let active = Arc::downgrade(j.reader.insert(Arc::new(())));
                     tasks.spawn_blocking(move || {
                         let start = Instant::now();
                         while start.elapsed() < Duration::from_secs(8) {
                             std::thread::sleep(Duration::from_millis(400));
+                            if active.upgrade().is_none() {
+                                break;
+                            }
                             if io(&l.local, port, port) {
                                 return Event::Monitor(serial, Completion::Read(true));
                             }
@@ -391,11 +409,18 @@ impl Hub {
                 }
                 (Phase::Failed, Stage::Waiting) => self.restore(tasks),
                 (Phase::Failed, Stage::Request) => self.finish_switch(SwitchStatus::Failed),
-                (Phase::Failed, Stage::Reading | Stage::Ack) => {
+                (Phase::Failed, Stage::Reading | Stage::Ack | Stage::AwaitRecovery) => {
                     self.finish_switch(SwitchStatus::CheckMonitor)
                 }
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+impl Job {
+    pub(super) fn reading(&self) -> bool {
+        self.stage == Stage::Reading
     }
 }
