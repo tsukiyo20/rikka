@@ -161,6 +161,12 @@ pub fn install(state: Signal<Snapshot>, window_open: Signal<bool>, dispatch: Dis
                     .disabled(s.switch_status == orvyn_session::SwitchStatus::Pending),
             );
         }
+        if !s.options.rules.is_empty() {
+            menu.insert(2, crate::pages::automation::pause(&s, t, &dispatch));
+            if let Some(message) = crate::pages::automation::message(&s, t) {
+                menu.insert(1, MenuItem::new(message).disabled(true));
+            }
+        }
         if let Some(message) = window_message(&s, t) {
             menu.insert(1, MenuItem::new(message).disabled(true));
         }

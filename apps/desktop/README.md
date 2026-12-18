@@ -110,6 +110,20 @@ Save each layout while its assignments match the picture on each monitor. For ex
 
 **Apply layout → Input switching shortcuts** assigns a local shortcut per preset. Choose Control + Option + Shift + 1–9 on macOS or Ctrl + Alt + Shift + 1–9 on Windows. Choose Off to clear it. All slots start unassigned. Bindings persist locally and register only when the preset can switch inputs. Check the tray for registration conflicts. A shortcut triggers the same physical changes as the tray command, including possible USB KVM handoff.
 
+## Scene automation (beta)
+
+Save a workspace, then open **Workspace → Scene automation → Add rule**. Select the target preset and one trigger. A trigger can belong to only one rule. Up to 64 local rules are supported.
+
+- **App becomes active** opens a list of running applications. Bring the selected application to the foreground to trigger the preset. The rule stores a display name and a hash of the Mac bundle identifier or Windows executable path. Orvyn checks foreground identity only while at least one foreground rule is enabled and automation is running. It does not read window titles or keep an activity history.
+- **Device connects** fires for a new authenticated connection with the chosen paired computer.
+- **Return to this display arrangement** records the current system display IDs, origins, sizes, scale factors and primary display. It reacts when that arrangement returns. This does not rewrite OS display settings.
+
+Rules are local and off until created. A new rule applies a preset and restores its saved local windows when current panel assignments already match. If ownership must change, Orvyn skips the preset unless **Allow automatic input switching** is enabled in the rule's **•••** menu and all affected panels have current grants from both computers. Grants expire on disconnect. Reconnecting alone cannot authorize a physical input change. Changing a rule's target clears its input switching permission. Deleting a preset removes its rules.
+
+Conditions are sampled about every 750 ms and must remain stable for at least 1.5 seconds. An active condition fires once. If multiple conditions become ready together, foreground apps take priority, followed by connections and then display arrangements. A manual layout operation suppresses automation for 10 seconds. Automatic runs have an eight-second cooldown. Remote focus, game input, window operations or a switch in progress also block new runs. Skipped triggers are discarded. Leave and re-enter the condition to try again.
+
+Pause or resume automation from Workspace or the tray. Pausing prevents new runs and lets an in-progress switch finish. After a rule edit or resume, the first sample establishes a baseline. On a fresh launch, persisted rules can run when conditions become ready. Check the latest result in Workspace or the tray.
+
 ## Forward input when all local displays show other computers
 
 By default, a computer with no visible output stops sharing. If a keyboard and mouse stay attached to that computer, first choose a trusted destination under **Forward when no screen is visible** in Workspace. Enable sharing on both ends. If needed, enable keyboard sharing separately on both. Assign every local output to its actual owner. The destination must own at least one of those outputs. Move the mouse to begin controlling that destination. Pause sharing from the tray or Sharing settings on the destination. To disable forwarding, choose **Off**. The destination preference is saved only on the computer providing input.

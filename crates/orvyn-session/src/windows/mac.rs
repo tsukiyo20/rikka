@@ -209,3 +209,32 @@ pub(super) fn run(work: &Work) -> Outcome {
         arrange(windows, work, place)
     })
 }
+
+pub(super) fn foreground() -> Option<String> {
+    objc2::rc::autoreleasepool(|_| {
+        let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        if app.processIdentifier() as u32 == std::process::id() {
+            return None;
+        }
+        Some(app_key(&app.bundleIdentifier()?.to_string()))
+    })
+}
+pub(super) fn applications() -> Vec<AppIdentity> {
+    objc2::rc::autoreleasepool(|_| {
+        let apps = NSWorkspace::sharedWorkspace().runningApplications();
+        (0..apps.count())
+            .filter_map(|i| {
+                let app = apps.objectAtIndex(i);
+                if app.processIdentifier() as u32 == std::process::id()
+                    || app.activationPolicy() != NSApplicationActivationPolicy::Regular
+                {
+                    return None;
+                }
+                AppIdentity::new(
+                    &app.localizedName()?.to_string(),
+                    app_key(&app.bundleIdentifier()?.to_string()),
+                )
+            })
+            .collect()
+    })
+}

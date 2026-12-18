@@ -11,7 +11,7 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::*,
 };
 
-fn identity(pid: u32) -> Option<String> {
+fn process_path(pid: u32) -> Option<String> {
     let mut path = vec![0u16; 32768];
     let mut size = path.len() as u32;
     // SAFETY: the limited-query handle is closed on both result paths.
@@ -26,9 +26,10 @@ fn identity(pid: u32) -> Option<String> {
             return None;
         }
     }
-    Some(app_key(
-        &String::from_utf16_lossy(&path[..size as usize]).to_lowercase(),
-    ))
+    Some(String::from_utf16_lossy(&path[..size as usize]))
+}
+fn identity(pid: u32) -> Option<String> {
+    Some(app_key(&process_path(pid)?.to_lowercase()))
 }
 fn candidate(hwnd: HWND) -> Option<(u32, Frame)> {
     // SAFETY: Win32 checks the borrowed HWND on each call. All output
@@ -147,4 +148,47 @@ pub(super) fn run(work: &Work) -> Outcome {
         });
     }
     arrange(windows, work, place)
+}
+
+pub(super) fn foreground() -> Option<String> {
+    let mut pid = 0;
+    // SAFETY: the foreground HWND is borrowed. No window text is queried.
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return None;
+        }
+        GetWindowThreadProcessId(hwnd, &mut pid);
+    }
+    if pid == 0 || pid == std::process::id() {
+        return None;
+    }
+    identity(pid)
+}
+pub(super) fn applications() -> Vec<AppIdentity> {
+    unsafe extern "system" fn collect(hwnd: HWND, data: isize) -> i32 {
+        // SAFETY: EnumWindows invokes this callback synchronously.
+        unsafe {
+            let mut pid = 0;
+            if IsWindowVisible(hwnd) != 0
+                && GetWindow(hwnd, GW_OWNER).is_null()
+                && GetWindowThreadProcessId(hwnd, &mut pid) != 0
+                && pid != std::process::id()
+            {
+                (*(data as *mut BTreeSet<u32>)).insert(pid);
+            }
+        }
+        1
+    }
+    let mut pids = BTreeSet::new();
+    unsafe {
+        EnumWindows(Some(collect), (&raw mut pids) as isize);
+    }
+    pids.into_iter()
+        .filter_map(|pid| {
+            let path = process_path(pid)?;
+            let label = std::path::Path::new(&path).file_stem()?.to_str()?;
+            AppIdentity::new(label, app_key(&path.to_lowercase()))
+        })
+        .collect()
 }

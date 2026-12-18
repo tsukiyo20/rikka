@@ -1167,6 +1167,9 @@ pub fn page(
                     .child(section_label(t.ws_section_topology))
                     .child(topology_card),
             );
+        if !s.presets.is_empty() {
+            body = body.child(super::automation::card(&s, t, dispatch.clone()));
+        }
         if let Some(message) = window_message(&s, t) {
             body = body.child(caption(message));
         }
@@ -1469,6 +1472,10 @@ mod tests {
         app.press("应用布局").unwrap();
         app.choose_menu_item("本机窗口位置 > Work > 记住当前窗口并随布局恢复")
             .unwrap();
+        app.press("添加规则").unwrap();
+        app.choose_menu_item("Work > 设备连接 > MacBook").unwrap();
+        app.press("添加规则").unwrap();
+        app.choose_menu_item("Work > 回到当前屏幕排列").unwrap();
         app.press("无可见屏时转发至").unwrap();
         app.choose_menu_item("MacBook").unwrap();
 
@@ -1484,7 +1491,10 @@ mod tests {
                 },
                 Command::SetPeerEdge(id, Edge::Bottom),
                 Command::ResetLayout,
-                Command::SavePreset(name),Command::ApplyPreset(work),Command::BindPreset(bound,3),Command::Windows(_,orvyn_session::WindowAction::Remember),Command::SetRelay(Some(target)),
+                Command::SavePreset(name),Command::ApplyPreset(work),Command::BindPreset(bound,3),Command::Windows(_,orvyn_session::WindowAction::Remember),
+                Command::Automation(orvyn_session::AutomationEdit::Add(_,orvyn_session::Trigger::Connected(_))),
+                Command::Automation(orvyn_session::AutomationEdit::Add(_,orvyn_session::Trigger::Desktop(_))),
+                Command::SetRelay(Some(target)),
             ] if name=="桌面" && work=="Work" && bound=="Work" && target=="peer-mac-2" && display_id == "mac-side" && id == "peer-mac-2"
         ));
     }

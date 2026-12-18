@@ -100,6 +100,11 @@ impl StopHandle {
         Self::default()
     }
 
+    /// True while this computer is sending or receiving remote input.
+    pub fn remote_focus(&self) -> bool {
+        self.engaged.load(Ordering::Acquire) || self.incoming.load(Ordering::Acquire) != 0
+    }
+
     /// Reclaim only an incoming focus. No local event content is transmitted.
     pub(crate) fn take_back(&self, out: &tokio::sync::mpsc::Sender<crate::Frame>) -> Result<()> {
         if !self.handoff {
@@ -182,7 +187,9 @@ mod tests {
 fn one_reclaim_per_incoming_epoch_on_reliable_stream() {
     let mut stop = StopHandle::new();
     let (out, mut rx) = tokio::sync::mpsc::channel(2);
+    assert!(!stop.remote_focus());
     stop.incoming.store(9, Ordering::Release);
+    assert!(stop.remote_focus());
     stop.take_back(&out).unwrap();
     assert!(rx.try_recv().is_err());
     stop.handoff = true;

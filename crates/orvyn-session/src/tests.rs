@@ -1203,8 +1203,38 @@ async fn multi_panel_scene_preflight_rollback_and_retry() -> Result<()> {
     pump(&mut a, &mut b, |h, _| h.permissions().values().any(|v| *v)).await?;
     assert!(!a.hub.scenes().contains_key("Exchange"));
     assert_eq!(a.hub.scenes()["Here"].count(), 1);
+    // Automation cannot bypass either side's session grant.
+    let automatic = Rule {
+        preset: "Exchange".into(),
+        trigger: Trigger::Connected(bid.clone()),
+        hardware: true,
+        enabled: true,
+    };
+    let after_manual = Instant::now() + Duration::from_secs(15);
+    a.hub
+        .apply_rule(automatic.clone(), after_manual, &a.local, &mut a.tasks);
+    assert_eq!(
+        a.hub.automation.status,
+        AutomationStatus::Blocked("Exchange".into())
+    );
+    assert!(INPUTS.lock().unwrap().1.is_empty());
     allow(&mut b, &aid, "2", true);
     pump(&mut a, &mut b, |h, _| h.scenes().contains_key("Exchange")).await?;
+    // Both grants still do not authorize a layout-only rule to move inputs.
+    a.hub.apply_rule(
+        Rule {
+            hardware: false,
+            ..automatic.clone()
+        },
+        after_manual,
+        &a.local,
+        &mut a.tasks,
+    );
+    assert_eq!(
+        a.hub.automation.status,
+        AutomationStatus::Blocked("Exchange".into())
+    );
+    assert!(INPUTS.lock().unwrap().1.is_empty());
     let old = a.hub.scenes()["Exchange"].clone();
     assert_eq!(old.count(), 2);
     allow(&mut a, &bid, "2", false);
@@ -1228,7 +1258,13 @@ async fn multi_panel_scene_preflight_rollback_and_retry() -> Result<()> {
     a.command(Command::SwitchPreset(old));
     assert!(a.hub.scene.is_none());
     REFUSE_SECOND.store(false, SeqCst);
-    a.command(Command::SwitchPreset(a.hub.scenes()["Exchange"].clone()));
+    a.hub
+        .apply_rule(automatic, after_manual, &a.local, &mut a.tasks);
+    assert_eq!(
+        a.hub.automation.status,
+        AutomationStatus::Switching("Exchange".into())
+    );
+    a.hub.reconcile(&a.local, &mut a.tasks);
     pump(&mut a, &mut b, |h, _| {
         h.scene.is_none()
             && h.scenes().contains_key("Original")
@@ -1240,6 +1276,10 @@ async fn multi_panel_scene_preflight_rollback_and_retry() -> Result<()> {
     })
     .await?;
     assert_eq!(a.hub.switch_status, SwitchStatus::Verified);
+    assert_eq!(
+        a.hub.automation.status,
+        AutomationStatus::Applied("Exchange".into())
+    );
     assert_eq!(INPUTS.lock().unwrap().0, [18, 15]);
     assert_eq!(a.hub.vault.trusted[&bid].pos, Some((1920, 20)));
     assert_eq!(b.hub.vault.trusted[&aid].pos, Some((-1920, -20)));
@@ -1304,5 +1344,124 @@ async fn workspace_keys_are_local_unique_and_persistent() -> Result<()> {
     node.command(Command::BindPreset("Split".into(), 3));
     node.command(Command::DeletePreset("Split".into()));
     assert!(node.hub.snapshot(&node.local).shortcuts.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn automation_rules_survive_restart_pause_and_remove_with_preset() -> Result<()> {
+    let mut node = Node::new("Desk", Vault::new()?)?;
+    for name in ["Office", "Focus"] {
+        node.command(Command::SavePreset(name.into()));
+    }
+    let layout = Trigger::Desktop(Desktop::capture(&node.hub.local_displays));
+    let edit = |node: &mut Node, e| node.command(Command::Automation(e));
+    edit(
+        &mut node,
+        AutomationEdit::Add("Office".into(), layout.clone()),
+    );
+    let rule = node.hub.vault.options.rules[0].clone();
+    assert!(!rule.hardware && rule.enabled);
+    edit(&mut node, AutomationEdit::Add("Focus".into(), layout));
+    assert_eq!(node.hub.automation.status, AutomationStatus::Invalid);
+    assert_eq!(node.hub.vault.options.rules.len(), 1);
+    edit(&mut node, AutomationEdit::Hardware(rule.clone(), true));
+    edit(&mut node, AutomationEdit::Remove(rule));
+    assert_eq!(node.hub.automation.status, AutomationStatus::Invalid);
+    let armed = node.hub.vault.options.rules[0].clone();
+    edit(&mut node, AutomationEdit::Retarget(armed, "Focus".into()));
+    assert!(!node.hub.vault.options.rules[0].hardware);
+    edit(&mut node, AutomationEdit::Pause(true));
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("rules.db");
+    store::save_to_path(&path, &node.hub.vault)?;
+    let mut node = Node::new("Desk", store::load_from_path(&path)?)?;
+    assert!(!node.hub.watching());
+    edit(&mut node, AutomationEdit::Pause(false));
+    let saved = node.hub.vault.options.rules[0].clone();
+    assert!(node.hub.watching());
+    edit(&mut node, AutomationEdit::Enable(saved, false));
+    assert!(!node.hub.watching());
+    node.command(Command::DeletePreset("Focus".into()));
+    assert!(node.hub.vault.options.rules.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn automation_restores_windows_and_respects_manual_override() -> Result<()> {
+    let mut a = Node::new("Desk", Vault::new()?)?;
+    a.hub.windows.simulate();
+    let name = String::from("Local");
+    a.command(Command::SavePreset(name.clone()));
+    a.command(Command::Windows(name.clone(), WindowAction::Remember));
+    a.until(|h| h.windows.status == WindowStatus::Saved(1))
+        .await?;
+    let rule = Rule {
+        preset: name.clone(),
+        trigger: Trigger::Desktop(Desktop::capture(&a.hub.local_displays)),
+        hardware: false,
+        enabled: true,
+    };
+    let now = Instant::now();
+    a.hub.apply_rule(rule.clone(), now, &a.local, &mut a.tasks);
+    assert_eq!(
+        a.hub.automation.status,
+        AutomationStatus::Busy(name.clone())
+    );
+    a.hub.apply_rule(
+        rule.clone(),
+        now + Duration::from_secs(12),
+        &a.local,
+        &mut a.tasks,
+    );
+    assert_eq!(
+        a.hub.automation.status,
+        AutomationStatus::Applied(name.clone())
+    );
+    a.until(|h| {
+        h.windows.status
+            == WindowStatus::Restored {
+                matched: 1,
+                total: 1,
+            }
+    })
+    .await?;
+    a.hub
+        .apply_rule(rule, now + Duration::from_secs(16), &a.local, &mut a.tasks);
+    assert_eq!(a.hub.automation.status, AutomationStatus::Busy(name));
+    Ok(())
+}
+
+#[tokio::test]
+async fn automation_polls_desktop_edges_without_app_access_or_replaying_pause() -> Result<()> {
+    let mut node = Node::new("Studio", Vault::new()?)?;
+    let original = node.hub.local_displays.clone();
+    node.command(Command::SavePreset("Studio".into()));
+    node.command(Command::Automation(AutomationEdit::Add(
+        "Studio".into(),
+        Trigger::Desktop(Desktop::capture(&original)),
+    )));
+    node.hub.poll_rules(&mut node.tasks);
+    node.command(Command::Automation(AutomationEdit::Pause(true)));
+    node.step().await?;
+    assert_eq!(node.hub.automation.status, AutomationStatus::Idle);
+    node.command(Command::Automation(AutomationEdit::Pause(false)));
+    node.hub.poll_rules(&mut node.tasks);
+    node.step().await?;
+    let mut moved = original.clone();
+    moved[0].x = 400;
+    node.command(Command::ReportLocalDisplays(moved));
+    node.hub.poll_rules(&mut node.tasks);
+    node.step().await?;
+    node.command(Command::ReportLocalDisplays(original));
+    node.hub.poll_rules(&mut node.tasks);
+    node.step().await?;
+    assert_eq!(node.hub.automation.status, AutomationStatus::Idle);
+    tokio::time::sleep(Duration::from_millis(1510)).await;
+    node.hub.poll_rules(&mut node.tasks);
+    node.step().await?;
+    assert_eq!(
+        node.hub.automation.status,
+        AutomationStatus::Applied("Studio".into())
+    );
     Ok(())
 }

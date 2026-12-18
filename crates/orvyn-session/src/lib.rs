@@ -1,4 +1,7 @@
 //! A single background actor owns discovery, pending approvals and live connections.
+mod automation;
+pub use automation::{AppIdentity, AutomationEdit, AutomationStatus, Desktop, Rule, Trigger};
+pub use windows::running_apps;
 mod clipboard;
 mod panels;
 mod scenes;
@@ -11,6 +14,8 @@ mod paths;
 #[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Options {
+    pub rules: Vec<Rule>,
+    pub automation_paused: bool,
     pub corners: bool,
     pub fullscreen: bool,
     pub speed: BTreeMap<Id, u16>,
@@ -66,6 +71,7 @@ pub enum ShareState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
+    pub automation: AutomationStatus,
     pub remembered: BTreeMap<String, usize>,
     pub window_status: WindowStatus,
     pub shortcuts: BTreeMap<String, u8>,
@@ -101,6 +107,7 @@ impl Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
+            automation: Default::default(),
             remembered: Default::default(),
             window_status: Default::default(),
             shortcuts: Default::default(),
@@ -158,6 +165,7 @@ pub enum State {
 }
 #[derive(Clone, Debug)]
 pub enum Command {
+    Automation(AutomationEdit),
     Monitor {
         generation: u64,
         peer: Id,
@@ -397,6 +405,7 @@ impl Drop for Active {
     }
 }
 struct Hub {
+    automation: automation::Engine,
     monitor_io: MonitorIo,
     windows: windows::Manager,
     scene: Option<scenes::Batch>,
@@ -423,6 +432,7 @@ impl Hub {
     }
     fn with_runner(vault: Vault, save: fn(&Vault) -> Result<()>, run_share: ShareRunner) -> Self {
         Self {
+            automation: Default::default(),
             monitor_io: |_, _, _| false,
             windows: Default::default(),
             scene: None,
@@ -466,7 +476,11 @@ impl Hub {
     }
     fn reconcile(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
         self.drive_switch(local, tasks);
+        let was_running = self.scene.is_some();
         self.advance_scene(local, tasks);
+        if was_running && self.scene.is_none() {
+            self.automation.scene_finished(self.switch_status);
+        }
         let s = self.snapshot(local);
         self.windows.check(
             &s.local_displays,
@@ -679,6 +693,7 @@ impl Hub {
             }
         }
         Snapshot {
+            automation: self.automation.status.clone(),
             remembered: self
                 .vault
                 .presets
@@ -754,8 +769,17 @@ impl Hub {
             language: self.vault.language,
         }
     }
-    fn persist(&mut self, next: Vault) -> Result<()> {
+    fn persist(&mut self, mut next: Vault) -> Result<()> {
+        next.options.rules.retain(|r| {
+            next.presets.contains_key(&r.preset)
+                && !matches!(&r.trigger,Trigger::Connected(id) if !next.trusted.contains_key(id))
+        });
         (self.save)(&next)?;
+        if next.options.rules != self.vault.options.rules
+            || next.options.automation_paused != self.vault.options.automation_paused
+        {
+            self.automation.reset();
+        }
         self.vault = next;
         Ok(())
     }
@@ -890,6 +914,11 @@ impl Hub {
     }
     fn handle(&mut self, event: Event, local: &Local, tasks: &mut JoinSet<Event>) {
         match event {
+            Event::Automation(revision, started, app) => {
+                if !self.evaluate(revision, started, app, local, tasks) {
+                    return;
+                }
+            }
             Event::Windows(result) => self.complete_windows(result),
             Event::SceneWake => {}
             Event::Monitor(n, c) => self.monitor_event(n, c, tasks),
@@ -1042,7 +1071,24 @@ impl Hub {
         {
             return;
         }
+        if matches!(
+            cmd,
+            Command::ApplyPreset(_)
+                | Command::SwitchPreset(_)
+                | Command::Windows(..)
+                | Command::Monitor { grant: None, .. }
+                | Command::EditPanel { .. }
+                | Command::ConfigurePanel { .. }
+                | Command::ResetLayout
+                | Command::SetPeerPosition(..)
+                | Command::SetPeerEdge(..)
+                | Command::SetPeerHidden(..)
+                | Command::SetDisplayHidden { .. }
+        ) {
+            self.automation.manual();
+        }
         match cmd {
+            Command::Automation(edit) => self.edit_automation(edit),
             Command::Windows(name, action) => self.window_command(local, name, action, tasks),
             Command::SwitchPreset(scene) => self.start_scene(&local.id, scene),
             Command::Monitor {
@@ -1355,6 +1401,7 @@ impl Hub {
     }
 }
 enum Event {
+    Automation(u64, Instant, Option<String>),
     Windows(windows::Completed),
     SceneWake,
     Monitor(u64, switching::Completion),
@@ -1382,6 +1429,8 @@ async fn run_actor(
     let mut hub = Hub::new(vault, save);
     hub.monitor_io = monitor_io;
     let mut tasks = JoinSet::new();
+    let mut rules = tokio::time::interval(Duration::from_millis(750));
+    rules.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     let mut verify = Instant::now() + Duration::from_secs(15);
     loop {
@@ -1426,6 +1475,7 @@ async fn run_actor(
                 });
             }
             Some(event)=tasks.join_next()=>hub.handle(event?,&local,&mut tasks),
+            _=rules.tick(),if hub.watching()=>hub.poll_rules(&mut tasks),
             _=tick.tick()=>{
                 for (id,a) in &mut hub.live{
                     if a.state!=State::Connected{continue}

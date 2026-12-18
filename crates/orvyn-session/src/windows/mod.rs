@@ -331,6 +331,25 @@ impl Manager {
     }
 }
 
+/// Enumerate application identities only when the workspace picker opens.
+pub fn running_apps() -> Vec<AppIdentity> {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        let mut apps = platform::applications();
+        apps.sort_by_cached_key(|a| (a.label.to_lowercase(), a.key.clone()));
+        apps.dedup_by(|a, b| a.key == b.key);
+        apps
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    Vec::new()
+}
+pub(super) fn foreground() -> Option<String> {
+    #[cfg(any(target_os = "macos", windows))]
+    return platform::foreground();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
