@@ -1173,6 +1173,10 @@ async fn multi_panel_scene_preflight_rollback_and_retry() -> Result<()> {
     }
     a.command(Command::SetPeerPosition(bid.clone(), 1920, 20, Edge::Right));
     a.command(Command::SavePreset("Exchange".into()));
+    a.hub.windows.simulate();
+    a.command(Command::Windows("Exchange".into(), WindowAction::Remember));
+    a.until(|h| h.windows.status == WindowStatus::Saved(1))
+        .await?;
     a.command(assign("2", false));
     a.command(Command::SavePreset("Here".into()));
     a.command(assign("", true));
@@ -1214,6 +1218,7 @@ async fn multi_panel_scene_preflight_rollback_and_retry() -> Result<()> {
     assert!(a.hub.vault.panels[&bid].links[0].on_peer);
     pump(&mut a, &mut b, |h, _| h.scene.is_none()).await?;
     assert_eq!(a.hub.switch_status, SwitchStatus::Restored);
+    assert_eq!(a.hub.windows.status, WindowStatus::Saved(1));
     assert_eq!(
         *INPUTS.lock().unwrap(),
         ([15, 18], vec![(0, 18), (1, 15), (0, 15)])
@@ -1225,7 +1230,13 @@ async fn multi_panel_scene_preflight_rollback_and_retry() -> Result<()> {
     REFUSE_SECOND.store(false, SeqCst);
     a.command(Command::SwitchPreset(a.hub.scenes()["Exchange"].clone()));
     pump(&mut a, &mut b, |h, _| {
-        h.scene.is_none() && h.scenes().contains_key("Original")
+        h.scene.is_none()
+            && h.scenes().contains_key("Original")
+            && h.windows.status
+                == WindowStatus::Restored {
+                    matched: 1,
+                    total: 1,
+                }
     })
     .await?;
     assert_eq!(a.hub.switch_status, SwitchStatus::Verified);

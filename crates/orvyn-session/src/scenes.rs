@@ -148,6 +148,7 @@ impl Hub {
                     && self.persist(v).is_ok()
                 {
                     self.switch_status = SwitchStatus::Verified;
+                    self.window_command(local, b.scene.name, WindowAction::Restore, tasks);
                     return;
                 }
                 b.fail(false);

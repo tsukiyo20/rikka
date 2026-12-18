@@ -1,6 +1,6 @@
 # Orvyn Desktop
 
-A native Rust and NSH app for macOS and Windows. This build discovers nearby devices, pairs them and keeps a trusted QUIC connection open. Trusted peers can share mouse input in either direction. Optional keyboard sharing follows remote pointer focus. Physical monitor input switching is still planned. Use this build on both computers for display exchange.
+A native Rust and NSH app for macOS and Windows. This build discovers nearby devices, pairs them and keeps a trusted QUIC connection open. Trusted peers can share mouse input in either direction. Optional keyboard sharing follows remote pointer focus. Named workspaces support optional monitor input switching and local window placement. Use this build on both computers for display exchange.
 
 ## Pair two computers
 
@@ -87,6 +87,17 @@ Selecting a preset directly under **Apply layout** changes the logical layout on
 ## Named workspaces
 
 Arrange the displays, enter a unique name and choose **Save layout**. Save up to 64 local presets. Choose **Apply layout** to restore assignments, visibility and positions, or open its delete submenu. Presets leave port mappings and input permissions unchanged. The applied display assignments and linked placements synchronize to peers. Preset names stay on this computer. Use the same devices and cable links when restoring a layout. Unpairing a device removes presets that reference it.
+
+### Remember local window positions (beta)
+
+1. Save a workspace and arrange your open windows on its visible displays. On macOS, grant Orvyn Accessibility access in System Settings if needed.
+2. Open **Workspace → Apply layout → Local window positions** or the matching tray menu. Choose a preset and select **Remember windows and restore with layout**. Window capture is opt-in for each preset. You can replace the saved positions later.
+3. Move a window and choose **Restore windows now** to test placement without changing display assignments. Applying that preset also restores its windows. For physical input switching this runs on the initiating computer after the complete switch succeeds.
+4. **Clear window positions** disables automatic restoration and removes the saved positions while keeping the preset. Deleting a preset removes its window records too.
+
+Orvyn stores a hash of the application identifier or executable path, a process/window identifier, the display ID and relative geometry in the local SQLite database. Window titles and contents are never requested. No window records are sent to another computer. Each computer manages its own presets.
+
+Capture supports up to 256 resizable application windows. Restore targets open windows only. A relaunched app can match if there is a single unambiguous candidate. Minimized, full-screen, inaccessible and ambiguous windows may be skipped. Windows also skips maximized windows. Hidden or missing target displays are skipped. Positions scale with the current display bounds. The counter includes unchanged windows and accepted placement requests. The OS or an app may constrain the final size or position. If the desktop changes during restoration, wait for the displays to settle and choose **Restore windows now** again.
 
 ### Switch inputs and apply layout (beta)
 

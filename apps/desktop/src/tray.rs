@@ -1,5 +1,7 @@
 //! System tray icon, dynamic status menu, and background lifecycle wiring.
-use crate::pages::workspace::{key_label, scene_items, switch_message};
+use crate::pages::workspace::{
+    key_label, scene_items, switch_message, window_items, window_message,
+};
 use crate::{i18n, pages::devices::Dispatcher, ui::BRAND};
 use nsh_core::{
     desktop::QuitMode,
@@ -151,9 +153,16 @@ pub fn install(state: Signal<Snapshot>, window_open: Signal<bool>, dispatch: Dis
         if !s.presets.is_empty() {
             menu.insert(
                 2,
+                MenuItem::submenu(t.window_positions, window_items(&s, t, dispatch.clone())),
+            );
+            menu.insert(
+                2,
                 MenuItem::submenu(t.scene_apply, scene_items(&s, t, dispatch.clone()))
                     .disabled(s.switch_status == orvyn_session::SwitchStatus::Pending),
             );
+        }
+        if let Some(message) = window_message(&s, t) {
+            menu.insert(1, MenuItem::new(message).disabled(true));
         }
         if let Some(message) = switch_message(&s, t) {
             menu.insert(1, MenuItem::new(message).disabled(true));

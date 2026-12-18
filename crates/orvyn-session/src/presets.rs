@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Preset {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) windows: Vec<windows::Saved>,
     #[serde(default)]
     pub(super) slot: u8,
     screens: BTreeSet<Id>,
@@ -95,6 +97,7 @@ impl Hub {
                 v.presets.insert(
                     name.into(),
                     Preset {
+                        windows: vec![],
                         slot: 0,
                         screens: ids(&self.local_displays),
                         hidden: v.local_hidden_displays.clone(),

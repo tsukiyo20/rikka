@@ -285,6 +285,55 @@ pub(crate) fn key_label(slot: u8) -> String {
     }
 }
 
+pub(crate) fn window_items(
+    s: &Snapshot,
+    t: &i18n::Strings,
+    dispatch: Dispatcher,
+) -> Vec<nsh_core::element::desktop::MenuItem> {
+    use nsh_core::element::desktop::MenuItem;
+    use orvyn_session::WindowAction::*;
+    let busy = s.switch_status == orvyn_session::SwitchStatus::Pending
+        || s.window_status == orvyn_session::WindowStatus::Busy;
+    s.presets
+        .iter()
+        .map(|name| {
+            let count = s.remembered.get(name).copied().unwrap_or_default();
+            let item = |label: &str, action| {
+                let cmd = Command::Windows(name.clone(), action);
+                let send = dispatch.clone();
+                MenuItem::new(label.to_string()).on_select(move || send(cmd.clone()))
+            };
+            let mut children = vec![item(
+                if count == 0 {
+                    t.window_remember
+                } else {
+                    t.window_replace
+                },
+                Remember,
+            )];
+            let mut label = name.clone();
+            if count > 0 {
+                label = format!("{name} · {count}");
+                children.push(item(t.window_restore, Restore));
+                children.push(MenuItem::separator());
+                children.push(item(t.window_forget, Forget));
+            }
+            MenuItem::submenu(label, children).disabled(busy)
+        })
+        .collect()
+}
+pub(crate) fn window_message(s: &Snapshot, t: &i18n::Strings) -> Option<String> {
+    use orvyn_session::WindowStatus::*;
+    Some(match s.window_status {
+        Idle => return None,
+        Busy => t.window_busy.into(),
+        Permission => t.window_permission.into(),
+        Cancelled => t.window_cancelled.into(),
+        Unavailable => t.window_unavailable.into(),
+        Saved(n) => format!("{} · {n}", t.window_saved),
+        Restored { matched, total } => format!("{} · {matched}/{total}", t.window_matched),
+    })
+}
 fn shortcut_items(
     s: &Snapshot,
     t: &i18n::Strings,
@@ -383,6 +432,7 @@ fn preset_row(
     let names = s.presets.clone();
     let scenes = scene_items(s, t, dispatch.clone());
     let keys = shortcut_items(s, t, dispatch.clone());
+    let windows = window_items(s, t, dispatch.clone());
     let save = dispatch.clone();
     let mut row = view()
         .flex_row()
@@ -419,6 +469,7 @@ fn preset_row(
             menu.push(MenuItem::separator());
             menu.push(MenuItem::submenu(t.scene_apply, scenes.clone()));
             menu.push(MenuItem::submenu(t.scene_keys, keys.clone()));
+            menu.push(MenuItem::submenu(t.window_positions, windows.clone()));
             menu.push(MenuItem::submenu(
                 t.preset_delete,
                 names.iter().map(|n| choice(n, true)),
@@ -1116,6 +1167,9 @@ pub fn page(
                     .child(section_label(t.ws_section_topology))
                     .child(topology_card),
             );
+        if let Some(message) = window_message(&s, t) {
+            body = body.child(caption(message));
+        }
         if let Some(message) = switch_message(&s, t) {
             body = body.child(caption(message));
         }
@@ -1412,6 +1466,9 @@ mod tests {
         app.press("应用布局").unwrap();
         app.choose_menu_item(&format!("切源快捷键 > Work > {}", key_label(3)))
             .unwrap();
+        app.press("应用布局").unwrap();
+        app.choose_menu_item("本机窗口位置 > Work > 记住当前窗口并随布局恢复")
+            .unwrap();
         app.press("无可见屏时转发至").unwrap();
         app.choose_menu_item("MacBook").unwrap();
 
@@ -1427,7 +1484,7 @@ mod tests {
                 },
                 Command::SetPeerEdge(id, Edge::Bottom),
                 Command::ResetLayout,
-                Command::SavePreset(name),Command::ApplyPreset(work),Command::BindPreset(bound,3),Command::SetRelay(Some(target)),
+                Command::SavePreset(name),Command::ApplyPreset(work),Command::BindPreset(bound,3),Command::Windows(_,orvyn_session::WindowAction::Remember),Command::SetRelay(Some(target)),
             ] if name=="桌面" && work=="Work" && bound=="Work" && target=="peer-mac-2" && display_id == "mac-side" && id == "peer-mac-2"
         ));
     }

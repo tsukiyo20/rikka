@@ -2,6 +2,8 @@
 mod clipboard;
 mod panels;
 mod scenes;
+mod windows;
+pub use windows::{WindowAction, WindowStatus};
 mod switching;
 pub use scenes::{Progress, Scene};
 pub use switching::{MonitorIo, SwitchStatus};
@@ -64,6 +66,8 @@ pub enum ShareState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
+    pub remembered: BTreeMap<String, usize>,
+    pub window_status: WindowStatus,
     pub shortcuts: BTreeMap<String, u8>,
     pub scenes: BTreeMap<String, Scene>,
     pub progress: Option<Progress>,
@@ -97,6 +101,8 @@ impl Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
+            remembered: Default::default(),
+            window_status: Default::default(),
             shortcuts: Default::default(),
             scenes: Default::default(),
             progress: None,
@@ -167,6 +173,7 @@ pub enum Command {
     SavePreset(String),
     ApplyPreset(String),
     SwitchPreset(Scene),
+    Windows(String, WindowAction),
     BindPreset(String, u8),
     DeletePreset(String),
     SetCorners(bool),
@@ -391,6 +398,7 @@ impl Drop for Active {
 }
 struct Hub {
     monitor_io: MonitorIo,
+    windows: windows::Manager,
     scene: Option<scenes::Batch>,
     switch_job: Option<switching::Job>,
     switch_status: SwitchStatus,
@@ -416,6 +424,7 @@ impl Hub {
     fn with_runner(vault: Vault, save: fn(&Vault) -> Result<()>, run_share: ShareRunner) -> Self {
         Self {
             monitor_io: |_, _, _| false,
+            windows: Default::default(),
             scene: None,
             switch_job: None,
             switch_status: Default::default(),
@@ -459,6 +468,11 @@ impl Hub {
         self.drive_switch(local, tasks);
         self.advance_scene(local, tasks);
         let s = self.snapshot(local);
+        self.windows.check(
+            &s.local_displays,
+            &s.presets,
+            self.scene.is_some() || self.switch_job.is_some(),
+        );
         let positions = s.positions();
         let mut keep = BTreeSet::new();
         for d in s.devices.iter().filter(|d| d.state == State::Connected) {
@@ -665,6 +679,14 @@ impl Hub {
             }
         }
         Snapshot {
+            remembered: self
+                .vault
+                .presets
+                .iter()
+                .filter(|(_, p)| !p.windows.is_empty())
+                .map(|(name, p)| (name.clone(), p.windows.len()))
+                .collect(),
+            window_status: self.windows.status.clone(),
             shortcuts: self
                 .vault
                 .presets
@@ -868,6 +890,7 @@ impl Hub {
     }
     fn handle(&mut self, event: Event, local: &Local, tasks: &mut JoinSet<Event>) {
         match event {
+            Event::Windows(result) => self.complete_windows(result),
             Event::SceneWake => {}
             Event::Monitor(n, c) => self.monitor_event(n, c, tasks),
             Event::Inbound(Some(link)) => self.attach(link, tasks),
@@ -1020,6 +1043,7 @@ impl Hub {
             return;
         }
         match cmd {
+            Command::Windows(name, action) => self.window_command(local, name, action, tasks),
             Command::SwitchPreset(scene) => self.start_scene(&local.id, scene),
             Command::Monitor {
                 generation,
@@ -1064,8 +1088,15 @@ impl Hub {
             | Command::BindPreset(..)
             | Command::ApplyPreset(_)
             | Command::DeletePreset(_)) => {
+                let apply = if let Command::ApplyPreset(name) = &cmd {
+                    Some(name.clone())
+                } else {
+                    None
+                };
                 if let Err(err) = self.workspace(&local.id, cmd) {
                     self.notice = err.to_string();
+                } else if let Some(name) = apply {
+                    self.window_command(local, name, WindowAction::Restore, tasks);
                 }
             }
             cmd @ (Command::SetCorners(_)
@@ -1324,6 +1355,7 @@ impl Hub {
     }
 }
 enum Event {
+    Windows(windows::Completed),
     SceneWake,
     Monitor(u64, switching::Completion),
     Layout(Id, u64, Layout),
