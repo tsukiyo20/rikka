@@ -415,6 +415,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         hidden: false,
     };
     let mut layout = Layout {
+        files: true,
         ddc: Default::default(),
         game: false,
         clipboard: 0,
@@ -1476,5 +1477,110 @@ async fn automation_polls_desktop_edges_without_app_access_or_replaying_pause() 
         node.hub.automation.status,
         AutomationStatus::Applied("Studio".into())
     );
+    Ok(())
+}
+
+async fn file_state(node: &Node, id: &Id, phase: FilePhase) -> Result<Transfer> {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let view = node.hub.files[id].status.borrow().clone();
+            if view.phase == phase {
+                return view;
+            }
+            assert_ne!(view.phase, FilePhase::Failed, "unexpected failure {view:?}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .map_err(Into::into)
+}
+
+#[tokio::test]
+async fn files_over_quic_require_current_approval_resume_and_leave_input_connected() -> Result<()> {
+    use FileAction::*;
+    use FilePhase::*;
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    let source = tempfile::tempdir()?;
+    let downloads = tempfile::tempdir()?;
+    b.hub.downloads = Some(downloads.path().into());
+    let dir = source.path().join("演示 folder");
+    std::fs::create_dir_all(dir.join("empty"))?;
+    let bytes = vec![42u8; 2 * 1024 * 1024 + 19];
+    std::fs::write(dir.join("data"), &bytes)?;
+    std::fs::write(dir.join("blank"), [])?;
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+
+    let send = || {
+        Command::File(
+            bid.clone(),
+            Drop(vec![url::Url::from_file_path(&dir).unwrap().to_string()]),
+        )
+    };
+    a.command(send());
+    b.step().await?;
+    let first = file_state(&b, &aid, Incoming).await?;
+    assert_eq!(first.count, 4);
+    assert_eq!(first.total, bytes.len() as u64);
+    b.command(Command::File(aid.clone(), Accept(first.number + 1)));
+    assert_eq!(b.hub.files[&aid].status.borrow().phase, Incoming);
+    assert_eq!(std::fs::read_dir(downloads.path())?.count(), 0);
+    b.command(Command::File(aid.clone(), Cancel(first.number)));
+    file_state(&a, &bid, Failed).await?;
+    a.command(send());
+    b.step().await?;
+    let next = file_state(&b, &aid, Incoming).await?;
+    b.command(Command::File(aid.clone(), Accept(next.number)));
+    a.step().await?;
+    let outgoing = file_state(&a, &bid, Sending).await?;
+    timeout(Duration::from_secs(3), async {
+        while b.hub.files[&aid].status.borrow().done < 262144 {
+            tokio::time::sleep(Duration::from_millis(3)).await;
+        }
+    })
+    .await?;
+    a.command(Command::File(bid.clone(), Cancel(outgoing.number)));
+    let interrupted = file_state(&b, &aid, Failed).await?;
+    assert!(interrupted.done > 0 && interrupted.done < first.total);
+    assert_eq!(std::fs::read_dir(downloads.path())?.count(), 0);
+    // Retain the receiving actor, but force a fresh authenticated connection.
+    a.hub.live[&bid].conn.close(0u32.into(), b"link lost");
+    tokio::try_join!(
+        a.until(|h| h.live.is_empty()),
+        b.until(|h| h.live.is_empty())
+    )?;
+    a.tasks.shutdown().await;
+    b.tasks.shutdown().await;
+    a.open(&mut b, false).await?;
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    let generation = a.hub.shares[&bid].generation;
+    a.command(send());
+    b.step().await?;
+    let retry = file_state(&b, &aid, Incoming).await?;
+    // Edits after the offer must never travel under the old manifest.
+    std::fs::write(dir.join("data"), b"edited after offer")?;
+    b.command(Command::File(aid.clone(), Accept(retry.number)));
+    a.step().await?;
+    let resumed = file_state(&a, &bid, Sending).await?;
+    assert!(resumed.done >= interrupted.done);
+    a.command(Command::SetKeyboard(true));
+    b.step().await?;
+    assert!(b.hub.live[&aid].keyboard);
+    let received = file_state(&b, &aid, Done).await?;
+    file_state(&a, &bid, Done).await?;
+    let root = received.folder.unwrap().join("演示 folder");
+    assert_eq!(std::fs::read(root.join("data"))?, bytes);
+    assert!(root.join("empty").is_dir());
+    assert_eq!(root.join("blank").metadata()?.len(), 0);
+    assert_eq!(a.hub.shares[&bid].generation, generation);
     Ok(())
 }

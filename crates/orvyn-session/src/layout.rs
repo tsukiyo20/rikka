@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Layout {
     #[serde(default)]
+    pub files: bool,
+    #[serde(default)]
     pub ddc: switching::Signal,
     #[serde(default)]
     pub plan: PanelPlan,
@@ -212,15 +214,29 @@ pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id
     tasks.spawn(async move {
         let read = async {
             let mut rx = conn.accept_uni().await?;
-            let bytes = timeout(Duration::from_secs(5), rx.read_to_end(65536)).await??;
+            let mut first = [0];
+            timeout(Duration::from_secs(5), rx.read_exact(&mut first)).await??;
+            if matches!(first[0], files::OFFER | files::REPLY) {
+                let mut token = [0; 8];
+                timeout(Duration::from_secs(5), rx.read_exact(&mut token)).await??;
+                return Ok(Event::File(
+                    id.clone(),
+                    n,
+                    first[0],
+                    u64::from_be_bytes(token),
+                    rx,
+                ));
+            }
+            let mut bytes = first.to_vec();
+            bytes.extend(timeout(Duration::from_secs(5), rx.read_to_end(65535)).await??);
             let layout: Layout = serde_json::from_slice(&bytes)?;
             if !layout.valid() {
                 return Err("invalid display layout".into());
             }
-            Ok::<_, Error>(layout)
+            Ok::<_, Error>(Event::Layout(id.clone(), n, layout))
         };
         match read.await {
-            Ok(layout) => Event::Layout(id, n, layout),
+            Ok(event) => event,
             Err(_) => {
                 conn.close(1u32.into(), b"display channel closed");
                 Event::Closed(id, n)

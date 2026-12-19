@@ -217,7 +217,9 @@ fn revision() -> u64 {
         0
     }
 }
-async fn native<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+pub(super) async fn native<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
     tokio::task::spawn_blocking(move || {
         #[cfg(target_os = "macos")]
         {

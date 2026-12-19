@@ -54,7 +54,12 @@ fn status_line(s: &Snapshot, lang: i18n::Lang) -> String {
     }
 }
 
-pub fn install(state: Signal<Snapshot>, window_open: Signal<bool>, dispatch: Dispatcher) {
+pub fn install(
+    state: Signal<Snapshot>,
+    window_open: Signal<bool>,
+    dispatch: Dispatcher,
+    show_files: impl Fn() + Copy + 'static,
+) {
     desktop::set_quit_mode(QuitMode::Explicit);
     desktop::on_reopen(move || window_open.set(true));
 
@@ -94,7 +99,12 @@ pub fn install(state: Signal<Snapshot>, window_open: Signal<bool>, dispatch: Dis
         let s = state.get();
         let lang = i18n::current(s.language);
         let t = i18n::strings(lang);
-        let summary = status_line(&s, lang);
+        let pending = crate::pages::files::pending(&s);
+        let summary = if pending {
+            t.file_incoming.to_owned()
+        } else {
+            status_line(&s, lang)
+        };
         let cfg = s.share_config;
 
         let toggle_label = if s.share_enabled {
@@ -147,6 +157,12 @@ pub fn install(state: Signal<Snapshot>, window_open: Signal<bool>, dispatch: Dis
                 ],
             ),
             MenuItem::separator(),
+            MenuItem::new(if pending {
+                t.file_incoming
+            } else {
+                t.file_files
+            })
+            .on_select(show_files),
             MenuItem::new(t.tray_open).on_select(move || window_open.set(true)),
             MenuItem::new(t.tray_quit).on_select(desktop::quit),
         ];

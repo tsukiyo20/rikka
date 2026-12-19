@@ -41,6 +41,17 @@ Sharing offers **Protect corners** and **Lock in full screen**. Both default to 
 
 Adjust **Remote pointer speed** per paired computer from 50% to 200%. Re-enter that computer to apply a change. The sender accounts for Windows display scaling and macOS point coordinates, retaining fractional movement between samples. This does not calibrate physical monitor size or OS acceleration.
 
+## Transfer files
+
+Open **File transfer** on both paired computers running this build. Choose **Files** or **Folder**, drop local items on the destination card, or copy files in Finder or Explorer and select **Send copied files**. Verify the device name and identity prefix. Sending shares the relative names, sizes and SHA-256 digests with that peer for review. The offer expires after two minutes. File contents wait for **Accept** on the receiving computer. The sidebar and tray indicate an incoming request.
+
+Each accepted batch goes into a fresh `Orvyn-…` folder in Downloads. Existing files are preserved. After verification, select **Show in folder** or **Copy files** and paste into a destination in the file manager. Copying replaces the local clipboard. The regular clipboard sync switch is independent. Dragging directly between file managers across a screen boundary and automatic system-wide paste are unsupported.
+
+- One active batch per peer. Up to 512 entries including directories, 8 GiB total, 32 path components and a 512 KiB manifest. Use portable names and avoid duplicate names that differ only by case. A symbolic link, Windows reparse point or special file causes the entire batch to be rejected. Permissions, extended attributes and timestamps are not transferred.
+- The sender snapshots the selection in temporary storage. The receiver buffers the batch in temporary storage and verifies each file while saving, so allow space for two copies on the receiver. Only accept files from trusted sources. Orvyn does not scan contents for malware or launch files.
+- After an interruption, leave the receiver running and keep the incomplete card. Reconnect, send the same selection again in the same order and accept again. A matching manifest from that paired identity resumes at the last stored byte. Cancelling or dismissing on the receiver, unpairing or quitting discards its temporary copy.
+- File streams use lower QUIC priority than input and a per-peer sending cap of 8 MiB/s. Check pointer latency during large transfers on your actual network.
+
 ## Share a clipboard
 
 Under Sharing, find the other computer and enable **Share clipboard** on both ends. Check the name and identity prefix. This permission is independent of mouse and keyboard sharing and persists across restarts. **Pausing pointer sharing leaves clipboard sync running.** Disable clipboard sharing on either end or unpair to stop it.

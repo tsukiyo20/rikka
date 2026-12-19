@@ -3,6 +3,8 @@ mod automation;
 pub use automation::{AppIdentity, AutomationEdit, AutomationStatus, Desktop, Rule, Trigger};
 pub use windows::running_apps;
 mod clipboard;
+mod files;
+pub use files::{FileAction, FilePhase, Transfer};
 mod panels;
 mod scenes;
 mod windows;
@@ -26,6 +28,7 @@ pub struct Options {
 }
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Diagnostics {
+    pub files: bool,
     pub peer_blocks_input: bool,
     pub generation: u64,
     pub game_ready: bool,
@@ -74,6 +77,7 @@ pub enum ShareState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
+    pub transfers: BTreeMap<Id, Transfer>,
     pub automation: AutomationStatus,
     pub remembered: BTreeMap<String, usize>,
     pub window_status: WindowStatus,
@@ -110,6 +114,7 @@ impl Snapshot {
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
+            transfers: Default::default(),
             automation: Default::default(),
             remembered: Default::default(),
             window_status: Default::default(),
@@ -168,6 +173,7 @@ pub enum State {
 }
 #[derive(Clone, Debug)]
 pub enum Command {
+    File(Id, FileAction),
     Automation(AutomationEdit),
     Monitor {
         generation: u64,
@@ -386,6 +392,7 @@ impl Quality {
     }
 }
 struct Active {
+    files: bool,
     ddc: switching::Channel,
     source: Option<std::net::Ipv4Addr>,
     game: bool,
@@ -411,6 +418,8 @@ impl Drop for Active {
     }
 }
 struct Hub {
+    files: BTreeMap<Id, files::Job>,
+    downloads: Option<std::path::PathBuf>,
     automation: automation::Engine,
     monitor_io: MonitorIo,
     windows: windows::Manager,
@@ -439,6 +448,8 @@ impl Hub {
     fn with_runner(vault: Vault, save: fn(&Vault) -> Result<()>, run_share: ShareRunner) -> Self {
         Self {
             automation: Default::default(),
+            files: Default::default(),
+            downloads: None,
             monitor_io: |_, _, _| false,
             windows: Default::default(),
             scene: None,
@@ -505,6 +516,7 @@ impl Hub {
                 s.options.clipboard.contains(id) && d.trusted,
             );
             let layout = Layout {
+                files: true,
                 ddc: a.ddc.signal(),
                 game: s.keyboard && s.options.game.contains(id),
                 clipboard: a.clip.local,
@@ -709,6 +721,11 @@ impl Hub {
             }
         }
         Snapshot {
+            transfers: self
+                .files
+                .iter()
+                .map(|(id, j)| (id.clone(), j.status.borrow().clone()))
+                .collect(),
             automation: self.automation.status.clone(),
             remembered: self
                 .vault
@@ -742,6 +759,7 @@ impl Hub {
                     (
                         id.clone(),
                         Diagnostics {
+                            files: a.files,
                             peer_blocks_input: a.blocks_input,
                             generation: a.generation,
                             game_ready: self.shares.get(id).is_some_and(|s| {
@@ -904,6 +922,7 @@ impl Hub {
         self.live.insert(
             id.clone(),
             Active {
+                files: false,
                 ddc: Default::default(),
                 source: link.source,
                 game: false,
@@ -934,6 +953,16 @@ impl Hub {
     }
     fn handle(&mut self, event: Event, local: &Local, tasks: &mut JoinSet<Event>) {
         match event {
+            Event::File(id, n, tag, token, rx)
+                if self
+                    .live
+                    .get(&id)
+                    .is_some_and(|a| a.generation == n && a.state == State::Connected) =>
+            {
+                layout::listen(tasks, self.live[&id].conn.clone(), id.clone(), n);
+                self.file_stream(id, tag, token, rx);
+                return;
+            }
             Event::Automation(revision, started, app) => {
                 if !self.evaluate(revision, started, app, local, tasks) {
                     return;
@@ -991,6 +1020,7 @@ impl Hub {
                 self.receive_signal(&id, layout.ddc, &layout.plan);
                 let a = self.live.get_mut(&id).unwrap();
                 layout::listen(tasks, a.conn.clone(), id.clone(), n);
+                a.files = layout.files;
                 a.game = layout.game && layout.keyboard;
                 a.clip.remote = layout.clipboard;
                 a.keyboard = layout.keyboard;
@@ -1143,7 +1173,12 @@ impl Hub {
                     self.live.remove(&id);
                 }
             }
+            Command::File(id, action) => {
+                self.file_action(id, action);
+                return;
+            }
             Command::Forget(id) => {
+                self.files.remove(&id);
                 self.live.remove(&id);
                 self.dialing.remove(&id);
                 if self.remove_trusted(&local.id, &id).is_err() {
@@ -1376,6 +1411,7 @@ impl Hub {
                     }
                 }
                 if (Layout {
+                    files: true,
                     ddc: Default::default(),
                     game: false,
                     clipboard: 0,
@@ -1441,6 +1477,7 @@ impl Hub {
     }
 }
 enum Event {
+    File(Id, u64, u8, u64, quinn::RecvStream),
     Automation(u64, Instant, Option<String>),
     Windows(windows::Completed),
     SceneWake,
@@ -1469,6 +1506,8 @@ async fn run_actor(
     let mut hub = Hub::new(vault, save);
     hub.monitor_io = monitor_io;
     let mut tasks = JoinSet::new();
+    let mut progress = tokio::time::interval(Duration::from_millis(200));
+    progress.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut rules = tokio::time::interval(Duration::from_millis(750));
     rules.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut tick = tokio::time::interval(Duration::from_secs(2));
@@ -1484,6 +1523,7 @@ async fn run_actor(
             }
         });
         tokio::select! {
+            _=progress.tick(),if hub.files.values().any(|j|j.running())=>{},
             cmd=commands.recv()=>{
                 let Some(cmd)=cmd else{break};
                 if matches!(cmd,Command::Shutdown){break}

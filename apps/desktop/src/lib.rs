@@ -57,6 +57,7 @@ enum Tab {
     Workspace,
     Devices,
     Sharing,
+    Files,
     General,
 }
 
@@ -72,7 +73,10 @@ pub fn App() -> impl IntoElement {
     let state = signal(CLIENT.get().map(Client::snapshot).unwrap_or_default());
     let dispatch = default_dispatch();
 
-    tray::install(state, window_open, dispatch.clone());
+    tray::install(state, window_open, dispatch.clone(), move || {
+        active_tab.set(Tab::Files);
+        window_open.set(true);
+    });
 
     effect(move || {
         let appearance = match state.get().theme_mode {
@@ -198,6 +202,16 @@ pub fn App() -> impl IntoElement {
                                     move || active_tab.set(Tab::Sharing),
                                 ))
                                 .child(nav(
+                                    if pages::files::pending(&state.get()) {
+                                        t.file_incoming
+                                    } else {
+                                        t.file_files
+                                    },
+                                    FILES,
+                                    move || active_tab.get() == Tab::Files,
+                                    move || active_tab.set(Tab::Files),
+                                ))
+                                .child(nav(
                                     t.nav_general,
                                     SLIDERS,
                                     move || active_tab.get() == Tab::General,
@@ -271,6 +285,7 @@ pub fn App() -> impl IntoElement {
                     }
                     Tab::Devices => pages::devices::page(state, dispatch.clone()).into_element(),
                     Tab::Sharing => pages::sharing::page(state, dispatch.clone()).into_element(),
+                    Tab::Files => pages::files::page(state, dispatch.clone()).into_element(),
                     Tab::General => pages::general::page(state, dispatch.clone()).into_element(),
                 }));
 

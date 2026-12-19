@@ -1,0 +1,274 @@
+use super::devices::Dispatcher;
+use crate::{
+    i18n::Strings,
+    theme,
+    ui::{Kind, action, caption, group, page_shell, page_title},
+};
+use nsh_core::{
+    element::{pick_paths, reveal_path},
+    file_dialog::OpenDialog,
+    prelude::*,
+};
+use orvyn_session::{Command, FileAction as Act, FilePhase as Phase, Snapshot};
+
+fn size(n: u64) -> String {
+    if n < 1024 {
+        format!("{n} B")
+    } else if n < 1024 * 1024 {
+        format!("{:.1} KiB", n as f64 / 1024.)
+    } else {
+        format!("{:.1} MiB", n as f64 / 1048576.)
+    }
+}
+pub fn pending(s: &Snapshot) -> bool {
+    s.transfers.values().any(|f| f.phase == Phase::Incoming)
+}
+
+pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
+    page_shell(view().child(dynamic(move || {
+        let s = state.get();
+        let t = crate::i18n::strings(crate::i18n::current(s.language));
+        let mut content = view()
+            .flex_col()
+            .gap(px(16.))
+            .child(page_title(t.file_files));
+        let mut peers: Vec<_> = s
+            .devices
+            .iter()
+            .filter(|d| {
+                d.trusted
+                    && (s.diagnostics.get(&d.id).is_some_and(|diag| diag.files)
+                        || s.transfers.contains_key(&d.id))
+            })
+            .collect();
+        peers.sort_by_key(|p| {
+            !s.transfers
+                .get(&p.id)
+                .is_some_and(|f| f.phase == Phase::Incoming)
+        });
+        if peers.is_empty() {
+            content = content.child(caption(t.file_empty));
+        }
+        for peer in peers {
+            let mut card = group()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .pt(px(14.))
+                        .child(crate::ui::glyph(crate::ui::DEVICES, 17., theme::accent()))
+                        .child(
+                            text(peer.name.clone())
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::ink())
+                                .text_size(px(14.))
+                                .truncate(),
+                        )
+                        .child(caption(peer.id.chars().take(6).collect::<String>())),
+                )
+                .child(panel(&s, &peer.id, t, &dispatch));
+            let id = peer.id.clone();
+            if s.diagnostics.get(&id).is_some_and(|d| d.files)
+                && s.transfers
+                    .get(&id)
+                    .is_none_or(|f| matches!(f.phase, Phase::Done | Phase::Failed | Phase::Copied))
+            {
+                let send = dispatch.clone();
+                card = card.on_file_drop(move |ev: &FileDropEvent| {
+                    send(Command::File(id.clone(), Act::Drop(ev.uris.clone())))
+                });
+            }
+            content = content.child(card);
+        }
+        content
+    })))
+}
+fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> View {
+    let ready = s.diagnostics.get(id).is_some_and(|d| d.files);
+    let status = s.transfers.get(id);
+    if !ready && status.is_none() {
+        return view();
+    }
+    let dispatch = dispatch.clone();
+    let id = id.to_owned();
+    let send = move |act| dispatch(Command::File(id.clone(), act));
+    let mut box_view = view().flex_col().gap(px(8.)).py(px(12.));
+    if let Some(f) = status {
+        let n = f.number;
+        let phase = match f.phase {
+            Phase::Preparing => t.file_preparing,
+            Phase::Waiting => t.file_waiting,
+            Phase::Incoming => t.file_incoming,
+            Phase::Sending => t.file_sending,
+            Phase::Receiving => t.file_receiving,
+            Phase::Verifying => t.file_verifying,
+            Phase::Done => t.file_done,
+            Phase::Failed => t.file_failed,
+            Phase::Copied => t.file_copied,
+        };
+        let mut buttons = view().flex_row().gap(px(6.));
+        if f.phase == Phase::Incoming {
+            let accept = send.clone();
+            buttons = buttons.child(action(t.file_accept, Kind::Primary, move || {
+                accept(Act::Accept(n))
+            }));
+        }
+        if let Some(path) = f.folder.clone() {
+            let copy = send.clone();
+            buttons = buttons
+                .child(action(t.file_reveal, Kind::Quiet, move || {
+                    drop(reveal_path(path.clone()));
+                }))
+                .child(action(t.file_copy, Kind::Quiet, move || copy(Act::Copy(n))));
+        }
+        let ended = matches!(f.phase, Phase::Done | Phase::Failed | Phase::Copied);
+        let cancel = send.clone();
+        buttons = buttons.child(action(
+            if ended { t.file_dismiss } else { t.dev_cancel },
+            Kind::Quiet,
+            move || cancel(Act::Cancel(n)),
+        ));
+        let moving = matches!(f.phase, Phase::Sending | Phase::Receiving);
+        if f.count > 0 {
+            box_view = box_view.child(
+                text(f.name.clone())
+                    .text_color(theme::ink())
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(13.))
+                    .truncate(),
+            );
+            let progress = if moving {
+                format!(
+                    "{} / {} · {}%",
+                    size(f.done),
+                    size(f.total),
+                    f.done * 100 / f.total.max(1)
+                )
+            } else {
+                size(f.total)
+            };
+            box_view = box_view.child(caption(format!(
+                "{phase} · {} {} · {progress}",
+                f.count, t.file_items
+            )));
+        } else {
+            box_view = box_view.child(caption(phase));
+        }
+        if moving {
+            let ratio = f.done as f32 / f.total.max(1) as f32;
+            box_view = box_view.child(
+                view()
+                    .flex_row()
+                    .h(px(5.))
+                    .rounded(px(3.))
+                    .overflow_hidden()
+                    .child(view().flex_grow(ratio).bg(theme::accent()))
+                    .child(view().flex_grow(1. - ratio).bg(theme::segment_track())),
+            );
+        }
+        box_view = box_view.child(buttons);
+        if !ended || !ready {
+            return box_view;
+        }
+    }
+    let pick = |label, folder| {
+        let choose = send.clone();
+        action(label, Kind::Quiet, move || {
+            let choose = choose.clone();
+            let dialog = if folder {
+                OpenDialog::folders()
+            } else {
+                OpenDialog::files()
+            };
+            spawn(async move {
+                if let Ok(Some(paths)) = pick_paths(dialog.multiple(true)).await
+                    && !paths.is_empty()
+                {
+                    choose(Act::Send(paths));
+                }
+            });
+        })
+    };
+    let paste = send.clone();
+    let buttons = view()
+        .flex_row()
+        .gap(px(6.))
+        .child(pick(t.file_pick, false))
+        .child(pick(t.file_folder, true))
+        .child(action(t.file_paste, Kind::Quiet, move || paste(Act::Paste)));
+    box_view.child(caption(t.file_drop)).child(buttons)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::element::desktop::window as app_window;
+    use nsh_engine::EngineConfig;
+    use nsh_testing::{Headless, windowed_root};
+    use orvyn_session::{Device, Diagnostics, Edge, LanguagePref, State, Transfer};
+    use std::sync::{Arc, Mutex};
+    static LOG: Mutex<Vec<Command>> = Mutex::new(Vec::new());
+
+    #[component]
+    fn FilesFixture() -> impl IntoElement {
+        let mut s = Snapshot {
+            language: LanguagePref::ZhHans,
+            ..Default::default()
+        };
+        for id in ["Studio", "Laptop"] {
+            s.devices.push(Device {
+                id: id.into(),
+                name: format!("Desktop {id}"),
+                os: "macos".into(),
+                edge: Edge::Right,
+                pos: None,
+                hidden: false,
+                displays: vec![],
+                trusted: true,
+                state: State::Connected,
+                jitter_ms: 0,
+                effective_hz: 500,
+                rtt_ms: None,
+                sharing: true,
+                controlling: false,
+            });
+            s.diagnostics.insert(
+                id.into(),
+                Diagnostics {
+                    files: true,
+                    ..Default::default()
+                },
+            );
+        }
+        s.transfers.insert(
+            "Laptop".into(),
+            Transfer {
+                number: 23,
+                phase: Phase::Incoming,
+                count: 1,
+                name: "hello.txt".into(),
+                ..Default::default()
+            },
+        );
+        let state = signal(s);
+        app_window()
+            .id("main")
+            .content(move || page(state, Arc::new(|c| LOG.lock().unwrap().push(c))))
+    }
+
+    #[test]
+    fn file_controls_bind_the_selected_peer_and_offer() {
+        let mut config = EngineConfig::new(windowed_root::<FilesFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("文件传输").unwrap();
+        app.drop_files("Desktop Studio", vec!["file:///tmp/hello.txt".into()])
+            .unwrap();
+        app.press("发送剪贴板文件").unwrap();
+        app.press("接收").unwrap();
+        assert!(
+            matches!(LOG.lock().unwrap().as_slice(),[Command::File(a,Act::Drop(paths)),Command::File(b,Act::Paste),Command::File(c,Act::Accept(23))] if a=="Studio" && a==b && c=="Laptop" && paths.len()==1)
+        );
+    }
+}
