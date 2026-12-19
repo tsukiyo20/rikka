@@ -7,11 +7,76 @@ use std::sync::{
 };
 
 #[derive(Default, Clone)]
-pub struct Focus(Arc<AtomicBool>);
+pub struct Focus {
+    busy: Arc<AtomicBool>,
+    peers: Arc<std::sync::Mutex<Vec<std::sync::Weak<Endpoint>>>>,
+}
+
+pub(crate) struct Endpoint {
+    pub control: crate::StopHandle,
+    pub conn: quinn::Connection,
+    pub out: tokio::sync::mpsc::WeakSender<crate::Frame>,
+}
+
+pub(crate) struct Crossing {
+    pub peer: Arc<Endpoint>,
+    pub routes: Routes,
+    pub entry: (i32, i32),
+}
+
 pub(crate) struct Lease(Focus);
 impl Focus {
+    pub(crate) fn register(&self, peer: Endpoint) -> Arc<Endpoint> {
+        let peer = Arc::new(peer);
+        let mut peers = self.peers.lock().unwrap();
+        peers.retain(|p| p.strong_count() != 0);
+        peers.push(Arc::downgrade(&peer));
+        peer
+    }
+
+    // Only consulted at an exposed remote edge. Never wait on the UI or network
+    // from a native input callback.
+    pub(crate) fn crossing(
+        &self,
+        current: &crate::StopHandle,
+        from: &Routes,
+        at: (i32, i32),
+        delta: (i32, i32),
+    ) -> Option<Crossing> {
+        if from.local.is_empty() || !current.can_send() {
+            return None;
+        }
+        self.peers
+            .try_lock()
+            .ok()?
+            .iter()
+            .filter_map(|p| p.upgrade())
+            .find_map(|peer| {
+                let c = &peer.control;
+                if Arc::ptr_eq(&current.engaged, &c.engaged)
+                    || !c.can_send()
+                    || !c.ready.load(Ordering::Acquire)
+                {
+                    return None;
+                }
+                let guard = c.routes.try_read().ok()?;
+                let to = guard.as_ref()?;
+                if to.local != from.local {
+                    return None;
+                }
+                let entry = from.cross_to(to, at, delta)?;
+                let routes = to.clone();
+                drop(guard);
+                Some(Crossing {
+                    peer,
+                    routes,
+                    entry,
+                })
+            })
+    }
+
     pub(crate) fn acquire(&self) -> Option<Lease> {
-        self.0
+        self.busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .ok()
             .map(|_| Lease(self.clone()))
@@ -19,7 +84,7 @@ impl Focus {
 }
 impl Drop for Lease {
     fn drop(&mut self) {
-        self.0.0.store(false, Ordering::Release);
+        self.0.busy.store(false, Ordering::Release);
     }
 }
 
@@ -117,33 +182,8 @@ impl Routes {
         };
         for &l in &self.local {
             for &r in &self.remote {
-                let Some(s) = shared_seam(l, move_by(r, self.offset), 0) else {
+                let Some(entry) = self.entry_on(l, r, p, (dx, dy)) else {
                     continue;
-                };
-                if !along(s, p) {
-                    continue;
-                }
-                if self.corners {
-                    let (v, start, end) = match s.side {
-                        Side::Left | Side::Right => (p.1, l.y, l.bottom()),
-                        _ => (p.0, l.x, l.right()),
-                    };
-                    let margin = 16.min((s.end - s.start) / 4);
-                    if v < start + margin || v >= end - margin {
-                        continue;
-                    }
-                }
-                let (x, y) = (p.0 - self.offset.0, p.1 - self.offset.1);
-                let entry = match s.side {
-                    Side::Left if (l.x - 1..=l.x).contains(&p.0) && dx < 0 => (r.right() - 3, y),
-                    Side::Right if (l.right() - 1..=l.right()).contains(&p.0) && dx > 0 => {
-                        (r.x + 2, y)
-                    }
-                    Side::Top if (l.y - 1..=l.y).contains(&p.1) && dy < 0 => (x, r.bottom() - 3),
-                    Side::Bottom if (l.bottom() - 1..=l.bottom()).contains(&p.1) && dy > 0 => {
-                        (x, r.y + 2)
-                    }
-                    _ => continue,
                 };
                 return Some((
                     entry,
@@ -152,6 +192,50 @@ impl Routes {
             }
         }
         None
+    }
+    fn entry_on(
+        &self,
+        l: Rect,
+        r: Rect,
+        p: (i32, i32),
+        (dx, dy): (i32, i32),
+    ) -> Option<(i32, i32)> {
+        let s = shared_seam(l, move_by(r, self.offset), 0)?;
+        if !along(s, p) {
+            return None;
+        }
+        if self.corners {
+            let (v, start, end) = match s.side {
+                Side::Left | Side::Right => (p.1, l.y, l.bottom()),
+                _ => (p.0, l.x, l.right()),
+            };
+            let margin = 16.min((s.end - s.start) / 4);
+            if v < start + margin || v >= end - margin {
+                return None;
+            }
+        }
+        let (x, y) = (p.0 - self.offset.0, p.1 - self.offset.1);
+        let entry = match s.side {
+            Side::Left if (l.x - 1..=l.x).contains(&p.0) && dx < 0 => (r.right() - 3, y),
+            Side::Right if (l.right() - 1..=l.right()).contains(&p.0) && dx > 0 => (r.x + 2, y),
+            Side::Top if (l.y - 1..=l.y).contains(&p.1) && dy < 0 => (x, r.bottom() - 3),
+            Side::Bottom if (l.bottom() - 1..=l.bottom()).contains(&p.1) && dy > 0 => (x, r.y + 2),
+            _ => return None,
+        };
+
+        Some(entry)
+    }
+    fn cross_to(&self, to: &Routes, p: (i32, i32), delta: (i32, i32)) -> Option<(i32, i32)> {
+        let r = *self.remote.iter().find(|r| contains(**r, p))?;
+        let end = clamp(
+            r,
+            (p.0.saturating_add(delta.0), p.1.saturating_add(delta.1)),
+        );
+        let at = (end.0 + self.offset.0, end.1 + self.offset.1);
+        let outward = (delta.0 - (end.0 - p.0), delta.1 - (end.1 - p.1));
+        to.remote
+            .iter()
+            .find_map(|&tile| to.entry_on(move_by(r, self.offset), tile, at, outward))
     }
     pub(crate) fn step(&self, p: (i32, i32), delta: (i32, i32), held: bool) -> Step {
         let next = (p.0.saturating_add(delta.0), p.1.saturating_add(delta.1));
@@ -312,4 +396,26 @@ fn corners_and_fractional_motion() {
     let samples: Vec<_> = (0..4).map(|_| m.scale(&r, (50, 50), (1, -1))).collect();
     assert_eq!(samples.iter().map(|p| p.0).sum::<i32>(), 3);
     assert_eq!(samples.iter().map(|p| p.1).sum::<i32>(), -3);
+}
+
+#[test]
+fn remote_seams_require_visible_contact_and_outward_motion() {
+    let screen = Screen {
+        width: 800,
+        height: 600,
+    };
+    let b = Routes::single(screen, screen, Edge::Left);
+    let mut c = b.clone();
+    c.offset = (-600, -600);
+    assert_eq!(b.cross_to(&c, (199, 0), (0, -5)), None);
+    assert_eq!(b.cross_to(&c, (200, 0), (0, -5)), Some((0, 597)));
+    assert_eq!(b.cross_to(&c, (200, 1), (0, -1)), None);
+    assert_eq!(c.cross_to(&b, (20, 599), (0, 4)), Some((220, 2)));
+    c.offset.1 -= 1;
+    assert_eq!(b.cross_to(&c, (200, 0), (0, -5)), None);
+    c.offset.1 += 1;
+    c.corners = true;
+    assert_eq!(b.cross_to(&c, (799, 0), (0, -5)), None);
+    c.remote.clear();
+    assert_eq!(b.cross_to(&c, (250, 0), (0, -5)), None);
 }

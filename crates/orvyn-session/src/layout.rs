@@ -18,6 +18,8 @@ pub(super) struct Layout {
     #[serde(default)]
     pub game: bool,
     #[serde(default)]
+    pub blocks_input: bool,
+    #[serde(default)]
     pub handoff: bool,
     #[serde(default)]
     pub extended_keys: bool,

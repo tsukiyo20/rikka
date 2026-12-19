@@ -1,10 +1,9 @@
-use crate::routing::{Lease, Routes, Step};
 use crate::{
     Result,
     config::{INJECTED_TAG, ShareConfig, StopHandle},
     protocol::*,
 };
-use orvyn_core::pointer::{Button, Source};
+use crate::{capture::Capture as WinCapture, routing::Routes};
 use std::{
     cell::Cell,
     ptr::null_mut,
@@ -178,6 +177,7 @@ pub async fn run_inject(
             biased;
             _ = stop.cancelled() => return Ok(()),
             _ = tick.tick() => {
+                stop.revoke_if_blocked()?;
                 if stop.reclaim.load(Ordering::Acquire)!=0{
                     mouse.release_buttons();keys.release()?;
                 }else if !stop.keyboard.load(Ordering::Acquire){keys.release()?;}
@@ -200,20 +200,26 @@ pub async fn run_inject(
             }
             continue;
         }
+        stop.revoke_if_blocked()?;
         if stop.reclaim.load(Ordering::Acquire) != 0 {
             mouse.release_buttons();
             keys.release()?;
         }
         if f.kind == EXIT && mouse.held.contains(&true) {
-            return Err("exit during drag".into());
+            // Forced return (permission revocation or hook shutdown).
+            mouse.release_buttons();
         }
         if f.kind == ENTER {
-            stop.incoming.store(f.at.motion.epoch, Ordering::Release);
-            lease = Some(stop.focus.acquire().ok_or("another pointer is active")?);
-            stop.engaged.store(true, Ordering::Release);
+            if gate.is_active() {
+                return Err("unexpected entry".into());
+            }
+            lease = stop.admit(f.at.motion.epoch)?;
         }
         gate.apply(f, |event| {
-            if stop.reclaim.load(Ordering::Acquire) != 0 {
+            if lease.is_none()
+                || stop.block_receive.load(Ordering::Acquire)
+                || stop.reclaim.load(Ordering::Acquire) != 0
+            {
                 return Ok(());
             }
             if event.kind != REL_MOVE {
@@ -247,10 +253,10 @@ pub async fn run_inject(
             stop.incoming.store(0, Ordering::Release);
             stop.reclaim.store(0, Ordering::Release);
             keys.release()?;
-            lease = None;
             stop.engaged.store(false, Ordering::Release);
+            lease = None;
         }
-        receiving.store(gate.is_active(), Ordering::SeqCst);
+        receiving.store(lease.is_some(), Ordering::SeqCst);
     }
 }
 
@@ -258,133 +264,9 @@ thread_local! {
     static HOOK_STATE: Cell<*mut WinCapture> = const { Cell::new(null_mut()) };
 }
 
-struct WinCapture {
-    conn: quinn::Connection,
-    out: Sender<Frame>,
-    anchor: (i32, i32),
-    control: StopHandle,
-    motion: crate::routing::Motion,
-    routes: Routes,
-    lease: Option<Lease>,
-    back: (i32, i32),
-    receiving: Arc<AtomicBool>,
-    remote: bool,
-    failed: bool,
-    captured: crate::keys::Captured,
-    held: u8,
-    epoch: u64,
-    source: Source,
-    relative: Relative,
-    hz: u32,
-    next: Instant,
-    dirty: bool,
-    rest: Option<Instant>,
-    last_local: Option<(i32, i32)>,
-}
-
 impl WinCapture {
-    fn frame(&self, kind: u8, value: i32) -> Frame {
-        self.relative.frame(Frame {
-            at: self.source.snapshot(),
-            kind,
-            value,
-        })
-    }
-
-    fn key_monitor(&self) -> bool {
-        self.key_active()
-            || (self.control.handoff
-                && self.receiving.load(Ordering::Acquire)
-                && self.control.keyboard.load(Ordering::Acquire))
-    }
-    fn key_active(&self) -> bool {
-        self.remote
-            && !self.failed
-            && !self.control.is_stopped()
-            && self.control.keyboard.load(Ordering::Acquire)
-    }
-    fn ordered(&mut self, kind: u8, value: i32) -> Result<()> {
-        if matches!(kind, KEY_DOWN | KEY_UP)
-            && let Some(toggle) = self.captured.game_key(
-                value,
-                kind == KEY_DOWN,
-                self.control.game.load(Ordering::Acquire) && self.held == 0,
-            )
-        {
-            if toggle {
-                self.set_game(!self.relative.active())?;
-            }
-            return Ok(());
-        }
-        if kind != REST
-            && (self.relative.active() || matches!(kind, GAME | KEY_DOWN | KEY_UP))
-            && (self.dirty || self.rest.is_some())
-        {
-            self.out.try_send(self.frame(REST, 0))?;
-        }
-        let frame = self.frame(kind, value);
-        if matches!(kind, GAME | DOWN | UP | WHEEL | KEY_DOWN | KEY_UP) {
-            self.source
-                .button(Button {
-                    usage: if kind == WHEEL { 3 } else { value as u16 },
-                    down: matches!(kind, DOWN | KEY_DOWN),
-                })
-                .ok_or("button overflow")?;
-        }
-        self.dirty = false;
-        self.rest = None;
-        self.out.try_send(frame)?;
-        Ok(())
-    }
-
-    fn set_game(&mut self, enabled: bool) -> Result<()> {
-        self.ordered(GAME, i32::from(enabled))?;
-        self.relative.set(enabled, self.epoch);
-        self.control.in_game.store(enabled, Ordering::Release);
-        Ok(())
-    }
-    fn flush(&mut self, now: Instant) -> Result<()> {
-        if self.relative.active()
-            && (!self.control.game.load(Ordering::Acquire) || !self.key_active())
-        {
-            self.set_game(false)?;
-        }
-        if self.remote && self.control.returning.swap(0, Ordering::AcqRel) == self.epoch {
-            self.ordered(EXIT, 0)?;
-            self.held = 0;
-            self.restore();
-            return Ok(());
-        }
-        if self.remote && self.held == 0 {
-            let current = self
-                .control
-                .routes
-                .read()
-                .map_err(|_| "routing unavailable")?;
-            if let Some(routes) = current.as_ref().filter(|r| *r != &self.routes) {
-                self.back = routes.visible_point(self.back);
-                drop(current);
-                self.ordered(EXIT, 0)?;
-                self.dirty = false;
-                self.rest = None;
-                self.restore();
-                return Ok(());
-            }
-        }
-        if self.rest.is_some_and(|at| now >= at) {
-            self.ordered(REST, 0)?;
-        }
-        if self.dirty && now >= self.next {
-            let b = self.frame(MOVE, 0).bytes();
-            self.conn.send_datagram(b.to_vec().into())?;
-            self.next = now + self.control.period(self.hz);
-            self.dirty = false;
-        }
-        Ok(())
-    }
-
     fn enter(&mut self, p: (i32, i32), delta: (i32, i32)) -> Result<bool> {
-        if self.control.is_stopped() {
+        if !self.control.can_send() {
             return Ok(false);
         }
         let current = self
@@ -425,14 +307,10 @@ impl WinCapture {
         drop(current);
         self.lease = Some(lease);
         self.back = back;
-        // Keep epochs distinct across pause/resume on a reused datagram channel.
-        static EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        self.epoch = EPOCH.fetch_add(1, Ordering::Relaxed);
-        self.source = Source::new(self.epoch);
-        self.source.sample(x, y).ok_or("invalid entry")?;
-        self.ordered(ENTER, 0)?;
-        self.remote = true;
-        self.control.engaged.store(true, Ordering::Release);
+        if !self.begin((x, y))? {
+            return Ok(false);
+        }
+        self.native = true;
         // SAFETY: moves cursor to the center anchor so subsequent deltas stay unclamped.
         unsafe {
             SetCursorPos(self.anchor.0, self.anchor.1);
@@ -441,20 +319,22 @@ impl WinCapture {
         }
         Ok(true)
     }
-    fn restore(&mut self) {
+    pub(crate) fn restore(&mut self) {
         if self.remote {
             self.captured = Default::default();
             self.relative.set(false, 0);
             self.control.in_game.store(false, Ordering::Release);
             self.remote = false;
             self.control.engaged.store(false, Ordering::Release);
-            let (x, y) = self.back;
-            // SAFETY: return to the selected monitor in desktop coordinates.
-            unsafe {
-                SetCursorPos(x, y);
+            if std::mem::take(&mut self.native) {
+                let (x, y) = self.back;
+                // SAFETY: return to the selected monitor in desktop coordinates.
+                unsafe {
+                    SetCursorPos(x, y);
+                }
             }
         }
-        self.lease = None;
+        self.reset_target();
         self.last_local = None;
     }
     fn handle_event(&mut self, msg: u32, info: &MSLLHOOKSTRUCT) -> Result<bool> {
@@ -498,28 +378,7 @@ impl WinCapture {
                         }
                         return Ok(true);
                     }
-                    let m = self.source.snapshot().motion;
-                    let at = (m.x as i32, m.y as i32);
-                    let step = self.routes.step(
-                        at,
-                        self.motion.scale(&self.routes, at, (dx, dy)),
-                        self.held != 0,
-                    );
-                    if let Step::Move((x, y)) = step {
-                        if (x, y) != at {
-                            self.source
-                                .sample(x - at.0, y - at.1)
-                                .ok_or("motion overflow")?;
-                            let now = Instant::now();
-                            self.dirty = true;
-                            self.rest = Some(now + Duration::from_millis(18));
-                            self.flush(now)?;
-                        }
-                    } else if let Step::Return(back) = step {
-                        self.back = back;
-                        self.ordered(EXIT, 0)?;
-                        self.restore();
-                    }
+                    self.absolute(dx, dy)?;
                 }
             }
             WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONDOWN
@@ -546,12 +405,6 @@ impl WinCapture {
             _ => {}
         }
         Ok(true)
-    }
-}
-
-impl Drop for WinCapture {
-    fn drop(&mut self) {
-        self.restore();
     }
 }
 
@@ -586,33 +439,19 @@ pub fn run_capture(
     receiving: Arc<AtomicBool>,
     stop: StopHandle,
 ) -> Result<()> {
-    let mut state = WinCapture {
+    let mut state = WinCapture::new(
         conn,
         out,
-        motion: Default::default(),
-        routes: Routes::single(screen()?, remote_screen, config.edge),
-        anchor: unsafe {
-            (
-                GetSystemMetrics(SM_CXSCREEN) / 2,
-                GetSystemMetrics(SM_CYSCREEN) / 2,
-            )
-        },
-        control: stop.clone(),
-        lease: None,
-        back: (0, 0),
+        stop.clone(),
         receiving,
-        remote: false,
-        failed: false,
-        captured: Default::default(),
-        held: 0,
-        epoch: 0,
-        source: Source::default(),
-        relative: Default::default(),
-        hz: config.hz,
-        next: Instant::now(),
-        dirty: false,
-        rest: None,
-        last_local: None,
+        Routes::single(screen()?, remote_screen, config.edge),
+        config.hz,
+    );
+    state.anchor = unsafe {
+        (
+            GetSystemMetrics(SM_CXSCREEN) / 2,
+            GetSystemMetrics(SM_CYSCREEN) / 2,
+        )
     };
 
     HOOK_STATE.with(|slot| slot.set(&raw mut state));
@@ -645,10 +484,14 @@ pub fn run_capture(
         if state.failed {
             break Err("mouse hook or transport stopped".into());
         }
-        if stop.is_stopped() || state.conn.close_reason().is_some() {
-            if state.remote {
-                let _ = state.ordered(EXIT, 0);
-            }
+        if stop.is_stopped()
+            || state
+                .home
+                .as_ref()
+                .map_or(&state.conn, |h| &h.0)
+                .close_reason()
+                .is_some()
+        {
             break Ok(());
         }
         if let Err(err) = state.flush(now) {

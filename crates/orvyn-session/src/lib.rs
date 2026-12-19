@@ -20,10 +20,13 @@ pub struct Options {
     pub fullscreen: bool,
     pub speed: BTreeMap<Id, u16>,
     pub game: BTreeSet<Id>,
+    pub block_send: BTreeSet<Id>,
+    pub block_receive: BTreeSet<Id>,
     pub clipboard: BTreeSet<Id>,
 }
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Diagnostics {
+    pub peer_blocks_input: bool,
     pub generation: u64,
     pub game_ready: bool,
     pub playing: bool,
@@ -186,6 +189,8 @@ pub enum Command {
     DeletePreset(String),
     SetCorners(bool),
     SetFullscreen(bool),
+    SetSendInput(Id, bool),
+    SetReceiveInput(Id, bool),
     SetSpeed(Id, u16),
     SetGame(Id, bool),
     SetClipboard(Id, bool),
@@ -388,6 +393,7 @@ struct Active {
     quality: Quality,
     announce: Option<(mpsc::Sender<Layout>, Layout)>,
     keyboard: bool,
+    blocks_input: bool,
     handoff: bool,
     extended_keys: bool,
     relay: bool,
@@ -502,6 +508,7 @@ impl Hub {
                 ddc: a.ddc.signal(),
                 game: s.keyboard && s.options.game.contains(id),
                 clipboard: a.clip.local,
+                blocks_input: s.options.block_receive.contains(id),
                 handoff: true,
                 extended_keys: true,
                 relay,
@@ -547,10 +554,18 @@ impl Hub {
                 edge: d.edge,
                 hz: a.quality.rate(s.share_config.hz),
             };
+            let permissions = |stop: &StopHandle| {
+                use std::sync::atomic::Ordering::Release;
+                stop.block_send
+                    .store(a.blocks_input || s.options.block_send.contains(id), Release);
+                stop.block_receive
+                    .store(s.options.block_receive.contains(id), Release);
+            };
             let session = self.shares.entry(id.clone()).or_insert_with(|| {
                 self.seq += 1;
                 let generation = self.seq;
                 let mut stop = StopHandle::new();
+                permissions(&stop);
                 stop.focus = self.focus.clone();
                 stop.handoff = a.handoff;
                 stop.extended_keys = a.extended_keys;
@@ -570,6 +585,7 @@ impl Hub {
                 });
                 ShareSession { generation, stop }
             });
+            permissions(&session.stop);
             session
                 .stop
                 .fullscreen
@@ -726,6 +742,7 @@ impl Hub {
                     (
                         id.clone(),
                         Diagnostics {
+                            peer_blocks_input: a.blocks_input,
                             generation: a.generation,
                             game_ready: self.shares.get(id).is_some_and(|s| {
                                 s.stop.game.load(std::sync::atomic::Ordering::Acquire)
@@ -826,6 +843,8 @@ impl Hub {
         let mut next = self.vault.clone();
         self.history.remove(id);
         next.trusted.remove(id);
+        next.options.block_receive.remove(id);
+        next.options.block_send.remove(id);
         next.options.game.remove(id);
         next.options.clipboard.remove(id);
         next.options.speed.remove(id);
@@ -892,6 +911,7 @@ impl Hub {
                 quality: Quality::default(),
                 announce: None,
                 keyboard: false,
+                blocks_input: false,
                 handoff: false,
                 extended_keys: false,
                 relay: false,
@@ -974,6 +994,7 @@ impl Hub {
                 a.game = layout.game && layout.keyboard;
                 a.clip.remote = layout.clipboard;
                 a.keyboard = layout.keyboard;
+                a.blocks_input = layout.blocks_input;
                 a.handoff = layout.handoff;
                 a.extended_keys = layout.extended_keys;
                 a.relay = layout.relay && layout.handoff;
@@ -1147,6 +1168,8 @@ impl Hub {
             }
             cmd @ (Command::SetCorners(_)
             | Command::SetFullscreen(_)
+            | Command::SetSendInput(..)
+            | Command::SetReceiveInput(..)
             | Command::SetSpeed(..)
             | Command::SetGame(..)
             | Command::SetClipboard(..)) => {
@@ -1154,6 +1177,22 @@ impl Hub {
                 match cmd {
                     Command::SetCorners(v) => next.options.corners = v,
                     Command::SetFullscreen(v) => next.options.fullscreen = v,
+                    Command::SetSendInput(id, enabled) if next.trusted.contains_key(&id) => {
+                        if enabled {
+                            next.options.block_send.remove(&id);
+                        } else {
+                            self.vault.options.block_send.insert(id.clone());
+                            next.options.block_send.insert(id);
+                        }
+                    }
+                    Command::SetReceiveInput(id, enabled) if next.trusted.contains_key(&id) => {
+                        if enabled {
+                            next.options.block_receive.remove(&id);
+                        } else {
+                            self.vault.options.block_receive.insert(id.clone());
+                            next.options.block_receive.insert(id);
+                        }
+                    }
                     Command::SetSpeed(id, v)
                         if next.trusted.contains_key(&id) && (50..=200).contains(&v) =>
                     {
@@ -1340,6 +1379,7 @@ impl Hub {
                     ddc: Default::default(),
                     game: false,
                     clipboard: 0,
+                    blocks_input: false,
                     handoff: true,
                     extended_keys: true,
                     relay: false,

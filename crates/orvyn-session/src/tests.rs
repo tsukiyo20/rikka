@@ -366,6 +366,18 @@ async fn two_peers_update_independent_routes_and_pause() -> Result<()> {
             .offset,
         (-1920, 200)
     );
+    let generation = a.hub.shares[&b.local.id].generation;
+    a.command(Command::SetSendInput(b.local.id.clone(), false));
+    assert!(!a.hub.shares[&b.local.id].stop.can_send());
+    assert!(a.hub.shares[&c.local.id].stop.can_send());
+    a.command(Command::SetReceiveInput(b.local.id.clone(), false));
+    b.until(|h| !h.shares[&a.local.id].stop.can_send()).await?;
+    a.command(Command::SetReceiveInput(b.local.id.clone(), true));
+    b.until(|h| h.shares[&a.local.id].stop.can_send()).await?;
+    assert!(!a.hub.shares[&b.local.id].stop.can_send());
+    a.command(Command::SetSendInput(b.local.id.clone(), true));
+    assert!(a.hub.shares[&b.local.id].stop.can_send());
+    assert_eq!(generation, a.hub.shares[&b.local.id].generation);
     a.command(Command::SetPeerHidden(b.local.id.clone(), true));
     assert_eq!(a.hub.shares.len(), 1);
     assert!(a.hub.shares.contains_key(&c.local.id));
@@ -406,6 +418,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         ddc: Default::default(),
         game: false,
         clipboard: 0,
+        blocks_input: false,
         handoff: true,
         extended_keys: true,
         relay: false,

@@ -721,6 +721,7 @@ pub fn page(
             canvas_width.get(),
         );
         let mut seams = Vec::new();
+        let mut reachable_tiles = local_rects.clone();
         let mut canvas = view()
             .relative()
             .w_full()
@@ -895,15 +896,24 @@ pub fn page(
                     end_dispatch(Command::SetPeerPosition(peer_id_end.clone(), sx, sy, edge));
                 });
 
+            // Compare only with other computers, never with a sibling panel.
+            let previous = reachable_tiles.len();
+            let can_send = dev.sharing
+                && !s.options.block_send.contains(&dev.id)
+                && !s
+                    .diagnostics
+                    .get(&dev.id)
+                    .is_some_and(|d| d.peer_blocks_input);
             for disp in &p.displays {
                 let rel = Rect::new(disp.x - raw.x, disp.y - raw.y, disp.width, disp.height);
                 let dx = rel.x as f32 * tf.scale;
                 let dy = rel.y as f32 * tf.scale;
                 let dw = (rel.width as f32 * tf.scale).max(24.0);
                 let dh = (rel.height as f32 * tf.scale).max(18.0);
-                if dev.sharing {
+                if can_send && !disp.hidden {
                     let target = rel.translated(p.origin.0 + rel.x, p.origin.1 + rel.y);
-                    for &lr in &local_rects {
+                    reachable_tiles.push(target);
+                    for &lr in &reachable_tiles[..previous] {
                         if let Some(seam) = topology::shared_seam(lr, target, 0) {
                             seams.push((lr, seam));
                         }

@@ -32,6 +32,10 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         let fullscreen = dispatch.clone();
         let mut peers = view().flex_col().gap(px(16.));
         for peer in s.devices.iter().filter(|d| d.trusted) {
+            let send = dispatch.clone();
+            let receive = dispatch.clone();
+            let send_id = peer.id.clone();
+            let receive_id = peer.id.clone();
             let game = dispatch.clone();
             let game_id = peer.id.clone();
             let speed = dispatch.clone();
@@ -77,6 +81,32 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                     )))
                     .child(
                         group()
+                            .child(setting_row(
+                                t.send_input,
+                                if diag.is_some_and(|d| d.peer_blocks_input) {
+                                    t.peer_blocked
+                                } else {
+                                    t.send_hint
+                                },
+                                toggle_switch(
+                                    t.send_input,
+                                    !s.options.block_send.contains(&peer.id),
+                                    move |v| send(Command::SetSendInput(send_id.clone(), v)),
+                                ),
+                            ))
+                            .child(line())
+                            .child(setting_row(
+                                t.receive_input,
+                                t.receive_hint,
+                                toggle_switch(
+                                    t.receive_input,
+                                    !s.options.block_receive.contains(&peer.id),
+                                    move |v| {
+                                        receive(Command::SetReceiveInput(receive_id.clone(), v))
+                                    },
+                                ),
+                            ))
+                            .child(line())
                             .child(setting_row(
                                 t.clip,
                                 hint,
@@ -357,6 +387,8 @@ mod tests {
 
         app.press("保护屏幕四角").unwrap();
         app.press("全屏时锁定鼠标").unwrap();
+        app.press("控制对方电脑").unwrap();
+        app.press("允许对方控制本机").unwrap();
         app.press("共享剪贴板").unwrap();
         app.press("游戏相对输入 · β").unwrap();
         app.press("100%  ⌄").unwrap();
@@ -378,6 +410,8 @@ mod tests {
                 }),
                 Command::SetCorners(true),
                 Command::SetFullscreen(true),
+                Command::SetSendInput(_, false),
+                Command::SetReceiveInput(_, false),
                 Command::SetClipboard(_, true),
                 Command::SetGame(_, true),
                 Command::SetSpeed(_, 125),

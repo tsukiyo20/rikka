@@ -76,6 +76,9 @@ pub struct StopHandle {
     stopped: Arc<AtomicBool>,
     notify: Arc<Notify>,
     pub focus: Focus,
+    pub block_send: Arc<AtomicBool>,
+    pub block_receive: Arc<AtomicBool>,
+    pub(crate) replies: Arc<std::sync::OnceLock<tokio::sync::mpsc::WeakSender<crate::Frame>>>,
     pub routes: Arc<std::sync::RwLock<Option<Routes>>>,
     pub rate: Arc<std::sync::atomic::AtomicU32>,
     pub fullscreen: Arc<AtomicBool>,
@@ -98,6 +101,39 @@ pub struct StopHandle {
 impl StopHandle {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn can_send(&self) -> bool {
+        !self.is_stopped() && !self.block_send.load(Ordering::Acquire)
+    }
+    fn reply(&self) -> Result<tokio::sync::mpsc::Sender<crate::Frame>> {
+        if !self.handoff {
+            return Err("peer cannot relinquish focus".into());
+        }
+        self.replies
+            .get()
+            .and_then(|tx| tx.upgrade())
+            .ok_or_else(|| "input stream unavailable".into())
+    }
+    // The gate still consumes a rejected epoch through EXIT. Its events never
+    // reach the OS, and the next ENTER can reuse the authenticated stream.
+    pub(crate) fn admit(&self, epoch: u64) -> Result<Option<crate::routing::Lease>> {
+        if !self.block_receive.load(Ordering::Acquire)
+            && let Some(lease) = self.focus.acquire()
+        {
+            self.incoming.store(epoch, Ordering::Release);
+            self.engaged.store(true, Ordering::Release);
+            return Ok(Some(lease));
+        }
+        self.reply()?.try_send(crate::Frame::reclaim(epoch))?;
+        Ok(None)
+    }
+    pub(crate) fn revoke_if_blocked(&self) -> Result<()> {
+        if self.block_receive.load(Ordering::Acquire) && self.incoming.load(Ordering::Acquire) != 0
+        {
+            self.take_back(&self.reply()?)?;
+        }
+        Ok(())
     }
 
     /// True while this computer is sending or receiving remote input.
@@ -204,4 +240,30 @@ fn one_reclaim_per_incoming_epoch_on_reliable_stream() {
     };
     assert!(crate::Frame::parse(&f.bytes(), screen, true).is_err());
     assert_eq!(crate::Frame::parse(&f.bytes(), screen, false).unwrap(), f);
+}
+
+#[test]
+fn contention_and_permission_revoke_return_only_the_matching_epoch() {
+    let mut a = StopHandle::new();
+    let mut b = StopHandle::new();
+    b.focus = a.focus.clone();
+    a.handoff = true;
+    b.handoff = true;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+    assert!(b.replies.set(tx.downgrade()).is_ok());
+    let first = a.admit(1).unwrap().unwrap();
+    assert!(b.admit(2).unwrap().is_none());
+    assert_eq!(rx.try_recv().unwrap(), crate::Frame::reclaim(2));
+    assert!(!b.remote_focus() && a.remote_focus());
+    drop(first);
+    b.block_receive.store(true, Ordering::Release);
+    assert!(b.admit(3).unwrap().is_none());
+    assert_eq!(rx.try_recv().unwrap(), crate::Frame::reclaim(3));
+    b.block_receive.store(false, Ordering::Release);
+    let _second = b.admit(4).unwrap().unwrap();
+    b.block_receive.store(true, Ordering::Release);
+    b.revoke_if_blocked().unwrap();
+    b.revoke_if_blocked().unwrap();
+    assert_eq!(rx.try_recv().unwrap(), crate::Frame::reclaim(4));
+    assert!(rx.try_recv().is_err());
 }

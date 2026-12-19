@@ -18,4 +18,6 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub use config::{Edge, INJECTED_TAG, ShareConfig, StopHandle};
 pub use protocol::{DOWN, ENTER, EXIT, Frame, Gate, LEN, MOVE, REST, Screen, UP, WHEEL};
 pub use session::{ShareEvent, run_bidirectional};
+#[cfg(any(windows, target_os = "macos"))]
+mod capture;
 pub mod routing;

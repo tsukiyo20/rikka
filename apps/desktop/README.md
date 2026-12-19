@@ -12,6 +12,14 @@ A native Rust and NSH app for macOS and Windows. This build discovers nearby dev
 
 If a device does not appear, choose Search again (重新搜索). Check that both apps are open, the network allows multicast DNS and direct UDP between devices, and that neither computer is on an isolated guest network. The app publishes its computer name, public identity and temporary certificate through mDNS on enabled interfaces. Use a trusted LAN.
 
+## Use three or more computers
+
+Install the same build on all computers. If the keyboard and mouse are attached to A, pair A directly with B and C. In Workspace on A, arrange the visible screens in a row with touching edges. Move from A through B to C and back. A sends input directly to the current destination over its own authenticated connection. B and C need a separate pairing only if they also need to control each other. Arrange the workspace on each computer that supplies physical input.
+
+Under Sharing, **Control this peer** and **Allow control of this Mac or PC** are independent per-device permissions. Both default to on for trusted peers and persist across restarts. Either end can prevent control in a given direction. Keyboard sharing still requires both ends to enable it. Clipboard and monitor permissions remain separate.
+
+Only one source can control a desktop at a time. If two sources compete, the first one admitted keeps control. The other returns to its local desktop. Local mouse activity takes control back. Release held mouse buttons and forwarded keys before crossing, and leave relative game mode first. A gap or an unavailable screen blocks travel. If a link involved in the crossing fails, resume from the local screen after reconnection.
+
 ## Multiple network interfaces
 
 Orvyn automatically compares local IPv4 paths at pairing and reconnection. It races certificate-checked QUIC handshakes to up to eight advertised private or link-local addresses and up to eight additional same-subnet source bindings. The OS route stays available. Once the first handshake succeeds, the comparison waits at most another 35 ms. Recent path stability, packet loss, handshake time and RTT influence the choice. Only the winning connection enters the identity and pairing flow.

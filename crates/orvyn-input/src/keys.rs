@@ -470,3 +470,13 @@ fn game_chord_requires_permission_and_preserves_escape() {
     assert!(c.forward(29, false, false));
     assert_eq!(c.game_key(34, true, true), None);
 }
+
+impl Captured {
+    pub(crate) fn held(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.function_down {
+            return true;
+        }
+        self.pressed.iter().any(|&word| word != 0)
+    }
+}

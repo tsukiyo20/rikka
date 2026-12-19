@@ -191,10 +191,16 @@ where
         res = handshake(&conn, initiator, local) => res?,
     };
 
-    stop.ready.store(true, Ordering::Release);
     let receiving = Arc::new(AtomicBool::new(false));
     let (out_tx, mut out_rx) = mpsc::channel::<Frame>(64);
 
+    let _endpoint = stop.focus.register(crate::routing::Endpoint {
+        control: stop.clone(),
+        conn: conn.clone(),
+        out: out_tx.downgrade(),
+    });
+    let _ = stop.replies.set(out_tx.downgrade());
+    stop.ready.store(true, Ordering::Release);
     let capture_conn = conn.clone();
     let capture_receiving = receiving.clone();
     let capture_stop = stop.clone();
@@ -305,6 +311,82 @@ mod tests {
             async { Ok::<_, crate::Error>(client.connect(addr, "localhost")?.await?) }
         )?;
         Ok((server, a, client, b))
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    #[tokio::test]
+    async fn continuous_crossings_keep_one_lease_and_distinct_streams() -> Result<()> {
+        use crate::{
+            capture::Capture,
+            routing::{Endpoint, Motion, Routes},
+        };
+        let (_sb, ab, _cb, _ba) = quic_pair().await?;
+        let (_sc, ac, _cc, _ca) = quic_pair().await?;
+        let screen = Screen {
+            width: 800,
+            height: 600,
+        };
+        let b = StopHandle::new();
+        let mut c = StopHandle::new();
+        c.focus = b.focus.clone();
+        let first = Routes::single(screen, screen, crate::Edge::Right);
+        let mut second = first.clone();
+        second.offset = (1600, 100);
+        let (tx, mut rb) = mpsc::channel(16);
+        let (ty, mut rc) = mpsc::channel(16);
+        let register =
+            |control: &StopHandle, conn: Connection, out: &mpsc::Sender<Frame>, r: Routes| {
+                *control.routes.write().unwrap() = Some(r);
+                control.ready.store(true, Ordering::Release);
+                control.focus.register(Endpoint {
+                    control: control.clone(),
+                    conn,
+                    out: out.downgrade(),
+                })
+            };
+        let _b = register(&b, ab.clone(), &tx, first.clone());
+        let _c = register(&c, ac.clone(), &ty, second);
+        let mut hook = Capture::new(ab, tx, b.clone(), Arc::default(), first, 500);
+        hook.lease = b.focus.acquire();
+        hook.back = (793, 250);
+        hook.motion = Motion::start(&hook.routes, hook.back);
+        b.block_send.store(true, Ordering::Release);
+        assert!(!hook.begin((799, 250))?);
+        assert!(hook.lease.is_none() && rb.try_recv().is_err() && !b.is_stopped());
+        b.block_send.store(false, Ordering::Release);
+        hook.lease = b.focus.acquire();
+        assert!(hook.begin((799, 250))?);
+        let epoch = rb.try_recv()?.at.motion.epoch;
+        hook.held = 1;
+        hook.absolute(8, 0)?;
+        hook.held = 0;
+        b.keyboard.store(true, Ordering::Release);
+        hook.captured.forward(29, true, false);
+        hook.absolute(8, 0)?;
+        hook.captured.forward(29, false, false);
+        c.block_send.store(true, Ordering::Release);
+        hook.absolute(8, 0)?;
+        assert!(rc.try_recv().is_err() && rb.try_recv().is_err());
+        c.block_send.store(false, Ordering::Release);
+        hook.absolute(8, 0)?;
+        assert_eq!(rb.try_recv()?.kind, EXIT);
+        let enter = rc.try_recv()?;
+        assert_eq!(
+            (enter.kind, enter.at.motion.x, enter.at.motion.y),
+            (ENTER, 2, 150)
+        );
+        assert_eq!(hook.conn.stable_id(), ac.stable_id());
+        assert!(c.remote_focus() && !b.remote_focus() && b.focus.acquire().is_none());
+        hook.absolute(-8, 0)?;
+        assert_eq!(rc.try_recv()?.kind, EXIT);
+        let again = rb.try_recv()?;
+        assert!(again.kind == ENTER && again.at.motion.epoch > epoch);
+        hook.absolute(8, 0)?;
+        c.stop();
+        hook.flush(std::time::Instant::now())?;
+        assert!(!hook.remote && hook.home.is_none() && !c.remote_focus());
+        assert!(b.focus.acquire().is_some());
+        Ok(())
     }
 
     async fn mock_inject(
