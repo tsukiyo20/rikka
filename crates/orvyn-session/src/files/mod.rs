@@ -11,6 +11,11 @@ use std::{
 };
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 mod batch;
+mod direct;
+pub(super) use direct::{Direct, Staged};
+pub(super) const COPY: u8 = 0xf3;
+pub(super) const DROP: u8 = 0xf4;
+const AUTO_LIMIT: u64 = 256 * 1024 * 1024;
 const CHUNK: usize = 64 * 1024;
 const MANIFEST: usize = 512 * 1024;
 const WAIT: Duration = Duration::from_secs(120);
@@ -34,6 +39,7 @@ pub enum FilePhase {
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Transfer {
     pub number: u64,
+    pub incoming_copy: bool,
     pub phase: FilePhase,
     pub name: String,
     pub count: usize,
@@ -45,6 +51,8 @@ pub struct Transfer {
 pub enum FileAction {
     Send(Vec<PathBuf>),
     Drop(Vec<String>),
+    EdgeDrop(u64, Vec<String>),
+    Hover(u64, bool),
     Paste,
     Accept(u64),
     Cancel(u64),
@@ -52,6 +60,8 @@ pub enum FileAction {
 }
 type Partial = Arc<Mutex<Option<([u8; 32], std::fs::File)>>>;
 pub(super) struct Job {
+    generation: u64,
+    mode: u8,
     pub status: watch::Sender<Transfer>,
     task: tokio::task::JoinHandle<()>,
     halt: Arc<AtomicBool>,
@@ -72,6 +82,9 @@ impl Drop for Job {
     }
 }
 struct Work {
+    mode: u8,
+    board: clipboard::Board,
+    staged: Staged,
     conn: Connection,
     token: u64,
     status: watch::Sender<Transfer>,
@@ -91,8 +104,14 @@ impl Work {
         Ok(tx)
     }
 
-    async fn send(&self, action: FileAction, reply: oneshot::Receiver<RecvStream>) -> Result<()> {
+    async fn send(
+        &self,
+        action: FileAction,
+        reply: oneshot::Receiver<RecvStream>,
+        revision: Option<u64>,
+    ) -> Result<()> {
         let halt = self.halt.clone();
+        let automatic = self.mode != OFFER;
         let batch = clipboard::native(move || {
             use clipboard_rs::{Clipboard, ClipboardContext};
             let paths = match action {
@@ -102,7 +121,7 @@ impl Work {
                     .map(PathBuf::from)
                     .collect(),
                 FileAction::Send(paths) => paths,
-                FileAction::Drop(uris) => uris
+                FileAction::Drop(uris) | FileAction::EdgeDrop(_, uris) => uris
                     .into_iter()
                     .map(|uri| {
                         let url = url::Url::parse(&uri)?;
@@ -114,9 +133,14 @@ impl Work {
                     .collect::<Result<Vec<_>>>()?,
                 _ => return Err("invalid action".into()),
             };
-            batch::Source::scan(paths, &halt)
+            batch::Source::scan(paths, &halt, automatic)
         })
         .await?;
+        if let Some(rev) = revision
+            && self.board.current().await? != rev
+        {
+            return Err("superseded".into());
+        }
         let data = serde_json::to_vec(&batch.items)?;
         if data.len() > MANIFEST {
             return Err("manifest too large".into());
@@ -125,7 +149,7 @@ impl Work {
         batch::describe(&batch.items, &mut info)?;
         info.phase = FilePhase::Waiting;
         self.status.send_replace(info);
-        let mut tx = timeout(IDLE, self.stream(OFFER)).await??;
+        let mut tx = timeout(IDLE, self.stream(self.mode)).await??;
         timeout(IDLE, tx.write_all(&(data.len() as u32).to_be_bytes())).await??;
         timeout(IDLE, tx.write_all(&data)).await??;
         let mut rx = tokio::select! {
@@ -183,15 +207,30 @@ impl Work {
         let mut info = self.status.borrow().clone();
         batch::describe(&items, &mut info)?;
         let total = info.total;
-        info.phase = FilePhase::Incoming;
-        self.status.send_replace(info);
-        tokio::select! {
-            r=timeout(WAIT,accept)=>r??,
-            _=rx.read_chunk(1,true)=>return Err("offer withdrawn or premature data".into()),
+        if self.mode != OFFER && total > AUTO_LIMIT {
+            return Err("automatic transfer too large".into());
         }
-        let base = base
-            .or_else(dirs::download_dir)
-            .ok_or("downloads unavailable")?;
+        let revision = if self.mode == COPY {
+            Some(self.board.current().await?)
+        } else {
+            None
+        };
+        if self.mode == OFFER {
+            info.phase = FilePhase::Incoming;
+            self.status.send_replace(info);
+            tokio::select! {
+                r=timeout(WAIT,accept)=>r??,
+                _=rx.read_chunk(1,true)=>return Err("offer withdrawn or premature data".into()),
+            }
+        } else {
+            self.status.send_replace(info);
+        }
+        let base = if revision.is_some() {
+            std::env::temp_dir()
+        } else {
+            base.or_else(dirs::download_dir)
+                .ok_or("downloads unavailable")?
+        };
         let hash: [u8; 32] = ring::digest::digest(&ring::digest::SHA256, &data)
             .as_ref()
             .try_into()?;
@@ -240,7 +279,14 @@ impl Work {
         if self.halt.load(Ordering::Acquire) {
             return Err("cancelled".into());
         }
-        self.status.send_modify(|s| s.folder = Some(dir.keep()));
+        if let Some(revision) = revision {
+            self.board
+                .publish_files(dir, revision, self.halt.clone(), self.staged.clone())
+                .await?;
+            self.phase(FilePhase::Copied);
+        } else {
+            self.status.send_modify(|s| s.folder = Some(dir.keep()));
+        }
         tx.write_all(&[1]).await?;
         tx.finish()?;
         Ok(())
@@ -249,7 +295,8 @@ impl Work {
 
 enum Start {
     Send(FileAction),
-    Receive(u64, RecvStream),
+    Receive(u64, RecvStream, u8),
+    Copy(Vec<PathBuf>, u64),
 }
 impl Hub {
     fn start_file(&mut self, id: Id, start: Start) {
@@ -258,16 +305,27 @@ impl Hub {
         }) else {
             return;
         };
+        let mode = match &start {
+            Start::Receive(_, _, tag) => *tag,
+            Start::Copy(..) => COPY,
+            Start::Send(FileAction::EdgeDrop(n, _)) if *n == a.generation => DROP,
+            Start::Send(FileAction::EdgeDrop(..)) => return,
+            _ => OFFER,
+        };
+        if mode != OFFER && !a.direct.enabled {
+            return;
+        }
         if self.files.get(&id).is_some_and(|j| !j.task.is_finished()) {
             return;
         }
         self.seq += 1;
         let token = match &start {
-            Start::Receive(token, _) => *token,
+            Start::Receive(token, ..) => *token,
             _ => self.seq,
         };
         let (status, _view) = watch::channel(Transfer {
             number: self.seq,
+            incoming_copy: matches!(start, Start::Receive(_, _, COPY)),
             ..Default::default()
         });
         let halt = Arc::new(AtomicBool::new(false));
@@ -277,6 +335,9 @@ impl Hub {
             .map(|j| j.partial.clone())
             .unwrap_or_default();
         let work = Work {
+            mode,
+            board: a.clip.board.clone(),
+            staged: self.staged.clone(),
             conn: a.conn.clone(),
             token,
             status: status.clone(),
@@ -285,13 +346,17 @@ impl Hub {
         };
         let (reply, rx) = oneshot::channel();
         let (accept, decision) = oneshot::channel();
-        let sending = matches!(start, Start::Send(_));
+        let sending = !matches!(start, Start::Receive(..));
         let base = self.downloads.clone();
         let task = tokio::spawn(async move {
             let result = match start {
-                Start::Send(action) => work.send(action, rx).await,
-                Start::Receive(_, stream) => work.receive(stream, decision, base).await,
+                Start::Send(action) => work.send(action, rx, None).await,
+                Start::Copy(paths, rev) => work.send(FileAction::Send(paths), rx, Some(rev)).await,
+                Start::Receive(_, stream, _) => work.receive(stream, decision, base).await,
             };
+            if work.status.borrow().phase == FilePhase::Copied {
+                return;
+            }
             let saved = work.status.borrow().folder.is_some();
             work.phase(if result.is_ok() || saved {
                 FilePhase::Done
@@ -302,6 +367,8 @@ impl Hub {
         self.files.insert(
             id,
             Job {
+                generation: a.generation,
+                mode,
                 status,
                 task,
                 token,
@@ -313,8 +380,8 @@ impl Hub {
         );
     }
     pub(super) fn file_stream(&mut self, id: Id, tag: u8, token: u64, stream: RecvStream) {
-        if tag == OFFER {
-            self.start_file(id, Start::Receive(token, stream));
+        if matches!(tag, OFFER | COPY | DROP) {
+            self.start_file(id, Start::Receive(token, stream, tag));
         } else if let Some(job) = self.files.get_mut(&id)
             && job.token == token
             && let Some(reply) = job.reply.take()
@@ -350,11 +417,11 @@ impl Hub {
                 let report = job.status.clone();
                 job.task = tokio::spawn(async move {
                     let result = clipboard::native(move || {
-                        use clipboard_rs::{Clipboard, ClipboardContext};
+                        use clipboard_rs::ClipboardContext;
                         let paths = std::fs::read_dir(folder)?
                             .map(|p| Ok(p?.path().to_string_lossy().into_owned()))
                             .collect::<Result<Vec<_>>>()?;
-                        ClipboardContext::new()?.set_files(paths)?;
+                        clipboard::set_file_list(&ClipboardContext::new()?, paths)?;
                         Ok(())
                     })
                     .await;

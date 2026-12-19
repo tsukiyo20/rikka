@@ -102,13 +102,15 @@ pub(super) struct Source {
     pub items: Vec<Item>,
     pub data: std::fs::File,
     total: u64,
+    limit: u64,
 }
 impl Source {
-    pub fn scan(paths: Vec<PathBuf>, halt: &AtomicBool) -> Result<Self> {
+    pub fn scan(paths: Vec<PathBuf>, halt: &AtomicBool, automatic: bool) -> Result<Self> {
         let mut batch = Self {
             items: vec![],
             data: tempfile::tempfile()?,
             total: 0,
+            limit: if automatic { AUTO_LIMIT } else { MAX_BYTES },
         };
         for path in paths {
             #[cfg(windows)]
@@ -158,7 +160,7 @@ impl Source {
             for child in children {
                 self.add(&child, &format!("{rel}/"), halt)?;
             }
-        } else if meta.is_file() && meta.len() <= MAX_BYTES - self.total {
+        } else if meta.is_file() && meta.len() <= self.limit - self.total {
             let size = meta.len();
             let mut file = std::fs::File::open(path)?;
             // Send the exact bytes selected, even if the source is edited
@@ -268,7 +270,7 @@ mod tests {
     fn refuses_symlinks() -> Result<()> {
         let d = tempfile::tempdir()?;
         std::os::unix::fs::symlink(d.path(), d.path().join("loop"))?;
-        assert!(Source::scan(vec![d.path().into()], &AtomicBool::default()).is_err());
+        assert!(Source::scan(vec![d.path().into()], &AtomicBool::default(), false).is_err());
         Ok(())
     }
 }

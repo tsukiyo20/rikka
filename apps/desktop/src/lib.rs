@@ -72,6 +72,7 @@ pub fn App() -> impl IntoElement {
     let window_open = signal(true);
     let state = signal(CLIENT.get().map(Client::snapshot).unwrap_or_default());
     let dispatch = default_dispatch();
+    pages::files::install_edges(state, dispatch.clone());
 
     tray::install(state, window_open, dispatch.clone(), move || {
         active_tab.set(Tab::Files);

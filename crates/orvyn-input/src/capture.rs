@@ -15,6 +15,8 @@ use std::{
 use tokio::sync::mpsc::Sender;
 
 pub(crate) struct Capture {
+    pub(crate) dragging: bool,
+    close_drop: Option<Instant>,
     pub(crate) native: bool,
     pub(crate) home: Option<(quinn::Connection, Sender<Frame>, StopHandle)>,
     #[cfg(windows)]
@@ -65,6 +67,8 @@ impl Capture {
             lease: None,
             back: (0, 0),
             receiving,
+            dragging: false,
+            close_drop: None,
             remote: false,
             native: false,
             #[cfg(windows)]
@@ -88,6 +92,22 @@ impl Capture {
         }
     }
 
+    pub(crate) fn drag_at(&mut self, p: (i32, i32)) -> bool {
+        if !self.control.drop_target.enabled.load(Ordering::Acquire) {
+            return false;
+        }
+        self.close_drop = None;
+        self.control.drag_point(Some(p));
+        self.control.drop_target.hovered.load(Ordering::Acquire)
+    }
+    // Let the native source complete the original drop. No button press or
+    // release is synthesized on the other computer.
+    pub(crate) fn release_drag(&mut self) -> bool {
+        if self.control.drop_target.enabled.load(Ordering::Acquire) {
+            self.close_drop = Some(Instant::now() + Duration::from_millis(350));
+        }
+        std::mem::take(&mut self.dragging)
+    }
     fn frame(&self, kind: u8, value: i32) -> Frame {
         self.relative.frame(Frame {
             at: self.source.snapshot(),
@@ -104,6 +124,7 @@ impl Capture {
     }
     pub(crate) fn key_active(&self) -> bool {
         self.remote
+            && !self.dragging
             && !self.failed
             && self.control.can_send()
             && self.control.keyboard.load(Ordering::Acquire)
@@ -152,6 +173,18 @@ impl Capture {
         Ok(())
     }
     pub(crate) fn flush(&mut self, now: Instant) -> Result<()> {
+        if self.close_drop.is_some_and(|t| now >= t) {
+            self.close_drop = None;
+            self.control.drag_point(None);
+        }
+        if self.dragging
+            && (!self.control.drop_target.enabled.load(Ordering::Acquire)
+                || !self.control.drop_target.hovered.load(Ordering::Acquire))
+        {
+            self.ordered(EXIT, 0)?;
+            self.restore();
+            return Ok(());
+        }
         if self.remote && self.control.is_stopped() {
             self.restore();
             return Ok(());
@@ -233,6 +266,7 @@ impl Capture {
             }
             Step::Move((x, y)) => {
                 if !held
+                    && !self.dragging
                     && (x - at.0, y - at.1) != delta
                     && self.control.returning.load(Ordering::Acquire) != self.epoch
                     && let Some(next) =
@@ -269,6 +303,9 @@ impl Capture {
     }
 
     pub(crate) fn reset_target(&mut self) {
+        if std::mem::take(&mut self.dragging) {
+            self.control.drag_point(None);
+        }
         self.dirty = false;
         self.rest = None;
         self.held = 0;

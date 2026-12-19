@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Layout {
     #[serde(default)]
+    pub direct: bool,
+    #[serde(default)]
+    pub drag: bool,
+    #[serde(default)]
     pub files: bool,
     #[serde(default)]
     pub ddc: switching::Signal,
@@ -216,7 +220,10 @@ pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id
             let mut rx = conn.accept_uni().await?;
             let mut first = [0];
             timeout(Duration::from_secs(5), rx.read_exact(&mut first)).await??;
-            if matches!(first[0], files::OFFER | files::REPLY) {
+            if matches!(
+                first[0],
+                files::OFFER | files::REPLY | files::COPY | files::DROP
+            ) {
                 let mut token = [0; 8];
                 timeout(Duration::from_secs(5), rx.read_exact(&mut token)).await??;
                 return Ok(Event::File(

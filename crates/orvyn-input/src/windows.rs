@@ -292,7 +292,7 @@ impl WinCapture {
         let Some(lease) = self.control.focus.acquire() else {
             return Ok(false);
         };
-        if !routes.local.is_empty() && routes.blocked(self.anchor) {
+        if !self.dragging && !routes.local.is_empty() && routes.blocked(self.anchor) {
             let r = routes
                 .local
                 .iter()
@@ -313,7 +313,9 @@ impl WinCapture {
         self.native = true;
         // SAFETY: moves cursor to the center anchor so subsequent deltas stay unclamped.
         unsafe {
-            SetCursorPos(self.anchor.0, self.anchor.1);
+            if !self.dragging {
+                SetCursorPos(self.anchor.0, self.anchor.1);
+            }
             // Wake GetMessage immediately to arm the negotiated keyboard hook.
             PostMessageW(null_mut(), WM_NULL, 0, 0);
         }
@@ -341,6 +343,13 @@ impl WinCapture {
         if info.dwExtraInfo == INJECTED_TAG as usize || info.flags & LLMHF_INJECTED != 0 {
             return Ok(false);
         }
+        if msg == WM_LBUTTONUP && self.release_drag() {
+            // Leave the cursor over the native drop target until OLE processes UP.
+            self.ordered(EXIT, 0)?;
+            self.native = false;
+            self.restore();
+            return Ok(false);
+        }
         if !self.remote {
             if self.receiving.load(Ordering::Relaxed) {
                 self.control.take_back(&self.out)?;
@@ -348,7 +357,18 @@ impl WinCapture {
                 return Ok(false);
             }
             if msg == WM_MOUSEMOVE {
-                // Do not transfer a drag that began on the local desktop.
+                let at = (info.pt.x, info.pt.y);
+                if unsafe { GetAsyncKeyState(VK_LBUTTON.into()) } < 0 {
+                    let prev = self.last_local.replace(at).unwrap_or(at);
+                    if self.drag_at(at) {
+                        self.dragging = true;
+                        let captured = self.enter(at, (at.0 - prev.0, at.1 - prev.1))?;
+                        self.dragging = self.remote;
+                        return Ok(captured);
+                    }
+                    return self.enter(at, (0, 0));
+                }
+                // Other drags must stay local.
                 if [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
                     .iter()
                     .any(|&key| unsafe { GetAsyncKeyState(key.into()) } < 0)
@@ -365,8 +385,17 @@ impl WinCapture {
 
         match msg {
             WM_MOUSEMOVE => {
-                let dx = info.pt.x - self.anchor.0;
-                let dy = info.pt.y - self.anchor.1;
+                let anchor = if self.dragging {
+                    let mut pt = windows_sys::Win32::Foundation::POINT::default();
+                    if unsafe { GetCursorPos(&mut pt) } == 0 {
+                        return Ok(true);
+                    }
+                    (pt.x, pt.y)
+                } else {
+                    self.anchor
+                };
+                let dx = info.pt.x - anchor.0;
+                let dy = info.pt.y - anchor.1;
                 if dx != 0 || dy != 0 {
                     if self.relative.active() {
                         if (dx, dy) != (0, 0) {

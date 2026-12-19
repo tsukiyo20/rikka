@@ -419,3 +419,58 @@ fn remote_seams_require_visible_contact_and_outward_motion() {
     c.remote.clear();
     assert_eq!(b.cross_to(&c, (250, 0), (0, -5)), None);
 }
+
+impl Routes {
+    // A temporary native drop target is offered only near a shared seam.
+    // Keep it stationary during the gesture so the OS drag doesn't lose it.
+    pub(crate) fn drop_zone(&self, p: (i32, i32)) -> Option<Rect> {
+        let p = self.visible_point(p);
+        for (index, &l) in self.local.iter().enumerate() {
+            if !contains(l, p) {
+                continue;
+            }
+            let scale = self
+                .local_scale
+                .get(index)
+                .copied()
+                .unwrap_or(1.)
+                .clamp(1., 4.);
+            let w = ((172. * scale) as i32).min(l.width);
+            let h = ((68. * scale) as i32).min(l.height);
+            for &r in &self.remote {
+                let Some(s) = shared_seam(l, move_by(r, self.offset), 0) else {
+                    continue;
+                };
+                let (edge, delta, gap) = match s.side {
+                    Side::Left => ((l.x, p.1), (-1, 0), p.0 - l.x),
+                    Side::Right => ((l.right() - 1, p.1), (1, 0), l.right() - 1 - p.0),
+                    Side::Top => ((p.0, l.y), (0, -1), p.1 - l.y),
+                    Side::Bottom => ((p.0, l.bottom() - 1), (0, 1), l.bottom() - 1 - p.1),
+                };
+                if gap > (90. * scale) as i32 || self.entry_on(l, r, edge, delta).is_none() {
+                    continue;
+                }
+                let x = (edge.0 - w / 2).clamp(l.x, l.right() - w);
+                let y = (edge.1 - h / 2).clamp(l.y, l.bottom() - h);
+                return Some(Rect::new(x, y, w, h));
+            }
+        }
+        None
+    }
+}
+#[test]
+fn file_drop_target_tracks_only_adjacent_visible_edges() {
+    let screen = Screen {
+        width: 800,
+        height: 600,
+    };
+    let mut r = Routes::single(screen, screen, Edge::Right);
+    r.offset.1 = 200;
+    assert!(r.drop_zone((799, 100)).is_none());
+    assert!(r.drop_zone((300, 300)).is_none());
+    let zone = r.drop_zone((790, 300)).unwrap();
+    assert_eq!(zone.right(), 800);
+    assert!(contains(zone, (799, 300)));
+    r.remote.clear();
+    assert!(r.drop_zone((799, 300)).is_none());
+}

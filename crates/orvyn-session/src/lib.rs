@@ -16,6 +16,7 @@ mod paths;
 #[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Options {
+    pub direct_files: Option<Id>,
     pub rules: Vec<Rule>,
     pub automation_paused: bool,
     pub corners: bool,
@@ -28,6 +29,9 @@ pub struct Options {
 }
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Diagnostics {
+    pub direct_files: bool,
+    pub drop_preview: bool,
+    pub drop_zone: Option<orvyn_core::topology::Rect>,
     pub files: bool,
     pub peer_blocks_input: bool,
     pub generation: u64,
@@ -200,6 +204,7 @@ pub enum Command {
     SetSpeed(Id, u16),
     SetGame(Id, bool),
     SetClipboard(Id, bool),
+    SetDirectFiles(Id, bool),
     SetKeyboard(bool),
     SetMacShortcuts(bool),
     SetShareEnabled(bool),
@@ -392,6 +397,7 @@ impl Quality {
     }
 }
 struct Active {
+    direct: files::Direct,
     files: bool,
     ddc: switching::Channel,
     source: Option<std::net::Ipv4Addr>,
@@ -418,6 +424,8 @@ impl Drop for Active {
     }
 }
 struct Hub {
+    drop_changed: Arc<tokio::sync::Notify>,
+    staged: files::Staged,
     files: BTreeMap<Id, files::Job>,
     downloads: Option<std::path::PathBuf>,
     automation: automation::Engine,
@@ -448,6 +456,8 @@ impl Hub {
     fn with_runner(vault: Vault, save: fn(&Vault) -> Result<()>, run_share: ShareRunner) -> Self {
         Self {
             automation: Default::default(),
+            drop_changed: Default::default(),
+            staged: Default::default(),
             files: Default::default(),
             downloads: None,
             monitor_io: |_, _, _| false,
@@ -504,6 +514,7 @@ impl Hub {
             &s.presets,
             self.scene.is_some() || self.switch_job.is_some(),
         );
+        self.sync_direct(tasks);
         let positions = s.positions();
         let mut keep = BTreeSet::new();
         for d in s.devices.iter().filter(|d| d.state == State::Connected) {
@@ -516,6 +527,12 @@ impl Hub {
                 s.options.clipboard.contains(id) && d.trusted,
             );
             let layout = Layout {
+                direct: s.options.direct_files.as_ref() == Some(id),
+                drag: a.direct.hover
+                    && self
+                        .shares
+                        .get(id)
+                        .is_some_and(|s| s.stop.drop_zone().is_some()),
                 files: true,
                 ddc: a.ddc.signal(),
                 game: s.keyboard && s.options.game.contains(id),
@@ -568,6 +585,9 @@ impl Hub {
             };
             let permissions = |stop: &StopHandle| {
                 use std::sync::atomic::Ordering::Release;
+                stop.enable_file_drop(
+                    a.direct.enabled && !a.blocks_input && !s.options.block_send.contains(id),
+                );
                 stop.block_send
                     .store(a.blocks_input || s.options.block_send.contains(id), Release);
                 stop.block_receive
@@ -577,6 +597,7 @@ impl Hub {
                 self.seq += 1;
                 let generation = self.seq;
                 let mut stop = StopHandle::new();
+                stop.drop_changed = self.drop_changed.clone();
                 permissions(&stop);
                 stop.focus = self.focus.clone();
                 stop.handoff = a.handoff;
@@ -759,6 +780,9 @@ impl Hub {
                     (
                         id.clone(),
                         Diagnostics {
+                            direct_files: a.direct.enabled,
+                            drop_zone: self.shares.get(id).and_then(|s| s.stop.drop_zone()),
+                            drop_preview: a.direct.enabled && a.direct.preview,
                             files: a.files,
                             peer_blocks_input: a.blocks_input,
                             generation: a.generation,
@@ -864,6 +888,9 @@ impl Hub {
         next.options.block_receive.remove(id);
         next.options.block_send.remove(id);
         next.options.game.remove(id);
+        if next.options.direct_files.as_ref() == Some(id) {
+            next.options.direct_files = None;
+        }
         next.options.clipboard.remove(id);
         next.options.speed.remove(id);
         if let Some(plan) = next.panels.remove(id) {
@@ -922,6 +949,7 @@ impl Hub {
         self.live.insert(
             id.clone(),
             Active {
+                direct: Default::default(),
                 files: false,
                 ddc: Default::default(),
                 source: link.source,
@@ -953,6 +981,10 @@ impl Hub {
     }
     fn handle(&mut self, event: Event, local: &Local, tasks: &mut JoinSet<Event>) {
         match event {
+            Event::FileCopy(id, generation, grant, revision, paths) => {
+                self.copied_files(id, generation, grant, revision, paths, tasks);
+                return;
+            }
             Event::File(id, n, tag, token, rx)
                 if self
                     .live
@@ -1020,6 +1052,8 @@ impl Hub {
                 self.receive_signal(&id, layout.ddc, &layout.plan);
                 let a = self.live.get_mut(&id).unwrap();
                 layout::listen(tasks, a.conn.clone(), id.clone(), n);
+                a.direct.remote = layout.direct;
+                a.direct.preview = layout.drag;
                 a.files = layout.files;
                 a.game = layout.game && layout.keyboard;
                 a.clip.remote = layout.clipboard;
@@ -1173,6 +1207,19 @@ impl Hub {
                     self.live.remove(&id);
                 }
             }
+            Command::File(id, FileAction::Hover(n, on)) => {
+                self.file_hover(&id, n, on);
+            }
+            Command::File(id, action @ FileAction::EdgeDrop(n, _)) => {
+                if self
+                    .shares
+                    .get(&id)
+                    .is_some_and(|s| s.stop.drop_zone().is_some())
+                {
+                    self.file_hover(&id, n, false);
+                    self.file_action(id, action);
+                }
+            }
             Command::File(id, action) => {
                 self.file_action(id, action);
                 return;
@@ -1207,6 +1254,7 @@ impl Hub {
             | Command::SetReceiveInput(..)
             | Command::SetSpeed(..)
             | Command::SetGame(..)
+            | Command::SetDirectFiles(..)
             | Command::SetClipboard(..)) => {
                 let mut next = self.vault.clone();
                 match cmd {
@@ -1239,6 +1287,15 @@ impl Hub {
                     Command::SetGame(id, false) => {
                         self.vault.options.game.remove(&id);
                         next.options.game.remove(&id);
+                    }
+                    Command::SetDirectFiles(id, true) if next.trusted.contains_key(&id) => {
+                        next.options.direct_files = Some(id)
+                    }
+                    Command::SetDirectFiles(id, false)
+                        if next.options.direct_files.as_ref() == Some(&id) =>
+                    {
+                        self.vault.options.direct_files = None;
+                        next.options.direct_files = None;
                     }
                     Command::SetClipboard(id, true) if next.trusted.contains_key(&id) => {
                         next.options.clipboard.insert(id);
@@ -1411,6 +1468,8 @@ impl Hub {
                     }
                 }
                 if (Layout {
+                    direct: false,
+                    drag: false,
                     files: true,
                     ddc: Default::default(),
                     game: false,
@@ -1477,6 +1536,7 @@ impl Hub {
     }
 }
 enum Event {
+    FileCopy(Id, u64, u64, u64, Vec<std::path::PathBuf>),
     File(Id, u64, u8, u64, quinn::RecvStream),
     Automation(u64, Instant, Option<String>),
     Windows(windows::Completed),
@@ -1523,6 +1583,12 @@ async fn run_actor(
             }
         });
         tokio::select! {
+            _=hub.drop_changed.notified()=>{
+                for (id,a) in &mut hub.live{
+                    if !hub.shares.get(id).is_some_and(|s|s.stop.drop_target.hovered.load(std::sync::atomic::Ordering::Acquire)){a.direct.hover=false;}
+                }
+                hub.reconcile(&local,&mut tasks);
+            }
             _=progress.tick(),if hub.files.values().any(|j|j.running())=>{},
             cmd=commands.recv()=>{
                 let Some(cmd)=cmd else{break};

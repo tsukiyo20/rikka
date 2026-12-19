@@ -1,9 +1,11 @@
+mod edges;
 use super::devices::Dispatcher;
 use crate::{
     i18n::Strings,
     theme,
     ui::{Kind, action, caption, group, page_shell, page_title},
 };
+pub use edges::install_edges;
 use nsh_core::{
     element::{pick_paths, reveal_path},
     file_dialog::OpenDialog,
@@ -38,7 +40,8 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             .filter(|d| {
                 d.trusted
                     && (s.diagnostics.get(&d.id).is_some_and(|diag| diag.files)
-                        || s.transfers.contains_key(&d.id))
+                        || s.transfers.contains_key(&d.id)
+                        || s.options.direct_files.as_ref() == Some(&d.id))
             })
             .collect();
         peers.sort_by_key(|p| {
@@ -50,6 +53,10 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             content = content.child(caption(t.file_empty));
         }
         for peer in peers {
+            let toggle = dispatch.clone();
+            let target = peer.id.clone();
+            let selected = s.options.direct_files.as_ref() == Some(&target);
+            let active = s.diagnostics.get(&target).is_some_and(|d| d.direct_files);
             let mut card = group()
                 .child(
                     view()
@@ -67,6 +74,20 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                         )
                         .child(caption(peer.id.chars().take(6).collect::<String>())),
                 )
+                .child(crate::ui::setting_row(
+                    t.file_direct,
+                    if active {
+                        t.file_active
+                    } else if selected {
+                        t.file_wait_peer
+                    } else {
+                        t.file_permission
+                    },
+                    crate::ui::toggle_switch(t.file_direct, selected, move |on| {
+                        toggle(Command::SetDirectFiles(target.clone(), on))
+                    }),
+                ))
+                .child(crate::ui::line())
                 .child(panel(&s, &peer.id, t, &dispatch));
             let id = peer.id.clone();
             if s.diagnostics.get(&id).is_some_and(|d| d.files)
@@ -267,8 +288,9 @@ mod tests {
             .unwrap();
         app.press("发送剪贴板文件").unwrap();
         app.press("接收").unwrap();
+        app.press("直接复制与拖放 >> nth=0").unwrap();
         assert!(
-            matches!(LOG.lock().unwrap().as_slice(),[Command::File(a,Act::Drop(paths)),Command::File(b,Act::Paste),Command::File(c,Act::Accept(23))] if a=="Studio" && a==b && c=="Laptop" && paths.len()==1)
+            matches!(LOG.lock().unwrap().as_slice(),[Command::File(a,Act::Drop(paths)),Command::File(b,Act::Paste),Command::File(c,Act::Accept(23)),Command::SetDirectFiles(d,true)] if d==c && a=="Studio" && a==b && c=="Laptop" && paths.len()==1)
         );
     }
 }

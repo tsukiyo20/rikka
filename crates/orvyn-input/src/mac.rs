@@ -146,7 +146,9 @@ impl Capture {
         self.native = true;
         self.hidden = CGDisplay::main().hide_cursor().is_ok();
         self.detached = CGDisplay::associate_mouse_and_mouse_cursor_position(false).is_ok();
-        if let Some(tile) = self.routes.excluded.first() {
+        if !self.dragging
+            && let Some(tile) = self.routes.excluded.first()
+        {
             // On a shared physical panel park the cursor outside visible outputs.
             let point = (tile.x + tile.width / 2, tile.y + tile.height / 2);
             if self.routes.blocked(point) {
@@ -262,11 +264,20 @@ impl Capture {
         }
         let dx = field(Field::MOUSE_EVENT_DELTA_X);
         let dy = field(Field::MOUSE_EVENT_DELTA_Y);
+        if t == 2 && self.release_drag() {
+            return Ok(false);
+        }
         if !self.remote {
             if matches!(t, 6 | 7 | 27) {
-                // Local drags cannot transfer; clip the drag to visible screens.
                 let p = unsafe { CGEventGetLocation(e) };
-                return self.enter((p.x.round() as i32, p.y.round() as i32), (0, 0));
+                let at = (p.x.round() as i32, p.y.round() as i32);
+                if t == 6 && self.drag_at(at) {
+                    self.dragging = true;
+                    let captured = self.enter(at, (dx, dy))?;
+                    self.dragging = self.remote;
+                    return Ok(captured);
+                }
+                return self.enter(at, (0, 0));
             }
             if t == E::MouseMoved as u32 {
                 let p = unsafe { CGEventGetLocation(e) };

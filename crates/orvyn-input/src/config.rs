@@ -73,6 +73,8 @@ impl ShareConfig {
 /// async transport tasks so stopping input sharing never drops the QUIC link.
 #[derive(Clone, Default)]
 pub struct StopHandle {
+    pub drop_target: Arc<DropTarget>,
+    pub drop_changed: Arc<Notify>,
     stopped: Arc<AtomicBool>,
     notify: Arc<Notify>,
     pub focus: Focus,
@@ -266,4 +268,50 @@ fn contention_and_permission_revoke_return_only_the_matching_epoch() {
     b.revoke_if_blocked().unwrap();
     assert_eq!(rx.try_recv().unwrap(), crate::Frame::reclaim(4));
     assert!(rx.try_recv().is_err());
+}
+
+/// Shared with the UI. No OS clipboard calls or file I/O in input hooks.
+#[derive(Default)]
+pub struct DropTarget {
+    pub enabled: AtomicBool,
+    pub hovered: AtomicBool,
+    zone: std::sync::Mutex<Option<orvyn_core::topology::Rect>>,
+}
+impl StopHandle {
+    pub fn drop_zone(&self) -> Option<orvyn_core::topology::Rect> {
+        if !self.can_send() || !self.drop_target.enabled.load(Ordering::Acquire) {
+            return None;
+        }
+        *self.drop_target.zone.lock().ok()?
+    }
+    pub fn enable_file_drop(&self, enabled: bool) {
+        if self.drop_target.enabled.swap(enabled, Ordering::AcqRel) && !enabled {
+            self.drop_target.hovered.store(false, Ordering::Release);
+            self.drag_point(None);
+        }
+    }
+    /// Report a physical drag from the native input backend. None withdraws the target.
+    pub fn drag_point(&self, point: Option<(i32, i32)>) {
+        let next = point
+            .filter(|_| {
+                self.can_send()
+                    && self.drop_target.enabled.load(Ordering::Acquire)
+                    && !(self.fullscreen.load(Ordering::Relaxed)
+                        && self.locked.load(Ordering::Relaxed))
+            })
+            .and_then(|p| self.routes.try_read().ok()?.as_ref()?.drop_zone(p));
+        if let Ok(mut zone) = self.drop_target.zone.try_lock() {
+            if let (Some(old), Some((x, y)), Some(_)) = (*zone, point, next)
+                && (old.x..old.right()).contains(&x)
+                && (old.y..old.bottom()).contains(&y)
+            {
+                return;
+            }
+            if *zone != next {
+                *zone = next;
+                self.drop_target.hovered.store(false, Ordering::Release);
+                self.drop_changed.notify_one();
+            }
+        }
+    }
 }

@@ -41,11 +41,19 @@ Sharing offers **Protect corners** and **Lock in full screen**. Both default to 
 
 Adjust **Remote pointer speed** per paired computer from 50% to 200%. Re-enter that computer to apply a change. The sender accounts for Windows display scaling and macOS point coordinates, retaining fractional movement between samples. This does not calibrate physical monitor size or OS acceleration.
 
-## Transfer files
+## Direct copy and drop (beta)
+
+Open **File transfer** and enable **Direct copy and drop** on both computers for each other. This setting is off by default, persists across restarts and selects at most one trusted peer per computer. Turning it off at either end ends automatic exchange. Only use this with a peer you trust to receive everything you copy in a file manager. Enabling this grants ongoing permission for automatic file copies and edge drops, including while the main window is closed. Ordinary clipboard sync and manual file approvals are independent.
+
+- **Copy and paste.** Copy a local file or folder in Finder or Explorer. Wait for the destination's ready-to-paste message, then paste into Finder with Command+V or Explorer with Ctrl+V. Orvyn transfers the bytes at copy time and publishes a verified local file list. Pasting before it is ready can use the previous clipboard. A newer local copy during reception wins. Existing clipboard data on connection and imported copies are skipped. Files are staged temporarily until another incoming file list replaces them or Orvyn exits. Paste before quitting. Treat cuts as copies.
+- **Edge drop.** Enable pointer sharing and align visible screens in Workspace. Drag a local file toward the shared edge with the left mouse button held. Pause over the device label, then continue toward the edge. Release when the destination shows the Downloads prompt. This copies the batch to a new folder in Downloads and leaves the clipboard alone. Move away from the target or cancel the source drag to withdraw. This is an Orvyn drop target, so it cannot place files in arbitrary app windows or a folder under the remote pointer.
+- **Limits.** Both direct modes use the transfer safeguards below and a smaller 256 MiB cap per batch. For larger batches, busy peers or applications that provide virtual files, save the files locally and use the manual flow. Automatic clipboard exchange can still run while pointer sharing is paused. Disable **Direct copy and drop** to stop it.
+
+## Transfer files manually
 
 Open **File transfer** on both paired computers running this build. Choose **Files** or **Folder**, drop local items on the destination card, or copy files in Finder or Explorer and select **Send copied files**. Verify the device name and identity prefix. Sending shares the relative names, sizes and SHA-256 digests with that peer for review. The offer expires after two minutes. File contents wait for **Accept** on the receiving computer. The sidebar and tray indicate an incoming request.
 
-Each accepted batch goes into a fresh `Orvyn-…` folder in Downloads. Existing files are preserved. After verification, select **Show in folder** or **Copy files** and paste into a destination in the file manager. Copying replaces the local clipboard. The regular clipboard sync switch is independent. Dragging directly between file managers across a screen boundary and automatic system-wide paste are unsupported.
+Each accepted batch goes into a fresh `Orvyn-…` folder in Downloads. Existing files are preserved. After verification, select **Show in folder** or **Copy files** and paste into a destination in the file manager. Copying replaces the local clipboard. The regular clipboard sync switch is independent.
 
 - One active batch per peer. Up to 512 entries including directories, 8 GiB total, 32 path components and a 512 KiB manifest. Use portable names and avoid duplicate names that differ only by case. A symbolic link, Windows reparse point or special file causes the entire batch to be rejected. Permissions, extended attributes and timestamps are not transferred.
 - The sender snapshots the selection in temporary storage. The receiver buffers the batch in temporary storage and verifies each file while saving, so allow space for two copies on the receiver. Only accept files from trusted sources. Orvyn does not scan contents for malware or launch files.

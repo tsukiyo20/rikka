@@ -415,6 +415,8 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         hidden: false,
     };
     let mut layout = Layout {
+        direct: false,
+        drag: false,
         files: true,
         ddc: Default::default(),
         game: false,
@@ -1582,5 +1584,113 @@ async fn files_over_quic_require_current_approval_resume_and_leave_input_connect
     assert!(root.join("empty").is_dir());
     assert_eq!(root.join("blank").metadata()?.len(), 0);
     assert_eq!(a.hub.shares[&bid].generation, generation);
+    Ok(())
+}
+
+#[tokio::test]
+async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_changes() -> Result<()>
+{
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    let source = tempfile::tempdir()?;
+    let dest = tempfile::tempdir()?;
+    b.hub.downloads = Some(dest.path().into());
+    let path = source.path().join("测试.txt");
+    std::fs::write(&path, b"from clipboard")?;
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    let left = Arc::new(std::sync::Mutex::new(clipboard::Simulated {
+        rev: 1,
+        files: vec![path.clone()],
+        ..Default::default()
+    }));
+    let right = Arc::new(std::sync::Mutex::new(clipboard::Simulated::default()));
+    a.hub.live.get_mut(&bid).unwrap().clip.board.simulated = Some(left.clone());
+    b.hub.live.get_mut(&aid).unwrap().clip.board.simulated = Some(right.clone());
+    a.command(Command::SetDirectFiles(bid.clone(), true));
+    b.step().await?;
+    assert!(!a.hub.live[&bid].direct.enabled && !b.hub.live[&aid].direct.enabled);
+    b.command(Command::SetDirectFiles(aid.clone(), true));
+    a.step().await?;
+    assert!(a.hub.live[&bid].direct.enabled && b.hub.live[&aid].direct.enabled);
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert!(a.tasks.try_join_next().is_none());
+    left.lock().unwrap().rev += 1;
+    a.step().await?;
+    b.step().await?;
+    a.step().await?;
+    file_state(&b, &aid, FilePhase::Copied).await?;
+    file_state(&a, &bid, FilePhase::Done).await?;
+    let received = right.lock().unwrap().files[0].clone();
+    assert_eq!(std::fs::read(&received)?, b"from clipboard");
+    assert_eq!(std::fs::read_dir(dest.path())?.count(), 0);
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert!(b.tasks.try_join_next().is_none());
+    // A later local copy takes precedence while a new file is in flight.
+    std::fs::write(&path, vec![7u8; 1024 * 1024])?;
+    left.lock().unwrap().rev += 1;
+    a.step().await?;
+    b.step().await?;
+    file_state(&b, &aid, FilePhase::Receiving).await?;
+    {
+        let mut r = right.lock().unwrap();
+        r.rev += 1;
+        r.files.clear();
+        r.imported = false;
+    }
+    a.step().await?;
+    file_state(&b, &aid, FilePhase::Failed).await?;
+    file_state(&a, &bid, FilePhase::Failed).await?;
+    assert!(right.lock().unwrap().files.is_empty());
+    // An edge drop goes to Downloads without replacing the file clipboard.
+    let generation = a.hub.live[&bid].generation;
+    let uris = vec![url::Url::from_file_path(&path).unwrap().to_string()];
+    let stop = a.hub.shares[&bid].stop.clone();
+    let edge = if a.hub.vault.trusted[&bid].edge == Edge::Right {
+        1919
+    } else {
+        0
+    };
+    let position = (edge, 450);
+    let drop_command = |n| Command::File(bid.clone(), FileAction::EdgeDrop(n, uris.clone()));
+    a.command(drop_command(generation));
+    assert!(!a.hub.files[&bid].running());
+    stop.drag_point(Some(position));
+    assert!(stop.drop_zone().is_some());
+    a.command(drop_command(generation + 1));
+    assert!(!a.hub.files[&bid].running());
+    let hover = |v| Command::File(bid.clone(), FileAction::Hover(generation, v));
+    a.command(hover(true));
+    b.step().await?;
+    assert!(b.hub.snapshot(&b.local).diagnostics[&aid].drop_preview);
+    a.command(hover(false));
+    b.step().await?;
+    assert!(!b.hub.snapshot(&b.local).diagnostics[&aid].drop_preview);
+    a.command(hover(true));
+    b.step().await?;
+    a.command(drop_command(generation));
+    b.step().await?;
+    b.step().await?;
+    a.step().await?;
+    let dropped = file_state(&b, &aid, FilePhase::Done).await?;
+    file_state(&a, &bid, FilePhase::Done).await?;
+    assert_eq!(
+        std::fs::read(dropped.folder.unwrap().join("测试.txt"))?,
+        std::fs::read(&path)?
+    );
+    assert!(right.lock().unwrap().files.is_empty());
+    b.command(Command::SetDirectFiles(aid.clone(), false));
+    a.step().await?;
+    assert!(!a.hub.live[&bid].direct.enabled && !b.hub.live[&aid].direct.enabled);
+    assert!(stop.drop_zone().is_none());
+    a.command(drop_command(generation));
+    assert!(!a.hub.files[&bid].running());
+    assert!(a.hub.shares.contains_key(&bid));
     Ok(())
 }
