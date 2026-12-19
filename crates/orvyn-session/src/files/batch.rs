@@ -41,6 +41,14 @@ fn valid_name(s: &str) -> bool {
                 .is_some_and(|v| v.chars().count() == 1 && "0123456789¹²³".contains(v))
         })
 }
+pub(super) fn roots(items: &[Item]) -> Vec<PathBuf> {
+    items
+        .iter()
+        .filter(|i| !i.path.contains('/'))
+        .map(|i| PathBuf::from(&i.path))
+        .collect()
+}
+
 pub(super) fn describe(items: &[Item], state: &mut Transfer) -> Result<()> {
     if items.is_empty() || items.len() > MAX_ENTRIES {
         return Err("invalid count".into());

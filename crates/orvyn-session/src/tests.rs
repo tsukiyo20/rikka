@@ -1580,6 +1580,7 @@ async fn files_over_quic_require_current_approval_resume_and_leave_input_connect
     let received = file_state(&b, &aid, Done).await?;
     file_state(&a, &bid, Done).await?;
     let root = received.folder.unwrap().join("演示 folder");
+    assert_eq!(received.received, vec![root.clone()]);
     assert_eq!(std::fs::read(root.join("data"))?, bytes);
     assert!(root.join("empty").is_dir());
     assert_eq!(root.join("blank").metadata()?.len(), 0);
@@ -1685,6 +1686,40 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
         std::fs::read(&path)?
     );
     assert!(right.lock().unwrap().files.is_empty());
+    let custom = tempfile::tempdir()?;
+    b.command(Command::SetDropDestination(
+        aid.clone(),
+        DropDestination::Folder("relative".into()),
+    ));
+    assert!(!b.hub.vault.options.drop_destinations.contains_key(&aid));
+    for policy in [
+        DropDestination::Application,
+        DropDestination::Folder(custom.path().into()),
+    ] {
+        if !cfg!(any(windows, target_os = "macos")) && matches!(policy, DropDestination::Folder(_))
+        {
+            continue;
+        }
+        b.command(Command::SetDropDestination(aid.clone(), policy.clone()));
+        a.command(hover(true));
+        b.step().await?;
+        a.command(drop_command(generation));
+        b.step().await?;
+        b.step().await?;
+        a.step().await?;
+        let transfer = file_state(&b, &aid, FilePhase::Done).await?;
+        file_state(&a, &bid, FilePhase::Done).await?;
+        assert_eq!(transfer.native_drop, policy == DropDestination::Application);
+        assert_eq!(transfer.received.len(), 1);
+        let file = &transfer.received[0];
+        if policy == DropDestination::Application {
+            assert!(file.starts_with(dest.path()));
+        } else {
+            assert_eq!(file, &custom.path().join("测试.txt"));
+        }
+        assert_eq!(std::fs::read(file)?, std::fs::read(&path)?);
+        assert!(right.lock().unwrap().files.is_empty());
+    }
     b.command(Command::SetDirectFiles(aid.clone(), false));
     a.step().await?;
     assert!(!a.hub.live[&bid].direct.enabled && !b.hub.live[&aid].direct.enabled);

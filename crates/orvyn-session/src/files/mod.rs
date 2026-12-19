@@ -11,6 +11,8 @@ use std::{
 };
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 mod batch;
+mod landing;
+pub use landing::DropDestination;
 mod direct;
 pub(super) use direct::{Direct, Staged};
 pub(super) const COPY: u8 = 0xf3;
@@ -45,6 +47,8 @@ pub struct Transfer {
     pub count: usize,
     pub done: u64,
     pub total: u64,
+    pub received: Vec<PathBuf>,
+    pub native_drop: bool,
     pub folder: Option<PathBuf>,
 }
 #[derive(Clone, Debug)]
@@ -193,7 +197,8 @@ impl Work {
         &self,
         mut rx: RecvStream,
         accept: oneshot::Receiver<()>,
-        base: Option<PathBuf>,
+        downloads: Option<PathBuf>,
+        dest: DropDestination,
     ) -> Result<()> {
         let mut len = [0; 4];
         timeout(IDLE, rx.read_exact(&mut len)).await??;
@@ -228,8 +233,7 @@ impl Work {
         let base = if revision.is_some() {
             std::env::temp_dir()
         } else {
-            base.or_else(dirs::download_dir)
-                .ok_or("downloads unavailable")?
+            dest.directory(downloads)?
         };
         let hash: [u8; 32] = ring::digest::digest(&ring::digest::SHA256, &data)
             .as_ref()
@@ -274,6 +278,7 @@ impl Work {
         let file = file.into_std().await;
         self.partial.lock().unwrap().take();
         let halt = self.halt.clone();
+        let roots = batch::roots(&items);
         let dir = tokio::task::spawn_blocking(move || batch::unpack(file, &items, &base, &halt))
             .await??;
         if self.halt.load(Ordering::Acquire) {
@@ -285,7 +290,14 @@ impl Work {
                 .await?;
             self.phase(FilePhase::Copied);
         } else {
-            self.status.send_modify(|s| s.folder = Some(dir.keep()));
+            let native = dest == DropDestination::Application;
+            let (folder, paths) =
+                tokio::task::spawn_blocking(move || dest.publish(dir, roots)).await??;
+            self.status.send_modify(|s| {
+                s.folder = Some(folder);
+                s.received = paths;
+                s.native_drop = native;
+            });
         }
         tx.write_all(&[1]).await?;
         tx.finish()?;
@@ -348,11 +360,21 @@ impl Hub {
         let (accept, decision) = oneshot::channel();
         let sending = !matches!(start, Start::Receive(..));
         let base = self.downloads.clone();
+        let dest = if mode == DROP {
+            self.vault
+                .options
+                .drop_destinations
+                .get(&id)
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            DropDestination::Downloads
+        };
         let task = tokio::spawn(async move {
             let result = match start {
                 Start::Send(action) => work.send(action, rx, None).await,
                 Start::Copy(paths, rev) => work.send(FileAction::Send(paths), rx, Some(rev)).await,
-                Start::Receive(_, stream, _) => work.receive(stream, decision, base).await,
+                Start::Receive(_, stream, _) => work.receive(stream, decision, base, dest).await,
             };
             if work.status.borrow().phase == FilePhase::Copied {
                 return;
@@ -413,13 +435,15 @@ impl Hub {
                     let _ = accept.send(());
                 }
             }
-            FileAction::Copy(_) if let Some(folder) = status.folder => {
+            FileAction::Copy(_) if !status.received.is_empty() => {
                 let report = job.status.clone();
                 job.task = tokio::spawn(async move {
                     let result = clipboard::native(move || {
                         use clipboard_rs::ClipboardContext;
-                        let paths = std::fs::read_dir(folder)?
-                            .map(|p| Ok(p?.path().to_string_lossy().into_owned()))
+                        let paths = status
+                            .received
+                            .into_iter()
+                            .map(|p| Ok(p.to_str().ok_or("invalid path")?.to_owned()))
                             .collect::<Result<Vec<_>>>()?;
                         clipboard::set_file_list(&ClipboardContext::new()?, paths)?;
                         Ok(())

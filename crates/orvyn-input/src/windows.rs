@@ -292,7 +292,7 @@ impl WinCapture {
         let Some(lease) = self.control.focus.acquire() else {
             return Ok(false);
         };
-        if !self.dragging && !routes.local.is_empty() && routes.blocked(self.anchor) {
+        if !routes.local.is_empty() && routes.blocked(self.anchor) {
             let r = routes
                 .local
                 .iter()
@@ -321,6 +321,12 @@ impl WinCapture {
         }
         Ok(true)
     }
+    pub(crate) fn resume_anchor(&self) {
+        // SAFETY: the capture still owns the pointer and the original UP has been delivered.
+        unsafe {
+            SetCursorPos(self.anchor.0, self.anchor.1);
+        }
+    }
     pub(crate) fn restore(&mut self) {
         if self.remote {
             self.captured = Default::default();
@@ -345,9 +351,7 @@ impl WinCapture {
         }
         if msg == WM_LBUTTONUP && self.release_drag() {
             // Leave the cursor over the native drop target until OLE processes UP.
-            self.ordered(EXIT, 0)?;
-            self.native = false;
-            self.restore();
+            // Retain the remote lease. flush() recenters after the OLE grace period.
             return Ok(false);
         }
         if !self.remote {
@@ -385,7 +389,7 @@ impl WinCapture {
 
         match msg {
             WM_MOUSEMOVE => {
-                let anchor = if self.dragging {
+                let anchor = if self.dragging || self.close_drop.is_some() {
                     let mut pt = windows_sys::Win32::Foundation::POINT::default();
                     if unsafe { GetCursorPos(&mut pt) } == 0 {
                         return Ok(true);

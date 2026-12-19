@@ -2205,6 +2205,7 @@ dependencies = [
 name = "nsh-app-orvyn"
 version = "0.1.0"
 dependencies = [
+ "dispatch2",
  "env_logger",
  "nsh-base",
  "nsh-core",
@@ -2213,9 +2214,13 @@ dependencies = [
  "nsh-platform-macos",
  "nsh-platform-windows",
  "nsh-testing",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "orvyn-core",
  "orvyn-session",
  "ring",
+ "windows",
  "windows-sys 0.61.2",
 ]
 
@@ -2814,6 +2819,7 @@ dependencies = [
  "hex",
  "if-addrs",
  "image",
+ "libc",
  "mdns-sd",
  "objc2",
  "objc2-app-kit",

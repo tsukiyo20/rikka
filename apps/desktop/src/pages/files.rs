@@ -1,4 +1,5 @@
 mod edges;
+mod native_drag;
 use super::devices::Dispatcher;
 use crate::{
     i18n::Strings,
@@ -11,7 +12,9 @@ use nsh_core::{
     file_dialog::OpenDialog,
     prelude::*,
 };
-use orvyn_session::{Command, FileAction as Act, FilePhase as Phase, Snapshot};
+use orvyn_session::{
+    Command, DropDestination as Dest, FileAction as Act, FilePhase as Phase, Snapshot,
+};
 
 fn size(n: u64) -> String {
     if n < 1024 {
@@ -86,7 +89,11 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                     crate::ui::toggle_switch(t.file_direct, selected, move |on| {
                         toggle(Command::SetDirectFiles(target.clone(), on))
                     }),
-                ))
+                ));
+            if selected {
+                card = card.child(destination(&s, &peer.id, t, &dispatch));
+            }
+            card = card
                 .child(crate::ui::line())
                 .child(panel(&s, &peer.id, t, &dispatch));
             let id = peer.id.clone();
@@ -105,6 +112,92 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         content
     })))
 }
+fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> View {
+    let dest = s
+        .options
+        .drop_destinations
+        .get(id)
+        .cloned()
+        .unwrap_or_default();
+    let id = id.to_owned();
+    let tx = dispatch.clone();
+    let select = move |d| tx(Command::SetDropDestination(id.clone(), d));
+    let choice = |label, d: Dest| {
+        let send = select.clone();
+        action(
+            label,
+            if dest == d {
+                Kind::Primary
+            } else {
+                Kind::Quiet
+            },
+            move || send(d.clone()),
+        )
+    };
+    let folder = select.clone();
+    let mut row = view()
+        .flex_col()
+        .gap(px(7.))
+        .pb(px(12.))
+        .child(caption(t.file_destination))
+        .child(
+            view()
+                .flex_row()
+                .gap(px(6.))
+                .child(choice(t.file_downloads, Dest::Downloads))
+                .child(choice(t.file_desktop, Dest::Desktop))
+                .child(action(
+                    t.file_choose,
+                    if matches!(dest, Dest::Folder(_)) {
+                        Kind::Primary
+                    } else {
+                        Kind::Quiet
+                    },
+                    move || {
+                        let send = folder.clone();
+                        spawn(async move {
+                            if let Ok(Some(paths)) = pick_paths(OpenDialog::folders()).await
+                                && let Some(path) = paths.into_iter().next()
+                            {
+                                send(Dest::Folder(path));
+                            }
+                        });
+                    },
+                ))
+                .child(choice(t.file_app, Dest::Application)),
+        );
+    match dest {
+        Dest::Folder(p) => {
+            row = row.child(
+                text(p.display().to_string())
+                    .truncate()
+                    .text_color(theme::muted())
+                    .text_size(px(12.)),
+            )
+        }
+        Dest::Application => row = row.child(caption(t.file_stage)),
+        _ => {}
+    }
+    row
+}
+
+fn drag_handle(t: &'static Strings, paths: Vec<std::path::PathBuf>) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .py(px(8.))
+        .px(px(10.))
+        .rounded(px(8.))
+        .bg(theme::quiet_bg())
+        .child(
+            text(format!("⠿  {}", t.file_drag))
+                .text_color(theme::accent())
+                .text_size(px(13.)),
+        )
+        .on_pan_start(move |_: &PanEvent| native_drag::start(paths.clone()))
+}
+
 fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> View {
     let ready = s.diagnostics.get(id).is_some_and(|d| d.files);
     let status = s.transfers.get(id);
@@ -135,7 +228,8 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
                 accept(Act::Accept(n))
             }));
         }
-        if let Some(path) = f.folder.clone() {
+        if let Some(path) = f.received.first().cloned() {
+            box_view = box_view.child(drag_handle(t, f.received.clone()));
             let copy = send.clone();
             buttons = buttons
                 .child(action(t.file_reveal, Kind::Quiet, move || {
@@ -272,6 +366,7 @@ mod tests {
                 ..Default::default()
             },
         );
+        s.options.direct_files = Some("Studio".into());
         let state = signal(s);
         app_window()
             .id("main")
@@ -287,10 +382,11 @@ mod tests {
         app.drop_files("Desktop Studio", vec!["file:///tmp/hello.txt".into()])
             .unwrap();
         app.press("发送剪贴板文件").unwrap();
+        app.press("桌面").unwrap();
         app.press("接收").unwrap();
         app.press("直接复制与拖放 >> nth=0").unwrap();
         assert!(
-            matches!(LOG.lock().unwrap().as_slice(),[Command::File(a,Act::Drop(paths)),Command::File(b,Act::Paste),Command::File(c,Act::Accept(23)),Command::SetDirectFiles(d,true)] if d==c && a=="Studio" && a==b && c=="Laptop" && paths.len()==1)
+            matches!(LOG.lock().unwrap().as_slice(),[Command::File(a,Act::Drop(paths)),Command::File(b,Act::Paste),Command::SetDropDestination(e,Dest::Desktop),Command::File(c,Act::Accept(23)),Command::SetDirectFiles(d,true)] if e==a && d==c && a=="Studio" && a==b && c=="Laptop" && paths.len()==1)
         );
     }
 }

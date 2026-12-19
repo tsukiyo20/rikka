@@ -16,7 +16,7 @@ use tokio::sync::mpsc::Sender;
 
 pub(crate) struct Capture {
     pub(crate) dragging: bool,
-    close_drop: Option<Instant>,
+    pub(crate) close_drop: Option<Instant>,
     pub(crate) native: bool,
     pub(crate) home: Option<(quinn::Connection, Sender<Frame>, StopHandle)>,
     #[cfg(windows)]
@@ -103,7 +103,9 @@ impl Capture {
     // Let the native source complete the original drop. No button press or
     // release is synthesized on the other computer.
     pub(crate) fn release_drag(&mut self) -> bool {
-        if self.control.drop_target.enabled.load(Ordering::Acquire) {
+        if self.dragging
+            || (!self.remote && self.control.drop_target.enabled.load(Ordering::Acquire))
+        {
             self.close_drop = Some(Instant::now() + Duration::from_millis(350));
         }
         std::mem::take(&mut self.dragging)
@@ -176,6 +178,10 @@ impl Capture {
         if self.close_drop.is_some_and(|t| now >= t) {
             self.close_drop = None;
             self.control.drag_point(None);
+            #[cfg(windows)]
+            if self.remote && self.native {
+                self.resume_anchor();
+            }
         }
         if self.dragging
             && (!self.control.drop_target.enabled.load(Ordering::Acquire)

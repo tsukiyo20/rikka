@@ -15,9 +15,11 @@ struct Target {
     generation: u64,
     zone: Option<Rect>,
     ready: Option<u64>,
+    dest: Dest,
 }
 
 pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
+    install_card(state);
     let current = RefCell::new(None::<(Target, desktop::WindowRef)>);
     let shown = std::cell::Cell::new(0);
     effect(move || {
@@ -32,6 +34,12 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             (info.direct_files
                 && (info.drop_zone.is_some() || info.drop_preview || ready.is_some()))
             .then(|| Target {
+                dest: s
+                    .options
+                    .drop_destinations
+                    .get(&d.id)
+                    .cloned()
+                    .unwrap_or_default(),
                 ready: if info.drop_zone.is_none() && !info.drop_preview {
                     ready
                 } else {
@@ -109,11 +117,24 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                         .font_weight(FontWeight::SEMIBOLD),
                 );
             if key.zone.is_none() {
-                return body.child(caption(if key.ready.is_some() {
-                    t.file_copied
-                } else {
-                    t.file_landing
-                }));
+                if key.ready.is_some() {
+                    return body.child(caption(t.file_copied));
+                }
+                let name = match &key.dest {
+                    Dest::Desktop => t.file_desktop,
+                    Dest::Downloads => t.file_downloads,
+                    Dest::Application => t.file_app,
+                    Dest::Folder(p) => p
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or(t.file_folder),
+                };
+                return body.child(
+                    text(format!("{} · {}", t.file_landing, name))
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(theme::muted()),
+                );
             }
             let id = key.id.clone();
             let n = key.generation;
@@ -139,6 +160,75 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                 });
             }
             current.replace(Some((target, w)));
+        }
+    });
+}
+
+// A separate, interactive window keeps the edge preview click-through.
+// Closing it doesn't dismiss the transfer or delete an app's backing files.
+fn install_card(state: Signal<Snapshot>) {
+    let shown = std::cell::Cell::new(0);
+    let current = RefCell::new(None::<desktop::WindowRef>);
+    effect(move || {
+        let s = state.get();
+        let Some(f) = s
+            .transfers
+            .values()
+            .find(|f| f.native_drop && f.phase == Phase::Done && !f.received.is_empty())
+        else {
+            if let Some(old) = current.borrow_mut().take() {
+                old.close();
+            }
+            return;
+        };
+        if f.number <= shown.get() {
+            return;
+        }
+        if let Some(old) = current.borrow_mut().take() {
+            old.close();
+        }
+        let t = crate::i18n::strings(crate::i18n::current(s.language));
+        let paths = f.received.clone();
+        let name = format!("{} · {} {}", f.name, paths.len(), t.file_items);
+        let mut attrs = WindowAttributes::default();
+        attrs.pointer_events = Some(WindowPointerEvents::Auto);
+        let window = desktop::window()
+            .kind(WindowKind::Overlay)
+            .default_size(nsh_core::prelude::size(px(320.), px(96.)))
+            .default_position(WindowPosition::Center)
+            .attributes(attrs)
+            .content(move || {
+                let handle = desktop::current_window();
+                view()
+                    .flex_1()
+                    .flex_col()
+                    .justify_center()
+                    .gap(px(6.))
+                    .px(px(12.))
+                    .rounded(px(14.))
+                    .bg(theme::surface())
+                    .border_1()
+                    .border_color(theme::accent())
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                text(name.clone())
+                                    .flex_1()
+                                    .truncate()
+                                    .text_color(theme::ink())
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            )
+                            .child(action(t.file_dismiss, Kind::Quiet, move || handle.close())),
+                    )
+                    .child(drag_handle(t, paths.clone()))
+            });
+        if let Some(w) = desktop::open_window(window) {
+            shown.set(f.number);
+            current.replace(Some(w));
         }
     });
 }

@@ -420,6 +420,9 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     options.block_receive.retain(|id| trusted.contains_key(id));
     options.block_send.retain(|id| trusted.contains_key(id));
     options.game.retain(|id| trusted.contains_key(id));
+    options
+        .drop_destinations
+        .retain(|id, _| trusted.contains_key(id));
     options.direct_files = options.direct_files.filter(|id| trusted.contains_key(id));
     options.clipboard.retain(|id| trusted.contains_key(id));
     options
@@ -717,6 +720,10 @@ mod tests {
         vault.options.block_receive.insert("peer-1".into());
         vault.options.game.insert("peer-1".into());
         vault.options.direct_files = Some("peer-1".into());
+        vault
+            .options
+            .drop_destinations
+            .insert("peer-1".into(), crate::DropDestination::Desktop);
         vault.options.clipboard.insert("peer-1".into());
         vault.options.speed.insert("peer-1".into(), 125);
         vault.options.fullscreen = true;
@@ -782,6 +789,7 @@ mod tests {
         save_to_path(&db, &next)?;
         let after_revoke = load_from_path(&db)?;
         assert!(after_revoke.options.direct_files.is_none());
+        assert!(after_revoke.options.drop_destinations.is_empty());
         assert!(after_revoke.options.game.is_empty());
         assert!(
             after_revoke.options.block_send.is_empty()

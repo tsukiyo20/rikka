@@ -4,7 +4,7 @@ pub use automation::{AppIdentity, AutomationEdit, AutomationStatus, Desktop, Rul
 pub use windows::running_apps;
 mod clipboard;
 mod files;
-pub use files::{FileAction, FilePhase, Transfer};
+pub use files::{DropDestination, FileAction, FilePhase, Transfer};
 mod panels;
 mod scenes;
 mod windows;
@@ -16,6 +16,7 @@ mod paths;
 #[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Options {
+    pub drop_destinations: BTreeMap<Id, DropDestination>,
     pub direct_files: Option<Id>,
     pub rules: Vec<Rule>,
     pub automation_paused: bool,
@@ -204,6 +205,7 @@ pub enum Command {
     SetSpeed(Id, u16),
     SetGame(Id, bool),
     SetClipboard(Id, bool),
+    SetDropDestination(Id, DropDestination),
     SetDirectFiles(Id, bool),
     SetKeyboard(bool),
     SetMacShortcuts(bool),
@@ -888,6 +890,7 @@ impl Hub {
         next.options.block_receive.remove(id);
         next.options.block_send.remove(id);
         next.options.game.remove(id);
+        next.options.drop_destinations.remove(id);
         if next.options.direct_files.as_ref() == Some(id) {
             next.options.direct_files = None;
         }
@@ -1254,6 +1257,7 @@ impl Hub {
             | Command::SetReceiveInput(..)
             | Command::SetSpeed(..)
             | Command::SetGame(..)
+            | Command::SetDropDestination(..)
             | Command::SetDirectFiles(..)
             | Command::SetClipboard(..)) => {
                 let mut next = self.vault.clone();
@@ -1287,6 +1291,13 @@ impl Hub {
                     Command::SetGame(id, false) => {
                         self.vault.options.game.remove(&id);
                         next.options.game.remove(&id);
+                    }
+                    Command::SetDropDestination(id, dest) if next.trusted.contains_key(&id) => {
+                        if matches!(&dest, DropDestination::Folder(p) if !p.is_absolute() || p.to_str().is_none())
+                        {
+                            return;
+                        }
+                        next.options.drop_destinations.insert(id, dest);
                     }
                     Command::SetDirectFiles(id, true) if next.trusted.contains_key(&id) => {
                         next.options.direct_files = Some(id)
