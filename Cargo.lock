@@ -2282,9 +2282,10 @@ dependencies = [
 
 [[package]]
 name = "nsh-app-rikka"
-version = "0.1.6-beta.2"
+version = "0.1.6-beta.3"
 dependencies = [
  "block2",
+ "dirs",
  "dispatch2",
  "env_logger",
  "nsh-base",
@@ -2302,6 +2303,8 @@ dependencies = [
  "rikka-session",
  "ring",
  "serde_json",
+ "tempfile",
+ "ureq",
  "windows",
  "windows-core",
  "windows-sys 0.61.2",

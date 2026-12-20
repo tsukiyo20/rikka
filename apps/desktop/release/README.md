@@ -1,6 +1,6 @@
 # Publish a Rikka update
 
-The macOS app (Apple Silicon and Intel) and Windows x64 portable folder use NSH's native updater. The signed manifest covers the version, release notes, pinned archive URLs, sizes and SHA-256 hashes. Manifest signing is independent of Apple Developer ID and Authenticode. Keep the Ed25519 secret outside Git and back it up offline. Use the same key for every release.
+The macOS app, Windows x64 portable folder and MSI installation share one signed NSH feed. The signed manifest covers the version, release notes, pinned archive URLs, sizes and SHA-256 hashes. Manifest signing is independent of Apple Developer ID and Authenticode. Keep the Ed25519 secret outside Git and back it up offline. Use the same key for every release.
 
 ## Prepare locally
 
@@ -18,9 +18,11 @@ cargo test --locked -p nsh-app-rikka --features release-updates --test update_re
 python3 -m unittest discover -s apps/desktop/release
 ```
 
-The preparation command checks the three embedded update configurations and writes seven assets under the version tag directory. It does not upload files. Verify both apps on real machines before publishing. Use an absolute HTTPS manifest URL in RIKKA_UPDATE_URL instead of RIKKA_UPDATE_REPO for a custom single feed.
+The preparation command checks the three embedded update configurations and the MSI worker and writes seven assets under the version tag directory. It does not upload files. Verify both apps on real machines before publishing. Use an absolute HTTPS manifest URL in RIKKA_UPDATE_URL instead of RIKKA_UPDATE_REPO for a custom single feed.
 
-The universal DMG and x64 MSI are for manual installation. The two architecture-specific Mac archives and portable Windows ZIP are for NSH. Only these three update archives are covered by the signed manifest. The MSI remains managed by Windows Installer.
+The universal DMG is for manual installation. The signed manifest covers both Mac archives, the portable Windows ZIP and the MSI. The standalone Rust signing tool uses the NSH signing library because the CLI archive parser accepts only ZIP and tar.gz. Keep the Windows assets distinct. The portable updater reads `windows-x86_64` and the installed app reads `windows-x86_64-msi`. Beta 1 and Beta 2 retain their original manifests.
+
+Before releasing an MSI update, test on a Windows account with a custom install location containing spaces. Check the Beta and Stable channels, cancel an update, then accept one. Confirm that Rikka reopens from the same path and that Windows lists a single installed product with the new numeric build. Check that paired devices and startup preferences survive. Test uninstall and a failed upgrade on a disposable test installation.
 
 ## Publish
 

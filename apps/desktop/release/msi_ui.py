@@ -77,6 +77,11 @@ def install_ui(msi):
           "s72 s50 s50 L255 S255 I2", "Dialog_ Control_ Event Argument Condition", events)
     write("TextStyle", "TextStyle FaceName Size Color StyleBits", "s72 l32 i2 I4 I2", "TextStyle",
           [["BodyFont", "Segoe UI", 9, "", ""], ["TitleFont", "Segoe UI", 14, "", 1]])
+    # Keep removal inside the installation transaction so an install
+    # failure can roll back the previous product as well.
+    subprocess.run(["msibuild", msi, "-q",
+                    "UPDATE `InstallExecuteSequence` SET `Sequence` = 1501 WHERE `Action` = 'RemoveExistingProducts'"],
+                   check=True)
     append("Property", [["DefaultUIFont", "BodyFont"]])
     append("CustomAction", [["LaunchRikka", 210, "RikkaExe", "", ""]])
     append("InstallUISequence", [["Location", "NOT Installed AND UILevel = 5", 1250],

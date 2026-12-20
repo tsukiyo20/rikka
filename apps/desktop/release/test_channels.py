@@ -25,6 +25,13 @@ class Channels(unittest.TestCase):
             item["assets"] = [a for a in item["assets"] if "macos-x86_64" not in a["name"]]
         self.assertEqual(channels.select([new, first]), {"beta": first["tag_name"]})
 
+    def test_installer_required_after_beta_two(self):
+        old = release("0.1.6-beta.2", True)
+        new = release("0.1.6-beta.3", True)
+        self.assertEqual(channels.select([old, new]), {"beta":new["tag_name"]})
+        new["assets"] = [a for a in new["assets"] if not a["name"].endswith(".msi")]
+        self.assertEqual(channels.select([old, new]), {"beta":old["tag_name"]})
+
     def test_fail_closed(self):
         missing = release("2.0.0")
         missing["assets"].pop()

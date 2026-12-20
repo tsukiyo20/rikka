@@ -11,6 +11,9 @@
           <Directory Id="INSTALLDIR" Name="Rikka">
             <Component Id="DesktopApp" Guid="7DE3CF4E-36E9-4AC9-8F11-4575CD380617" Win64="yes">
               <File Id="RikkaExe" Source="Rikka.exe"/>
+              <?ifdef var.UpdateWorker ?>
+              <File Id="UpdateWorker" Source="RikkaUpdate.exe"/>
+              <?endif?>
               <File Id="License" Source="LICENSE"/>
               <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Rikka" Target="[#RikkaExe]" WorkingDirectory="INSTALLDIR"/>
               <RegistryValue Root="HKCU" Key="Software\Rikka" Name="Installed" Type="integer" Value="1" KeyPath="yes"/>

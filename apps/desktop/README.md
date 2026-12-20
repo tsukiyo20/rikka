@@ -228,6 +228,8 @@ Open the DMG and drag Rikka into Applications on Apple Silicon or Intel Macs. Th
 
 ### GitHub updates
 
-In an update-enabled Mac app or complete Windows portable folder, open **General → Update channel**. Stable is the default. Beta includes both pre-releases and stable releases. Rikka remembers the choice on this computer, checks on startup, and offers **Check for Updates**. Returning to Stable waits for a newer stable version. It does not downgrade the app or cancel an update already staged for exit.
+In an update-enabled Mac app, Windows MSI installation or complete Windows portable folder, open **General → Update channel**. Stable is the default. Beta includes both pre-releases and stable releases. Rikka remembers the choice on this computer, checks on startup, and offers **Check for Updates**. Returning to Stable waits for a newer stable version. It does not downgrade the app or cancel an update already staged for exit.
 
-Keep the Windows portable app in its own folder. NSH replaces that folder's contents. The standalone EXE, MSI and unconfigured development builds have no update feed. See the [release guide](release/README.md) for signing and publishing.
+Windows MSI installations support online updates starting with 0.1.6 Beta 3. Quit Beta 1 or Beta 2 and run a newer MSI once, selecting your existing installation folder. For later updates, finish active transfers and choose **Download and restart**. Rikka checks the signed manifest, downloads the MSI and verifies its size and SHA-256. A separate worker rechecks the package, waits for Rikka to exit, runs Windows Installer in the existing folder and reopens Rikka. Windows may occasionally require a restart.
+
+Keep the Windows portable app in its own folder. NSH replaces that folder's contents. The standalone EXE and unconfigured development builds have no update feed. See the [release guide](release/README.md) for signing and publishing.

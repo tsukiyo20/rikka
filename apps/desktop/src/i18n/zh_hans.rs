@@ -33,6 +33,18 @@ pub(super) const STRINGS: Strings = Strings {
     backup_error: "操作失败，请检查 JSON 备份和文件权限。",
     #[cfg(feature = "release-updates")]
     update_channel: ("更新通道", "正式版", "Beta 也会接收正式版"),
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_checking: "正在检查更新…",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_current: "已是最新版本。",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_install: "下载并重启",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_question: "Rikka 将下载并验证安装包，在原目录升级后重新启动。请先完成文件传输。",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_downloading: "正在下载",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_error: "更新 Rikka 失败",
     updates: "检查更新",
     found_count: "附近设备",
     no_route: "未检测到局域网 IPv4 地址，请检查 Wi-Fi 或网线。",

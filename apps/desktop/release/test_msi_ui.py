@@ -16,9 +16,10 @@ class InstallerTest(unittest.TestCase):
             folder = Path(tmp)
             shutil.copy(Path(__file__).resolve().parents[1] / "windows.wxs", folder)
             (folder / "Rikka.exe").write_bytes(b"test application")
+            (folder / "RikkaUpdate.exe").write_bytes(b"test worker")
             (folder / "LICENSE").write_bytes(b"test license")
             msi = folder / "setup.msi"
-            subprocess.run(["wixl", "-D", "ProductVersion=0.1.9", "-a", "x64",
+            subprocess.run(["wixl", "-D", "ProductVersion=0.1.10", "-D", "UpdateWorker=1", "-a", "x64",
                             "-o", msi, "windows.wxs"], cwd=tmp, check=True)
             install_ui(msi)
 
@@ -26,6 +27,10 @@ class InstallerTest(unittest.TestCase):
                 lines = subprocess.check_output(["msiinfo", "export", msi, name]).decode()
                 return [line.split("\t") for line in lines.splitlines()[3:]]
 
+            self.assertIn("RikkaUpdate.exe", [r[2] for r in rows("File")])
+            execute = {r[0]:int(r[2]) for r in rows("InstallExecuteSequence")}
+            self.assertLess(execute["InstallInitialize"], execute["RemoveExistingProducts"])
+            self.assertLess(execute["RemoveExistingProducts"], execute["ProcessComponents"])
             sequence = {name: (cond, int(n)) for name, cond, n in rows("InstallUISequence")}
             self.assertLess(sequence["CostFinalize"][1], sequence["Location"][1])
             self.assertLess(sequence["Location"][1], sequence["ExecuteAction"][1])

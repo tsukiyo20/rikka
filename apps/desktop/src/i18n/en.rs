@@ -33,6 +33,18 @@ pub(super) const STRINGS: Strings = Strings {
     backup_error: "Check the JSON backup and file permissions.",
     #[cfg(feature = "release-updates")]
     update_channel: ("Update channel", "Stable", "Beta includes stable releases"),
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_checking: "Check for updates…",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_current: "You are up to date.",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_install: "Download and restart",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_question: "Rikka will download and verify the installer, then restart in the same folder. Finish any file transfers first.",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_downloading: "Downloading",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_error: "Could not update Rikka",
     updates: "Check for Updates",
     found_count: "Nearby devices",
     no_route: "No local IPv4 address detected. Check Wi-Fi or Ethernet.",

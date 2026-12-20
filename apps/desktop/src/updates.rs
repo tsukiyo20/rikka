@@ -1,4 +1,8 @@
-//! Keep the update origin and signing key pinned in the executable.
+#[cfg(all(feature = "release-updates", any(windows, test)))]
+mod installer;
+#[cfg(all(windows, feature = "release-updates"))]
+mod msi;
+// Keep the update origin and signing key pinned in the executable.
 #[cfg(feature = "release-updates")]
 fn expected() -> Option<serde_json::Value> {
     let key = option_env!("RIKKA_UPDATE_PUBLIC_KEY").filter(|k| !k.is_empty())?;
@@ -18,6 +22,10 @@ fn expected() -> Option<serde_json::Value> {
 
 #[cfg(feature = "release-updates")]
 pub fn assets() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    if msi::installed() {
+        return None;
+    }
     let exe = std::env::current_exe().ok()?;
     let root = exe.parent()?;
     #[cfg(target_os = "macos")]
@@ -34,7 +42,12 @@ fn channels() -> bool {
 }
 
 #[cfg(feature = "release-updates")]
-pub fn check(quiet: bool, beta: bool) {
+pub(crate) fn check(quiet: bool, beta: bool, _t: &'static crate::i18n::Strings) {
+    #[cfg(windows)]
+    if msi::installed() {
+        msi::check(quiet, beta && channels(), _t);
+        return;
+    }
     use nsh_core::runtime::{UpdatePromptOptions, prompt_for_update};
     if assets().is_some() {
         let mut options = UpdatePromptOptions::default().quiet(quiet);
@@ -45,6 +58,15 @@ pub fn check(quiet: bool, beta: bool) {
     }
 }
 
+#[cfg(feature = "release-updates")]
+fn available() -> bool {
+    #[cfg(windows)]
+    if msi::installed() {
+        return true;
+    }
+    assets().is_some()
+}
+
 pub(crate) fn version_row(
     t: &'static crate::i18n::Strings,
     beta: bool,
@@ -52,12 +74,18 @@ pub(crate) fn version_row(
 ) -> nsh_core::prelude::View {
     use crate::ui::*;
     #[cfg(feature = "release-updates")]
-    if assets().is_some() {
+    if available() {
         use nsh_core::prelude::*;
+        #[cfg(windows)]
+        if msi::installed()
+            && let Some(label) = msi::status()
+        {
+            return setting_row("Rikka", env!("CARGO_PKG_VERSION"), pill(label));
+        }
         let version = setting_row(
             "Rikka",
             env!("CARGO_PKG_VERSION"),
-            action(t.updates, Kind::Quiet, move || check(false, beta)),
+            action(t.updates, Kind::Quiet, move || check(false, beta, t)),
         );
         if channels() {
             let (title, stable, hint) = t.update_channel;

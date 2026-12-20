@@ -21,7 +21,11 @@ def rank(tag):
 
 
 def archives(version):
-    return {platform: f"Rikka-{version}-{platform}.{ext}" for platform, ext in PLATFORMS.items()}
+    names = {platform: f"Rikka-{version}-{platform}.{ext}" for platform, ext in PLATFORMS.items()}
+    # Existing signed manifests cannot be changed retroactively.
+    if version not in ("0.1.6-beta.1", "0.1.6-beta.2"):
+        names["windows-x86_64-msi"] = f"Rikka-{version}-windows-x86_64.msi"
+    return names
 
 
 def required_archives(tag):

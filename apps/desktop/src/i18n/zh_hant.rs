@@ -33,6 +33,18 @@ pub(super) const STRINGS: Strings = Strings {
     backup_error: "操作失敗，請檢查 JSON 備份和檔案權限。",
     #[cfg(feature = "release-updates")]
     update_channel: ("更新頻道", "正式版", "Beta 也會接收正式版"),
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_checking: "正在檢查更新…",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_current: "已是最新版本。",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_install: "下載並重新啟動",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_question: "Rikka 將下載並驗證安裝程式，在原目錄升級後重新啟動。請先完成檔案傳輸。",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_downloading: "正在下載",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_error: "更新 Rikka 失敗",
     updates: "檢查更新",
     found_count: "附近裝置",
     no_route: "未偵測到區域網路 IPv4 位址，請檢查 Wi-Fi 或網路線。",

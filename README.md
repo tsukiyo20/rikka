@@ -10,7 +10,7 @@ Rikka is a desktop coordination prototype for paired computers and shared displa
 
 ## Install
 
-Download a build from [GitHub Releases](https://github.com/tsukiyo20/rikka/releases). On Apple Silicon or Intel Macs, open the universal DMG and drag Rikka into Applications. On Windows x64, use the MSI for a per-user installation or extract the entire portable ZIP for in-app updates.
+Download a build from [GitHub Releases](https://github.com/tsukiyo20/rikka/releases). On Apple Silicon or Intel Macs, open the universal DMG and drag Rikka into Applications. On Windows x64, use the MSI for a per-user installation. Starting with 0.1.6 Beta 3, the installer and the portable ZIP each support in-app updates. Earlier MSI installations need one manual upgrade.
 
 ## Run the desktop app
 

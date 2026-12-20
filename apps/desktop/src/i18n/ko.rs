@@ -37,6 +37,18 @@ pub(super) const STRINGS: Strings = Strings {
         "정식 버전",
         "Beta에는 정식 버전도 포함됩니다",
     ),
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_checking: "업데이트 확인 중…",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_current: "최신 버전입니다.",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_install: "다운로드 후 다시 시작",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_question: "설치 파일을 다운로드하고 검증한 후 같은 폴더에서 업데이트하고 다시 시작합니다. 먼저 파일 전송을 완료하세요.",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_downloading: "다운로드 중",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_error: "Rikka 업데이트 실패",
     updates: "업데이트 확인",
     found_count: "주변 기기",
     no_route: "로컬 IPv4 주소가 없습니다. 연결을 확인하세요.",

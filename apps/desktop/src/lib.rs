@@ -107,7 +107,12 @@ pub fn App() -> impl IntoElement {
         effect(move || {
             if state.get().ready && !checked.get_untracked() {
                 checked.set(true);
-                updates::check(true, state.get_untracked().beta_updates);
+                let s = state.get_untracked();
+                updates::check(
+                    true,
+                    s.beta_updates,
+                    i18n::strings(i18n::current(s.language)),
+                );
             }
         });
     }

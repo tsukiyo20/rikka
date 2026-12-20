@@ -44,8 +44,8 @@ if [[ -n "${RIKKA_UPDATE_URL:-}${RIKKA_UPDATE_REPO:-}${RIKKA_UPDATE_PUBLIC_KEY:-
   python3 apps/desktop/package-updates.py "$version" "$bundle/Contents/Resources" "$tmp/Rikka"
   set -- --features release-updates
 fi
-cargo build "$@" --locked --release -p nsh-app-rikka
-cargo build "$@" --locked --release -p nsh-app-rikka --target x86_64-apple-darwin
+cargo build "$@" --locked --release -p nsh-app-rikka --bin nsh-app-rikka
+cargo build "$@" --locked --release -p nsh-app-rikka --bin nsh-app-rikka --target x86_64-apple-darwin
 lipo -create target/release/nsh-app-rikka target/x86_64-apple-darwin/release/nsh-app-rikka \
   -output "$bundle/Contents/MacOS/Rikka"
 for cpu in arm64 x86_64; do lipo "$bundle/Contents/MacOS/Rikka" -verify_arch "$cpu"; done
@@ -83,8 +83,15 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
 cargo rustc "$@" --locked --release --target x86_64-pc-windows-gnu -p nsh-app-rikka --bin nsh-app-rikka -- -C "link-arg=$tmp/icon.o"
 cp target/x86_64-pc-windows-gnu/release/nsh-app-rikka.exe "$out/Rikka.exe"
 cp "$out/Rikka.exe" LICENSE apps/desktop/README.md "$tmp/Rikka/"
-cp apps/desktop/windows.wxs "$tmp/Rikka/"
-(cd "$tmp/Rikka" && wixl -D "ProductVersion=$msi_version" -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)
+mkdir "$tmp/msi"
+cp apps/desktop/windows.wxs "$tmp/msi/"
+cp "$out/Rikka.exe" LICENSE "$tmp/msi/"
+worker=()
+if [[ $# -gt 0 ]]; then
+  cargo build "$@" --locked --release --target x86_64-pc-windows-gnu -p nsh-app-rikka --bin msi-worker
+  cp target/x86_64-pc-windows-gnu/release/msi-worker.exe "$tmp/msi/RikkaUpdate.exe"
+  worker=(-D UpdateWorker=1)
+fi
+(cd "$tmp/msi" && wixl ${worker[@]+"${worker[@]}"} -D "ProductVersion=$msi_version" -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)
 python3 apps/desktop/release/msi_ui.py "$out/Rikka-Windows-x64.msi"
-rm "$tmp/Rikka/windows.wxs"
 (cd "$tmp" && zip -qr "$out/Rikka-Windows-x64.zip" Rikka)

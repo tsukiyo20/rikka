@@ -1,5 +1,6 @@
 """Prepare a local, signed GitHub Release directory. Never uploads anything."""
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -41,21 +42,32 @@ def prepare(build, key, notes):
         raise FileExistsError(dest)
     with tempfile.TemporaryDirectory(dir=build) as tmp:
         work = Path(tmp)
-        info["updater"] = updater
-        (work / "nsh.json").write_text(json.dumps(info))
         output = work / "assets"
         output.mkdir()
         paths = archives(version)
         for platform, archive in mac.items():
             shutil.copyfile(archive, output / paths[platform])
         shutil.copyfile(build / "Rikka-Mac-universal.dmg", output / f"Rikka-{version}-macos-universal.dmg")
-        shutil.copyfile(build / "Rikka-Windows-x64.msi", output / f"Rikka-{version}-windows-x86_64.msi")
+        msi = build / "Rikka-Windows-x64.msi"
+        files = subprocess.check_output(["msiinfo", "export", msi, "File"], text=True)
+        if "RikkaUpdate.exe" not in files:
+            raise ValueError("MSI lacks its update worker")
+        shutil.copyfile(msi, output / paths["windows-x86_64-msi"])
         shutil.copyfile(win, output / paths["windows-x86_64"])
-        subprocess.run(["nsh", "update-manifest", "--entry", work, "--out", output,
-                        "--key", key, "--notes", notes, "--base-url",
-                        f"https://github.com/{repo}/releases/download/{tag}",
-                        *(output / name for name in paths.values())], check=True)
-        validate(repo, tag, (output / "latest.json").read_bytes())
+        platforms = {}
+        for platform, name in paths.items():
+            payload = (output / name).read_bytes()
+            platforms[platform] = dict(url=f"https://github.com/{repo}/releases/download/{tag}/{name}",
+                                       sha256=hashlib.sha256(payload).hexdigest(), size=len(payload))
+        manifest = output / "latest.json"
+        manifest.write_text(json.dumps(dict(id=info["id"], version=version,
+                                           notes=notes.read_text(), platforms=platforms), indent=2))
+        validate(repo, tag, manifest.read_bytes())
+        # The NSH CLI accepts ZIP and tar.gz only. Use the same NSH library
+        # to sign the complete manifest, including the Windows Installer entry.
+        subprocess.run(["cargo", "run", "--locked", "-p", "nsh-app-rikka", "--example",
+                        "sign-feed", "--", manifest, key], check=True,
+                       cwd=Path(__file__).resolve().parents[3])
         output.rename(dest)
     print("Prepared", dest, "(pre-release)" if "-" in version else "(stable)")
 

@@ -1,0 +1,158 @@
+//! Runs outside INSTALLDIR so Windows Installer can replace the entire product.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+#[cfg(windows)]
+mod installer;
+
+#[cfg(windows)]
+fn main() {
+    if let Err(error) = worker::run() {
+        worker::report(&error.to_string());
+    }
+}
+
+#[cfg(not(windows))]
+fn main() {}
+
+#[cfg(windows)]
+mod worker {
+    use super::installer::{self, Result};
+    use std::{
+        ffi::{OsStr, OsString},
+        fs,
+        io::{self, Write},
+        os::windows::{
+            ffi::OsStringExt,
+            fs::OpenOptionsExt,
+            io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        },
+        path::PathBuf,
+        process::Command,
+    };
+    use windows_sys::Win32::{
+        Foundation::WAIT_OBJECT_0,
+        System::{SystemInformation::GetSystemDirectoryW, Threading::*},
+        UI::WindowsAndMessaging::*,
+    };
+
+    pub fn report(message: &str) {
+        let wide: Vec<_> = message.encode_utf16().chain([0]).collect();
+        // SAFETY: both strings are NUL terminated and live through the modal call.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                wide.as_ptr(),
+                windows_sys::w!("Rikka Update"),
+                MB_ICONWARNING | MB_OK,
+            );
+        }
+    }
+
+    fn parent(pid: u32) -> Result<(OwnedHandle, PathBuf)> {
+        let mut buf = vec![0; 32768];
+        let mut n = buf.len() as u32;
+        // SAFETY: take ownership of a real process handle and bound the output buffer.
+        unsafe {
+            let h = OpenProcess(
+                PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                0,
+                pid,
+            );
+            if h.is_null() {
+                return Err(io::Error::last_os_error().into());
+            }
+            let handle = OwnedHandle::from_raw_handle(h);
+            if QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n) == 0 {
+                return Err(io::Error::last_os_error().into());
+            }
+            let exe = PathBuf::from(OsString::from_wide(&buf[..n as usize]));
+            if exe.file_name() != Some(OsStr::new("Rikka.exe"))
+                || !exe.with_file_name("RikkaUpdate.exe").is_file()
+            {
+                return Err("Start the update from an installed copy of Rikka.".into());
+            }
+            Ok((handle, exe))
+        }
+    }
+
+    fn msiexec() -> Result<PathBuf> {
+        let mut buf = vec![0; 32768];
+        // SAFETY: the Windows system directory is read into the supplied buffer.
+        let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 || n >= buf.len() {
+            return Err(io::Error::last_os_error().into());
+        }
+        Ok(PathBuf::from(OsString::from_wide(&buf[..n])).join("msiexec.exe"))
+    }
+
+    pub fn run() -> Result<()> {
+        let mut args = std::env::args_os().skip(1);
+        let Some(pid) = args.next() else {
+            return Ok(());
+        };
+        let (process, app) = parent(pid.to_string_lossy().parse()?)?;
+        let beta = args.next().as_deref() == Some(OsStr::new("beta"));
+        let work = std::env::current_dir()?;
+        let cache = dirs::data_local_dir()
+            .ok_or("Missing app data")?
+            .join("dev.rikka.desktop/updates");
+        if work.parent() != Some(cache.as_path())
+            || !work
+                .file_name()
+                .is_some_and(|v| v.to_string_lossy().starts_with("msi-"))
+        {
+            return Err("Invalid update folder".into());
+        }
+        let package = work.join("Rikka.msi");
+        let config=nsh_updater::Config::parse(serde_json::json!({
+            "id":"dev.rikka.desktop","name":"Rikka","version":env!("CARGO_PKG_VERSION"),
+            "url":"https://github.com/","publicKey":option_env!("RIKKA_UPDATE_PUBLIC_KEY").ok_or("Missing public key")?
+        }).to_string().as_bytes())?;
+        let update = installer::check(
+            &config,
+            &fs::read("latest.json")?,
+            &fs::read("latest.json.sig")?,
+            beta,
+        )?
+        .ok_or("Installer unavailable")?;
+        // Hold the verified file open, denying writes and deletion until msiexec exits.
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&package)?;
+        installer::copy_verified(&update, &mut file, io::sink(), |_| {})?;
+        let mut location = OsString::from("INSTALLDIR=");
+        location.push(app.parent().ok_or("No install directory")?);
+        let mut cmd = Command::new(msiexec()?);
+        cmd.arg("/i")
+            .arg(&package)
+            .args(["/passive", "/norestart"])
+            .arg(location);
+        io::stdout().write_all(b"READY\n")?;
+        io::stdout().flush()?;
+        // SAFETY: the handle refers to the original running process, even if its PID is reused.
+        if unsafe { WaitForSingleObject(process.as_raw_handle(), 60_000) } != WAIT_OBJECT_0 {
+            return Err("Rikka did not exit. The update was cancelled.".into());
+        }
+        std::env::set_current_dir(cache)?;
+        let status = cmd.status();
+        drop(file);
+        for name in ["Rikka.msi", "latest.json", "latest.json.sig"] {
+            let _ = fs::remove_file(work.join(name));
+        }
+        let _ = fs::remove_dir(&work);
+        match status.as_ref().ok().and_then(|s| s.code()) {
+            Some(0) => {}
+            Some(3010 | 1641) => {
+                report("Restart Windows to finish updating Rikka.");
+                return Ok(());
+            }
+            code => report(&format!(
+                "Windows Installer could not update Rikka ({code:?}). Please retry or use the MSI from GitHub."
+            )),
+        }
+        Command::new(&app)
+            .current_dir(app.parent().unwrap())
+            .spawn()?;
+        Ok(())
+    }
+}

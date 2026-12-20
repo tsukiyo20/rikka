@@ -33,6 +33,18 @@ pub(super) const STRINGS: Strings = Strings {
     backup_error: "JSON ファイルとアクセス権を確認してください。",
     #[cfg(feature = "release-updates")]
     update_channel: ("更新チャンネル", "安定版", "Beta には安定版も含まれます"),
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_checking: "更新を確認中…",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_current: "最新バージョンです。",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_install: "ダウンロードして再起動",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_question: "インストーラをダウンロードして検証し、同じフォルダに更新して再起動します。先にファイル転送を完了してください。",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_downloading: "ダウンロード中",
+    #[cfg(all(windows, feature = "release-updates"))]
+    msi_error: "Rikka を更新できませんでした",
     updates: "更新を確認",
     found_count: "近くのデバイス",
     no_route: "ローカル IPv4 がありません。接続を確認してください。",
