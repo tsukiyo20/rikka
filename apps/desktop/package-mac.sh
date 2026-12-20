@@ -28,7 +28,16 @@ cp LICENSE "$bundle/Contents/Resources/"
 cp apps/desktop/Info.plist "$bundle/Contents/"
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/Cargo.toml)"
 [[ "$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$bundle/Contents/Info.plist")" == "${version%%-*}" ]]
-grep -Fq "Version=\"${version%%-*}\"" apps/desktop/windows.wxs
+build="$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$bundle/Contents/Info.plist")"
+python3 - "$version" "$build" <<'CHECK'
+import json, sys
+info = json.load(open("apps/desktop/nsh.json"))
+if (info["version"], str(info["build"])) != tuple(sys.argv[1:]) or not 0 < info["build"] <= 65535:
+    raise SystemExit("Check version and build in nsh.json and Info.plist")
+CHECK
+# MSI compares three integers. Use the increasing build for beta-to-final upgrades.
+msi_version="${version%%-*}"
+msi_version="${msi_version%.*}.$build"
 mkdir -p "$tmp/Rikka"
 set --
 if [[ -n "${RIKKA_UPDATE_URL:-}${RIKKA_UPDATE_REPO:-}${RIKKA_UPDATE_PUBLIC_KEY:-}" ]]; then
@@ -36,7 +45,10 @@ if [[ -n "${RIKKA_UPDATE_URL:-}${RIKKA_UPDATE_REPO:-}${RIKKA_UPDATE_PUBLIC_KEY:-
   set -- --features release-updates
 fi
 cargo build "$@" --locked --release -p nsh-app-rikka
-cp target/release/nsh-app-rikka "$bundle/Contents/MacOS/Rikka"
+cargo build "$@" --locked --release -p nsh-app-rikka --target x86_64-apple-darwin
+lipo -create target/release/nsh-app-rikka target/x86_64-apple-darwin/release/nsh-app-rikka \
+  -output "$bundle/Contents/MacOS/Rikka"
+for cpu in arm64 x86_64; do lipo "$bundle/Contents/MacOS/Rikka" -verify_arch "$cpu"; done
 if [[ -n "${RIKKA_DEVELOPER_ID:-}" ]]; then
   codesign --force --options runtime --timestamp --sign "$RIKKA_DEVELOPER_ID" "$bundle"
   if [[ -n "${RIKKA_NOTARY_PROFILE:-}" ]]; then
@@ -52,7 +64,18 @@ fi
 codesign --verify --strict "$bundle"
 [[ ! -e "$out/Rikka.app" ]] || { echo "Use a fresh output folder" >&2; exit 1; }
 ditto "$bundle" "$out/Rikka.app"
-(cd "$tmp" && COPYFILE_DISABLE=1 tar -czf "$out/Rikka-Mac-arm64.tar.gz" Rikka.app)
+mkdir "$tmp/dmg"
+ditto "$bundle" "$tmp/dmg/Rikka.app"
+ln -s /Applications "$tmp/dmg/Applications"
+hdiutil create -quiet -volname Rikka -srcfolder "$tmp/dmg" -fs HFS+ -format UDZO "$out/Rikka-Mac-universal.dmg"
+hdiutil verify -quiet "$out/Rikka-Mac-universal.dmg"
+# Keep each signed update small while the initial installer supports both Macs.
+for arch in arm64 x86_64; do
+  mkdir "$tmp/$arch"
+  ditto --arch "$arch" "$bundle" "$tmp/$arch/Rikka.app"
+  codesign --verify --strict "$tmp/$arch/Rikka.app"
+  (cd "$tmp/$arch" && COPYFILE_DISABLE=1 tar -czf "$out/Rikka-Mac-$arch.tar.gz" Rikka.app)
+done
 sips -s format ico -Z 256 "$tmp/logo.png" --out "$tmp/Rikka.ico" >/dev/null
 printf '1 ICON "%s/Rikka.ico"\n' "$tmp" > "$tmp/icon.rc"
 x86_64-w64-mingw32-windres "$tmp/icon.rc" -O coff -o "$tmp/icon.o"
@@ -61,8 +84,6 @@ cargo rustc "$@" --locked --release --target x86_64-pc-windows-gnu -p nsh-app-ri
 cp target/x86_64-pc-windows-gnu/release/nsh-app-rikka.exe "$out/Rikka.exe"
 cp "$out/Rikka.exe" LICENSE apps/desktop/README.md "$tmp/Rikka/"
 cp apps/desktop/windows.wxs "$tmp/Rikka/"
-if [[ "$version" != *-* ]]; then
-  (cd "$tmp/Rikka" && wixl -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)
-fi
+(cd "$tmp/Rikka" && wixl -D "ProductVersion=$msi_version" -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)
 rm "$tmp/Rikka/windows.wxs"
 (cd "$tmp" && zip -qr "$out/Rikka-Windows-x64.zip" Rikka)

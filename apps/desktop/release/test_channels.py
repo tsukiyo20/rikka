@@ -18,6 +18,13 @@ class Channels(unittest.TestCase):
         items.append(release("1.0.1"))
         self.assertEqual(channels.select(items), {"stable": "v1.0.1", "beta": "v1.0.1"})
 
+    def test_intel_required_after_first_beta(self):
+        first = release("0.1.6-beta.1", True)
+        new = release("0.1.6-beta.2", True)
+        for item in (first, new):
+            item["assets"] = [a for a in item["assets"] if "macos-x86_64" not in a["name"]]
+        self.assertEqual(channels.select([new, first]), {"beta": first["tag_name"]})
+
     def test_fail_closed(self):
         missing = release("2.0.0")
         missing["assets"].pop()

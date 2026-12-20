@@ -27,7 +27,7 @@ fn signed_release() {
     assert!(stable.manifest_url().ends_with("/stable/latest.json"));
     assert!(beta.manifest_url().ends_with("/beta/latest.json"));
     for source in [stable, beta] {
-        for platform in ["macos-aarch64", "windows-x86_64"] {
+        for platform in ["macos-aarch64", "macos-x86_64", "windows-x86_64"] {
             assert!(source.check(&manifest, None, platform).is_err());
             let mut modified = manifest.clone();
             modified.push(b' ');
@@ -40,7 +40,7 @@ fn signed_release() {
             let mut verify = Download::new(update.sha256.as_deref().unwrap(), update.size);
             verify.update(&fs::read(&archive).unwrap()).unwrap();
             verify.finish().unwrap();
-            if platform == "macos-aarch64" {
+            if platform.starts_with("macos-") {
                 drop(installation.stage(&archive).unwrap());
             }
         }

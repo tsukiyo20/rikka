@@ -25,13 +25,17 @@ def prepare(build, key, notes):
                    channels={"beta": f"{base}/beta/latest.json"})
     expected = {k: info[k] for k in ("id", "name", "version")}
     expected.update(updater)
-    mac = build / "Rikka-Mac-arm64.tar.gz"
+    mac = {"macos-aarch64": build / "Rikka-Mac-arm64.tar.gz",
+           "macos-x86_64": build / "Rikka-Mac-x86_64.tar.gz"}
     win = build / "Rikka-Windows-x64.zip"
-    with tarfile.open(mac) as bundle, zipfile.ZipFile(win) as portable:
-        path = "nsh/assets/nsh-updater.json"
-        if (json.load(bundle.extractfile(f"Rikka.app/Contents/Resources/{path}")) != expected
-                or json.loads(portable.read(f"Rikka/{path}")) != expected):
-            raise ValueError("Rebuild both packages with the requested version, repo and key")
+    path = "nsh/assets/nsh-updater.json"
+    for archive in mac.values():
+        with tarfile.open(archive) as bundle:
+            if json.load(bundle.extractfile(f"Rikka.app/Contents/Resources/{path}")) != expected:
+                raise ValueError(f"Unexpected updater config in {archive}")
+    with zipfile.ZipFile(win) as portable:
+        if json.loads(portable.read(f"Rikka/{path}")) != expected:
+            raise ValueError(f"Unexpected updater config in {win}")
     dest = build / tag
     if dest.exists():
         raise FileExistsError(dest)
@@ -42,7 +46,10 @@ def prepare(build, key, notes):
         output = work / "assets"
         output.mkdir()
         paths = archives(version)
-        shutil.copyfile(mac, output / paths["macos-aarch64"])
+        for platform, archive in mac.items():
+            shutil.copyfile(archive, output / paths[platform])
+        shutil.copyfile(build / "Rikka-Mac-universal.dmg", output / f"Rikka-{version}-macos-universal.dmg")
+        shutil.copyfile(build / "Rikka-Windows-x64.msi", output / f"Rikka-{version}-windows-x86_64.msi")
         shutil.copyfile(win, output / paths["windows-x86_64"])
         subprocess.run(["nsh", "update-manifest", "--entry", work, "--out", output,
                         "--key", key, "--notes", notes, "--base-url",

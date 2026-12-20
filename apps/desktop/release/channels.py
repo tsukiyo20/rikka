@@ -8,7 +8,7 @@ from pathlib import Path
 
 BRANCH = "rikka-updates"
 FILES = ("latest.json", "latest.json.sig")
-PLATFORMS = {"macos-aarch64": "tar.gz", "windows-x86_64": "zip"}
+PLATFORMS = {"macos-aarch64": "tar.gz", "macos-x86_64": "tar.gz", "windows-x86_64": "zip"}
 
 
 def rank(tag):
@@ -24,6 +24,14 @@ def archives(version):
     return {platform: f"Rikka-{version}-{platform}.{ext}" for platform, ext in PLATFORMS.items()}
 
 
+def required_archives(tag):
+    paths = archives(tag[1:])
+    # The first release predates Intel update archives. Its signed feed is immutable.
+    if tag == "v0.1.6-beta.1":
+        del paths["macos-x86_64"]
+    return paths
+
+
 def select(releases):
     latest = {}
     for release in releases:
@@ -34,7 +42,7 @@ def select(releases):
         # Fail closed on mislabeled releases, including a beta promoted in place.
         if release["prerelease"] == order[3]:
             continue
-        required = set(FILES) | set(archives(tag[1:]).values())
+        required = set(FILES) | set(required_archives(tag).values())
         uploaded = {a["name"] for a in release["assets"] if a["state"] == "uploaded" and a["size"]}
         if not required <= uploaded:
             continue
@@ -48,7 +56,7 @@ def validate(repo, tag, body):
     data = json.loads(body)
     if data["id"] != "dev.rikka.desktop" or data["version"] != tag[1:]:
         raise ValueError("Manifest identity or version differs from the release")
-    for platform, name in archives(tag[1:]).items():
+    for platform, name in required_archives(tag).items():
         asset = data["platforms"][platform]
         url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
         if asset["url"] != url or not re.fullmatch("[a-f0-9]{64}", asset["sha256"]) or asset["size"] <= 0:

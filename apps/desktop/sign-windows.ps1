@@ -20,7 +20,10 @@ Copy-Item -LiteralPath "$PSScriptRoot\..\..\LICENSE" -Destination $Output
 Push-Location $Output
 try {
     Add-RikkaSignature 'Rikka.exe'
-    Invoke-CheckedTool candle.exe @('-arch','x64','-out','Rikka.wixobj',"$PSScriptRoot\windows.wxs")
+    $Info = Get-Content -Raw "$PSScriptRoot\nsh.json" | ConvertFrom-Json
+    $Version = [version]($Info.version.Split('-')[0])
+    $MsiVersion = "$($Version.Major).$($Version.Minor).$($Info.build)"
+    Invoke-CheckedTool candle.exe @("-dProductVersion=$MsiVersion",'-arch','x64','-out','Rikka.wixobj',"$PSScriptRoot\windows.wxs")
     Invoke-CheckedTool light.exe @('-out','Rikka-Windows-x64.msi','Rikka.wixobj')
     Add-RikkaSignature 'Rikka-Windows-x64.msi'
 } finally { Pop-Location }

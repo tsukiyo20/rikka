@@ -8,6 +8,10 @@ Rikka is a desktop coordination prototype for paired computers and shared displa
 
 **Testing two computers?** Start with [Rikka Link](tools/rikka-link/README.md). For a two-way comparison across eight rates, use the [automatic frequency sweep](tools/rikka-link/README.md#automatic-frequency-sweep). The layout preview leaves physical display inputs unchanged.
 
+## Install
+
+Download a build from [GitHub Releases](https://github.com/tsukiyo20/rikka/releases). On Apple Silicon or Intel Macs, open the universal DMG and drag Rikka into Applications. On Windows x64, use the MSI for a per-user installation or extract the entire portable ZIP for in-app updates.
+
 ## Run the desktop app
 
 Use stable Rust with support for the 2024 edition. Run these commands from the repository root. The first build downloads the dependencies.

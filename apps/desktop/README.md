@@ -211,7 +211,7 @@ cargo test --locked -p rikka-session mdns -- --ignored
 
 The last test starts two temporary identities and uses real multicast on a private network. It checks discovery, pairing, reconnection and revocation without reading or changing the system trust store.
 
-To build the Apple Silicon app, Windows x64 portable ZIP and per-user MSI on macOS, install the Rust GNU Windows target, MinGW tools and wixl. Choose a fresh absolute output directory.
+To build the universal macOS DMG, Windows x64 portable ZIP and per-user MSI on Apple Silicon, install the Intel Mac and GNU Windows targets with `rustup target add x86_64-apple-darwin x86_64-pc-windows-gnu`, plus MinGW tools and wixl. Choose a fresh absolute output directory.
 
 ```sh
 apps/desktop/package-mac.sh "$PWD/target/packages"
@@ -224,7 +224,7 @@ The Mac test build uses an ad hoc signature. The Windows test binary is unsigned
 
 ### Local builds and rollback
 
-The MSI installs into the current user's local Programs folder and creates a Start menu shortcut. Quit Rikka before changing builds. Keep the previous ZIP for each platform. To roll back a compatible test build, quit both copies, extract the previous ZIP into a fresh folder and run that version on both computers. Uninstall the MSI first if switching to a portable build on Windows. Do not remove the application data folder. A settings export cannot reverse a database migration.
+Open the DMG and drag Rikka into Applications on Apple Silicon or Intel Macs. The MSI installs into the current user's local Programs folder and creates a Start menu shortcut. Quit Rikka before changing builds. Keep the previous ZIP for each platform. To roll back a compatible test build, quit both copies, extract the previous ZIP into a fresh folder and run that version on both computers. Uninstall the MSI first if switching to a portable build on Windows. Do not remove the application data folder. A settings export cannot reverse a database migration.
 
 ### GitHub updates
 
