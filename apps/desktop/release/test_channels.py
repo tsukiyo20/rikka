@@ -68,7 +68,7 @@ class Channels(unittest.TestCase):
                 platforms = {p: dict(url=f"https://github.com/a/b/releases/download/{tag}/{n}",
                                      sha256="a"*64, size=42)
                              for p, n in channels.archives(tag[1:]).items()}
-                data = dict(id="dev.rikka.desktop", version=tag[1:], platforms=platforms)
+                data = dict(id="com.rikka.app", version=tag[1:], platforms=platforms)
                 (dest / "latest.json").write_text(json.dumps(data))
                 (dest / "latest.json.sig").write_text("signature")
             elif payload:

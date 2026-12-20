@@ -58,7 +58,9 @@ def select(releases):
 
 def validate(repo, tag, body):
     data = json.loads(body)
-    if data["id"] != "dev.rikka.desktop" or data["version"] != tag[1:]:
+    # Published Beta 1 and 2 manifests are immutable.
+    expected_id = "dev.rikka.desktop" if tag in ("v0.1.6-beta.1", "v0.1.6-beta.2") else "com.rikka.app"
+    if data["id"] != expected_id or data["version"] != tag[1:]:
         raise ValueError("Manifest identity or version differs from the release")
     for platform, name in required_archives(tag).items():
         asset = data["platforms"][platform]

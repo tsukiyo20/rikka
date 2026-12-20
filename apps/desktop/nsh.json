@@ -1,6 +1,6 @@
 {
   "name": "Rikka",
-  "id": "dev.rikka.desktop",
+  "id": "com.rikka.app",
   "version": "0.1.6-beta.3",
   "build": 10,
   "rust": ".",

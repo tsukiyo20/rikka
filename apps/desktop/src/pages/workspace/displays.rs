@@ -43,8 +43,25 @@ pub(super) fn section(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatc
                 format!("{} {}", t.panel_inactive, t.other_device)
             }
             (_, Some((dev, _))) => format!("{} {}", t.ws_inferred, dev.name),
+            (Some((_, link)), _) if link.other_input_selected(disp.probe.input) => {
+                if disp.hidden {
+                    t.ws_other_input.into()
+                } else {
+                    t.ws_uncertain.into()
+                }
+            }
             _ if disp.hidden => t.ws_excluded.into(),
-            (Some((_, link)), _) if link.wiring.conflicts(disp.probe.input, false) => {
+            (None, _)
+                if disp.probe.input == InputStatus::NoReply
+                    && s.devices.iter().any(|dev| {
+                        dev.trusted
+                            && dev.state != State::Connected
+                            && s.matching_display(disp, dev).is_some()
+                    }) =>
+            {
+                t.ws_shared_unknown.into()
+            }
+            (Some(_), _) if !matches!(disp.probe.input, InputStatus::Source(1..=255)) => {
                 t.ws_uncertain.into()
             }
             (Some(_), _) => t.panel_here.into(),

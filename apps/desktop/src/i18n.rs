@@ -181,6 +181,8 @@ pub struct Strings {
     pub ws_attached: &'static str,
     pub ws_routed: &'static str,
     pub ws_inferred: &'static str,
+    pub ws_other_input: &'static str,
+    pub ws_shared_unknown: &'static str,
     pub ws_uncertain: &'static str,
     pub ws_excluded: &'static str,
     pub ws_confirm_owner: &'static str,

@@ -173,9 +173,14 @@ impl Vault {
 }
 
 fn directory() -> Result<PathBuf> {
-    Ok(dirs::data_local_dir()
-        .ok_or("no application data directory")?
-        .join("dev.rikka.desktop"))
+    let root = dirs::data_local_dir().ok_or("no application data directory")?;
+    let current = root.join("com.rikka.app");
+    // Keep existing databases, identity keys and the single-instance lock together.
+    let previous = root.join("dev.rikka.desktop");
+    if !current.join(DB_NAME).try_exists()? && previous.join(DB_NAME).try_exists()? {
+        return Ok(previous);
+    }
+    Ok(current)
 }
 
 fn now_unix() -> i64 {

@@ -56,6 +56,16 @@ pub(super) fn opposite(edge: Edge) -> Edge {
         Edge::Bottom => Edge::Top,
     }
 }
+impl PanelLink {
+    /// The selected input can be read even when the paired computer is offline.
+    pub fn other_input_selected(&self, input: InputStatus) -> bool {
+        let InputStatus::Source(port @ 1..=255) = input else {
+            return false;
+        };
+        self.wiring.here.is_some_and(|here| here != port) || self.wiring.there == Some(port)
+    }
+}
+
 impl PanelPlan {
     pub fn can_swap(&self, here: &[DisplayInfo], there: &[DisplayInfo]) -> bool {
         self.links.iter().all(|l| !l.elsewhere)
@@ -181,6 +191,24 @@ impl Snapshot {
         if visible < 2 {
             return;
         }
+        let away: BTreeSet<_> = self
+            .local_displays
+            .iter()
+            .filter(|d| {
+                !d.hidden
+                    && self
+                        .panel(&d.id)
+                        .is_some_and(|(_, link)| link.other_input_selected(d.probe.input))
+            })
+            .map(|d| d.id.clone())
+            .collect();
+        if away.len() >= visible {
+            return;
+        }
+        for d in &mut self.local_displays {
+            d.hidden |= away.contains(&d.id);
+        }
+        let visible = visible - away.len();
         for local in self.local_displays.iter().filter(|d| {
             !d.hidden && d.probe.input == InputStatus::NoReply && d.probe.fingerprint.is_some()
         }) {

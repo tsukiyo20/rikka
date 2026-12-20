@@ -8,7 +8,7 @@ pub(crate) mod progress;
 #[cfg(feature = "release-updates")]
 fn expected() -> Option<serde_json::Value> {
     let key = option_env!("RIKKA_UPDATE_PUBLIC_KEY").filter(|k| !k.is_empty())?;
-    let mut config = serde_json::json!({"id":"dev.rikka.desktop","name":"Rikka",
+    let mut config = serde_json::json!({"id":"com.rikka.app","name":"Rikka",
         "version":env!("CARGO_PKG_VERSION"),"publicKey":key});
     if let Some(repo) = option_env!("RIKKA_UPDATE_REPO").filter(|s| !s.is_empty()) {
         let base = format!("https://raw.githubusercontent.com/{repo}/rikka-updates");

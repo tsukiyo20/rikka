@@ -20,7 +20,7 @@ fn main() -> impl std::process::Termination {
             #[cfg(any(target_os = "macos", windows))]
             login_item: true,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
-            app_id: "dev.rikka.desktop".to_owned(),
+            app_id: "com.rikka.app".to_owned(),
             #[cfg(feature = "release-updates")]
             asset_base: nsh_app_rikka::updates::assets().map(platform::AssetBase::Directory),
             size: (820, 580),

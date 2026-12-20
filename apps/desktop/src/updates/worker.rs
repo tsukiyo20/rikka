@@ -94,7 +94,7 @@ mod worker {
         let work = std::env::current_dir()?;
         let cache = dirs::data_local_dir()
             .ok_or("Missing app data")?
-            .join("dev.rikka.desktop/updates");
+            .join("com.rikka.app/updates");
         if work.parent() != Some(cache.as_path())
             || !work
                 .file_name()
@@ -104,7 +104,7 @@ mod worker {
         }
         let package = work.join("Rikka.msi");
         let config=nsh_updater::Config::parse(serde_json::json!({
-            "id":"dev.rikka.desktop","name":"Rikka","version":env!("CARGO_PKG_VERSION"),
+            "id":"com.rikka.app","name":"Rikka","version":env!("CARGO_PKG_VERSION"),
             "url":"https://github.com/","publicKey":option_env!("RIKKA_UPDATE_PUBLIC_KEY").ok_or("Missing public key")?
         }).to_string().as_bytes())?;
         let update = installer::check(

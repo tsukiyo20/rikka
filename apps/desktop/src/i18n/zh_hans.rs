@@ -107,6 +107,8 @@ pub(super) const STRINGS: Strings = Strings {
     ws_attached: "系统连接",
     ws_routed: "参与本机布局",
     ws_inferred: "本机暂时离线 · 可能正在显示",
+    ws_other_input: "本机离线 · 已切到其他输入源",
+    ws_shared_unknown: "共享屏幕 · 对端未连接，当前输入源待确认",
     ws_uncertain: "输入源待确认",
     ws_excluded: "已从本机布局排除",
     ws_confirm_owner: "确认归属",

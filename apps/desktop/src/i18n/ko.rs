@@ -111,6 +111,8 @@ pub(super) const STRINGS: Strings = Strings {
     ws_attached: "연결됨",
     ws_routed: "배치에 포함",
     ws_inferred: "일시 제외 · 예상 출력",
+    ws_other_input: "로컬 오프라인 · 다른 입력 선택됨",
+    ws_shared_unknown: "공유 화면 · 상대 기기 연결 끊김, 입력 확인 필요",
     ws_uncertain: "입력 확인 필요",
     ws_excluded: "배치에서 제외됨",
     ws_confirm_owner: "할당 확인",

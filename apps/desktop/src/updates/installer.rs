@@ -70,9 +70,9 @@ mod tests {
         use serde_json::json;
         let data = b"fixture";
         let key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-        let config = Config::parse(json!({"id":"dev.rikka.desktop","name":"Rikka","version":"0.1.6-beta.2",
+        let config = Config::parse(json!({"id":"com.rikka.app","name":"Rikka","version":"0.1.6-beta.2",
             "url":"https://example.org/latest.json","publicKey":"O2onvM62pC1io6jQKm8Nc2UyFXcd4kOmOsBIoYtZ2ik="}).to_string().as_bytes()).unwrap();
-        let mut manifest = json!({"id":"dev.rikka.desktop","version":"0.1.6-beta.3","platforms":{
+        let mut manifest = json!({"id":"com.rikka.app","version":"0.1.6-beta.3","platforms":{
             "windows-x86_64":{"url":"https://example.org/app.zip"},
             (PLATFORM):{"url":"https://example.org/app.msi","size":data.len(),"sha256":nsh_updater::sha256(data)}}});
         let body = manifest.to_string();

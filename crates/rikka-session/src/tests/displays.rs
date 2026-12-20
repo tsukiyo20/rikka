@@ -487,12 +487,33 @@ async fn shared_input_evidence_excludes_only_live_duplicates_and_preserves_the_s
     shared.probe.input = InputStatus::NoReply;
     a.command(Command::ProbeResults(vec![("shared".into(), shared.probe)]));
     a.command(Command::ConfigurePanel {
-        peer: bid,
+        peer: bid.clone(),
         screen: "shared".into(),
         target: Some(("Win".into(), false)),
     });
     let explicit = a.hub.snapshot(&a.local);
     assert!(explicit.inferred_inputs.is_empty());
     assert!(!explicit.local_displays[1].hidden);
+
+    a.hub.live.remove(&bid);
+    a.hub.vault.panels.get_mut(&bid).unwrap().links[0].wiring = Wiring {
+        here: Some(17),
+        there: Some(15),
+    };
+    for (input, hidden) in [
+        (InputStatus::Source(15), true),
+        (InputStatus::Source(18), true),
+        (InputStatus::Source(17), false),
+        (InputStatus::NoReply, false),
+        (InputStatus::Source(0), false),
+    ] {
+        a.hub.local_displays[1].probe.input = input;
+        let snap = a.hub.snapshot(&a.local);
+        assert_eq!(snap.local_displays[1].hidden, hidden);
+        assert!(!snap.panels[&bid].links[0].on_peer);
+    }
+    a.hub.local_displays.remove(0);
+    a.hub.local_displays[0].probe.input = InputStatus::Source(15);
+    assert!(!a.hub.snapshot(&a.local).local_displays[0].hidden);
     Ok(())
 }

@@ -107,6 +107,8 @@ pub(super) const STRINGS: Strings = Strings {
     ws_attached: "接続数",
     ws_routed: "配置に使用",
     ws_inferred: "一時除外 · 表示先候補",
+    ws_other_input: "この端末ではオフライン · 別の入力を選択中",
+    ws_shared_unknown: "共有画面 · 相手が未接続のため入力未確認",
     ws_uncertain: "入力未確認",
     ws_excluded: "配置から除外",
     ws_confirm_owner: "割り当てを確定",

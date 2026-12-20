@@ -107,6 +107,8 @@ pub(super) const STRINGS: Strings = Strings {
     ws_attached: "Connected",
     ws_routed: "In local layout",
     ws_inferred: "Inactive here · Likely showing",
+    ws_other_input: "Offline here · Another input is selected",
+    ws_shared_unknown: "Shared display · Peer disconnected, input unconfirmed",
     ws_uncertain: "Input unconfirmed",
     ws_excluded: "Excluded here",
     ws_confirm_owner: "Confirm owner",

@@ -10,7 +10,7 @@ fn signed_release() {
     let mac = root.join("Rikka.app/Contents");
     let config = fs::read(mac.join("Resources/nsh/assets/nsh-updater.json")).unwrap();
     let installation =
-        Installation::of(&mac.join("MacOS/Rikka"), "dev.rikka.desktop", &config).unwrap();
+        Installation::of(&mac.join("MacOS/Rikka"), "com.rikka.app", &config).unwrap();
     let release = root.join(concat!("v", env!("CARGO_PKG_VERSION")));
     let manifest = fs::read(release.join("latest.json")).unwrap();
     let signature = fs::read(release.join("latest.json.sig")).unwrap();

@@ -70,7 +70,7 @@ fn find(beta: bool) -> Result<Option<Offer>> {
 fn download(offer: Offer, progress: Arc<AtomicU64>) -> Result<tempfile::TempDir> {
     let cache = dirs::data_local_dir()
         .ok_or("No local data folder")?
-        .join("dev.rikka.desktop/updates");
+        .join("com.rikka.app/updates");
     fs::create_dir_all(&cache)?;
     let work = tempfile::Builder::new().prefix("msi-").tempdir_in(cache)?;
     fs::write(work.path().join("latest.json"), offer.manifest)?;
