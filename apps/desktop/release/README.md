@@ -4,7 +4,7 @@ The macOS arm64 app and Windows x64 portable folder use NSH's native updater. Th
 
 ## Prepare locally
 
-Use the macOS [packaging prerequisites](../README.md#local-builds-and-rollback), NSH CLI and GitHub CLI. Run from the repository root. Create a key once with `(umask 077 && nsh keygen "$HOME/rikka-update")`. Never include the secret in release assets or CI.
+Use the macOS [packaging prerequisites](../README.md#local-builds-and-rollback), NSH CLI and GitHub CLI. Run from the repository root. For the upstream release, reuse the key matching `rikka-update.pub`. For a new distribution, create a key once with `(umask 077 && nsh keygen "$HOME/rikka-update")`. Never include the secret in release assets or CI.
 
 Set the exact version in the desktop Cargo.toml and nsh.json, refresh Cargo.lock and increment the build in nsh.json and Info.plist. Use the numeric part in Info.plist and windows.wxs. Beta builds skip MSI creation. Commit and push the matching source before publishing.
 
@@ -41,4 +41,4 @@ gh release create "$tag" "$RIKKA_BUILD/$tag/"* --repo "$RIKKA_UPDATE_REPO" \
 
 The **Refresh update channels** workflow scans all GitHub Releases, ignores drafts, incomplete assets and mismatched tags, and picks the highest eligible version per channel. A final release outranks its own betas. Publish a new final build to promote a beta. The workflow copies the signed manifest and signature unchanged into the dedicated `rikka-updates` branch. No signing key is needed on GitHub. Clients check the signature before accepting the archive hashes.
 
-A channel has no URL content until its first eligible release. Allow for GitHub's raw content cache. If uploads finish late or another workflow publishes with GITHUB_TOKEN, run **Refresh update channels** manually. Verify the workflow and both channel URLs in the packaged nsh-updater.json. To recover from a bad release, publish a compatible fixed build under a higher version.
+Channels without eligible releases serve the signed empty manifest in `empty/`. It offers no downloads. If you fork the project, sign this manifest with your own update key. Allow for GitHub's raw content cache. If uploads finish late or another workflow publishes with GITHUB_TOKEN, run **Refresh update channels** manually. Verify the workflow and both channel URLs in the packaged nsh-updater.json. To recover from a bad release, publish a compatible fixed build under a higher version.

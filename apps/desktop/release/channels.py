@@ -76,8 +76,11 @@ def sync(repo):
             for name in FILES:
                 tree.append(dict(path=f"{channel}/{name}", mode="100644", type="blob",
                                  content=(path / name).read_bytes().decode("utf-8")))
-    if not tree and not parent:
-        return
+    # Serve a signed no-update response even before the first stable release.
+    for channel in {"stable", "beta"} - selected.keys():
+        for name in FILES:
+            content = (Path(__file__).parent / "empty" / name).read_text()
+            tree.append(dict(path=f"{channel}/{name}", mode="100644", type="blob", content=content))
 
     def write(path, method="POST", **data):
         return json.loads(gh("api", "-X", method, f"{api}/git/{path}", "--input", "-",

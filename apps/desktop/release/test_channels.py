@@ -25,6 +25,24 @@ class Channels(unittest.TestCase):
                          release("1.0.1-beta.1"), release("2.0.1", True), release("dev")]), {})
         self.assertEqual(channels.select([release("1.0.0-beta.1", True)]), {"beta": "v1.0.0-beta.1"})
 
+    def test_before_first_release(self):
+        trees = []
+
+        def fake(*args, payload=None):
+            if not payload:
+                return "[]"
+            obj = json.loads(payload)
+            if isinstance(obj.get("tree"), list):
+                trees.extend(obj["tree"])
+            return '{"sha":"new"}'
+
+        with patch.object(channels, "gh", fake):
+            channels.sync("a/b")
+        self.assertEqual(len(trees), 4)
+        for entry in trees:
+            if entry["path"].endswith(".json"):
+                self.assertEqual(json.loads(entry["content"])["platforms"], {})
+
     def test_sync(self):
         writes = []
 
