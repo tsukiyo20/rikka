@@ -23,7 +23,7 @@ impl Client {
             // A full UI queue must never prevent input teardown.
             self.shutdown.notify_one();
         } else if let Err(mpsc::error::TrySendError::Full(_)) = self.tx.try_send(cmd) {
-            eprintln!("Orvyn command queue full");
+            eprintln!("XIO command queue full");
         }
     }
     pub fn stop(&self) {
@@ -81,11 +81,7 @@ impl Client {
                     }
                     let name = wire::clean(&gethostname::gethostname().to_string_lossy());
                     let local = Local::new(
-                        if name.is_empty() {
-                            "Orvyn".into()
-                        } else {
-                            name
-                        },
+                        if name.is_empty() { "XIO".into() } else { name },
                         vault.key()?,
                     )?;
                     guard.set_len(1)?;
@@ -112,13 +108,13 @@ impl Client {
                 })
             };
             if let Err(err) = run() {
-                eprintln!("Orvyn: {err}");
+                eprintln!("XIO: {err}");
                 updates.send_modify(|s| {
                     s.ready = false;
                     s.recovery = false;
                     s.devices.clear();
                     s.notice = if err.to_string().contains("already running") {
-                        "Orvyn 已在运行，请切换到原窗口。"
+                        "XIO 已在运行，请切换到原窗口。"
                     } else {
                         "启动失败，请检查本地数据目录写入权限和局域网权限后重新打开。"
                     }

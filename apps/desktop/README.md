@@ -1,20 +1,24 @@
-# Orvyn Desktop
+# XIO Desktop
 
 A native Rust and NSH app for macOS and Windows. This build discovers nearby devices, pairs them and keeps a trusted QUIC connection open. Trusted peers can share mouse input in either direction. Optional keyboard sharing follows remote pointer focus. Named workspaces support optional monitor input switching and local window placement. Use this build on both computers for display exchange.
 
+## Upgrading from Orvyn
+
+Quit the old app from the tray before opening XIO. XIO keeps the original identity store, device pairings, bundle ID and LAN discovery service. Check Accessibility and launch at login again if the executable path changed.
+
 ## First launch and recovery
 
-The setup guide appears on an unpaired computer. You can skip it or reopen it from **General**. On macOS, choose **Open Settings** and allow Orvyn in Accessibility. Return to Orvyn and choose **Check again**. If event capture still fails, quit from the menu bar and reopen the same copy of the app. Windows may restrict input to elevated windows.
+The setup guide appears on an unpaired computer. You can skip it or reopen it from **General**. On macOS, choose **Open Settings** and allow XIO in Accessibility. Return to XIO and choose **Check again**. If event capture still fails, quit from the menu bar and reopen the same copy of the app. Windows may restrict input to elevated windows.
 
 **General** shows discovery status, the nearby device count, connection quality and the input channel separately. Choose **Rescan** after changing networks. A running discovery service alone cannot confirm multicast reachability.
 
 Use **General → Settings backup** to export a local .json file. Import validates the file before asking to replace theme, language, default edge and frequency, shortcut mapping, corner and fullscreen preferences and offline visibility. Pairings, keys, access grants, automation, display assignments and file paths stay on this computer.
 
-If the last session ended unexpectedly, Orvyn waits for **Resume** before starting network connections. Quit from the tray if you want to keep it paused. The recovery screen does not reset your data.
+If the last session ended unexpectedly, XIO waits for **Resume** before starting network connections. Quit from the tray if you want to keep it paused. The recovery screen does not reset your data.
 
 ## Pair two computers
 
-1. Open Orvyn on both computers on the same private IPv4 LAN. Allow local network access on macOS and private network access on Windows if prompted.
+1. Open XIO on both computers on the same private IPv4 LAN. Allow local network access on macOS and private network access on Windows if prompted.
 2. Open Devices (设备). Select Pair (配对) beside the other computer on either screen.
 3. Compare the six digits on both screens. Only if they match, click Codes match (验证码一致) on both computers within 90 seconds. Choose Cancel (取消) if you do not recognize the request.
 4. Check that both devices appear as Connected (已连接). Quit and reopen one app. It should reconnect without a prompt. General offers optional launch at login. Closing the window leaves sharing running. Use the tray to quit.
@@ -32,7 +36,7 @@ Only one source can control a desktop at a time. If two sources compete, the fir
 
 ## Multiple network interfaces
 
-Orvyn automatically compares local IPv4 paths at pairing and reconnection. It races certificate-checked QUIC handshakes to up to eight advertised private or link-local addresses and up to eight additional same-subnet source bindings. The OS route stays available. Once the first handshake succeeds, the comparison waits at most another 35 ms. Recent path stability, packet loss, handshake time and RTT influence the choice. Only the winning connection enters the identity and pairing flow.
+XIO automatically compares local IPv4 paths at pairing and reconnection. It races certificate-checked QUIC handshakes to up to eight advertised private or link-local addresses and up to eight additional same-subnet source bindings. The OS route stays available. Once the first handshake succeeds, the comparison waits at most another 35 ms. Recent path stability, packet loss, handshake time and RTT influence the choice. Only the winning connection enters the identity and pairing flow.
 
 Sharing shows the selected local and remote IP addresses when available. The default source address is inferred from OS routing. The OS controls physical interface selection. An established session stays on its current connection. On link loss, wait for disconnection and automatic reconnection before resuming. Test with both Ethernet and Wi-Fi, disconnect the active network and verify the address changes without another pairing prompt.
 
@@ -43,7 +47,7 @@ Sharing shows the selected local and remote IP addresses when available. The def
 3. Move continuously beyond a desktop width, turn in both directions, click and scroll. Relative mode keeps focus on that computer. Esc is still sent to the game.
 4. Release the mouse buttons and press **Ctrl + Shift + G** again to restore the pre-game pointer position and ordinary edge crossing. Local takeover, loss of keyboard permission, pause or disconnect also ends relative control.
 
-Relative movement bypasses Orvyn's desktop scaling and speed controls. It uses OS mouse deltas and synthetic relative events via SendInput on Windows and CoreGraphics delta fields on macOS. OS acceleration can affect the result. Hardware-only input, exclusive games and applications that reject synthetic events may not work. Orvyn does not install a mouse driver.
+Relative movement bypasses XIO's desktop scaling and speed controls. It uses OS mouse deltas and synthetic relative events via SendInput on Windows and CoreGraphics delta fields on macOS. OS acceleration can affect the result. Hardware-only input, exclusive games and applications that reject synthetic events may not work. XIO does not install a mouse driver.
 
 ## Tune pointer motion
 
@@ -55,7 +59,7 @@ Adjust **Remote pointer speed** per paired computer from 50% to 200%. Re-enter t
 
 Open **File transfer** and enable **Direct copy and drop** on both computers for each other. This setting is off by default, persists across restarts and selects at most one trusted peer per computer. Turning it off at either end ends automatic exchange. Only use this with a peer you trust to receive everything you copy in a file manager. Enabling this grants ongoing permission for automatic file copies and edge drops, including while the main window is closed. Ordinary clipboard sync and manual file approvals are independent.
 
-- **Copy and paste.** Copy a local file or folder in Finder or Explorer. Wait for the destination's ready-to-paste message, then paste into Finder with Command+V or Explorer with Ctrl+V. Orvyn transfers the bytes at copy time and publishes a verified local file list. Pasting before it is ready can use the previous clipboard. A newer local copy during reception wins. Existing clipboard data on connection and imported copies are skipped. Files are staged temporarily until another incoming file list replaces them or Orvyn exits. Paste before quitting. Treat cuts as copies.
+- **Copy and paste.** Copy a local file or folder in Finder or Explorer. Wait for the destination's ready-to-paste message, then paste into Finder with Command+V or Explorer with Ctrl+V. XIO transfers the bytes at copy time and publishes a verified local file list. Pasting before it is ready can use the previous clipboard. A newer local copy during reception wins. Existing clipboard data on connection and imported copies are skipped. Files are staged temporarily until another incoming file list replaces them or XIO exits. Paste before quitting. Treat cuts as copies.
 - **Edge drop.** Enable pointer sharing and align visible screens in Workspace. Drag a local file toward the shared edge with the left mouse button held. Pause over the device label, then continue toward the edge. Check the receiving computer’s prompt before releasing. Moving away from the edge target before crossing or cancelling the source drag withdraws the offer. An edge drop leaves the clipboard alone.
 - **Save edge drops to.** On the receiving computer, select **Downloads** (default), **Desktop**, **Choose folder…**, or **App** for that peer. The selection persists locally until you change it or forget the device. Use a writable location where incoming files cannot trigger automation. Downloads keeps each batch in a new folder. Desktop and a chosen folder receive a single file or directory directly, adding a number on name conflicts. Multi-selection stays together in a new folder. If a destination becomes unavailable, select another location and retry.
 - **Drop into another app.** Choose **App**, cross the edge and release. After verification, drag the handle on the floating card into Finder, Explorer, the desktop or a compatible application. This takes a second drag. The initial release does not target the window under the pointer. Only copy is offered. The target decides which file types it accepts. The **File transfer** page also has a drag handle for received batches. Closing the card leaves the files in Downloads. Keep them while the application uses them.
@@ -69,7 +73,7 @@ On both computers select **Continuous drag** for each other under **File transfe
 2. Wait for the native file icon. A large file may appear before its contents have transferred.
 3. Move over a target that accepts the file type and release once. The target receives a copy. To withdraw, cancel the original drag before releasing.
 
-When both computers support on-demand delivery, a **single local file from 1 MiB through 256 MiB** appears as a file promise on macOS or a virtual file on Windows. Only its name and size travel with the drag. After release, a content request starts the transfer. The target may wait while Orvyn receives and verifies the full file. Keep both computers online and leave the original unchanged. A change in size or modification time causes the transfer to fail. A target that never requests the contents times out after 90 seconds.
+When both computers support on-demand delivery, a **single local file from 1 MiB through 256 MiB** appears as a file promise on macOS or a virtual file on Windows. Only its name and size travel with the drag. After release, a content request starts the transfer. The target may wait while XIO receives and verifies the full file. Keep both computers online and leave the original unchanged. A change in size or modification time causes the transfer to fail. A target that never requests the contents times out after 90 seconds.
 
 Smaller files, folders, multi-selection and older continuous-drag peers use the original transfer-before-release workflow. Some applications only accept existing paths. An early release, an unavailable native drag session or a reported rejection falls back to the file card and can still transfer the file after release. If only the receiver selects this mode, incoming edge drops use the card. The **App** option keeps the two-gesture workflow. A completed transfer confirms that the receiver has a local copy in Downloads. It does not confirm that the target imported it. Keep that copy while the app uses it. Only local file URLs are supported. Virtual and promised items may need to be saved first.
 
@@ -77,10 +81,10 @@ Smaller files, folders, multi-selection and older continuous-drag peers use the 
 
 Open **File transfer** on both paired computers running this build. Choose **Files** or **Folder**, drop local items on the destination card, or copy files in Finder or Explorer and select **Send copied files**. Verify the device name and identity prefix. Sending shares the relative names, sizes and SHA-256 digests with that peer for review. The offer expires after two minutes. File contents wait for **Accept** on the receiving computer. The sidebar and tray indicate an incoming request.
 
-Each accepted batch goes into a fresh `Orvyn-…` folder in Downloads. Existing files are preserved. After verification, select **Show in folder** or **Copy files** and paste into a destination in the file manager. Copying replaces the local clipboard. The regular clipboard sync switch is independent.
+Each accepted batch goes into a fresh `XIO-…` folder in Downloads. Existing files are preserved. After verification, select **Show in folder** or **Copy files** and paste into a destination in the file manager. Copying replaces the local clipboard. The regular clipboard sync switch is independent.
 
 - One active batch per peer. Up to 512 entries including directories, 8 GiB total, 32 path components and a 512 KiB manifest. Use portable names and avoid duplicate names that differ only by case. A symbolic link, Windows reparse point or special file causes the entire batch to be rejected. Permissions, extended attributes and timestamps are not transferred.
-- The sender snapshots the selection in temporary storage. The receiver buffers the batch in temporary storage and verifies each file while saving, so allow space for two copies on the receiver. Only accept files from trusted sources. Orvyn does not scan contents for malware or launch files.
+- The sender snapshots the selection in temporary storage. The receiver buffers the batch in temporary storage and verifies each file while saving, so allow space for two copies on the receiver. Only accept files from trusted sources. XIO does not scan contents for malware or launch files.
 - After an interruption, leave the receiver running and keep the incomplete card. Reconnect, send the same selection again in the same order and accept again. A matching manifest from that paired identity resumes at the last stored byte. Cancelling or dismissing on the receiver, unpairing or quitting discards its temporary copy.
 - File streams use lower QUIC priority than input and a per-peer sending cap of 8 MiB/s. Check pointer latency during large transfers on your actual network.
 
@@ -88,7 +92,7 @@ Each accepted batch goes into a fresh `Orvyn-…` folder in Downloads. Existing 
 
 Under Sharing, find the other computer and enable **Share clipboard** on both ends. Check the name and identity prefix. This permission is independent of mouse and keyboard sharing and persists across restarts. **Pausing pointer sharing leaves clipboard sync running.** Disable clipboard sharing on either end or unpair to stop it.
 
-Once both ends show **Sync active**, copy new content in either direction. Existing contents are skipped on connect. A new copy automatically offers a revision to the paired computer, which requests it immediately. The latest local copy takes precedence over an older incoming transfer. Imported revisions are excluded from forwarding. Only authorize devices you trust with everything you copy. Orvyn skips files and common clipboard exclusion markers, but sensitive content without markers can still sync. A remote copy replaces the system clipboard and other apps may retain it.
+Once both ends show **Sync active**, copy new content in either direction. Existing contents are skipped on connect. A new copy automatically offers a revision to the paired computer, which requests it immediately. The latest local copy takes precedence over an older incoming transfer. Imported revisions are excluded from forwarding. Only authorize devices you trust with everything you copy. XIO skips files and common clipboard exclusion markers, but sensitive content without markers can still sync. A remote copy replaces the system clipboard and other apps may retain it.
 
 Supported formats are Unicode text, HTML, RTF and images sent as PNG. Text takes priority when multiple representations include text and an image. Each text representation is limited to 2 MiB, the encoded text bundle to 6 MiB and a PNG transfer to 16 MiB. Images must fit within 8192 pixels per side and 16,777,216 pixels total. Unsupported or oversized copies may be skipped. Clipboard traffic uses a lower-priority QUIC stream with paced chunks. The app does not save clipboard history or log clipboard contents.
 
@@ -106,9 +110,9 @@ On Windows, **Mac keyboard mapping** appears in Sharing while a paired Mac is co
 
 Update both computers and enable keyboard sharing on each. Extended keys are negotiated automatically. Unsupported keys stay local when an older receiver lacks the extension.
 
-- Caps Lock toggles case. On a Mac receiver, Orvyn tracks Caps Lock for the forwarded session. Hardware LEDs and the local lock state can differ.
+- Caps Lock toggles case. On a Mac receiver, XIO tracks Caps Lock for the forwarded session. Hardware LEDs and the local lock state can differ.
 - Volume up/down, mute, play/pause, next and previous track use the destination media controls. The active player and audio device determine the result. Media Stop works between Windows computers.
-- On a Mac controlling Windows, Fn + Left/Right sends Home/End, Fn + Up/Down sends Page Up/Page Down and Fn + Backspace sends Delete. Macs can forward an exposed Fn modifier to another Mac. If the keyboard firmware consumes Fn, Orvyn can forward only the key it produces.
+- On a Mac controlling Windows, Fn + Left/Right sends Home/End, Fn + Up/Down sends Page Up/Page Down and Fn + Backspace sends Delete. Macs can forward an exposed Fn modifier to another Mac. If the keyboard firmware consumes Fn, XIO can forward only the key it produces.
 - F13–F20, Insert/Help, Num Lock/Clear, Menu, keypad equals and selected ISO/JIS keys use the destination layout. Windows Print Screen, Scroll Lock and Pause send F13, F14 and F15 to a Mac. F21–F24 are Windows-only.
 - Test each direction in an ordinary editor. Check Caps Lock twice, plain arrows, Fn navigation and releasing Fn before the arrow. Check media keys with a player open. Verify that leaving the destination while holding a modifier releases it.
 
@@ -116,15 +120,15 @@ Update both computers and enable keyboard sharing on each. Extended keys are neg
 
 Install matching builds on all participating computers. In Workspace, open **Link display** or **Match found** for a local output. Select the corresponding output on the peer and the computer whose picture you can see. For a panel connected to several peers, repeat from the same computer for each additional cable. Assign one visible computer per physical display. A computer may own several screens or none. A unique matching EDID fingerprint suggests a connection. Confirm manually if the serial is missing, generic or duplicated. Check the names, numbers and resolutions before linking.
 
-Each linked screen appears once on the canvas after synchronization. Drag the peer group until a blue seam touches the local display. The paired apps save the links, current owners and mirrored placement. **Reset Layout** resets positions and manual hiding. **Unlink** removes one association. If a cable moves or the monitor changes inputs outside Orvyn, check the associations again. Use **Ports** on each linked display to record which physical input is wired to each computer. Check the monitor menu or cable labels before saving. A DDC reading identifies the currently selected input, even if it came from the other computer. Leave unknown ports unassigned. A port can belong to only one computer per display. The two apps mirror and save the port assignments. Reconnecting a display to a different peer output clears its wiring settings.
+Each linked screen appears once on the canvas after synchronization. Drag the peer group until a blue seam touches the local display. The paired apps save the links, current owners and mirrored placement. **Reset Layout** resets positions and manual hiding. **Unlink** removes one association. If a cable moves or the monitor changes inputs outside XIO, check the associations again. Use **Ports** on each linked display to record which physical input is wired to each computer. Check the monitor menu or cable labels before saving. A DDC reading identifies the currently selected input, even if it came from the other computer. Leave unknown ports unassigned. A port can belong to only one computer per display. The two apps mirror and save the port assignments. Reconnecting a display to a different peer output clears its wiring settings.
 
-**Detected** marks a possible port when the reported inputs agree. Check the actual cable before saving. **Check input** means a reading conflicts with the saved port for the current owner. Refresh on the connected computers before correcting the assignment. Orvyn never infers a USB connection from the display model.
+**Detected** marks a possible port when the reported inputs agree. Check the actual cable before saving. **Check input** means a reading conflicts with the saved port for the current owner. Refresh on the connected computers before correcting the assignment. XIO never infers a USB connection from the display model.
 
 If each computer has exactly two outputs linked to the same two panels and each owns one, you can exchange their roles without unlinking. Manually switch both monitor inputs, move the pointer back to local control, then choose **I swapped both inputs manually · Sync layout** under Ports on either computer while connected. This updates both assignments together, flips the shared edge and resets the manual offset. Adjust alignment on the canvas as needed. Older versions can discard wiring settings when changing layout.
 
 The app reads DDC/CI input code 0x60 on startup, display changes and **Refresh inputs**. Each computer refreshes its own readings. A background worker uses IOKit on Apple Silicon and DXVA2 on Windows. “Offline here” reflects a saved assignment to the peer. It does not measure power or detect a physical source change. An unreadable input gives no evidence about which computer is visible. The apps exchange display geometry, names, OS-derived IDs, optional hashed panel identifiers and input readings over the paired connection. They never send raw EDID blocks.
 
-Test fast movement across the seam, a local drag, a non-overlapping edge and Esc. The invisible-desktop guard runs during active two-computer sharing. Pausing or losing the session releases the hooks. The OS still manages its extended desktop and windows. A monitor with a built-in USB switch can move the physical mouse to a different computer. Local mouse activity at the receiver requests control back from the sender over the ordered stream. Local keyboard activity does the same when keyboard sharing is enabled on both ends. Orvyn releases forwarded keys and buttons. The app leaves monitor inputs and USB routing under your control.
+Test fast movement across the seam, a local drag, a non-overlapping edge and Esc. The invisible-desktop guard runs during active two-computer sharing. Pausing or losing the session releases the hooks. The OS still manages its extended desktop and windows. A monitor with a built-in USB switch can move the physical mouse to a different computer. Local mouse activity at the receiver requests control back from the sender over the ordered stream. Local keyboard activity does the same when keyboard sharing is enabled on both ends. XIO releases forwarded keys and buttons. The app leaves monitor inputs and USB routing under your control.
 
 ## Switch a physical input (beta)
 
@@ -141,12 +145,12 @@ Arrange the displays, enter a unique name and choose **Save layout**. Save up to
 
 ### Remember local window positions (beta)
 
-1. Save a workspace and arrange your open windows on its visible displays. On macOS, grant Orvyn Accessibility access in System Settings if needed.
+1. Save a workspace and arrange your open windows on its visible displays. On macOS, grant XIO Accessibility access in System Settings if needed.
 2. Open **Workspace → Apply layout → Local window positions** or the matching tray menu. Choose a preset and select **Remember windows and restore with layout**. Window capture is opt-in for each preset. You can replace the saved positions later.
 3. Move a window and choose **Restore windows now** to test placement without changing display assignments. Applying that preset also restores its windows. For physical input switching this runs on the initiating computer after the complete switch succeeds.
 4. **Clear window positions** disables automatic restoration and removes the saved positions while keeping the preset. Deleting a preset removes its window records too.
 
-Orvyn stores a hash of the application identifier or executable path, a process/window identifier, the display ID and relative geometry in the local SQLite database. Window titles and contents are never requested. No window records are sent to another computer. Each computer manages its own presets.
+XIO stores a hash of the application identifier or executable path, a process/window identifier, the display ID and relative geometry in the local SQLite database. Window titles and contents are never requested. No window records are sent to another computer. Each computer manages its own presets.
 
 Capture supports up to 256 resizable application windows. Restore targets open windows only. A relaunched app can match if there is a single unambiguous candidate. Minimized, full-screen, inaccessible and ambiguous windows may be skipped. Windows also skips maximized windows. Hidden or missing target displays are skipped. Positions scale with the current display bounds. The counter includes unchanged windows and accepted placement requests. The OS or an app may constrain the final size or position. If the desktop changes during restoration, wait for the displays to settle and choose **Restore windows now** again.
 
@@ -156,8 +160,8 @@ Save each layout while its assignments match the picture on each monitor. For ex
 
 1. Check the current assignments and enable switching on both ends for every panel that will change. Return pointer control to this computer.
 2. Choose **Apply layout → Switch inputs and apply layout** or the matching system tray submenu. Each available preset shows the number of inputs that will change. A preset with no ownership changes needs only the ordinary layout command. Check both grants and the saved display links if an expected entry is disabled. A switch directly between two other owners of the same panel requires manual steps.
-3. Watch the progress in Workspace or the tray. Orvyn acquires local screens first. After each target confirms its port, the apps update that screen's assignment. The final placement applies after all steps succeed. Keep the apps running and avoid other layout edits.
-4. On failure Orvyn attempts to reverse confirmed changes in reverse order using the original connections and permissions. A disconnected computer or a monitor that stops responding can leave a partial result. If prompted, verify each input with the monitor controls and correct the assignments in Workspace. The app cannot roll back a power loss or crash automatically.
+3. Watch the progress in Workspace or the tray. XIO acquires local screens first. After each target confirms its port, the apps update that screen's assignment. The final placement applies after all steps succeed. Keep the apps running and avoid other layout edits.
+4. On failure XIO attempts to reverse confirmed changes in reverse order using the original connections and permissions. A disconnected computer or a monitor that stops responding can leave a partial result. If prompted, verify each input with the monitor controls and correct the assignments in Workspace. The app cannot roll back a power loss or crash automatically.
 
 **Apply layout → Input switching shortcuts** assigns a local shortcut per preset. Choose Control + Option + Shift + 1–9 on macOS or Ctrl + Alt + Shift + 1–9 on Windows. Choose Off to clear it. All slots start unassigned. Bindings persist locally and register only when the preset can switch inputs. Check the tray for registration conflicts. A shortcut triggers the same physical changes as the tray command, including possible USB KVM handoff.
 
@@ -165,11 +169,11 @@ Save each layout while its assignments match the picture on each monitor. For ex
 
 Save a workspace, then open **Workspace → Scene automation → Add rule**. Select the target preset and one trigger. A trigger can belong to only one rule. Up to 64 local rules are supported.
 
-- **App becomes active** opens a list of running applications. Bring the selected application to the foreground to trigger the preset. The rule stores a display name and a hash of the Mac bundle identifier or Windows executable path. Orvyn checks foreground identity only while at least one foreground rule is enabled and automation is running. It does not read window titles or keep an activity history.
+- **App becomes active** opens a list of running applications. Bring the selected application to the foreground to trigger the preset. The rule stores a display name and a hash of the Mac bundle identifier or Windows executable path. XIO checks foreground identity only while at least one foreground rule is enabled and automation is running. It does not read window titles or keep an activity history.
 - **Device connects** fires for a new authenticated connection with the chosen paired computer.
 - **Return to this display arrangement** records the current system display IDs, origins, sizes, scale factors and primary display. It reacts when that arrangement returns. This does not rewrite OS display settings.
 
-Rules are local and off until created. A new rule applies a preset and restores its saved local windows when current panel assignments already match. If ownership must change, Orvyn skips the preset unless **Allow automatic input switching** is enabled in the rule's **•••** menu and all affected panels have current grants from both computers. Grants expire on disconnect. Reconnecting alone cannot authorize a physical input change. Changing a rule's target clears its input switching permission. Deleting a preset removes its rules.
+Rules are local and off until created. A new rule applies a preset and restores its saved local windows when current panel assignments already match. If ownership must change, XIO skips the preset unless **Allow automatic input switching** is enabled in the rule's **•••** menu and all affected panels have current grants from both computers. Grants expire on disconnect. Reconnecting alone cannot authorize a physical input change. Changing a rule's target clears its input switching permission. Deleting a preset removes its rules.
 
 Conditions are sampled about every 750 ms and must remain stable for at least 1.5 seconds. An active condition fires once. If multiple conditions become ready together, foreground apps take priority, followed by connections and then display arrangements. A manual layout operation suppresses automation for 10 seconds. Automatic runs have an eight-second cooldown. Remote focus, game input, window operations or a switch in progress also block new runs. Skipped triggers are discarded. Leave and re-enter the condition to try again.
 
@@ -183,11 +187,11 @@ Each linked display must still be enumerated by the operating system. Manual hid
 
 ## Implementation
 
-The Rust session worker advertises and browses `_orvyn._udp.local.`. Each side signs a TLS exporter binding with its persistent Ed25519 key. First contact requires both confirmations. Reconnection verifies both saved identities. The smaller public key initiates automatic connections to prevent duplicate sessions. A new identity after a reset requires fresh approval. SQLite holds trusted public keys, topology and preferences. Windows protects the local signing key with user-scoped DPAPI. On macOS, Orvyn seals the signing key with AES-256-GCM. A separate random key lives in `~/Library/Application Support/dev.orvyn.desktop/orvyn.identity-key` with mode 0600 inside a 0700 directory. The app makes no Keychain requests. A copy of the database alone cannot recover the signing key. Anyone who can read both files can decrypt it. Protect backups of both files. Trust records and preferences remain readable in SQLite.
+The Rust session worker advertises and browses `_orvyn._udp.local.`. Each side signs a TLS exporter binding with its persistent Ed25519 key. First contact requires both confirmations. Reconnection verifies both saved identities. The smaller public key initiates automatic connections to prevent duplicate sessions. A new identity after a reset requires fresh approval. SQLite holds trusted public keys, topology and preferences. Windows protects the local signing key with user-scoped DPAPI. On macOS, XIO seals the signing key with AES-256-GCM. A separate random key lives in `~/Library/Application Support/dev.orvyn.desktop/orvyn.identity-key` with mode 0600 inside a 0700 directory. The app makes no Keychain requests. A copy of the database alone cannot recover the signing key. Anyone who can read both files can decrypt it. Protect backups of both files. Trust records and preferences remain readable in SQLite.
 
 Existing plaintext SQLite identities migrate on first open. Migration preserves the public key. Missing keys or failed authentication stop startup to prevent silently replacing an existing identity. Restore the matching key and database together.
 
-If Orvyn cannot save an unpairing, it still disconnects the device and removes trust for the current run. Resolve the write error and save a settings change before restarting. Otherwise the old pairing can return on restart. Orvyn refuses to load a newer database schema or malformed sharing options to avoid silently resetting permissions.
+If XIO cannot save an unpairing, it still disconnects the device and removes trust for the current run. Resolve the write error and save a settings change before restarting. Otherwise the old pairing can return on restart. XIO refuses to load a newer database schema or malformed sharing options to avoid silently resetting permissions.
 
 ## Test the workspace
 
@@ -213,11 +217,13 @@ To build the Apple Silicon app, Windows x64 portable ZIP and per-user MSI on mac
 apps/desktop/package-mac.sh "$PWD/target/packages"
 ```
 
+The default app icon is a white pointer on a black tile. Set `XIO_ICON=light` when packaging to reverse the colors on both platforms.
+
 The Mac test build uses an ad hoc signature. The Windows test binary is unsigned. Rebuilding may require renewing Accessibility permission. The separate [pointer experiment](../pointer/README.md) has its own session and permissions.
 
 
 ### Local builds and rollback
 
-The MSI installs into the current user's local Programs folder and creates a Start menu shortcut. Quit Orvyn before changing builds. Keep the previous ZIP for each platform. To roll back a compatible test build, quit both copies, extract the previous ZIP into a fresh folder and run that version on both computers. Uninstall the MSI first if switching to a portable build on Windows. Do not remove the application data folder. A settings export cannot reverse a database migration.
+The MSI installs into the current user's local Programs folder and creates a Start menu shortcut. Quit XIO before changing builds. Keep the previous ZIP for each platform. To roll back a compatible test build, quit both copies, extract the previous ZIP into a fresh folder and run that version on both computers. Uninstall the MSI first if switching to a portable build on Windows. Do not remove the application data folder. A settings export cannot reverse a database migration.
 
 Test packages have no update feed. A release build can opt in by setting ORVYN_UPDATE_URL to the HTTPS manifest URL and ORVYN_UPDATE_PUBLIC_KEY to the base64 NSH public key during packaging. Both must match the packaged metadata. NSH checks on startup and offers manual checks in General. Use the Mac tar.gz and the complete Windows portable ZIP for signed feeds. The MSI is managed separately. A feed rollback requires a compatible, known-good build repackaged with a higher version and a newly signed manifest. Never publish unsigned test binaries as production updates.

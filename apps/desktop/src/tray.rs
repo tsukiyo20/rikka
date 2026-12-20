@@ -198,7 +198,7 @@ pub fn install(
         desktop::set_tray(
             tray()
                 .icon(ImageSrc::svg_markup(BRAND))
-                .tooltip(format!("Orvyn — {summary}"))
+                .tooltip(format!("XIO — {summary}"))
                 .menu(menu),
         );
     });

@@ -16,7 +16,7 @@ fn main() -> impl std::process::Termination {
     let result = platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<nsh_app_orvyn::App>()),
         platform::AppOptions {
-            title: "Orvyn".to_owned(),
+            title: "XIO".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "dev.orvyn.desktop".to_owned(),
             #[cfg(feature = "release-updates")]

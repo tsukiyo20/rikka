@@ -1,8 +1,8 @@
 {
-  "name": "Orvyn",
+  "name": "XIO",
   "id": "dev.orvyn.desktop",
-  "version": "0.1.0",
-  "build": 2,
+  "version": "0.1.1",
+  "build": 3,
   "rust": ".",
   "root": "App"
 }

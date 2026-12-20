@@ -70,8 +70,8 @@ pub fn guide(
                         view()
                             .p(px(12.))
                             .rounded(px(15.))
-                            .bg(theme::accent_tint())
-                            .child(glyph(BRAND, 36., theme::accent())),
+                            .bg(theme::ink())
+                            .child(glyph(BRAND, 36., theme::window_bg())),
                     )
                     .child(
                         view()
@@ -139,7 +139,7 @@ pub fn guide(
 pub fn recovery(t: &'static Strings, send: Dispatcher) -> impl IntoElement {
     page_shell(
         view()
-            .child(glyph(BRAND, 48., theme::accent()))
+            .child(glyph(BRAND, 48., theme::ink()))
             .child(page_title(t.recover))
             .child(caption(t.recover_hint))
             .child(action(t.resume_start, Kind::Primary, move || {
@@ -184,7 +184,7 @@ mod tests {
         s.options.setup_done = true;
         assert!(!first_run(&s));
         let mut app = Headless::start(EngineConfig::new(windowed_root::<SetupFixture>())).unwrap();
-        app.wait_for("欢迎使用 Orvyn").unwrap();
+        app.wait_for("欢迎使用 XIO").unwrap();
         app.press("重新搜索").unwrap();
         app.press("跳过引导").unwrap();
         assert!(matches!(

@@ -79,7 +79,7 @@ pub fn preflight() -> Result<()> {
     // SAFETY: this call only reads the process permission.
     if !unsafe { AXIsProcessTrusted() } {
         return Err(
-            "请在“系统设置 → 隐私与安全性 → 辅助功能”中允许 Orvyn，然后重新打开应用。".into(),
+            "请在“系统设置 → 隐私与安全性 → 辅助功能”中允许 XIO，然后重新打开应用。".into(),
         );
     }
     Ok(())

@@ -276,7 +276,7 @@ impl Work {
             s.phase = FilePhase::Receiving;
         });
         let (dir, output) = tokio::task::spawn_blocking(move || -> Result<_> {
-            let dir = tempfile::Builder::new().prefix("Orvyn-").tempdir_in(base)?;
+            let dir = tempfile::Builder::new().prefix("XIO-").tempdir_in(base)?;
             let output = tempfile::NamedTempFile::new_in(dir.path())?;
             Ok((dir, output))
         })
