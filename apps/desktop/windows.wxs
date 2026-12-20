@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Rikka" Manufacturer="Rikka" Language="1033" Version="0.1.5" UpgradeCode="A00816C2-0928-4C96-BF6B-D4F3015B1949">
+  <Product Id="*" Name="Rikka" Manufacturer="Rikka" Language="1033" Version="0.1.6" UpgradeCode="A00816C2-0928-4C96-BF6B-D4F3015B1949">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"/>
     <MajorUpgrade DowngradeErrorMessage="A newer version of Rikka is installed."/>
     <MediaTemplate EmbedCab="yes"/>
