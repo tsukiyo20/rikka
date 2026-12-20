@@ -1,0 +1,147 @@
+//! Clipboard framing, grant handshake and concurrent revision arbitration.
+use super::{Board, LIMIT, Result};
+use quinn::{Connection, RecvStream, SendStream};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{sync::mpsc, time::timeout};
+
+const OFFER: u8 = 1;
+const REQUEST: u8 = 2;
+const DATA: u8 = 3;
+
+struct Message {
+    kind: u8,
+    id: u64,
+    data: Vec<u8>,
+}
+async fn send(tx: &mut SendStream, kind: u8, id: u64, data: &[u8]) -> Result<()> {
+    let mut header = [0; 13];
+    header[0] = kind;
+    header[1..9].copy_from_slice(&id.to_be_bytes());
+    header[9..].copy_from_slice(&(data.len() as u32).to_be_bytes());
+    tx.write_all(&header).await?;
+    for (i, chunk) in data.chunks(16384).enumerate() {
+        if i > 0 {
+            tokio::time::sleep(Duration::from_millis(4)).await;
+        }
+        tx.write_all(chunk).await?;
+    }
+    Ok(())
+}
+fn parse(header: [u8; 13]) -> Result<(u8, u64, usize)> {
+    let kind = header[0];
+    let id = u64::from_be_bytes(header[1..9].try_into()?);
+    let size = u32::from_be_bytes(header[9..].try_into()?) as usize;
+    if id == 0 || !matches!((kind, size), (OFFER | REQUEST, 0) | (DATA, 1..=LIMIT)) {
+        return Err("bad clipboard header".into());
+    }
+    Ok((kind, id, size))
+}
+async fn read(mut rx: RecvStream, out: mpsc::Sender<Message>) -> Result<()> {
+    loop {
+        let mut header = [0; 13];
+        rx.read_exact(&mut header).await?;
+        let (kind, id, len) = parse(header)?;
+        let mut data = vec![0; len];
+        if len > 0 {
+            timeout(Duration::from_secs(30), rx.read_exact(&mut data)).await??;
+        }
+        out.send(Message { kind, id, data })
+            .await
+            .map_err(|_| "clipboard closed")?;
+    }
+}
+pub(super) async fn run(
+    c: &Connection,
+    open: bool,
+    local: u64,
+    peer: u64,
+    status: &AtomicBool,
+    live: &Arc<AtomicBool>,
+    board: &Board,
+) -> Result<()> {
+    let (mut tx, mut rx) = if open {
+        c.open_bi().await?
+    } else {
+        c.accept_bi().await?
+    };
+    tx.set_priority(-10)?;
+    let hello = |a: u64, b: u64| [&b"RCB1"[..], &a.to_be_bytes(), &b.to_be_bytes()].concat();
+    tx.write_all(&hello(local, peer)).await?;
+    let mut response = [0; 20];
+    timeout(Duration::from_secs(5), rx.read_exact(&mut response)).await??;
+    if response.as_slice() != hello(peer, local) {
+        return Err("stale clipboard grant".into());
+    }
+    let mut seen = board.current().await?;
+    status.store(true, Ordering::Release);
+    let (out, mut inbox) = mpsc::channel(1);
+    let mut timer = tokio::time::interval(Duration::from_millis(120));
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut serial = 0;
+    let mut offered = None;
+    let mut pending = None;
+    let manage = async {
+        loop {
+            tokio::select! {
+                _=timer.tick()=>{
+                    let now=board.current().await?;
+                    if now==seen {continue}
+                    seen=now;
+                    pending=None;
+                    offered=None;
+                    if board.can_offer(now).await.unwrap_or(false) {
+                        if serial==u64::MAX{return Err("clipboard serial exhausted".into())}
+                        serial+=1;
+                        offered=Some((serial,now));
+                        send(&mut tx,OFFER,serial,&[]).await?;
+                    }
+                }
+                msg=inbox.recv()=>{
+                    let Message{kind,id,data}=msg.ok_or("clipboard closed")?;
+                    match kind {
+                        OFFER=>{
+                            // Resolve concurrent offers by device order without a wall clock.
+                            let newer=id>serial || (id==serial&&!open);
+                            serial=serial.max(id);
+                            if newer && board.current().await?==seen {
+                                pending=Some((id,seen));
+                                send(&mut tx,REQUEST,id,&[]).await?;
+                            }
+                        }
+                        REQUEST=>{
+                            if let Some((_,rev))=offered.filter(|(n,_)|*n==id){
+                                offered=None;
+                                if let Ok(bytes)=board.export(rev,live.clone()).await {
+                                    send(&mut tx,DATA,id,&bytes).await?;
+                                }
+                            }
+                        }
+                        DATA=>{
+                            if let Some((_,rev))=pending.filter(|(n,_)|*n==id){
+                                pending=None;
+                                seen=board.import(rev,data,live.clone()).await?;
+                                offered=None;
+                            }
+                        }
+                        _=>return Err::<(),crate::Error>("unknown clipboard message".into()),
+                    }
+                }
+            }
+        }
+    };
+    tokio::try_join!(read(rx, out), manage)?;
+    Ok(())
+}
+
+#[test]
+fn rejects_oversized_message_before_allocation() {
+    let mut frame = [0xff; 13];
+    frame[0] = DATA;
+    assert!(parse(frame).is_err());
+}

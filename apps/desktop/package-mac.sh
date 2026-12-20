@@ -11,7 +11,7 @@ icons="$tmp/Rikka.iconset"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$icons"
 # Derive the light tile from the same geometry as the dark tile.
 icon=apps/desktop/Rikka.svg
-case "${RIKKA_ICON:-${OWS_ICON:-${XIO_ICON:-dark}}}" in
+case "${RIKKA_ICON:-dark}" in
   dark) ;;
   light)
     sed 's/#080808/#TEMP/g;s/#ffffff/#080808/g;s/#TEMP/#ffffff/g' "$icon" > "$tmp/light.svg"
@@ -30,22 +30,22 @@ version="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/Cargo.toml)"
 grep -Fq "Version=\"$version\"" apps/desktop/windows.wxs
 mkdir -p "$tmp/Rikka"
 set --
-if [[ -n "${ORVYN_UPDATE_URL:-}${ORVYN_UPDATE_PUBLIC_KEY:-}" ]]; then
+if [[ -n "${RIKKA_UPDATE_URL:-}${RIKKA_UPDATE_PUBLIC_KEY:-}" ]]; then
   python3 apps/desktop/package-updates.py "$version" "$bundle/Contents/Resources" "$tmp/Rikka"
   set -- --features release-updates
 fi
-cargo build "$@" --locked --release -p nsh-app-orvyn
-cp target/release/nsh-app-orvyn "$bundle/Contents/MacOS/Rikka"
-if [[ -n "${ORVYN_DEVELOPER_ID:-}" ]]; then
-  codesign --force --options runtime --timestamp --sign "$ORVYN_DEVELOPER_ID" "$bundle"
-  if [[ -n "${ORVYN_NOTARY_PROFILE:-}" ]]; then
+cargo build "$@" --locked --release -p nsh-app-rikka
+cp target/release/nsh-app-rikka "$bundle/Contents/MacOS/Rikka"
+if [[ -n "${RIKKA_DEVELOPER_ID:-}" ]]; then
+  codesign --force --options runtime --timestamp --sign "$RIKKA_DEVELOPER_ID" "$bundle"
+  if [[ -n "${RIKKA_NOTARY_PROFILE:-}" ]]; then
     ditto -c -k --keepParent "$bundle" "$tmp/notary.zip"
-    xcrun notarytool submit "$tmp/notary.zip" --keychain-profile "$ORVYN_NOTARY_PROFILE" --wait
+    xcrun notarytool submit "$tmp/notary.zip" --keychain-profile "$RIKKA_NOTARY_PROFILE" --wait
     xcrun stapler staple "$bundle"
     xcrun stapler validate "$bundle"
   fi
 else
-  [[ -z "${ORVYN_NOTARY_PROFILE:-}" ]] || { echo "Missing Developer ID" >&2; exit 1; }
+  [[ -z "${RIKKA_NOTARY_PROFILE:-}" ]] || { echo "Missing Developer ID" >&2; exit 1; }
   codesign --force --sign - "$bundle"
 fi
 codesign --verify --strict "$bundle"
@@ -56,8 +56,8 @@ sips -s format ico -Z 256 "$tmp/logo.png" --out "$tmp/Rikka.ico" >/dev/null
 printf '1 ICON "%s/Rikka.ico"\n' "$tmp" > "$tmp/icon.rc"
 x86_64-w64-mingw32-windres "$tmp/icon.rc" -O coff -o "$tmp/icon.o"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
-cargo rustc "$@" --locked --release --target x86_64-pc-windows-gnu -p nsh-app-orvyn --bin nsh-app-orvyn -- -C "link-arg=$tmp/icon.o"
-cp target/x86_64-pc-windows-gnu/release/nsh-app-orvyn.exe "$out/Rikka.exe"
+cargo rustc "$@" --locked --release --target x86_64-pc-windows-gnu -p nsh-app-rikka --bin nsh-app-rikka -- -C "link-arg=$tmp/icon.o"
+cp target/x86_64-pc-windows-gnu/release/nsh-app-rikka.exe "$out/Rikka.exe"
 cp "$out/Rikka.exe" apps/desktop/README.md "$tmp/Rikka/"
 cp apps/desktop/windows.wxs "$tmp/Rikka/"
 (cd "$tmp/Rikka" && wixl -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)

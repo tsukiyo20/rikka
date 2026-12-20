@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rikka Link · Rate sweep</title>
+<style>
+:root{color-scheme:light;--ink:#152d32;--light:#537074;--line:#dbe4e1;--green:#007869;--blue:#4758ba}
+*{box-sizing:border-box}body{margin:0;background:#f4f7f5;color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main,header>div{max-width:1180px;margin:auto;padding:0 32px}
+header{background:#12343a;color:#fff;padding:24px 0 34px;border-top:5px solid #67d6b0}
+.top,.row,.legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.top,.row{justify-content:space-between}
+.brand{font-size:20px;font-weight:680;letter-spacing:-.7px}.brand b{color:#7de3be}.tag{font-size:11px;text-transform:uppercase;letter-spacing:1.6px;color:#bcdbd6}
+h1{font-size:clamp(30px,4vw,47px);letter-spacing:-1.5px;line-height:1.1;margin:29px 0 12px}h2{font-size:20px;margin:0;letter-spacing:-.5px}
+header p{margin:0;color:#cff0e8}main{padding-bottom:32px}section{background:white;border:1px solid var(--line);border-radius:15px;margin:20px 0;padding:22px 24px}
+small,.note,footer{font-size:13px;color:var(--light)}.note{margin:8px 0 0}label{font-weight:600;font-size:13px}
+select{font:inherit;margin-left:6px;background:white;color:var(--ink);border:1px solid #b4c9c5;padding:8px 12px;border-radius:8px}
+.legend{font-size:13px;font-weight:600}.legend span:before{content:"";display:inline-block;width:9px;height:9px;background:var(--green);margin-right:7px;border-radius:50%}.legend span+span:before{border-radius:1px;background:var(--blue)}
+.panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px;margin-top:20px}figure{margin:0}
+figcaption{font-weight:650;margin-bottom:6px}svg{display:block;width:100%;height:auto;overflow:visible;font-size:12px;fill:var(--light)}
+circle,rect{cursor:help}.scroll{overflow:auto;margin-top:12px}table{width:100%;font-size:13px;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{padding:10px 9px;text-align:right;border-bottom:1px solid #e6ecea}th{font-weight:600;color:var(--light);background:#f5f8f6}th:first-child,td:first-child{text-align:left}tr:hover{background:#eaf7f4}tbody tr:last-child td{border:0}td:first-child{font-weight:630}footer{max-width:92ch}footer b{color:var(--ink)}.rail{padding-top:19px}
+@media(max-width:780px){main,header>div{padding-left:14px;padding-right:14px}.panels{grid-template-columns:1fr}section{padding:16px}.top{gap:4px}}
+@media print{section{break-inside:avoid}body{background:white}th,td{font-size:10px;padding:6px 4px}.scroll{overflow:visible}header{color:#12343a}header p,.tag{color:#537074}}
+</style>
+<header><div>
+<div class="top"><div class="brand">◒ &nbsp;Rikka <b>Link</b></div><span class="tag">Synthetic input · QUIC</span></div>
+<h1>Pointer delivery by rate</h1>
+<p id="scope"></p></div></header>
+<main>
+<div class="row rail"><div class="legend"><span>Client → Host</span><span>Host → Client</span></div>
+<label>Show <select id="round"><option value="0">All rounds</option></select></label></div>
+<section>
+<div class="row"><h2>Update timing</h2><small>Target frequency (Hz) · Lower intervals are better</small></div>
+<div class="panels">
+<figure><figcaption>Relative input age · P99 (ms)</figcaption><div id="age"></div></figure>
+<figure><figcaption>Applied update gap · P99 (ms)</figcaption><div id="gap"></div></figure>
+<figure><figcaption>Longest applied gap (ms)</figcaption><div id="peak"></div></figure>
+<figure><figcaption>Closely spaced updates (%)</figcaption><div id="burst"></div></figure>
+</div>
+<p class="note">Relative age measures how old the current position is above the fastest delivery observed in each stage. It includes stalls. Closely spaced updates arrive less than half a target period apart.</p>
+</section>
+<section>
+<div class="row"><h2>Delivery details</h2><label>Direction <select id="direction"><option value="1">Client → Host</option><option value="0">Host → Client</option></select></label></div>
+<div class="scroll"><table><thead><tr><th>Target Hz</th><th>Sent Hz</th><th>Read Hz</th><th>Applied Hz</th><th>Missing</th><th>P99 ms</th><th>P99.9 ms</th><th>Max ms</th><th>Age P99 ms</th><th>UDP kB/s</th></tr></thead><tbody id="detail"></tbody></table></div>
+<p class="note">Sent, read and applied rates use independent clocks. Missing counts datagrams absent at the reliable end marker. A position may be superseded even when the datagram arrives.</p>
+</section>
+<section>
+<h2>Long gaps and process load</h2>
+<div class="scroll"><table><thead><tr><th>Target Hz</th><th>Period ms</th><th>&gt;4 ms</th><th>&gt;8 ms</th><th>&gt;16 ms</th><th>TX CPU %</th><th>RX CPU %</th><th>Rounds</th></tr></thead><tbody id="load"></tbody></table></div>
+<p class="note">Counts use strict thresholds. At 125 Hz, an ordinary interval is 8 ms. One logical core equals 100% CPU. The test uses a busy wait. Single-process loopback measures both endpoints together.</p>
+</section>
+<footer><b>Reading this report.</b> Across rounds, rates, percentages and percentiles use medians. Maxima use the worst observed value and counts are totals. Each completed stage passed the button, key and final-position checks. These timings exclude OS input injection and physical display refresh. Hover over a chart marker for its value.</footer>
+</main>
+<script>
+const rows=__ROWS__;
+const el=id=>document.getElementById(id);
+const rates=[125,250,333,500,1000,2000,4000,8000];
+const n=rows[0].seconds===1?1:3;
+if(rows[0].loopback!=null)document.querySelector('.tag').textContent=(rows[0].loopback?'Loopback':'Two hosts')+' · Synthetic input · QUIC';
+el('scope').textContent=(n===1?'Quick check':'Full sweep')+'  /  '+rows.length+' of '+n*16+' stages  /  '+rows[0].seconds+' s target per direction  /  '+rows.reduce((a,r)=>a+r.sender.enqueue.count,0).toLocaleString('en-US')+' synthetic samples';
+for(const id of [...new Set(rows.map(r=>r.round))])el('round').add(new Option('Round '+id,id));
+if(rows.some(r=>!r.receiver.arrival.count)){
+ const p=document.createElement('p');p.textContent="A stage received no motion datagrams. Inspect the Missing column before interpreting the timing results.";
+ el('scope').after(p);
+}
+function group(client,hz){
+ const x=rows.filter(r=>r.client_tx===client&&r.hz===hz&&(!+el('round').value||r.round===+el('round').value));
+ if(!x.length)return null;
+ const m=f=>{const a=x.map(f).filter(Number.isFinite).sort((a,b)=>a-b);return a.length?(a[Math.floor(a.length/2)]+a[Math.floor((a.length-1)/2)])/2:null};
+ const sum=f=>x.reduce((v,r)=>v+f(r),0);
+ const app=k=>m(r=>r.receiver.applied[k]);
+ return {hz,n:x.length,age:m(r=>r.receiver.age99),gap:app('p99'),peak:Math.max(...x.map(r=>r.receiver.applied.max)),burst:app('short_pct'),tail:app('p999'),
+ sent:m(r=>r.sender.enqueue.hz),read:m(r=>r.receiver.arrival.hz),applied:app('hz'),missing:sum(r=>r.sender.enqueue.count-r.receiver.arrival.count),kb:m(r=>r.sender.udp_bytes_per_sec)/1000,
+ tx:m(r=>r.sender.cpu),rx:m(r=>r.receiver.cpu),counts:['over4','over8','over16'].map(k=>sum(r=>r.receiver.applied[k]))};
+}
+function chart(key,series){
+ const max=Math.max(.01,...series.flat().filter(Boolean).map(r=>r[key]))*1.08;
+ const X=i=>53+60*i,Y=v=>173-151*v/max;
+ let svg='<svg viewBox="0 0 508 209" role="img" aria-label="'+el(key).previousElementSibling.textContent+'">';
+ for(let i=0;i<5;i++){
+  const v=max*i/4,y=Y(v);
+  svg+='<path d="M53 '+y+'H473" stroke="#dee7e4"/><text text-anchor="end" x="45" y="'+(y+4)+'">'+v.toFixed(max<.1?3:max<10?2:1)+'</text>';
+ }
+ rates.forEach((hz,i)=>svg+='<text text-anchor="middle" x="'+X(i)+'" y="195">'+hz+'</text>');
+ series.forEach((a,j)=>{
+  const color=j?'#4758ba':'#007869';
+  const path=a.map((r,i)=>r?((i&&a[i-1]?'L':'M')+X(i)+' '+Y(r[key])):'').join(' ');
+  svg+='<path fill="none" stroke-width="2.4" stroke="'+color+'" d="'+path+'" '+(j?'stroke-dasharray="5 4"':'')+'/>';
+  a.forEach((r,i)=>{
+    if(!r)return;
+    const x=X(i),y=Y(r[key]);
+    const marker=j?'rect width="7" height="7" x="'+(x-3.5)+'" y="'+(y-3.5)+'"':'circle r="5" cx="'+x+'" cy="'+y+'"';
+    svg+='<'+marker+' fill="'+color+'" stroke="white" stroke-width="1"><title>'+(j?'Host → Client':'Client → Host')+' · '+r.hz+' Hz · '+r[key].toFixed(4)+(key==='burst'?'%':' ms')+'</title></'+(j?'rect':'circle')+'>';
+  });
+ });
+ el(key).innerHTML=svg+'</svg>';
+}
+function render(){
+ const series=[true,false].map(b=>rates.map(h=>group(b,h)));
+ ['age','gap','peak','burst'].forEach(k=>chart(k,series));
+ const a=series[el('direction').value==='1'?0:1].filter(Boolean);
+ const tr=values=>'<tr>'+values.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+ const num=(x,p=3)=>x==null?'—':x.toFixed(p);
+ el('detail').innerHTML=a.map(r=>tr([r.hz,num(r.sent,1),num(r.read,1),num(r.applied,1),r.missing,num(r.gap),num(r.tail),num(r.peak),num(r.age),num(r.kb,1)])).join('');
+ el('load').innerHTML=a.map(r=>tr([r.hz,num(1000/r.hz),...r.counts,num(r.tx,1),num(r.rx,1),r.n])).join('');
+}
+el('round').onchange=render;el('direction').onchange=render;render();
+</script>
+</html>

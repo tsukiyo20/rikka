@@ -1,7 +1,7 @@
 //! Transform OS display coordinates into a normalized, fitted workspace.
 use super::{CANVAS_H, CANVAS_PAD};
-use orvyn_core::topology::{self, CanvasTransform, Rect, Side};
-use orvyn_session::{Device, DisplayInfo, Edge};
+use rikka_core::topology::{self, CanvasTransform, Rect, Side};
+use rikka_session::{Device, DisplayInfo, Edge};
 
 fn side_to_edge(side: Side) -> Edge {
     match side {

@@ -11,7 +11,7 @@ use nsh_core::{
     },
     prelude::*,
 };
-use orvyn_session::{
+use rikka_session::{
     AutomationEdit as Edit, AutomationStatus, Command, Desktop, Rule, Snapshot, Trigger,
 };
 
@@ -65,7 +65,7 @@ fn add_menu(s: &Snapshot, t: &'static Strings, send: &Dispatcher) -> Vec<MenuIte
                 let name = name.clone();
                 let rules = rules.clone();
                 spawn(async move {
-                    let apps = blocking(orvyn_session::running_apps)
+                    let apps = blocking(rikka_session::running_apps)
                         .await
                         .unwrap_or_default();
                     let mut choices = vec![];

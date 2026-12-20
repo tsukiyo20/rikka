@@ -1,0 +1,329 @@
+use crate::{
+    Result,
+    routing::{Focus, Routes},
+};
+use serde::{Deserialize, Serialize};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+use tokio::sync::Notify;
+
+/// Marker tag attached to synthetic events injected by Rikka so local capture
+/// hooks ignore them and never echo injected motion back over the network.
+pub const INJECTED_TAG: u64 = 0x5249_4B4B_4101;
+
+pub const MIN_HZ: u32 = 125;
+pub const MAX_HZ: u32 = 8000;
+pub const DEFAULT_HZ: u32 = 500;
+
+/// Which local screen edge leads to the remote computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Edge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Edge {
+    pub fn default_for_host() -> Self {
+        Self::Right
+    }
+
+    pub fn is_left(self) -> bool {
+        matches!(self, Self::Left)
+    }
+
+    pub fn label_zh(self) -> &'static str {
+        match self {
+            Self::Left => "左侧",
+            Self::Right => "右侧",
+            Self::Top => "上方",
+            Self::Bottom => "下方",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareConfig {
+    pub edge: Edge,
+    pub hz: u32,
+}
+
+impl Default for ShareConfig {
+    fn default() -> Self {
+        Self {
+            edge: Edge::default_for_host(),
+            hz: DEFAULT_HZ,
+        }
+    }
+}
+
+impl ShareConfig {
+    pub fn new(edge: Edge, hz: u32) -> Result<Self> {
+        if !(MIN_HZ..=MAX_HZ).contains(&hz) {
+            return Err(format!("expected {MIN_HZ}..{MAX_HZ} Hz").into());
+        }
+        Ok(Self { edge, hz })
+    }
+}
+
+/// Cooperative cancellation handle shared between sync capture threads and
+/// async transport tasks so stopping input sharing never drops the QUIC link.
+#[derive(Clone, Default)]
+pub struct StopHandle {
+    pub drop_target: Arc<DropTarget>,
+    pub drop_changed: Arc<Notify>,
+    stopped: Arc<AtomicBool>,
+    notify: Arc<Notify>,
+    pub focus: Focus,
+    pub block_send: Arc<AtomicBool>,
+    pub block_receive: Arc<AtomicBool>,
+    pub(crate) replies: Arc<std::sync::OnceLock<tokio::sync::mpsc::WeakSender<crate::Frame>>>,
+    pub routes: Arc<std::sync::RwLock<Option<Routes>>>,
+    pub rate: Arc<std::sync::atomic::AtomicU32>,
+    pub fullscreen: Arc<AtomicBool>,
+    pub(crate) locked: Arc<AtomicBool>,
+    pub inject_us: Arc<std::sync::atomic::AtomicU32>,
+    pub ready: Arc<AtomicBool>,
+    pub mac_shortcuts: Arc<AtomicBool>,
+    pub keyboard: Arc<AtomicBool>,
+    pub game: Arc<AtomicBool>,
+    pub in_game: Arc<AtomicBool>,
+    pub handoff: bool,
+    pub extended_keys: bool,
+    pub peer_mac: bool,
+    pub(crate) incoming: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) reclaim: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) returning: Arc<std::sync::atomic::AtomicU64>,
+    pub engaged: Arc<AtomicBool>,
+}
+
+impl StopHandle {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn can_send(&self) -> bool {
+        !self.is_stopped() && !self.block_send.load(Ordering::Acquire)
+    }
+    fn reply(&self) -> Result<tokio::sync::mpsc::Sender<crate::Frame>> {
+        if !self.handoff {
+            return Err("peer cannot relinquish focus".into());
+        }
+        self.replies
+            .get()
+            .and_then(|tx| tx.upgrade())
+            .ok_or_else(|| "input stream unavailable".into())
+    }
+    // The gate still consumes a rejected epoch through EXIT. Its events never
+    // reach the OS, and the next ENTER can reuse the authenticated stream.
+    pub(crate) fn admit(&self, epoch: u64) -> Result<Option<crate::routing::Lease>> {
+        if !self.block_receive.load(Ordering::Acquire)
+            && let Some(lease) = self.focus.acquire()
+        {
+            self.incoming.store(epoch, Ordering::Release);
+            self.engaged.store(true, Ordering::Release);
+            return Ok(Some(lease));
+        }
+        self.reply()?.try_send(crate::Frame::reclaim(epoch))?;
+        Ok(None)
+    }
+    pub(crate) fn revoke_if_blocked(&self) -> Result<()> {
+        if self.block_receive.load(Ordering::Acquire) && self.incoming.load(Ordering::Acquire) != 0
+        {
+            self.take_back(&self.reply()?)?;
+        }
+        Ok(())
+    }
+
+    /// True while this computer is sending or receiving remote input.
+    pub fn remote_focus(&self) -> bool {
+        self.engaged.load(Ordering::Acquire) || self.incoming.load(Ordering::Acquire) != 0
+    }
+
+    /// Reclaim only an incoming focus. No local event content is transmitted.
+    pub(crate) fn take_back(&self, out: &tokio::sync::mpsc::Sender<crate::Frame>) -> Result<()> {
+        if !self.handoff {
+            return Ok(());
+        }
+        let epoch = self.incoming.load(Ordering::Acquire);
+        if epoch != 0 && self.reclaim.swap(epoch, Ordering::AcqRel) != epoch {
+            if self.incoming.load(Ordering::Acquire) != epoch {
+                let _ =
+                    self.reclaim
+                        .compare_exchange(epoch, 0, Ordering::AcqRel, Ordering::Relaxed);
+                return Ok(());
+            }
+            out.try_send(crate::Frame::reclaim(epoch))?;
+        }
+        Ok(())
+    }
+    pub(crate) fn validate_target(&self, frame: &crate::Frame) -> Result<()> {
+        let m = frame.at.motion;
+        if self
+            .routes
+            .read()
+            .map_err(|_| "routing unavailable")?
+            .as_ref()
+            .is_some_and(|r| !r.accepts(m.x, m.y))
+        {
+            return Err("display no longer shared".into());
+        }
+        Ok(())
+    }
+    pub(crate) fn period(&self, default: u32) -> std::time::Duration {
+        let rate = self.rate.load(Ordering::Relaxed);
+        std::time::Duration::from_secs_f64(1. / if rate == 0 { default } else { rate } as f64)
+    }
+    pub fn stop(&self) {
+        if !self.stopped.swap(true, Ordering::SeqCst) {
+            self.notify.notify_waiters();
+        }
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+
+    pub async fn cancelled(&self) {
+        if self.is_stopped() {
+            return;
+        }
+        let notified = self.notify.notified();
+        if self.is_stopped() {
+            return;
+        }
+        notified.await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_hz_bounds() {
+        assert!(ShareConfig::new(Edge::Right, 500).is_ok());
+        assert!(ShareConfig::new(Edge::Left, 8000).is_ok());
+        assert!(ShareConfig::new(Edge::Left, 124).is_err());
+        assert!(ShareConfig::new(Edge::Right, 8001).is_err());
+    }
+
+    #[test]
+    fn stop_handle_transitions_once() {
+        let stop = StopHandle::new();
+        assert!(!stop.is_stopped());
+        stop.stop();
+        assert!(stop.is_stopped());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn one_reclaim_per_incoming_epoch_on_reliable_stream() {
+    let mut stop = StopHandle::new();
+    let (out, mut rx) = tokio::sync::mpsc::channel(2);
+    assert!(!stop.remote_focus());
+    stop.incoming.store(9, Ordering::Release);
+    assert!(stop.remote_focus());
+    assert!(stop.receiving_epoch(9));
+    assert!(!stop.receiving_epoch(8));
+    stop.take_back(&out).unwrap();
+    assert!(rx.try_recv().is_err());
+    stop.handoff = true;
+    stop.take_back(&out).unwrap();
+    stop.take_back(&out).unwrap();
+    assert!(!stop.receiving_epoch(9));
+    let f = rx.try_recv().unwrap();
+    assert_eq!(f, crate::Frame::reclaim(9));
+    assert!(rx.try_recv().is_err());
+    let screen = crate::Screen {
+        width: 1080,
+        height: 1920,
+    };
+    assert!(crate::Frame::parse(&f.bytes(), screen, true).is_err());
+    assert_eq!(crate::Frame::parse(&f.bytes(), screen, false).unwrap(), f);
+}
+
+#[test]
+fn contention_and_permission_revoke_return_only_the_matching_epoch() {
+    let mut a = StopHandle::new();
+    let mut b = StopHandle::new();
+    b.focus = a.focus.clone();
+    a.handoff = true;
+    b.handoff = true;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+    assert!(b.replies.set(tx.downgrade()).is_ok());
+    let first = a.admit(1).unwrap().unwrap();
+    assert!(b.admit(2).unwrap().is_none());
+    assert_eq!(rx.try_recv().unwrap(), crate::Frame::reclaim(2));
+    assert!(!b.remote_focus() && a.remote_focus());
+    drop(first);
+    b.block_receive.store(true, Ordering::Release);
+    assert!(b.admit(3).unwrap().is_none());
+    assert_eq!(rx.try_recv().unwrap(), crate::Frame::reclaim(3));
+    b.block_receive.store(false, Ordering::Release);
+    let _second = b.admit(4).unwrap().unwrap();
+    b.block_receive.store(true, Ordering::Release);
+    b.revoke_if_blocked().unwrap();
+    b.revoke_if_blocked().unwrap();
+    assert_eq!(rx.try_recv().unwrap(), crate::Frame::reclaim(4));
+    assert!(rx.try_recv().is_err());
+}
+
+/// Shared with the UI. No OS clipboard calls or file I/O in input hooks.
+#[derive(Default)]
+pub struct DropTarget {
+    pub crossing: std::sync::atomic::AtomicU64,
+    pub enabled: AtomicBool,
+    pub hovered: AtomicBool,
+    zone: std::sync::Mutex<Option<rikka_core::topology::Rect>>,
+}
+impl StopHandle {
+    pub fn receiving_epoch(&self, epoch: u64) -> bool {
+        epoch != 0
+            && !self.is_stopped()
+            && !self.block_receive.load(Ordering::Acquire)
+            && self.incoming.load(Ordering::Acquire) == epoch
+            && self.reclaim.load(Ordering::Acquire) != epoch
+    }
+    pub fn drop_zone(&self) -> Option<rikka_core::topology::Rect> {
+        if !self.can_send() || !self.drop_target.enabled.load(Ordering::Acquire) {
+            return None;
+        }
+        *self.drop_target.zone.lock().ok()?
+    }
+    pub fn enable_file_drop(&self, enabled: bool) {
+        if self.drop_target.enabled.swap(enabled, Ordering::AcqRel) && !enabled {
+            self.drop_target.hovered.store(false, Ordering::Release);
+            self.drag_point(None);
+        }
+    }
+    /// Report a physical drag from the native input backend. None withdraws the target.
+    pub fn drag_point(&self, point: Option<(i32, i32)>) {
+        let next = point
+            .filter(|_| {
+                self.can_send()
+                    && self.drop_target.enabled.load(Ordering::Acquire)
+                    && !(self.fullscreen.load(Ordering::Relaxed)
+                        && self.locked.load(Ordering::Relaxed))
+            })
+            .and_then(|p| self.routes.try_read().ok()?.as_ref()?.drop_zone(p));
+        if let Ok(mut zone) = self.drop_target.zone.try_lock() {
+            if let (Some(old), Some((x, y)), Some(_)) = (*zone, point, next)
+                && (old.x..old.right()).contains(&x)
+                && (old.y..old.bottom()).contains(&y)
+            {
+                return;
+            }
+            if *zone != next {
+                *zone = next;
+                self.drop_target.crossing.store(0, Ordering::Release);
+                self.drop_target.hovered.store(false, Ordering::Release);
+                self.drop_changed.notify_one();
+            }
+        }
+    }
+}

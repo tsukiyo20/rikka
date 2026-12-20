@@ -1,6 +1,6 @@
 //! Local pan or a verified, epoch-bound remote gesture. No clipboard writes
 //! and no simulated clicks into whatever app happens to be frontmost.
-use orvyn_session::{DragState, DragTicket};
+use rikka_session::{DragState, DragTicket};
 use std::path::PathBuf;
 
 pub(super) fn track(ticket: DragTicket, paths: Vec<PathBuf>) {
@@ -77,7 +77,7 @@ mod mac {
     define_class!(
         #[unsafe(super(NSObject))]
         #[thread_kind = MainThreadOnly]
-        #[name = "OrvynDragSource"]
+        #[name = "RikkaDragSource"]
         struct Source;
         unsafe impl NSObjectProtocol for Source {}
         unsafe impl NSDraggingSource for Source {
@@ -144,7 +144,7 @@ mod mac {
         };
         launch(mtm, paths, event, Some(ticket));
     }
-    // Drive only Orvyn's own tracking loop. Never send a click or key to
+    // Drive only Rikka's own tracking loop. Never send a click or key to
     // another app. Common modes keep ticking during AppKit event tracking.
     fn track_remote(
         mtm: MainThreadMarker,

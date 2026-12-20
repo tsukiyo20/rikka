@@ -4,11 +4,11 @@ use objc2::{
 };
 use objc2_app_kit::{NSDraggingItem, NSFilePromiseProvider, NSFilePromiseProviderDelegate};
 use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSOperationQueue, NSString, NSURL};
-use orvyn_session::FilePromise;
+use rikka_session::FilePromise;
 
 define_class!(
     #[unsafe(super(NSObject))]
-    #[name = "OrvynFileWriter"]
+    #[name = "RikkaFileWriter"]
     #[ivars=FilePromise]
     struct Writer;
     unsafe impl NSObjectProtocol for Writer {}
@@ -40,7 +40,7 @@ define_class!(
                 // No user info dictionary or untrusted Objective-C objects.
                 let error = unsafe {
                     NSError::errorWithDomain_code_userInfo(
-                        &NSString::from_str("dev.orvyn.transfer"),
+                        &NSString::from_str("dev.rikka.transfer"),
                         1,
                         None,
                     )

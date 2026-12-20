@@ -2281,8 +2281,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "nsh-app-orvyn"
-version = "0.1.3"
+name = "nsh-app-rikka"
+version = "0.1.4"
 dependencies = [
  "block2",
  "dispatch2",
@@ -2297,8 +2297,8 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
- "orvyn-core",
- "orvyn-session",
+ "rikka-core",
+ "rikka-session",
  "ring",
  "serde_json",
  "windows",
@@ -2856,91 +2856,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "orvyn-core"
-version = "0.1.0"
-
-[[package]]
-name = "orvyn-input"
-version = "0.1.0"
-dependencies = [
- "core-foundation",
- "core-graphics",
- "objc2",
- "objc2-app-kit",
- "orvyn-core",
- "quinn",
- "rcgen",
- "rustls",
- "serde",
- "tokio",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "orvyn-lab"
-version = "0.1.0"
-dependencies = [
- "orvyn-core",
-]
-
-[[package]]
-name = "orvyn-link"
-version = "0.1.0"
-dependencies = [
- "libc",
- "orvyn-core",
- "quinn",
- "rcgen",
- "rustls",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "orvyn-pointer"
-version = "0.1.0"
-dependencies = [
- "orvyn-core",
- "orvyn-input",
- "quinn",
- "rcgen",
- "rustls",
- "tokio",
-]
-
-[[package]]
-name = "orvyn-session"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "clipboard-rs",
- "core-foundation",
- "dirs",
- "gethostname",
- "hex",
- "if-addrs",
- "image",
- "libc",
- "mdns-sd",
- "objc2",
- "objc2-app-kit",
- "orvyn-core",
- "orvyn-input",
- "quinn",
- "rcgen",
- "ring",
- "rusqlite",
- "rustls",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "url",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "pango"
 version = "0.22.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3425,6 +3340,91 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
 dependencies = [
  "bytemuck",
+]
+
+[[package]]
+name = "rikka-core"
+version = "0.1.0"
+
+[[package]]
+name = "rikka-input"
+version = "0.1.0"
+dependencies = [
+ "core-foundation",
+ "core-graphics",
+ "objc2",
+ "objc2-app-kit",
+ "quinn",
+ "rcgen",
+ "rikka-core",
+ "rustls",
+ "serde",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rikka-lab"
+version = "0.1.0"
+dependencies = [
+ "rikka-core",
+]
+
+[[package]]
+name = "rikka-link"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "quinn",
+ "rcgen",
+ "rikka-core",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "rikka-pointer"
+version = "0.1.0"
+dependencies = [
+ "quinn",
+ "rcgen",
+ "rikka-core",
+ "rikka-input",
+ "rustls",
+ "tokio",
+]
+
+[[package]]
+name = "rikka-session"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "clipboard-rs",
+ "core-foundation",
+ "dirs",
+ "gethostname",
+ "hex",
+ "if-addrs",
+ "image",
+ "libc",
+ "mdns-sd",
+ "objc2",
+ "objc2-app-kit",
+ "quinn",
+ "rcgen",
+ "rikka-core",
+ "rikka-input",
+ "ring",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -6,7 +6,7 @@ use crate::{
     },
 };
 use nsh_core::prelude::*;
-use orvyn_session::{Command, Device, Snapshot, State};
+use rikka_session::{Command, Device, Snapshot, State};
 use std::sync::Arc;
 
 pub type Dispatcher = Arc<dyn Fn(Command) + Send + Sync>;
@@ -278,7 +278,7 @@ mod tests {
     use nsh_core::element::desktop::window as app_window;
     use nsh_engine::EngineConfig;
     use nsh_testing::{Headless, windowed_root};
-    use orvyn_session::LanguagePref;
+    use rikka_session::LanguagePref;
     use std::sync::{Mutex, OnceLock};
 
     static RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
@@ -301,7 +301,7 @@ mod tests {
                     id: "0123456789".into(),
                     name: "Office".into(),
                     os: "macos".into(),
-                    edge: orvyn_session::Edge::Right,
+                    edge: rikka_session::Edge::Right,
                     pos: None,
                     hidden: false,
                     displays: vec![],
@@ -317,7 +317,7 @@ mod tests {
                     id: "abcdef0123".into(),
                     name: "PC".into(),
                     os: "windows".into(),
-                    edge: orvyn_session::Edge::Left,
+                    edge: rikka_session::Edge::Left,
                     pos: None,
                     hidden: false,
                     displays: vec![],

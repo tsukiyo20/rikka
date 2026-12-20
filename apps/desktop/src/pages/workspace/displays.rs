@@ -7,7 +7,7 @@ use crate::{
     ui::{Kind, action, caption, group, line, pill, section_label},
 };
 use nsh_core::prelude::*;
-use orvyn_session::{Command, Snapshot, State};
+use rikka_session::{Command, Snapshot, State};
 
 use super::panels::{input_label, panel_menu, wiring_menu};
 pub(super) fn section(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatcher) -> View {

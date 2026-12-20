@@ -5,7 +5,7 @@ use nsh_core::{
     desktop::window::{WindowAttributes, WindowKind, WindowPointerEvents, WindowPosition},
     element::desktop,
 };
-use orvyn_core::topology::Rect;
+use rikka_core::topology::Rect;
 use std::cell::RefCell;
 
 #[derive(Clone, PartialEq)]

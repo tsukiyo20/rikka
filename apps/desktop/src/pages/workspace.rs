@@ -12,9 +12,9 @@ use crate::{
 };
 use devices::relay_row;
 use nsh_core::prelude::*;
-use orvyn_session::{Command, Device, DisplayInfo, ShareState, Snapshot};
 use presets::preset_row;
 pub(crate) use presets::{key_label, scene_items, switch_message, window_items, window_message};
+use rikka_session::{Command, Device, DisplayInfo, ShareState, Snapshot};
 
 fn os_label(os: &str) -> &'static str {
     match os {

@@ -5,8 +5,8 @@ use super::{
 };
 use crate::pages::devices::Dispatcher;
 use nsh_core::{element::PanEvent, prelude::*};
-use orvyn_core::topology::{self, CanvasTransform, Rect};
-use orvyn_session::Command;
+use rikka_core::topology::{self, CanvasTransform, Rect};
+use rikka_session::Command;
 
 fn snapped(start: Rect, dx: i32, dy: i32, targets: &[Rect], tf: CanvasTransform) -> Rect {
     let moved = start.translated(start.x + dx, start.y + dy);
@@ -106,8 +106,8 @@ fn snap_uses_the_dragged_origin_and_canvas_scale() {
     let placed = snapped(start, 3205, 65, &[local], tf);
     assert_eq!(placed, Rect::new(1920, 0, 1280, 720));
     assert_eq!(
-        derive_edge(local, placed, orvyn_session::Edge::Left),
-        orvyn_session::Edge::Right
+        derive_edge(local, placed, rikka_session::Edge::Left),
+        rikka_session::Edge::Right
     );
     tf.scale = 0.2;
     assert_eq!(snapped(start, 3205, 65, &[local], tf).y, 65);

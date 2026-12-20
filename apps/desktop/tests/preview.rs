@@ -1,4 +1,4 @@
-use nsh_app_orvyn::App;
+use nsh_app_rikka::App;
 use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, windowed_root};
 

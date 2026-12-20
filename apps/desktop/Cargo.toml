@@ -1,13 +1,13 @@
 [package]
-name = "nsh-app-orvyn"
-version = "0.1.3"
+name = "nsh-app-rikka"
+version = "0.1.4"
 edition = "2024"
 publish = false
 
 
 [dependencies]
-orvyn-session = { workspace = true }
-orvyn-core = { workspace = true }
+rikka-session = { workspace = true }
+rikka-core = { workspace = true }
 nsh-core = { version = "=0.8.0", features = ["svg"] }
 nsh-base = "=0.8.0"
 ring = "0.17"

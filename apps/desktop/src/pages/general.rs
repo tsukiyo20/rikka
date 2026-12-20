@@ -7,14 +7,14 @@ use crate::{
     },
 };
 use nsh_core::{element::desktop, prelude::*};
-use orvyn_session::{Command, LanguagePref, ShareState, Snapshot, State, ThemeMode};
+use rikka_session::{Command, LanguagePref, ShareState, Snapshot, State, ThemeMode};
 
 pub fn page(
     state: Signal<Snapshot>,
     dispatch: Dispatcher,
     guide: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
-    let allowed = signal(orvyn_session::input_access());
+    let allowed = signal(rikka_session::input_access());
     let login_enabled = signal(false);
     let login_notice = signal(String::new());
 
@@ -169,7 +169,7 @@ pub fn page(
                         group()
                             .child(setting_row(
                                 t.gen_mdns_title,
-                                format!("{local_name} · _orvyn._udp.local."),
+                                format!("{local_name} · _rikka._udp.local."),
                                 view()
                                     .flex_row()
                                     .items_center()
@@ -189,7 +189,7 @@ pub fn page(
                                     t.found_count,
                                     s.devices
                                         .iter()
-                                        .filter(|d| d.state != orvyn_session::State::Offline)
+                                        .filter(|d| d.state != rikka_session::State::Offline)
                                         .count()
                                 ),
                                 pill(format!("{online_count} / {trusted_count}")),

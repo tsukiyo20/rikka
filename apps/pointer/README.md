@@ -1,4 +1,4 @@
-# Orvyn Pointer
+# Rikka Pointer
 
 This experimental command shares the mouse attached to a Mac with one Windows desktop. Each computer should have one active display. The Mac remains the controller throughout. The NSH preview is separate.
 
@@ -6,8 +6,8 @@ This experimental command shares the mouse attached to a Mac with one Windows de
 
 Use a trusted private network. Allow the launching terminal in macOS System Settings → Privacy & Security → Accessibility, then quit and reopen it. The Mac listens on TCP and UDP port 49752 on all IPv4 interfaces for one peer. Keep this port off the public internet. Run both sides as normal users.
 
-1. On macOS, run `cargo run --locked --release -p orvyn-pointer -- --hz 500`. Add `--left` if the Windows display sits to the left. The default is right.
-2. On Windows, run `cargo run --locked --release -p orvyn-pointer -- 192.168.3.3` with the Mac's current Wi-Fi IPv4 address. Start within three minutes of the Mac listener opening. Build beforehand with `cargo build --release --locked -p orvyn-pointer` if needed.
+1. On macOS, run `cargo run --locked --release -p rikka-pointer -- --hz 500`. Add `--left` if the Windows display sits to the left. The default is right.
+2. On Windows, run `cargo run --locked --release -p rikka-pointer -- 192.168.3.3` with the Mac's current Wi-Fi IPv4 address. Start within three minutes of the Mac listener opening. Build beforehand with `cargo build --release --locked -p rikka-pointer` if needed.
 3. Check the peer addresses. Enter the six digits displayed by **the other computer** on each computer within 90 seconds. Each screen has its own code. Press Enter with a blank line to cancel. A mismatch ends the session. Restart both programs to retry.
 4. Push the Mac cursor through the shared edge. Move back through the same edge to return. Release any pressed buttons before crossing. Left, right, middle, vertical scroll and dragging within Windows are supported. Keep the Windows mouse idle during use.
 5. Press Ctrl+C in either terminal to end the session. The Mac restores its cursor and Windows attempts to release held buttons on normal shutdown or detected link loss. A forced process kill can bypass cleanup.

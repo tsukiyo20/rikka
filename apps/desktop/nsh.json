@@ -1,8 +1,8 @@
 {
   "name": "Rikka",
-  "id": "dev.orvyn.desktop",
-  "version": "0.1.3",
-  "build": 5,
+  "id": "dev.rikka.desktop",
+  "version": "0.1.4",
+  "build": 6,
   "rust": ".",
   "root": "App"
 }

@@ -1,6 +1,6 @@
 //! Multi-language localization with automatic system locale detection.
 use nsh_core::{element::locale, platform::Locale};
-use orvyn_session::{Edge, LanguagePref};
+use rikka_session::{Edge, LanguagePref};
 
 mod en;
 mod ja;

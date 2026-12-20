@@ -12,7 +12,7 @@ use nsh_core::{
     file_dialog::OpenDialog,
     prelude::*,
 };
-use orvyn_session::{
+use rikka_session::{
     Command, DropDestination as Dest, FileAction as Act, FilePhase as Phase, Snapshot,
 };
 
@@ -341,7 +341,7 @@ mod tests {
     use nsh_core::element::desktop::window as app_window;
     use nsh_engine::EngineConfig;
     use nsh_testing::{Headless, windowed_root};
-    use orvyn_session::{Device, Diagnostics, Edge, LanguagePref, State, Transfer};
+    use rikka_session::{Device, Diagnostics, Edge, LanguagePref, State, Transfer};
     use std::sync::{Arc, Mutex};
     static LOG: Mutex<Vec<Command>> = Mutex::new(Vec::new());
 

@@ -2,8 +2,8 @@ use super::*;
 use nsh_core::element::desktop::window as app_window;
 use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, windowed_root};
-use orvyn_session::LanguagePref;
-use orvyn_session::{Edge, State};
+use rikka_session::LanguagePref;
+use rikka_session::{Edge, State};
 use std::sync::{Arc, Mutex, OnceLock};
 
 static RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
@@ -161,9 +161,9 @@ fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
             },
             Command::SetPeerEdge(id, Edge::Bottom),
             Command::ResetLayout,
-            Command::SavePreset(name),Command::ApplyPreset(work),Command::BindPreset(bound,3),Command::Windows(_,orvyn_session::WindowAction::Remember),
-            Command::Automation(orvyn_session::AutomationEdit::Add(_,orvyn_session::Trigger::Connected(_))),
-            Command::Automation(orvyn_session::AutomationEdit::Add(_,orvyn_session::Trigger::Desktop(_))),
+            Command::SavePreset(name),Command::ApplyPreset(work),Command::BindPreset(bound,3),Command::Windows(_,rikka_session::WindowAction::Remember),
+            Command::Automation(rikka_session::AutomationEdit::Add(_,rikka_session::Trigger::Connected(_))),
+            Command::Automation(rikka_session::AutomationEdit::Add(_,rikka_session::Trigger::Desktop(_))),
             Command::SetRelay(Some(target)),
         ] if name=="桌面" && work=="Work" && bound=="Work" && target=="peer-mac-2" && display_id == "mac-side" && id == "peer-mac-2"
     ));

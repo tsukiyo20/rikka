@@ -1,6 +1,6 @@
 //! Physical monitor inventory and guarded input changes. A single worker coalesces refresh requests.
 //! No I/O on the UI, session, or input hook threads.
-use orvyn_session::{InputStatus, Probe};
+use rikka_session::{InputStatus, Probe};
 use std::sync::{
     OnceLock,
     mpsc::{SyncSender, sync_channel},
@@ -92,7 +92,7 @@ fn fingerprint(edid: &[u8]) -> Option<String> {
             n => n.to_string(),
         },
     };
-    let bytes = [b"orvyn-panel-v1".as_slice(), &e[8..12], serial.as_bytes()].concat();
+    let bytes = [b"rikka-panel-v1".as_slice(), &e[8..12], serial.as_bytes()].concat();
     Some(
         digest(&SHA256, &bytes)
             .as_ref()

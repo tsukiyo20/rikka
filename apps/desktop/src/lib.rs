@@ -19,7 +19,7 @@ use nsh_core::{
     platform::Appearance,
     prelude::*,
 };
-use orvyn_session::{Client, Command, DisplayInfo, State, ThemeMode};
+use rikka_session::{Client, Command, DisplayInfo, State, ThemeMode};
 use std::sync::{Arc, OnceLock};
 use ui::*;
 
@@ -62,7 +62,7 @@ enum Tab {
     General,
 }
 
-#[native_module("orvyn/native")]
+#[native_module("rikka/native")]
 fn native(registry: &mut Registry) {
     registry.register::<App>();
 }
@@ -149,7 +149,7 @@ pub fn App() -> impl IntoElement {
         spawn(async move {
             let mut switching = false;
             while let Some(value) = client.changed().await {
-                let pending = value.switch_status == orvyn_session::SwitchStatus::Pending;
+                let pending = value.switch_status == rikka_session::SwitchStatus::Pending;
                 if switching && !pending {
                     monitors::refresh();
                 }

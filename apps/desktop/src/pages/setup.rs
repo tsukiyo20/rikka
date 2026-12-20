@@ -5,7 +5,7 @@ use crate::{
     ui::*,
 };
 use nsh_core::prelude::*;
-use orvyn_session::{Command, Snapshot};
+use rikka_session::{Command, Snapshot};
 
 pub fn first_run(s: &Snapshot) -> bool {
     s.ready && !s.options.setup_done && !s.devices.iter().any(|d| d.trusted)
@@ -36,7 +36,7 @@ pub fn permission(t: &'static Strings, allowed: Signal<bool>, send: Dispatcher) 
         t.access,
         hint,
         controls.child(action(t.retry, Kind::Quiet, move || {
-            let granted = orvyn_session::input_access();
+            let granted = rikka_session::input_access();
             allowed.set(granted);
             if granted {
                 send(Command::RetryInput)
@@ -51,7 +51,7 @@ pub fn guide(
     devices: impl Fn() + Copy + 'static,
     close: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
-    let allowed = signal(orvyn_session::input_access());
+    let allowed = signal(rikka_session::input_access());
     page_shell(view().child(dynamic(move || {
         let s = state.get();
         let t = i18n::strings(i18n::current(s.language));
@@ -92,7 +92,7 @@ pub fn guide(
                             t.found_count,
                             s.devices
                                 .iter()
-                                .filter(|d| d.state != orvyn_session::State::Offline)
+                                .filter(|d| d.state != rikka_session::State::Offline)
                                 .count()
                         ),
                         action(t.dev_rescan, Kind::Quiet, move || scan(Command::Scan)),
@@ -162,7 +162,7 @@ mod tests {
     fn SetupFixture() -> impl IntoElement {
         let state = signal(Snapshot {
             ready: true,
-            language: orvyn_session::LanguagePref::ZhHans,
+            language: rikka_session::LanguagePref::ZhHans,
             ..Default::default()
         });
         app_window().id("main").content(move || {

@@ -6,7 +6,7 @@ use crate::{
     ui::{Kind, action},
 };
 use nsh_core::prelude::*;
-use orvyn_session::{Command, Snapshot};
+use rikka_session::{Command, Snapshot};
 
 pub(crate) fn key_label(slot: u8) -> String {
     if cfg!(target_os = "macos") {
@@ -22,9 +22,9 @@ pub(crate) fn window_items(
     dispatch: Dispatcher,
 ) -> Vec<nsh_core::element::desktop::MenuItem> {
     use nsh_core::element::desktop::MenuItem;
-    use orvyn_session::WindowAction::*;
-    let busy = s.switch_status == orvyn_session::SwitchStatus::Pending
-        || s.window_status == orvyn_session::WindowStatus::Busy;
+    use rikka_session::WindowAction::*;
+    let busy = s.switch_status == rikka_session::SwitchStatus::Pending
+        || s.window_status == rikka_session::WindowStatus::Busy;
     s.presets
         .iter()
         .map(|name| {
@@ -54,7 +54,7 @@ pub(crate) fn window_items(
         .collect()
 }
 pub(crate) fn window_message(s: &Snapshot, t: &i18n::Strings) -> Option<String> {
-    use orvyn_session::WindowStatus::*;
+    use rikka_session::WindowStatus::*;
     Some(match s.window_status {
         Idle => return None,
         Busy => t.window_busy.into(),
@@ -131,7 +131,7 @@ pub(crate) fn scene_items(
     items
 }
 pub(crate) fn switch_message(s: &Snapshot, t: &i18n::Strings) -> Option<String> {
-    use orvyn_session::SwitchStatus::*;
+    use rikka_session::SwitchStatus::*;
     if let Some(p) = &s.progress {
         let status = if p.recovering {
             t.scene_restore

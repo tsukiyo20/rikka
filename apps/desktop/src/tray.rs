@@ -11,7 +11,7 @@ use nsh_core::{
     },
     prelude::*,
 };
-use orvyn_session::{Command, Edge, ShareConfig, ShareState, Snapshot, State};
+use rikka_session::{Command, Edge, ShareConfig, ShareState, Snapshot, State};
 
 fn status_line(s: &Snapshot, lang: i18n::Lang) -> String {
     let t = i18n::strings(lang);
@@ -174,7 +174,7 @@ pub fn install(
             menu.insert(
                 2,
                 MenuItem::submenu(t.scene_apply, scene_items(&s, t, dispatch.clone()))
-                    .disabled(s.switch_status == orvyn_session::SwitchStatus::Pending),
+                    .disabled(s.switch_status == rikka_session::SwitchStatus::Pending),
             );
         }
         if !s.options.rules.is_empty() {

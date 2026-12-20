@@ -2,9 +2,9 @@
 
 A native Rust and NSH app for macOS and Windows. This build discovers nearby devices, pairs them and keeps a trusted QUIC connection open. Trusted peers can share mouse input in either direction. Optional keyboard sharing follows remote pointer focus. Named workspaces support optional monitor input switching and local window placement. Use this build on both computers for display exchange.
 
-## Upgrading from Orvyn, XIO or OWS
+## Development builds
 
-Quit the old app from the tray before opening Rikka. Rikka keeps the original identity store, device pairings, bundle ID and LAN discovery service. Check Accessibility and launch at login again if the executable path changed.
+Use matching builds on all computers. Version 0.1.4 starts with a new local identity in the `dev.rikka.desktop` data directory. Quit earlier builds, open Rikka on both computers and pair again. Check Accessibility and launch at login for the new app identity.
 
 ## First launch and recovery
 
@@ -187,7 +187,7 @@ Each linked display must still be enumerated by the operating system. Manual hid
 
 ## Implementation
 
-The Rust session worker advertises and browses `_orvyn._udp.local.`. Each side signs a TLS exporter binding with its persistent Ed25519 key. First contact requires both confirmations. Reconnection verifies both saved identities. The smaller public key initiates automatic connections to prevent duplicate sessions. A new identity after a reset requires fresh approval. SQLite holds trusted public keys, topology and preferences. Windows protects the local signing key with user-scoped DPAPI. On macOS, Rikka seals the signing key with AES-256-GCM. A separate random key lives in `~/Library/Application Support/dev.orvyn.desktop/orvyn.identity-key` with mode 0600 inside a 0700 directory. The app makes no Keychain requests. A copy of the database alone cannot recover the signing key. Anyone who can read both files can decrypt it. Protect backups of both files. Trust records and preferences remain readable in SQLite.
+The Rust session worker advertises and browses `_rikka._udp.local.`. Each side signs a TLS exporter binding with its persistent Ed25519 key. First contact requires both confirmations. Reconnection verifies both saved identities. The smaller public key initiates automatic connections to prevent duplicate sessions. A new identity after a reset requires fresh approval. SQLite holds trusted public keys, topology and preferences. Windows protects the local signing key with user-scoped DPAPI. On macOS, Rikka seals the signing key with AES-256-GCM. A separate random key lives in `~/Library/Application Support/dev.rikka.desktop/rikka.identity-key` with mode 0600 inside a 0700 directory. The app makes no Keychain requests. A copy of the database alone cannot recover the signing key. Anyone who can read both files can decrypt it. Protect backups of both files. Trust records and preferences remain readable in SQLite.
 
 Existing plaintext SQLite identities migrate on first open. Migration preserves the public key. Missing keys or failed authentication stop startup to prevent silently replacing an existing identity. Restore the matching key and database together.
 
@@ -204,9 +204,9 @@ If Rikka cannot save an unpairing, it still disconnects the device and removes t
 The app runs without a JavaScript runtime. From the repository root:
 
 ```sh
-cargo run --locked --release -p nsh-app-orvyn
-cargo test --locked -p nsh-app-orvyn -p orvyn-session
-cargo test --locked -p orvyn-session mdns -- --ignored
+cargo run --locked --release -p nsh-app-rikka
+cargo test --locked -p nsh-app-rikka -p rikka-session
+cargo test --locked -p rikka-session mdns -- --ignored
 ```
 
 The last test starts two temporary identities and uses real multicast on a private network. It checks discovery, pairing, reconnection and revocation without reading or changing the system trust store.
@@ -226,4 +226,4 @@ The Mac test build uses an ad hoc signature. The Windows test binary is unsigned
 
 The MSI installs into the current user's local Programs folder and creates a Start menu shortcut. Quit Rikka before changing builds. Keep the previous ZIP for each platform. To roll back a compatible test build, quit both copies, extract the previous ZIP into a fresh folder and run that version on both computers. Uninstall the MSI first if switching to a portable build on Windows. Do not remove the application data folder. A settings export cannot reverse a database migration.
 
-Test packages have no update feed. A release build can opt in by setting ORVYN_UPDATE_URL to the HTTPS manifest URL and ORVYN_UPDATE_PUBLIC_KEY to the base64 NSH public key during packaging. Both must match the packaged metadata. NSH checks on startup and offers manual checks in General. Use the Mac tar.gz and the complete Windows portable ZIP for signed feeds. The MSI is managed separately. A feed rollback requires a compatible, known-good build repackaged with a higher version and a newly signed manifest. Never publish unsigned test binaries as production updates.
+Test packages have no update feed. A release build can opt in by setting RIKKA_UPDATE_URL to the HTTPS manifest URL and RIKKA_UPDATE_PUBLIC_KEY to the base64 NSH public key during packaging. Both must match the packaged metadata. NSH checks on startup and offers manual checks in General. Use the Mac tar.gz and the complete Windows portable ZIP for signed feeds. The MSI is managed separately. A feed rollback requires a compatible, known-good build repackaged with a higher version and a newly signed manifest. Never publish unsigned test binaries as production updates.

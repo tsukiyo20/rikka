@@ -1,11 +1,11 @@
 [package]
-name = "orvyn-pointer"
+name = "rikka-pointer"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-orvyn-core = { workspace = true }
-orvyn-input = { workspace = true }
+rikka-core = { workspace = true }
+rikka-input = { workspace = true }
 quinn = { workspace = true }
 rcgen = { workspace = true }
 rustls = { workspace = true }

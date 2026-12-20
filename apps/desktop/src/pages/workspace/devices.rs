@@ -7,7 +7,7 @@ use crate::{
     ui::{Kind, action, caption, group, heading, line, pill, segmented, setting_row},
 };
 use nsh_core::prelude::*;
-use orvyn_session::{Command, Device, Edge, Snapshot, State};
+use rikka_session::{Command, Device, Edge, Snapshot, State};
 
 pub(super) fn relay_row(
     s: &Snapshot,

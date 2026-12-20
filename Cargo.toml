@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["apps/desktop", "crates/orvyn-session", "apps/pointer", "crates/orvyn-core", "crates/orvyn-input", "tools/orvyn-lab", "tools/orvyn-link"]
+members = ["apps/desktop", "crates/rikka-session", "apps/pointer", "crates/rikka-core", "crates/rikka-input", "tools/rikka-lab", "tools/rikka-link"]
 
 [workspace.dependencies]
-orvyn-core = { path = "crates/orvyn-core" }
-orvyn-input = { path = "crates/orvyn-input" }
-orvyn-session = { path = "crates/orvyn-session" }
+rikka-core = { path = "crates/rikka-core" }
+rikka-input = { path = "crates/rikka-input" }
+rikka-session = { path = "crates/rikka-session" }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rcgen = "0.14"

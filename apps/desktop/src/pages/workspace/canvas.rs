@@ -7,12 +7,12 @@ use crate::{
     ui::{BRAND, Kind, action, caption, dot, glyph, group, line},
 };
 use nsh_core::prelude::*;
-use orvyn_session::{Command, Device, DisplayInfo, Snapshot, State};
+use rikka_session::{Command, Device, DisplayInfo, Snapshot, State};
 
 mod drag;
 mod geometry;
 use geometry::{compute_layout, group_bounds, visible_displays};
-use orvyn_core::topology::{self, CanvasTransform, Rect, Side};
+use rikka_core::topology::{self, CanvasTransform, Rect, Side};
 const CANVAS_W: f32 = 552.0;
 const CANVAS_H: f32 = 264.0;
 const CANVAS_PAD: f32 = 22.0;

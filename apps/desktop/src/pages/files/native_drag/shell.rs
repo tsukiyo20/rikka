@@ -1,5 +1,5 @@
 //! Shell virtual file. Format enumeration and descriptor queries do no I/O.
-use orvyn_session::FilePromise;
+use rikka_session::FilePromise;
 use std::mem::ManuallyDrop;
 use windows::{
     Win32::{

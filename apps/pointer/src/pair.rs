@@ -4,7 +4,7 @@ use super::{Duration, Result};
 use quinn::{Connection, Endpoint, RecvStream, SendStream, TransportConfig};
 use std::sync::Arc;
 use tokio::time::timeout;
-const NAME: &str = "pointer.orvyn.invalid";
+const NAME: &str = "pointer.rikka.invalid";
 const WAIT: Duration = Duration::from_secs(90);
 type Session = (Endpoint, Connection, SendStream, RecvStream);
 
@@ -20,7 +20,7 @@ fn transport() -> Arc<TransportConfig> {
 
 fn digits(c: &Connection, role: &[u8]) -> Result<String> {
     let mut bytes = [0; 4];
-    c.export_keying_material(&mut bytes, b"EXPORTER-Orvyn-pointer-v1", role)
+    c.export_keying_material(&mut bytes, b"EXPORTER-Rikka-pointer-v1", role)
         .map_err(|_| "TLS pairing unavailable")?;
     Ok(format!("{:06}", u32::from_be_bytes(bytes) % 1_000_000))
 }
@@ -87,7 +87,7 @@ pub async fn host(port: u16) -> Result<Session> {
     let (mut tx, mut rx) = timeout(WAIT, c.accept_bi()).await??;
     let mut hello = [0; 4];
     timeout(WAIT, rx.read_exact(&mut hello)).await??;
-    if &hello != b"ORV1" {
+    if &hello != b"RIK1" {
         return Err("version mismatch".into());
     }
     tx.write_all(b"OK").await?;
@@ -115,7 +115,7 @@ pub async fn join(addr: std::net::SocketAddr) -> Result<Session> {
     let (ep, c) = timeout(Duration::from_secs(10), connect(addr)).await??;
     confirm(&c).await?;
     let (mut tx, mut rx) = c.open_bi().await?;
-    tx.write_all(b"ORV1").await?;
+    tx.write_all(b"RIK1").await?;
     let mut ack = [0; 2];
     timeout(WAIT, rx.read_exact(&mut ack)).await??;
     if &ack != b"OK" {
@@ -132,8 +132,8 @@ async fn pairing_and_pointer_over_quic() -> Result<()> {
     for role in [b"mac".as_slice(), b"windows"] {
         assert_eq!(digits(&a, role)?, digits(&b, role)?);
     }
-    use orvyn_core::pointer::Source;
-    use orvyn_input::*;
+    use rikka_core::pointer::Source;
+    use rikka_input::*;
     let screen = Screen {
         width: 1440,
         height: 900,

@@ -5,7 +5,7 @@ use nsh_core::{
     file_dialog::{OpenDialog, SaveDialog},
     prelude::*,
 };
-use orvyn_session::{BackupStatus as Status, Command};
+use rikka_session::{BackupStatus as Status, Command};
 
 pub fn row(t: &'static Strings, status: Status, send: Dispatcher) -> View {
     let buttons = view().flex_row().gap(px(8.));

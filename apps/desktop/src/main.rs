@@ -12,20 +12,20 @@ use nsh_platform_windows as platform;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn main() -> impl std::process::Termination {
     env_logger::init();
-    nsh_app_orvyn::start_network();
+    nsh_app_rikka::start_network();
     let result = platform::run_app(
-        platform::AppSource::Rust(platform::Root::of::<nsh_app_orvyn::App>()),
+        platform::AppSource::Rust(platform::Root::of::<nsh_app_rikka::App>()),
         platform::AppOptions {
             title: "Rikka".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
-            app_id: "dev.orvyn.desktop".to_owned(),
+            app_id: "dev.rikka.desktop".to_owned(),
             #[cfg(feature = "release-updates")]
-            asset_base: nsh_app_orvyn::updates::assets().map(platform::AssetBase::Directory),
+            asset_base: nsh_app_rikka::updates::assets().map(platform::AssetBase::Directory),
             size: (820, 580),
             ..Default::default()
         },
     );
-    nsh_app_orvyn::stop_network();
+    nsh_app_rikka::stop_network();
     result
 }
 

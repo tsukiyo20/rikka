@@ -12,5 +12,5 @@ case "${side:l}" in
   right|r|'') ;;
   *) echo 'Unknown display side'; exit 1 ;;
 esac
-./orvyn-pointer "${args[@]}"
+./rikka-pointer "${args[@]}"
 read '?Press Enter to close '

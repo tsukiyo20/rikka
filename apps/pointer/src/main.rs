@@ -1,7 +1,11 @@
 //! One interactive session. Never reuse a benchmark endpoint for input.
 mod pair;
 
-use orvyn_input::{Edge, Frame, Screen, ShareConfig, StopHandle};
+use rikka_input::StopHandle;
+#[cfg(any(target_os = "macos", test))]
+use rikka_input::{Edge, ShareConfig};
+#[cfg(target_os = "macos")]
+use rikka_input::{Frame, Screen};
 use std::{
     sync::{Arc, atomic::AtomicBool},
     time::Duration,
@@ -12,7 +16,7 @@ const PORT: u16 = 49752;
 
 #[cfg(any(target_os = "macos", test))]
 fn settings(args: &[String]) -> Result<ShareConfig> {
-    let mut hz = orvyn_input::config::DEFAULT_HZ;
+    let mut hz = rikka_input::config::DEFAULT_HZ;
     let mut edge = Edge::Right;
     let mut args = args.iter();
     while let Some(a) = args.next() {
@@ -24,7 +28,7 @@ fn settings(args: &[String]) -> Result<ShareConfig> {
             "--bottom" => edge = Edge::Bottom,
             _ => {
                 return Err(
-                    "usage: orvyn-pointer [--hz 125..8000] [--left|--right|--top|--bottom]".into(),
+                    "usage: rikka-pointer [--hz 125..8000] [--left|--right|--top|--bottom]".into(),
                 );
             }
         }
@@ -38,7 +42,7 @@ async fn main() -> Result<()> {
     #[cfg(target_os = "macos")]
     {
         let config = settings(&args)?;
-        orvyn_input::mac::preflight()?;
+        rikka_input::mac::preflight()?;
         let (endpoint, conn, mut tx, mut rx) = pair::host(PORT).await?;
         let mut size = [0; 8];
         tokio::time::timeout(Duration::from_secs(10), rx.read_exact(&mut size)).await??;
@@ -71,7 +75,7 @@ async fn main() -> Result<()> {
             link.close(0u32.into(), b"stopped");
         });
         let receiving = Arc::new(AtomicBool::new(false));
-        let result = orvyn_input::mac::run_capture(
+        let result = rikka_input::mac::run_capture(
             conn.clone(),
             out,
             screen,
@@ -87,17 +91,17 @@ async fn main() -> Result<()> {
     #[cfg(windows)]
     {
         let [ip] = args.as_slice() else {
-            return Err("usage: orvyn-pointer.exe <Mac LAN IPv4>".into());
+            return Err("usage: rikka-pointer.exe <Mac LAN IPv4>".into());
         };
         let (ep, conn, mut tx, rx) =
             pair::join((ip.parse::<std::net::Ipv4Addr>()?, PORT).into()).await?;
-        let screen = orvyn_input::windows::screen()?;
+        let screen = rikka_input::windows::screen()?;
         tx.write_all(&screen.bytes()).await?;
         println!("Mouse sharing active. Press Ctrl+C to disconnect.");
         let stop = StopHandle::new();
         let receiving = Arc::new(AtomicBool::new(false));
         let result = tokio::select! {
-            r = orvyn_input::windows::run_inject(&conn, rx, screen, receiving, stop.clone()) => r,
+            r = rikka_input::windows::run_inject(&conn, rx, screen, receiving, stop.clone()) => r,
             _ = tokio::signal::ctrl_c() => {
                 stop.stop();
                 Ok(())

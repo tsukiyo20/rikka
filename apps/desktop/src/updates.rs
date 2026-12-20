@@ -6,12 +6,12 @@ pub fn assets() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "macos")]
     let root = root.parent()?.join("Resources");
     let dir = root.join("nsh/assets");
-    let url = option_env!("ORVYN_UPDATE_URL")?;
-    let key = option_env!("ORVYN_UPDATE_PUBLIC_KEY")?;
+    let url = option_env!("RIKKA_UPDATE_URL")?;
+    let key = option_env!("RIKKA_UPDATE_PUBLIC_KEY")?;
     if !url.starts_with("https://") || key.is_empty() {
         return None;
     }
-    let expected = serde_json::json!({"id":"dev.orvyn.desktop","name":"Rikka","version":env!("CARGO_PKG_VERSION"),"url":url,"publicKey":key});
+    let expected = serde_json::json!({"id":"dev.rikka.desktop","name":"Rikka","version":env!("CARGO_PKG_VERSION"),"url":url,"publicKey":key});
     let actual: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("nsh-updater.json")).ok()?).ok()?;
     (actual == expected).then_some(dir)

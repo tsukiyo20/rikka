@@ -7,7 +7,7 @@ use crate::{
     },
 };
 use nsh_core::prelude::*;
-use orvyn_session::{Command, Edge, ShareConfig, ShareState, Snapshot};
+use rikka_session::{Command, Edge, ShareConfig, ShareState, Snapshot};
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     let expanded = signal(false);
@@ -298,7 +298,7 @@ mod tests {
     use nsh_core::element::desktop::window as app_window;
     use nsh_engine::EngineConfig;
     use nsh_testing::{Headless, windowed_root};
-    use orvyn_session::LanguagePref;
+    use rikka_session::LanguagePref;
     use std::sync::{Arc, Mutex, OnceLock};
 
     static RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
@@ -307,7 +307,7 @@ mod tests {
         Snapshot {
             name: "PC".into(),
             os: "windows".into(),
-            devices: vec![orvyn_session::Device {
+            devices: vec![rikka_session::Device {
                 jitter_ms: 0,
                 effective_hz: 0,
                 rtt_ms: None,
@@ -316,12 +316,12 @@ mod tests {
                 id: "0123456789".into(),
                 name: "Office".into(),
                 os: "macos".into(),
-                edge: orvyn_session::Edge::Right,
+                edge: rikka_session::Edge::Right,
                 pos: None,
                 hidden: false,
                 displays: vec![],
                 trusted: true,
-                state: orvyn_session::State::Connected,
+                state: rikka_session::State::Connected,
             }],
             ready: true,
             language: LanguagePref::ZhHans,
@@ -341,9 +341,9 @@ mod tests {
         let mut d = s.devices.remove(0);
         assert!(!s.mac_shortcuts);
         assert!(s.can_map_mac(&d));
-        d.state = orvyn_session::State::Offline;
+        d.state = rikka_session::State::Offline;
         assert!(!s.can_map_mac(&d));
-        d.state = orvyn_session::State::Connected;
+        d.state = rikka_session::State::Connected;
         d.trusted = false;
         assert!(!s.can_map_mac(&d));
         d.trusted = true;

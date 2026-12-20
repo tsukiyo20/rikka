@@ -2,10 +2,10 @@
 use super::format_resolution;
 use crate::{i18n, pages::devices::Dispatcher, ui::pill};
 use nsh_core::prelude::*;
-use orvyn_session::{Command, DisplayInfo, Snapshot, State};
+use rikka_session::{Command, DisplayInfo, Snapshot, State};
 
-pub(super) fn input_label(status: orvyn_session::InputStatus, t: &i18n::Strings) -> String {
-    use orvyn_session::InputStatus::*;
+pub(super) fn input_label(status: rikka_session::InputStatus, t: &i18n::Strings) -> String {
+    use rikka_session::InputStatus::*;
     match status {
         Source(n @ 15..=16) => format!("DP {}", n - 14),
         Source(n @ 17..=18) => format!("HDMI {}", n - 16),
@@ -24,7 +24,7 @@ pub(super) fn wiring_menu(
     dispatch: Dispatcher,
 ) -> Option<impl IntoElement> {
     use nsh_core::element::desktop::{MenuItem, popup_menu};
-    use orvyn_session::{InputStatus, PanelEdit};
+    use rikka_session::{InputStatus, PanelEdit};
     let mut groups = vec![];
     let mut conflict = false;
     for dev in &s.devices {
@@ -71,7 +71,7 @@ pub(super) fn wiring_menu(
     if groups.is_empty() {
         return None;
     }
-    let busy = s.switch_status == orvyn_session::SwitchStatus::Pending;
+    let busy = s.switch_status == rikka_session::SwitchStatus::Pending;
     let label = if conflict { t.check_input } else { t.ports };
     Some(
         nsh_base::button()

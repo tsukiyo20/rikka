@@ -1,0 +1,359 @@
+//! Shared native capture state and ordered focus transitions.
+use crate::{
+    Result, StopHandle,
+    protocol::*,
+    routing::{Lease, Routes, Step},
+};
+use rikka_core::pointer::{Button, Source};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+use tokio::sync::mpsc::Sender;
+
+pub(crate) struct Capture {
+    pub(crate) dragging: bool,
+    pub(crate) close_drop: Option<Instant>,
+    pub(crate) native: bool,
+    pub(crate) home: Option<(quinn::Connection, Sender<Frame>, StopHandle)>,
+    #[cfg(windows)]
+    pub(crate) anchor: (i32, i32),
+    #[cfg(windows)]
+    pub(crate) last_local: Option<(i32, i32)>,
+    pub(crate) conn: quinn::Connection,
+    pub(crate) out: Sender<Frame>,
+    pub(crate) control: StopHandle,
+    pub(crate) motion: crate::routing::Motion,
+    pub(crate) routes: Routes,
+    pub(crate) lease: Option<Lease>,
+    pub(crate) back: (i32, i32),
+    pub(crate) receiving: Arc<AtomicBool>,
+    pub(crate) remote: bool,
+    #[cfg(target_os = "macos")]
+    pub(crate) detached: bool,
+    #[cfg(target_os = "macos")]
+    pub(crate) hidden: bool,
+    pub(crate) failed: bool,
+    pub(crate) captured: crate::keys::Captured,
+    pub(crate) held: u8,
+    pub(crate) epoch: u64,
+    pub(crate) source: Source,
+    pub(crate) relative: Relative,
+    pub(crate) hz: u32,
+    pub(crate) next: Instant,
+    pub(crate) dirty: bool,
+    pub(crate) rest: Option<Instant>,
+}
+
+impl Capture {
+    // An inbound keyboard handoff can arrive without a local mouse event.
+    // Keep its hook deadline and all pending movement/drop deadlines unchanged.
+    pub(crate) fn poll_ms(&self) -> u32 {
+        if self.remote
+            || self.dirty
+            || self.dragging
+            || self.control.remote_focus()
+            || self.rest.is_some()
+            || self.close_drop.is_some()
+            || (self.control.handoff && self.control.keyboard.load(Ordering::Acquire))
+        {
+            10
+        } else {
+            100
+        }
+    }
+
+    pub(crate) fn new(
+        conn: quinn::Connection,
+        out: Sender<Frame>,
+        control: StopHandle,
+        receiving: Arc<AtomicBool>,
+        routes: Routes,
+        hz: u32,
+    ) -> Self {
+        Self {
+            conn,
+            out,
+            motion: Default::default(),
+            routes,
+            control,
+            home: None,
+            lease: None,
+            back: (0, 0),
+            receiving,
+            dragging: false,
+            close_drop: None,
+            remote: false,
+            native: false,
+            #[cfg(windows)]
+            anchor: (0, 0),
+            #[cfg(windows)]
+            last_local: None,
+            #[cfg(target_os = "macos")]
+            detached: false,
+            #[cfg(target_os = "macos")]
+            hidden: false,
+            failed: false,
+            captured: Default::default(),
+            held: 0,
+            epoch: 0,
+            source: Source::default(),
+            relative: Default::default(),
+            hz,
+            next: Instant::now(),
+            dirty: false,
+            rest: None,
+        }
+    }
+
+    pub(crate) fn drag_at(&mut self, p: (i32, i32)) -> bool {
+        if !self.control.drop_target.enabled.load(Ordering::Acquire) {
+            return false;
+        }
+        self.close_drop = None;
+        self.control.drag_point(Some(p));
+        self.control.drop_target.hovered.load(Ordering::Acquire)
+    }
+    // Let the native source complete the original drop. No button press or
+    // release is synthesized on the other computer.
+    pub(crate) fn release_drag(&mut self) -> bool {
+        if self.dragging
+            || (!self.remote && self.control.drop_target.enabled.load(Ordering::Acquire))
+        {
+            self.close_drop = Some(Instant::now() + Duration::from_millis(350));
+        }
+        std::mem::take(&mut self.dragging)
+    }
+    fn frame(&self, kind: u8, value: i32) -> Frame {
+        self.relative.frame(Frame {
+            at: self.source.snapshot(),
+            kind,
+            value,
+        })
+    }
+
+    pub(crate) fn key_monitor(&self) -> bool {
+        self.key_active()
+            || (self.control.handoff
+                && self.receiving.load(Ordering::Acquire)
+                && self.control.keyboard.load(Ordering::Acquire))
+    }
+    pub(crate) fn key_active(&self) -> bool {
+        self.remote
+            && !self.dragging
+            && !self.failed
+            && self.control.can_send()
+            && self.control.keyboard.load(Ordering::Acquire)
+    }
+    pub(crate) fn ordered(&mut self, kind: u8, value: i32) -> Result<()> {
+        if kind != EXIT && !self.control.can_send() {
+            return Ok(());
+        }
+        if matches!(kind, KEY_DOWN | KEY_UP)
+            && let Some(toggle) = self.captured.game_key(
+                value,
+                kind == KEY_DOWN,
+                self.control.game.load(Ordering::Acquire) && self.held == 0,
+            )
+        {
+            if toggle {
+                self.set_game(!self.relative.active())?;
+            }
+            return Ok(());
+        }
+        if kind != REST
+            && (self.relative.active() || matches!(kind, GAME | KEY_DOWN | KEY_UP))
+            && (self.dirty || self.rest.is_some())
+        {
+            self.out.try_send(self.frame(REST, 0))?;
+        }
+        let frame = self.frame(kind, value);
+        if matches!(kind, GAME | DOWN | UP | WHEEL | KEY_DOWN | KEY_UP) {
+            self.source
+                .button(Button {
+                    usage: if kind == WHEEL { 3 } else { value as u16 },
+                    down: matches!(kind, DOWN | KEY_DOWN),
+                })
+                .ok_or("button overflow")?;
+        }
+        self.dirty = false;
+        self.rest = None;
+        self.out.try_send(frame)?;
+        Ok(())
+    }
+
+    fn set_game(&mut self, enabled: bool) -> Result<()> {
+        self.ordered(GAME, i32::from(enabled))?;
+        self.relative.set(enabled, self.epoch);
+        self.control.in_game.store(enabled, Ordering::Release);
+        Ok(())
+    }
+    pub(crate) fn flush(&mut self, now: Instant) -> Result<()> {
+        if self.close_drop.is_some_and(|t| now >= t) {
+            self.close_drop = None;
+            self.control.drag_point(None);
+            #[cfg(windows)]
+            if self.remote && self.native {
+                self.resume_anchor();
+            }
+        }
+        if self.dragging
+            && (!self.control.drop_target.enabled.load(Ordering::Acquire)
+                || !self.control.drop_target.hovered.load(Ordering::Acquire))
+        {
+            self.ordered(EXIT, 0)?;
+            self.restore();
+            return Ok(());
+        }
+        if self.remote && self.control.is_stopped() {
+            self.restore();
+            return Ok(());
+        }
+        if self.relative.active()
+            && (!self.control.game.load(Ordering::Acquire) || !self.key_active())
+        {
+            self.set_game(false)?;
+        }
+        if self.remote
+            && (!self.control.can_send()
+                || self.control.returning.swap(0, Ordering::AcqRel) == self.epoch)
+        {
+            self.ordered(EXIT, 0)?;
+            self.held = 0;
+            self.restore();
+            return Ok(());
+        }
+        if self.remote && self.held == 0 {
+            let current = self
+                .control
+                .routes
+                .read()
+                .map_err(|_| "routing unavailable")?;
+            if let Some(routes) = current.as_ref().filter(|r| *r != &self.routes) {
+                self.back = routes.visible_point(self.back);
+                drop(current);
+                self.ordered(EXIT, 0)?;
+                self.dirty = false;
+                self.rest = None;
+                self.restore();
+                return Ok(());
+            }
+        }
+        if self.rest.is_some_and(|at| now >= at) {
+            self.ordered(REST, 0)?;
+        }
+        if self.dirty && now >= self.next {
+            let b = self.frame(MOVE, 0).bytes();
+            self.conn.send_datagram(b.to_vec().into())?;
+            self.next = now + self.control.period(self.hz);
+            self.dirty = false;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn begin(&mut self, (x, y): (i32, i32)) -> Result<bool> {
+        self.next = Instant::now();
+        // Keep epochs distinct across pause/resume on a reused datagram channel.
+        static EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        self.epoch = EPOCH.fetch_add(1, Ordering::Relaxed);
+        self.source = Source::new(self.epoch);
+        self.source.sample(x, y).ok_or("invalid entry")?;
+        // The previous EXIT is already queued during a crossing. A revoked
+        // grant or a full destination queue must not tear down the first link
+        // or send an unmatched EXIT to a peer that never received ENTER.
+        if !self.control.can_send() || self.out.try_send(self.frame(ENTER, 0)).is_err() {
+            self.restore();
+            return Ok(false);
+        }
+        self.remote = true;
+        if self.dragging {
+            self.control
+                .drop_target
+                .crossing
+                .store(self.epoch, Ordering::Release);
+            self.control.drop_changed.notify_one();
+        }
+        self.control.engaged.store(true, Ordering::Release);
+
+        Ok(true)
+    }
+
+    // Keep the physical hook and its single focus lease on the originating
+    // computer. Only the direct QUIC destination changes across remote seams.
+    pub(crate) fn absolute(&mut self, dx: i32, dy: i32) -> Result<()> {
+        let m = self.source.snapshot().motion;
+        let at = (m.x as i32, m.y as i32);
+        let delta = self.motion.scale(&self.routes, at, (dx, dy));
+        let held = self.held != 0 || (self.key_active() && self.captured.held());
+        match self.routes.step(at, delta, held) {
+            Step::Return(back) => {
+                self.back = back;
+                self.ordered(EXIT, 0)?;
+                self.restore();
+            }
+            Step::Move((x, y)) => {
+                if !held
+                    && !self.dragging
+                    && (x - at.0, y - at.1) != delta
+                    && self.control.returning.load(Ordering::Acquire) != self.epoch
+                    && let Some(next) =
+                        self.control
+                            .focus
+                            .crossing(&self.control, &self.routes, at, delta)
+                    && let Some(out) = next.peer.out.upgrade()
+                {
+                    self.ordered(EXIT, 0)?;
+                    self.control.engaged.store(false, Ordering::Release);
+                    if self.home.is_none() {
+                        self.home =
+                            Some((self.conn.clone(), self.out.clone(), self.control.clone()));
+                    }
+                    self.control = next.peer.control.clone();
+                    self.conn = next.peer.conn.clone();
+                    self.out = out;
+                    self.routes = next.routes;
+                    self.motion = crate::routing::Motion::start(&self.routes, self.back);
+                    self.captured = Default::default();
+                    self.begin(next.entry)?;
+                } else if (x, y) != at {
+                    self.source
+                        .sample(x - at.0, y - at.1)
+                        .ok_or("motion overflow")?;
+                    let now = Instant::now();
+                    self.dirty = true;
+                    self.rest = Some(now + Duration::from_millis(18));
+                    self.flush(now)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn reset_target(&mut self) {
+        if std::mem::take(&mut self.dragging) {
+            self.control.drag_point(None);
+        }
+        self.dirty = false;
+        self.rest = None;
+        self.held = 0;
+        if let Some((conn, out, control)) = self.home.take() {
+            self.conn = conn;
+            self.out = out;
+            self.control = control;
+        }
+        self.lease = None;
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        // A failing hook must not leave another session holding keys.
+        if self.remote && self.ordered(EXIT, 0).is_err() {
+            self.control.stop();
+        }
+        self.restore();
+    }
+}
