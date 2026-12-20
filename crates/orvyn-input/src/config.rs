@@ -9,7 +9,7 @@ use std::sync::{
 };
 use tokio::sync::Notify;
 
-/// Marker tag attached to synthetic events injected by XIO so local capture
+/// Marker tag attached to synthetic events injected by OWS so local capture
 /// hooks ignore them and never echo injected motion back over the network.
 pub const INJECTED_TAG: u64 = 0x4F52_5659_4E01;
 

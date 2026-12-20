@@ -13,7 +13,7 @@ if source.scheme != 'https' or not source.hostname or source.username or source.
     raise SystemExit('Expected a public HTTPS manifest URL')
 if len(base64.b64decode(key, validate=True)) != 32:
     raise SystemExit('Expected a base64 NSH public key')
-info = dict(id='dev.orvyn.desktop', name='XIO', version=sys.argv[1])
+info = dict(id='dev.orvyn.desktop', name='OWS', version=sys.argv[1])
 for root in sys.argv[2:]:
     directory = pathlib.Path(root) / 'nsh'
     (directory / 'assets').mkdir(parents=True, exist_ok=True)

@@ -198,7 +198,7 @@ pub fn install(
         desktop::set_tray(
             tray()
                 .icon(ImageSrc::svg_markup(BRAND))
-                .tooltip(format!("XIO — {summary}"))
+                .tooltip(format!("OWS — {summary}"))
                 .menu(menu),
         );
     });

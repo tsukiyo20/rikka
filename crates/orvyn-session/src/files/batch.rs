@@ -194,7 +194,7 @@ pub(super) fn unpack(
     halt: &AtomicBool,
 ) -> Result<tempfile::TempDir> {
     file.rewind()?;
-    let dir = tempfile::Builder::new().prefix("XIO-").tempdir_in(base)?;
+    let dir = tempfile::Builder::new().prefix("OWS-").tempdir_in(base)?;
     for item in items {
         if halt.load(Ordering::Acquire) {
             return Err("cancelled".into());
