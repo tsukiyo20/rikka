@@ -228,11 +228,14 @@ fn one_reclaim_per_incoming_epoch_on_reliable_stream() {
     assert!(!stop.remote_focus());
     stop.incoming.store(9, Ordering::Release);
     assert!(stop.remote_focus());
+    assert!(stop.receiving_epoch(9));
+    assert!(!stop.receiving_epoch(8));
     stop.take_back(&out).unwrap();
     assert!(rx.try_recv().is_err());
     stop.handoff = true;
     stop.take_back(&out).unwrap();
     stop.take_back(&out).unwrap();
+    assert!(!stop.receiving_epoch(9));
     let f = rx.try_recv().unwrap();
     assert_eq!(f, crate::Frame::reclaim(9));
     assert!(rx.try_recv().is_err());
@@ -273,11 +276,19 @@ fn contention_and_permission_revoke_return_only_the_matching_epoch() {
 /// Shared with the UI. No OS clipboard calls or file I/O in input hooks.
 #[derive(Default)]
 pub struct DropTarget {
+    pub crossing: std::sync::atomic::AtomicU64,
     pub enabled: AtomicBool,
     pub hovered: AtomicBool,
     zone: std::sync::Mutex<Option<orvyn_core::topology::Rect>>,
 }
 impl StopHandle {
+    pub fn receiving_epoch(&self, epoch: u64) -> bool {
+        epoch != 0
+            && !self.is_stopped()
+            && !self.block_receive.load(Ordering::Acquire)
+            && self.incoming.load(Ordering::Acquire) == epoch
+            && self.reclaim.load(Ordering::Acquire) != epoch
+    }
     pub fn drop_zone(&self) -> Option<orvyn_core::topology::Rect> {
         if !self.can_send() || !self.drop_target.enabled.load(Ordering::Acquire) {
             return None;
@@ -309,6 +320,7 @@ impl StopHandle {
             }
             if *zone != next {
                 *zone = next;
+                self.drop_target.crossing.store(0, Ordering::Release);
                 self.drop_target.hovered.store(false, Ordering::Release);
                 self.drop_changed.notify_one();
             }

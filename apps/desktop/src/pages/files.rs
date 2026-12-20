@@ -119,6 +119,7 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
         .get(id)
         .cloned()
         .unwrap_or_default();
+    let paired = s.diagnostics.get(id).is_some_and(|d| d.continuous);
     let id = id.to_owned();
     let tx = dispatch.clone();
     let select = move |d| tx(Command::SetDropDestination(id.clone(), d));
@@ -166,6 +167,14 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
                 ))
                 .child(choice(t.file_app, Dest::Application)),
         );
+    row = row.child(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(8.))
+            .child(choice(t.file_continuous, Dest::Continuous))
+            .child(view().flex_1().child(caption(t.file_early))),
+    );
     match dest {
         Dest::Folder(p) => {
             row = row.child(
@@ -174,6 +183,13 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
                     .text_color(theme::muted())
                     .text_size(px(12.)),
             )
+        }
+        Dest::Continuous => {
+            row = row.child(caption(if paired {
+                t.file_ready_drag
+            } else {
+                t.file_pending_drag
+            }))
         }
         Dest::Application => row = row.child(caption(t.file_stage)),
         _ => {}
@@ -383,10 +399,11 @@ mod tests {
             .unwrap();
         app.press("发送剪贴板文件").unwrap();
         app.press("桌面").unwrap();
+        app.press("连续拖放").unwrap();
         app.press("接收").unwrap();
         app.press("直接复制与拖放 >> nth=0").unwrap();
         assert!(
-            matches!(LOG.lock().unwrap().as_slice(),[Command::File(a,Act::Drop(paths)),Command::File(b,Act::Paste),Command::SetDropDestination(e,Dest::Desktop),Command::File(c,Act::Accept(23)),Command::SetDirectFiles(d,true)] if e==a && d==c && a=="Studio" && a==b && c=="Laptop" && paths.len()==1)
+            matches!(LOG.lock().unwrap().as_slice(),[Command::File(a,Act::Drop(paths)),Command::File(b,Act::Paste),Command::SetDropDestination(e,Dest::Desktop),Command::SetDropDestination(g,Dest::Continuous),Command::File(c,Act::Accept(23)),Command::SetDirectFiles(d,true)] if g==a && e==a && d==c && a=="Studio" && a==b && c=="Laptop" && paths.len()==1)
         );
     }
 }

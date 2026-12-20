@@ -252,6 +252,13 @@ impl Capture {
             return Ok(false);
         }
         self.remote = true;
+        if self.dragging {
+            self.control
+                .drop_target
+                .crossing
+                .store(self.epoch, Ordering::Release);
+            self.control.drop_changed.notify_one();
+        }
         self.control.engaged.store(true, Ordering::Release);
 
         Ok(true)

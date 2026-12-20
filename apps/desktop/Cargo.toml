@@ -18,14 +18,16 @@ nsh-platform-linux = { version = "=0.8.0", default-features = false, features = 
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+block2 = "0.6"
 dispatch2 = "0.3"
-objc2-app-kit = {version="0.3",default-features=false,features=["std","NSApplication","NSDragging","NSDraggingSession","NSDraggingItem","NSPasteboard","NSImage","NSWorkspace","NSEvent","NSView","NSWindow","NSResponder","objc2-core-foundation"]}
-objc2-foundation = {version="0.3",features=["NSString","NSURL","NSArray","NSGeometry"]}
+objc2-app-kit = {version="0.3",default-features=false,features=["std","NSApplication","NSGraphicsContext","NSDragging","NSDraggingSession","NSDraggingItem","NSPasteboard","NSImage","NSWorkspace","NSEvent","NSView","NSWindow","NSResponder","objc2-core-foundation"]}
+objc2-foundation = {version="0.3",features=["NSString","NSURL","NSArray","NSGeometry","NSProcessInfo","NSTimer","NSRunLoop","block2"]}
 nsh-platform-macos = { version = "=0.8.0", default-features = false, features = ["svg"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_Devices_Display", "Win32_System_Registry"] }
-windows = {version="0.62",features=["Win32_Foundation","Win32_System_Com","Win32_System_Ole","Win32_UI_Shell","Win32_UI_Shell_Common","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse"]}
+windows-core = "0.62"
+windows = {version="0.62",features=["Win32_Foundation","Win32_System_Com","Win32_System_Ole","Win32_System_Threading","Win32_System_SystemServices","Win32_UI_Shell","Win32_UI_Shell_Common","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse"]}
 nsh-platform-windows = { version = "=0.8.0", default-features = false, features = ["svg"] }
 
 [dev-dependencies]

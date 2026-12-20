@@ -4,7 +4,7 @@ pub use automation::{AppIdentity, AutomationEdit, AutomationStatus, Desktop, Rul
 pub use windows::running_apps;
 mod clipboard;
 mod files;
-pub use files::{DropDestination, FileAction, FilePhase, Transfer};
+pub use files::{DragState, DragTicket, DropDestination, FileAction, FilePhase, Transfer};
 mod panels;
 mod scenes;
 mod windows;
@@ -30,6 +30,7 @@ pub struct Options {
 }
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Diagnostics {
+    pub continuous: bool,
     pub direct_files: bool,
     pub drop_preview: bool,
     pub drop_zone: Option<orvyn_core::topology::Rect>,
@@ -426,6 +427,8 @@ impl Drop for Active {
     }
 }
 struct Hub {
+    receiving_epoch: fn(&StopHandle, u64) -> bool,
+    drag_ready: Arc<tokio::sync::Notify>,
     drop_changed: Arc<tokio::sync::Notify>,
     staged: files::Staged,
     files: BTreeMap<Id, files::Job>,
@@ -458,6 +461,8 @@ impl Hub {
     fn with_runner(vault: Vault, save: fn(&Vault) -> Result<()>, run_share: ShareRunner) -> Self {
         Self {
             automation: Default::default(),
+            receiving_epoch: StopHandle::receiving_epoch,
+            drag_ready: Default::default(),
             drop_changed: Default::default(),
             staged: Default::default(),
             files: Default::default(),
@@ -529,6 +534,8 @@ impl Hub {
                 s.options.clipboard.contains(id) && d.trusted,
             );
             let layout = Layout {
+                continuous: s.options.drop_destinations.get(id)
+                    == Some(&DropDestination::Continuous),
                 direct: s.options.direct_files.as_ref() == Some(id),
                 drag: a.direct.hover
                     && self
@@ -747,7 +754,11 @@ impl Hub {
             transfers: self
                 .files
                 .iter()
-                .map(|(id, j)| (id.clone(), j.status.borrow().clone()))
+                .map(|(id, j)| {
+                    let mut status = j.status.borrow().clone();
+                    status.native_drop |= j.rejected.load(std::sync::atomic::Ordering::Acquire);
+                    (id.clone(), status)
+                })
                 .collect(),
             automation: self.automation.status.clone(),
             remembered: self
@@ -782,6 +793,10 @@ impl Hub {
                     (
                         id.clone(),
                         Diagnostics {
+                            continuous: a.direct.enabled
+                                && a.direct.continuous
+                                && self.vault.options.drop_destinations.get(id)
+                                    == Some(&DropDestination::Continuous),
                             direct_files: a.direct.enabled,
                             drop_zone: self.shares.get(id).and_then(|s| s.stop.drop_zone()),
                             drop_preview: a.direct.enabled && a.direct.preview,
@@ -1055,6 +1070,7 @@ impl Hub {
                 self.receive_signal(&id, layout.ddc, &layout.plan);
                 let a = self.live.get_mut(&id).unwrap();
                 layout::listen(tasks, a.conn.clone(), id.clone(), n);
+                a.direct.continuous = layout.continuous;
                 a.direct.remote = layout.direct;
                 a.direct.preview = layout.drag;
                 a.files = layout.files;
@@ -1210,6 +1226,16 @@ impl Hub {
                     self.live.remove(&id);
                 }
             }
+            Command::File(id, FileAction::Enter(n, uris)) => {
+                self.file_hover(&id, n, true);
+                if let Some(a) = self
+                    .live
+                    .get_mut(&id)
+                    .filter(|a| a.generation == n && a.direct.hover)
+                {
+                    a.direct.uris = Some(uris);
+                }
+            }
             Command::File(id, FileAction::Hover(n, on)) => {
                 self.file_hover(&id, n, on);
             }
@@ -1219,8 +1245,10 @@ impl Hub {
                     .get(&id)
                     .is_some_and(|s| s.stop.drop_zone().is_some())
                 {
+                    if !self.finish_drag(&id, &action) {
+                        self.file_action(id.clone(), action);
+                    }
                     self.file_hover(&id, n, false);
-                    self.file_action(id, action);
                 }
             }
             Command::File(id, action) => {
@@ -1480,6 +1508,7 @@ impl Hub {
                 }
                 if (Layout {
                     direct: false,
+                    continuous: false,
                     drag: false,
                     files: true,
                     ddc: Default::default(),
@@ -1600,6 +1629,7 @@ async fn run_actor(
                 }
                 hub.reconcile(&local,&mut tasks);
             }
+            _=hub.drag_ready.notified()=>{},
             _=progress.tick(),if hub.files.values().any(|j|j.running())=>{},
             cmd=commands.recv()=>{
                 let Some(cmd)=cmd else{break};

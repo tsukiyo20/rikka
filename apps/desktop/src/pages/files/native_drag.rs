@@ -1,6 +1,27 @@
-//! Only start from a local pan on a verified transfer. No clipboard writes
+//! Local pan or a verified, epoch-bound remote gesture. No clipboard writes
 //! and no simulated clicks into whatever app happens to be frontmost.
+use orvyn_session::{DragState, DragTicket};
 use std::path::PathBuf;
+
+pub(super) fn track(ticket: DragTicket, paths: Vec<PathBuf>) {
+    #[cfg(target_os = "macos")]
+    dispatch2::DispatchQueue::main().exec_async(move || {
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+            mac::remote(mtm, ticket, &paths);
+        }
+    });
+    #[cfg(windows)]
+    std::thread::spawn(move || {
+        if win::begin(&paths, Some(ticket.clone())).is_err() {
+            ticket.cancel();
+        }
+    });
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = paths;
+        ticket.cancel();
+    }
+}
 
 pub(super) fn start(paths: Vec<PathBuf>) {
     if paths.is_empty()
@@ -30,7 +51,7 @@ pub(super) fn start(paths: Vec<PathBuf>) {
         // OLE runs a nested message loop. Give it a dedicated STA so the
         // UI and input forwarding can keep running until mouse-up.
         std::thread::spawn(move || {
-            if let Err(error) = win::begin(&paths) {
+            if let Err(error) = win::begin(&paths, None) {
                 eprintln!("Shell drag failed: {error}");
             }
         });
@@ -47,6 +68,10 @@ mod mac {
     use objc2_app_kit::*;
     use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSRect, NSSize, NSString, NSURL};
 
+    use objc2_foundation::{NSPoint, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSTimer};
+    thread_local! {
+        static ACTIVE:std::cell::RefCell<Option<(isize,DragTicket)>>=const {std::cell::RefCell::new(None)};
+    }
     define_class!(
         #[unsafe(super(NSObject))]
         #[thread_kind = MainThreadOnly]
@@ -54,6 +79,19 @@ mod mac {
         struct Source;
         unsafe impl NSObjectProtocol for Source {}
         unsafe impl NSDraggingSource for Source {
+            #[unsafe(method(draggingSession:endedAtPoint:operation:))]
+            fn ended(&self, session: &NSDraggingSession, _point: NSPoint, op: NSDragOperation) {
+                ACTIVE.with_borrow_mut(|slot| {
+                    if slot
+                        .as_ref()
+                        .is_some_and(|(n, _)| *n == session.draggingSequenceNumber())
+                        && let Some((_, ticket)) = slot.take()
+                        && op.is_empty()
+                    {
+                        ticket.cancel();
+                    }
+                });
+            }
             #[unsafe(method(draggingSession:sourceOperationMaskForDraggingContext:))]
             fn mask(
                 &self,
@@ -80,6 +118,75 @@ mod mac {
         {
             return;
         }
+        launch(mtm, paths, event, None);
+    }
+    fn mouse(window: &NSWindow, kind: NSEventType) -> Option<Retained<NSEvent>> {
+        NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            kind,window.mouseLocationOutsideOfEventStream(),NSEventModifierFlags::empty(),
+            NSProcessInfo::processInfo().systemUptime(),window.windowNumber(),None,0,1,0.)
+    }
+    pub(super) fn remote(mtm: MainThreadMarker, ticket: DragTicket, paths: &[PathBuf]) {
+        if ACTIVE.with_borrow(Option::is_some) || NSEvent::pressedMouseButtons() != 0 {
+            return;
+        }
+        let app = NSApplication::sharedApplication(mtm);
+        let Some(window) = app
+            .windows()
+            .iter()
+            .find(|w| w.isVisible() && w.contentView().is_some())
+        else {
+            return;
+        };
+        let Some(event) = mouse(&window, NSEventType::LeftMouseDragged) else {
+            return;
+        };
+        launch(mtm, paths, event, Some(ticket));
+    }
+    // Drive only Orvyn's own tracking loop. Never send a click or key to
+    // another app. Common modes keep ticking during AppKit event tracking.
+    fn track_remote(
+        mtm: MainThreadMarker,
+        window: Retained<NSWindow>,
+        ticket: DragTicket,
+        seq: isize,
+    ) {
+        ACTIVE.with_borrow_mut(|s| *s = Some((seq, ticket.clone())));
+        let callback = block2::RcBlock::new(move |timer: std::ptr::NonNull<NSTimer>| {
+            // The timer owns this callback for its full lifetime.
+            let timer = unsafe { timer.as_ref() };
+            if !ACTIVE.with_borrow(|s| s.as_ref().is_some_and(|(n, _)| *n == seq)) {
+                timer.invalidate();
+                return;
+            }
+            let event = match ticket.state() {
+                DragState::Held => mouse(&window, NSEventType::LeftMouseDragged),
+                DragState::Released => {
+                    timer.invalidate();
+                    mouse(&window, NSEventType::LeftMouseUp)
+                }
+                DragState::Cancelled => {
+                    timer.invalidate();
+                    let esc = NSString::from_str("\u{1b}");
+                    NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+                        NSEventType::KeyDown,window.mouseLocationOutsideOfEventStream(),NSEventModifierFlags::empty(),NSProcessInfo::processInfo().systemUptime(),window.windowNumber(),None,&esc,&esc,false,53)
+                }
+            };
+            if let Some(event) = event {
+                NSApplication::sharedApplication(mtm).postEvent_atStart(&event, false);
+            }
+        });
+        // The callback runs exclusively on this main run loop.
+        unsafe {
+            let timer = NSTimer::timerWithTimeInterval_repeats_block(1. / 120., true, &callback);
+            NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
+        }
+    }
+    fn launch(
+        mtm: MainThreadMarker,
+        paths: &[PathBuf],
+        event: Retained<NSEvent>,
+        ticket: Option<DragTicket>,
+    ) {
         let Some(view) = event.window(mtm).and_then(|w| w.contentView()) else {
             return;
         };
@@ -108,11 +215,21 @@ mod mac {
         thread_local! {static SOURCE: std::cell::OnceCell<Retained<Source>> = const { std::cell::OnceCell::new() };}
         SOURCE.with(|cell| {
             let source = cell.get_or_init(|| unsafe { msg_send![Source::alloc(mtm), init] });
-            view.beginDraggingSessionWithItems_event_source(
+            if let Some(t) = &ticket
+                && !t.claim()
+            {
+                return;
+            }
+            let session = view.beginDraggingSessionWithItems_event_source(
                 &NSArray::from_retained_slice(&items),
                 &event,
                 ProtocolObject::from_ref(&**source),
             );
+            if let Some(ticket) = ticket
+                && let Some(window) = view.window()
+            {
+                track_remote(mtm, window, ticket, session.draggingSequenceNumber());
+            }
         });
     }
 }
@@ -147,7 +264,35 @@ mod win {
             }
         }
     }
-    pub(super) fn begin(paths: &[PathBuf]) -> Result<()> {
+    use windows::Win32::{
+        Foundation::*,
+        System::{Ole::IDropSource_Impl, SystemServices::MODIFIERKEYS_FLAGS},
+    };
+    #[windows::core::implement(IDropSource)]
+    struct Remote(DragTicket);
+    impl IDropSource_Impl for Remote_Impl {
+        fn QueryContinueDrag(
+            &self,
+            escape: windows_core::BOOL,
+            _: MODIFIERKEYS_FLAGS,
+        ) -> windows_core::HRESULT {
+            if escape.as_bool() {
+                self.0.cancel();
+            }
+            match self.0.state() {
+                DragState::Cancelled => DRAGDROP_S_CANCEL,
+                DragState::Held => S_OK,
+                DragState::Released => DRAGDROP_S_DROP,
+            }
+        }
+        fn GiveFeedback(
+            &self,
+            _: windows::Win32::System::Ole::DROPEFFECT,
+        ) -> windows_core::HRESULT {
+            DRAGDROP_S_USEDEFAULTCURSORS
+        }
+    }
+    pub(super) fn begin(paths: &[PathBuf], ticket: Option<DragTicket>) -> Result<()> {
         // Initialize and tear down COM on this thread. Keep every PIDL and
         // the data object alive until the shell finishes or cancels the drag.
         unsafe {
@@ -161,7 +306,44 @@ mod win {
             }
             let array = SHCreateShellItemArrayFromIDLists(&ids.0)?;
             let object: IDataObject = array.BindToHandler(None, &BHID_DataObject)?;
-            if GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 {
+            if let Some(ticket) = ticket {
+                use windows::Win32::{
+                    System::Threading::GetCurrentThreadId,
+                    UI::WindowsAndMessaging::{GetCursorPos, PostThreadMessageW, WM_LBUTTONUP},
+                };
+                if !ticket.claim() {
+                    return Ok(());
+                }
+                let source: IDropSource = Remote(ticket.clone()).into();
+                let thread = GetCurrentThreadId();
+                let wake = ticket.clone();
+                // No physical button transition occurs on this machine. Wake
+                // only this worker thread (no HWND or global input). A button
+                // transition makes OLE query the source even at rest.
+                let (done, rx) = std::sync::mpsc::channel::<()>();
+                std::thread::spawn(move || {
+                    while matches!(
+                        rx.recv_timeout(std::time::Duration::from_millis(8)),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                    ) {
+                        if wake.state() != DragState::Held {
+                            let mut p = POINT::default();
+                            let _ = GetCursorPos(&mut p);
+                            let _ = PostThreadMessageW(
+                                thread,
+                                WM_LBUTTONUP,
+                                WPARAM(0),
+                                LPARAM(((p.y as u16 as isize) << 16) | p.x as u16 as isize),
+                            );
+                        }
+                    }
+                });
+                let result = SHDoDragDrop(None, &object, &source, DROPEFFECT_COPY);
+                drop(done);
+                if result? != DROPEFFECT_COPY {
+                    ticket.cancel();
+                }
+            } else if GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 {
                 SHDoDragDrop(None, &object, None::<&IDropSource>, DROPEFFECT_COPY)?;
             }
             Ok(())

@@ -51,6 +51,16 @@ Open **File transfer** and enable **Direct copy and drop** on both computers for
 - **Drop into another app.** Choose **App**, cross the edge and release. After verification, drag the handle on the floating card into Finder, Explorer, the desktop or a compatible application. This takes a second drag. The initial release does not target the window under the pointer. Only copy is offered. The target decides which file types it accepts. The **File transfer** page also has a drag handle for received batches. Closing the card leaves the files in Downloads. Keep them while the application uses them.
 - **Limits.** Both direct modes use the transfer safeguards below and a smaller 256 MiB cap per batch. For larger batches, busy peers or applications that provide virtual files, save the files locally and use the manual flow. Automatic clipboard exchange can still run while pointer sharing is paused. Disable **Direct copy and drop** to stop it.
 
+### Continuous drag (experimental)
+
+On both computers select **Continuous drag** for each other under **File transfer**. Wait for the ready message. This changes when data leaves the source. Crossing the shared edge while dragging a local file starts sending the file **before release**. Cancelling cannot recall data already sent. Hovering over the edge without crossing does not start this transfer.
+
+1. Drag from Finder or Explorer. Pause over the device label, cross the edge and keep holding the left button.
+2. Wait for the native file icon. Orvyn verifies all bytes before offering real local files to the desktop, an open folder or an app. Larger files and slow networks take longer.
+3. Move over a target that accepts the file type and release once. The target receives a copy. To withdraw, cancel the original drag before releasing.
+
+An early release, an unavailable native drag session or a reported rejection falls back to the file card. If only the receiver selects this mode, incoming edge drops use the card. The **App** option keeps the two-gesture workflow. A completed transfer confirms that the receiver has a local copy in Downloads. It does not confirm that the target imported it. Keep that copy while the app uses it. Only local file URLs are supported. Virtual and promised items may need to be saved first.
+
 ## Transfer files manually
 
 Open **File transfer** on both paired computers running this build. Choose **Files** or **Folder**, drop local items on the destination card, or copy files in Finder or Explorer and select **Send copied files**. Verify the device name and identity prefix. Sending shares the relative names, sizes and SHA-256 digests with that peer for review. The offer expires after two minutes. File contents wait for **Accept** on the receiving computer. The sidebar and tray indicate an incoming request.

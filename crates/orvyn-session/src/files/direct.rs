@@ -4,6 +4,8 @@ use super::*;
 pub(crate) type Staged = Arc<Mutex<Option<tempfile::TempDir>>>;
 #[derive(Default)]
 pub(crate) struct Direct {
+    pub continuous: bool,
+    pub uris: Option<Vec<String>>,
     pub remote: bool,
     pub enabled: bool,
     pub hover: bool,
@@ -51,6 +53,9 @@ impl Hub {
         {
             let active = on && share.stop.drop_zone().is_some();
             a.direct.hover = active;
+            if !active {
+                share.stop.drop_target.crossing.store(0, Ordering::Release);
+            }
             share
                 .stop
                 .drop_target
@@ -76,6 +81,7 @@ impl Hub {
                 }
             }
         }
+        self.sync_drags();
         self.files.retain(|id, job| {
             job.mode == OFFER
                 || !job.running()

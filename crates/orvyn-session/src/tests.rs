@@ -416,6 +416,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
     };
     let mut layout = Layout {
         direct: false,
+        continuous: false,
         drag: false,
         files: true,
         ddc: Default::default(),
@@ -1720,6 +1721,81 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
         assert_eq!(std::fs::read(file)?, std::fs::read(&path)?);
         assert!(right.lock().unwrap().files.is_empty());
     }
+    // Negotiate before we expose any bytes. Only an actual crossing starts
+    // transfer. This test has no real OS input lease, so a late commit must
+    // recover to the file card, never deliver into an unrelated window.
+    a.command(Command::SetDropDestination(
+        bid.clone(),
+        DropDestination::Continuous,
+    ));
+    b.step().await?;
+    b.command(Command::SetDropDestination(
+        aid.clone(),
+        DropDestination::Continuous,
+    ));
+    a.step().await?;
+    let enter = || Command::File(bid.clone(), FileAction::Enter(generation, uris.clone()));
+    // Simulate an input lease only for epoch 42, plus a stale epoch.
+    b.hub.receiving_epoch = |_, epoch| epoch == 42;
+    for (cancel, epoch) in [(true, 42), (false, 41), (false, 42)] {
+        stop.drop_target
+            .crossing
+            .store(0, std::sync::atomic::Ordering::Release);
+        a.command(enter());
+        b.step().await?;
+        assert!(!a.hub.files.get(&bid).is_some_and(files::Job::running));
+        stop.drop_target
+            .crossing
+            .store(epoch, std::sync::atomic::Ordering::Release);
+        a.hub.reconcile(&a.local, &mut a.tasks);
+        b.step().await?;
+        a.step().await?;
+        timeout(Duration::from_secs(3), b.hub.drag_ready.notified()).await?;
+        let in_flight = b.hub.files[&aid].status.borrow().clone();
+        let (ticket, paths) = in_flight.flight.unwrap();
+        assert_eq!(std::fs::read(&paths[0])?, std::fs::read(&path)?);
+        assert!(in_flight.folder.is_none());
+        assert_eq!(ticket.claim(), epoch == 42);
+        if cancel {
+            a.command(hover(false));
+            b.step().await?;
+            file_state(&b, &aid, FilePhase::Failed).await?;
+            assert!(!paths[0].exists());
+            assert_eq!(ticket.state(), DragState::Cancelled);
+        } else {
+            a.command(drop_command(generation));
+            b.step().await?;
+            let received = file_state(&b, &aid, FilePhase::Done).await?;
+            file_state(&a, &bid, FilePhase::Done).await?;
+            assert_eq!(received.native_drop, epoch != 42);
+            if epoch == 42 {
+                assert_eq!(ticket.state(), DragState::Released);
+                ticket.cancel();
+                b.hub.drag_ready.notified().await;
+                assert!(b.hub.snapshot(&b.local).transfers[&aid].native_drop);
+            }
+            assert_eq!(received.received, paths);
+            assert!(received.flight.is_none());
+        }
+    }
+    // Release before the receiver is ready must bypass native tracking.
+    stop.drop_target
+        .crossing
+        .store(43, std::sync::atomic::Ordering::Release);
+    a.command(enter());
+    b.step().await?;
+    a.command(drop_command(generation));
+    b.step().await?;
+    b.step().await?;
+    a.step().await?;
+    let quick = file_state(&b, &aid, FilePhase::Done).await?;
+    file_state(&a, &bid, FilePhase::Done).await?;
+    assert!(quick.native_drop && quick.flight.is_none());
+    assert!(
+        timeout(Duration::from_millis(10), b.hub.drag_ready.notified())
+            .await
+            .is_err()
+    );
     b.command(Command::SetDirectFiles(aid.clone(), false));
     a.step().await?;
     assert!(!a.hub.live[&bid].direct.enabled && !b.hub.live[&aid].direct.enabled);

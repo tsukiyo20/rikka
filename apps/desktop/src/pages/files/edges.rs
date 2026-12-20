@@ -1,5 +1,5 @@
 //! A short-lived native drop target. The OS owns the source drag and
-//! supplies URLs only on an actual drop. The remote HUD never accepts input.
+//! can expose local URLs on enter. The remote HUD never accepts input.
 use super::*;
 use nsh_core::{
     desktop::window::{WindowAttributes, WindowKind, WindowPointerEvents, WindowPosition},
@@ -20,6 +20,18 @@ struct Target {
 
 pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
     install_card(state);
+    let started = std::cell::Cell::new(0);
+    effect(move || {
+        let s = state.get();
+        for f in s.transfers.values() {
+            if let Some((ticket, paths)) = &f.flight
+                && f.number > started.get()
+            {
+                started.set(f.number);
+                native_drag::track(ticket.clone(), paths.clone());
+            }
+        }
+    });
     let current = RefCell::new(None::<(Target, desktop::WindowRef)>);
     let shown = std::cell::Cell::new(0);
     effect(move || {
@@ -34,12 +46,16 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             (info.direct_files
                 && (info.drop_zone.is_some() || info.drop_preview || ready.is_some()))
             .then(|| Target {
-                dest: s
+                dest: match s
                     .options
                     .drop_destinations
                     .get(&d.id)
                     .cloned()
-                    .unwrap_or_default(),
+                    .unwrap_or_default()
+                {
+                    Dest::Continuous if !info.continuous => Dest::Application,
+                    other => other,
+                },
                 ready: if info.drop_zone.is_none() && !info.drop_preview {
                     ready
                 } else {
@@ -121,6 +137,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                     return body.child(caption(t.file_copied));
                 }
                 let name = match &key.dest {
+                    Dest::Continuous => return body.child(caption(t.file_hold)),
                     Dest::Desktop => t.file_desktop,
                     Dest::Downloads => t.file_downloads,
                     Dest::Application => t.file_app,
@@ -145,7 +162,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             body.child(caption(t.file_files))
                 .on_file_drag_enter(move |ev: &FileDragEvent| {
                     if !ev.uris.is_empty() {
-                        enter(Act::Hover(n, true));
+                        enter(Act::Enter(n, ev.uris.clone()));
                     }
                 })
                 .on_file_drag_leave(move || leave(Act::Hover(n, false)))

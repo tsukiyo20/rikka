@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Layout {
     #[serde(default)]
+    pub continuous: bool,
+    #[serde(default)]
     pub direct: bool,
     #[serde(default)]
     pub drag: bool,
@@ -222,7 +224,7 @@ pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id
             timeout(Duration::from_secs(5), rx.read_exact(&mut first)).await??;
             if matches!(
                 first[0],
-                files::OFFER | files::REPLY | files::COPY | files::DROP
+                files::OFFER | files::REPLY | files::COPY | files::DROP | files::DRAG
             ) {
                 let mut token = [0; 8];
                 timeout(Duration::from_secs(5), rx.read_exact(&mut token)).await??;

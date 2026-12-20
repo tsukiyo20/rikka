@@ -9,6 +9,7 @@ pub enum DropDestination {
     Desktop,
     Folder(PathBuf),
     Application,
+    Continuous,
 }
 
 impl DropDestination {
@@ -16,7 +17,9 @@ impl DropDestination {
         match self {
             Self::Desktop => dirs::desktop_dir(),
             Self::Folder(p) => Some(p.clone()),
-            Self::Downloads | Self::Application => downloads.or_else(dirs::download_dir),
+            Self::Continuous | Self::Downloads | Self::Application => {
+                downloads.or_else(dirs::download_dir)
+            }
         }
         .filter(|p| p.is_absolute())
         .ok_or_else(|| "drop destination unavailable".into())

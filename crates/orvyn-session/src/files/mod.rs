@@ -14,6 +14,9 @@ mod batch;
 mod landing;
 pub use landing::DropDestination;
 mod direct;
+mod drag;
+pub use drag::{DragState, DragTicket};
+pub(super) const DRAG: u8 = 0xf5;
 pub(super) use direct::{Direct, Staged};
 pub(super) const COPY: u8 = 0xf3;
 pub(super) const DROP: u8 = 0xf4;
@@ -49,6 +52,7 @@ pub struct Transfer {
     pub total: u64,
     pub received: Vec<PathBuf>,
     pub native_drop: bool,
+    pub flight: Option<(DragTicket, Vec<PathBuf>)>,
     pub folder: Option<PathBuf>,
 }
 #[derive(Clone, Debug)]
@@ -57,6 +61,7 @@ pub enum FileAction {
     Drop(Vec<String>),
     EdgeDrop(u64, Vec<String>),
     Hover(u64, bool),
+    Enter(u64, Vec<String>),
     Paste,
     Accept(u64),
     Cancel(u64),
@@ -64,12 +69,14 @@ pub enum FileAction {
 }
 type Partial = Arc<Mutex<Option<([u8; 32], std::fs::File)>>>;
 pub(super) struct Job {
+    pub rejected: Arc<AtomicBool>,
     generation: u64,
     mode: u8,
     pub status: watch::Sender<Transfer>,
     task: tokio::task::JoinHandle<()>,
     halt: Arc<AtomicBool>,
     token: u64,
+    release: Option<(Vec<String>, oneshot::Sender<()>)>,
     reply: Option<oneshot::Sender<RecvStream>>,
     accept: Option<oneshot::Sender<()>>,
     partial: Partial,
@@ -86,6 +93,10 @@ impl Drop for Job {
     }
 }
 struct Work {
+    rejected: Arc<AtomicBool>,
+    focus: Option<StopHandle>,
+    receiving_epoch: fn(&StopHandle, u64) -> bool,
+    ready: Arc<tokio::sync::Notify>,
     mode: u8,
     board: clipboard::Board,
     staged: Staged,
@@ -113,6 +124,7 @@ impl Work {
         action: FileAction,
         reply: oneshot::Receiver<RecvStream>,
         revision: Option<u64>,
+        gesture: Option<(u64, oneshot::Receiver<()>)>,
     ) -> Result<()> {
         let halt = self.halt.clone();
         let automatic = self.mode != OFFER;
@@ -154,6 +166,9 @@ impl Work {
         info.phase = FilePhase::Waiting;
         self.status.send_replace(info);
         let mut tx = timeout(IDLE, self.stream(self.mode)).await??;
+        if let Some((epoch, _)) = &gesture {
+            tx.write_all(&epoch.to_be_bytes()).await?;
+        }
         timeout(IDLE, tx.write_all(&(data.len() as u32).to_be_bytes())).await??;
         timeout(IDLE, tx.write_all(&data)).await??;
         let mut rx = tokio::select! {
@@ -183,6 +198,22 @@ impl Work {
             // Pace even on an uncongested LAN, at most 8 MiB/s per peer.
             tokio::time::sleep(Duration::from_secs_f64(n as f64 / 8388608.)).await;
         }
+        if let Some((_, mut release)) = gesture {
+            let mut ready = [0];
+            timeout(WAIT, rx.read_exact(&mut ready)).await??;
+            if ready != [2] {
+                return Err("drag rejected".into());
+            }
+            match release.try_recv() {
+                Ok(()) => {}
+                Err(oneshot::error::TryRecvError::Empty) => {
+                    tx.write_all(&[2]).await?;
+                    timeout(WAIT, release).await??;
+                }
+                Err(_) => return Err("drag cancelled".into()),
+            }
+            tx.write_all(&[1]).await?;
+        }
         tx.finish()?;
         self.phase(FilePhase::Verifying);
         let mut ack = [0];
@@ -200,6 +231,10 @@ impl Work {
         downloads: Option<PathBuf>,
         dest: DropDestination,
     ) -> Result<()> {
+        let mut epoch = [0; 8];
+        if self.mode == DRAG {
+            timeout(IDLE, rx.read_exact(&mut epoch)).await??;
+        }
         let mut len = [0; 4];
         timeout(IDLE, rx.read_exact(&mut len)).await??;
         let len = u32::from_be_bytes(len) as usize;
@@ -271,7 +306,7 @@ impl Work {
             done += n as u64;
             self.status.send_modify(|s| s.done = done);
         }
-        if timeout(IDLE, rx.read_chunk(1, true)).await??.is_some() {
+        if self.mode != DRAG && timeout(IDLE, rx.read_chunk(1, true)).await??.is_some() {
             return Err("trailing bytes".into());
         }
         self.phase(FilePhase::Verifying);
@@ -290,10 +325,43 @@ impl Work {
                 .await?;
             self.phase(FilePhase::Copied);
         } else {
-            let native = dest == DropDestination::Application;
+            let mut native = matches!(
+                dest,
+                DropDestination::Application | DropDestination::Continuous
+            );
+            let mut pending = None;
+            if self.mode == DRAG {
+                tx.write_all(&[2]).await?;
+                let mut signal = [0];
+                timeout(IDLE, rx.read_exact(&mut signal)).await??;
+                if signal == [2] {
+                    let focus = self.focus.clone().ok_or("no input")?;
+                    let epoch = u64::from_be_bytes(epoch);
+                    let valid = self.receiving_epoch;
+                    let ticket = DragTicket::new(
+                        Arc::new(move || valid(&focus, epoch)),
+                        epoch,
+                        self.rejected.clone(),
+                        self.ready.clone(),
+                    );
+                    let paths = roots.iter().map(|r| dir.path().join(r)).collect();
+                    self.status
+                        .send_modify(|s| s.flight = Some((ticket.clone(), paths)));
+                    pending = Some(drag::Pending(ticket));
+                    self.ready.notify_one();
+                    timeout(WAIT, rx.read_exact(&mut signal)).await??;
+                }
+                if signal != [1] || timeout(IDLE, rx.read_chunk(1, true)).await??.is_some() {
+                    return Err("uncommitted drop".into());
+                }
+            }
             let (folder, paths) =
                 tokio::task::spawn_blocking(move || dest.publish(dir, roots)).await??;
+            if let Some(ticket) = pending {
+                native = !ticket.0.release();
+            }
             self.status.send_modify(|s| {
+                s.flight = None;
                 s.folder = Some(folder);
                 s.received = paths;
                 s.native_drop = native;
@@ -306,6 +374,7 @@ impl Work {
 }
 
 enum Start {
+    Drag(u64, Vec<String>),
     Send(FileAction),
     Receive(u64, RecvStream, u8),
     Copy(Vec<PathBuf>, u64),
@@ -319,11 +388,20 @@ impl Hub {
         };
         let mode = match &start {
             Start::Receive(_, _, tag) => *tag,
+            Start::Drag(..) => DRAG,
             Start::Copy(..) => COPY,
             Start::Send(FileAction::EdgeDrop(n, _)) if *n == a.generation => DROP,
             Start::Send(FileAction::EdgeDrop(..)) => return,
             _ => OFFER,
         };
+        if mode == DRAG
+            && (!a.direct.continuous
+                || self.vault.options.drop_destinations.get(&id)
+                    != Some(&DropDestination::Continuous)
+                || !self.shares.contains_key(&id))
+        {
+            return;
+        }
         if mode != OFFER && !a.direct.enabled {
             return;
         }
@@ -346,7 +424,12 @@ impl Hub {
             .remove(&id)
             .map(|j| j.partial.clone())
             .unwrap_or_default();
+        let rejected = Arc::new(AtomicBool::new(false));
         let work = Work {
+            rejected: rejected.clone(),
+            receiving_epoch: self.receiving_epoch,
+            focus: self.shares.get(&id).map(|s| s.stop.clone()),
+            ready: self.drag_ready.clone(),
             mode,
             board: a.clip.board.clone(),
             staged: self.staged.clone(),
@@ -360,7 +443,7 @@ impl Hub {
         let (accept, decision) = oneshot::channel();
         let sending = !matches!(start, Start::Receive(..));
         let base = self.downloads.clone();
-        let dest = if mode == DROP {
+        let dest = if matches!(mode, DROP | DRAG) {
             self.vault
                 .options
                 .drop_destinations
@@ -370,14 +453,30 @@ impl Hub {
         } else {
             DropDestination::Downloads
         };
+        let (release, wait) = oneshot::channel();
+        let release = if let Start::Drag(_, urls) = &start {
+            Some((urls.clone(), release))
+        } else {
+            None
+        };
         let task = tokio::spawn(async move {
             let result = match start {
-                Start::Send(action) => work.send(action, rx, None).await,
-                Start::Copy(paths, rev) => work.send(FileAction::Send(paths), rx, Some(rev)).await,
+                Start::Drag(epoch, urls) => {
+                    work.send(FileAction::Drop(urls), rx, None, Some((epoch, wait)))
+                        .await
+                }
+                Start::Send(action) => work.send(action, rx, None, None).await,
+                Start::Copy(paths, rev) => {
+                    work.send(FileAction::Send(paths), rx, Some(rev), None)
+                        .await
+                }
                 Start::Receive(_, stream, _) => work.receive(stream, decision, base, dest).await,
             };
             if work.status.borrow().phase == FilePhase::Copied {
                 return;
+            }
+            if result.is_err() {
+                work.status.send_modify(|s| s.flight = None);
             }
             let saved = work.status.borrow().folder.is_some();
             work.phase(if result.is_ok() || saved {
@@ -389,6 +488,7 @@ impl Hub {
         self.files.insert(
             id,
             Job {
+                rejected,
                 generation: a.generation,
                 mode,
                 status,
@@ -396,13 +496,14 @@ impl Hub {
                 token,
                 halt,
                 partial,
+                release,
                 reply: sending.then_some(reply),
                 accept: (!sending).then_some(accept),
             },
         );
     }
     pub(super) fn file_stream(&mut self, id: Id, tag: u8, token: u64, stream: RecvStream) {
-        if matches!(tag, OFFER | COPY | DROP) {
+        if matches!(tag, OFFER | COPY | DROP | DRAG) {
             self.start_file(id, Start::Receive(token, stream, tag));
         } else if let Some(job) = self.files.get_mut(&id)
             && job.token == token
