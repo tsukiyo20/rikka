@@ -226,4 +226,8 @@ The Mac test build uses an ad hoc signature. The Windows test binary is unsigned
 
 The MSI installs into the current user's local Programs folder and creates a Start menu shortcut. Quit Rikka before changing builds. Keep the previous ZIP for each platform. To roll back a compatible test build, quit both copies, extract the previous ZIP into a fresh folder and run that version on both computers. Uninstall the MSI first if switching to a portable build on Windows. Do not remove the application data folder. A settings export cannot reverse a database migration.
 
-Test packages have no update feed. A release build can opt in by setting RIKKA_UPDATE_URL to the HTTPS manifest URL and RIKKA_UPDATE_PUBLIC_KEY to the base64 NSH public key during packaging. Both must match the packaged metadata. NSH checks on startup and offers manual checks in General. Use the Mac tar.gz and the complete Windows portable ZIP for signed feeds. The MSI is managed separately. A feed rollback requires a compatible, known-good build repackaged with a higher version and a newly signed manifest. Never publish unsigned test binaries as production updates.
+### GitHub updates
+
+In an update-enabled Mac app or complete Windows portable folder, open **General → Update channel**. Stable is the default. Beta includes both pre-releases and stable releases. Rikka remembers the choice on this computer, checks on startup, and offers **Check for Updates**. Returning to Stable waits for a newer stable version. It does not downgrade the app or cancel an update already staged for exit.
+
+Keep the Windows portable app in its own folder. NSH replaces that folder's contents. The standalone EXE, MSI and unconfigured development builds have no update feed. See the [release guide](release/README.md) for signing and publishing.

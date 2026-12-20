@@ -2282,7 +2282,7 @@ dependencies = [
 
 [[package]]
 name = "nsh-app-rikka"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "block2",
  "dispatch2",
@@ -2294,6 +2294,7 @@ dependencies = [
  "nsh-platform-macos",
  "nsh-platform-windows",
  "nsh-testing",
+ "nsh-updater",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -5319,7 +5320,7 @@ dependencies = [
  "memchr",
  "nix",
  "typed-path",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
  "zeroize",
  "zopfli",
 ]

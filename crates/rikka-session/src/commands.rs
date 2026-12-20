@@ -63,6 +63,7 @@ pub enum Command {
     },
     ReportLocalDisplays(Vec<DisplayInfo>),
     ProbeResults(Vec<(String, Probe)>),
+    SetBetaUpdates(bool),
     SetThemeMode(ThemeMode),
     SetLanguage(LanguagePref),
     ResetLayout,
@@ -392,6 +393,13 @@ impl Hub {
             }
             Command::ProbeResults(results) => self.refresh_probes(results),
             Command::ReportLocalDisplays(displays) => self.report_displays(displays),
+            Command::SetBetaUpdates(enabled) => {
+                let mut next = self.vault.clone();
+                next.beta_updates = enabled;
+                if self.persist(next).is_err() {
+                    self.notice = "保存更新通道失败。".into();
+                }
+            }
             Command::SetThemeMode(mode) => {
                 let mut next = self.vault.clone();
                 next.theme_mode = mode;

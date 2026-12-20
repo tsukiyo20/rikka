@@ -30,6 +30,7 @@ fn sqlite_persists_identity_devices_2d_positions_displays_and_settings() -> Resu
     vault.options.corners = true;
     vault.share_enabled = false;
     vault.hide_offline = true;
+    vault.beta_updates = true;
     vault.theme_mode = ThemeMode::Dark;
     vault.language = LanguagePref::Ja;
     vault.local_hidden_displays.insert("disp-2".into());
@@ -76,6 +77,7 @@ fn sqlite_persists_identity_devices_2d_positions_displays_and_settings() -> Resu
     assert_eq!(vault.options, reloaded.options);
     assert!(reloaded.mac_shortcuts);
     assert!(reloaded.hide_offline);
+    assert!(reloaded.beta_updates);
     assert_eq!(reloaded.theme_mode, ThemeMode::Dark);
     assert_eq!(reloaded.language, LanguagePref::Ja);
     assert!(reloaded.local_hidden_displays.contains("disp-2"));

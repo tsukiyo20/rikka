@@ -1,6 +1,7 @@
 [package]
+license.workspace = true
 name = "nsh-app-rikka"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 publish = false
 
@@ -32,6 +33,7 @@ windows = {version="0.62",features=["Win32_Foundation","Win32_System_Com","Win32
 nsh-platform-windows = { version = "=0.8.0", default-features = false, features = ["svg"] }
 
 [dev-dependencies]
+nsh-updater = "=0.8.1"
 nsh-engine = { version = "=0.8.0", default-features = false }
 nsh-testing = "=0.8.0"
 

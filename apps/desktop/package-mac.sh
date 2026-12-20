@@ -24,13 +24,14 @@ for size in 16 32 128 256 512; do
   sips -Z "$((2*size))" "$tmp/logo.png" --out "$icons/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$icons" -o "$bundle/Contents/Resources/Rikka.icns"
+cp LICENSE "$bundle/Contents/Resources/"
 cp apps/desktop/Info.plist "$bundle/Contents/"
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/Cargo.toml)"
-[[ "$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$bundle/Contents/Info.plist")" == "$version" ]]
-grep -Fq "Version=\"$version\"" apps/desktop/windows.wxs
+[[ "$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$bundle/Contents/Info.plist")" == "${version%%-*}" ]]
+grep -Fq "Version=\"${version%%-*}\"" apps/desktop/windows.wxs
 mkdir -p "$tmp/Rikka"
 set --
-if [[ -n "${RIKKA_UPDATE_URL:-}${RIKKA_UPDATE_PUBLIC_KEY:-}" ]]; then
+if [[ -n "${RIKKA_UPDATE_URL:-}${RIKKA_UPDATE_REPO:-}${RIKKA_UPDATE_PUBLIC_KEY:-}" ]]; then
   python3 apps/desktop/package-updates.py "$version" "$bundle/Contents/Resources" "$tmp/Rikka"
   set -- --features release-updates
 fi
@@ -58,8 +59,10 @@ x86_64-w64-mingw32-windres "$tmp/icon.rc" -O coff -o "$tmp/icon.o"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
 cargo rustc "$@" --locked --release --target x86_64-pc-windows-gnu -p nsh-app-rikka --bin nsh-app-rikka -- -C "link-arg=$tmp/icon.o"
 cp target/x86_64-pc-windows-gnu/release/nsh-app-rikka.exe "$out/Rikka.exe"
-cp "$out/Rikka.exe" apps/desktop/README.md "$tmp/Rikka/"
+cp "$out/Rikka.exe" LICENSE apps/desktop/README.md "$tmp/Rikka/"
 cp apps/desktop/windows.wxs "$tmp/Rikka/"
-(cd "$tmp/Rikka" && wixl -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)
+if [[ "$version" != *-* ]]; then
+  (cd "$tmp/Rikka" && wixl -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)
+fi
 rm "$tmp/Rikka/windows.wxs"
 (cd "$tmp" && zip -qr "$out/Rikka-Windows-x64.zip" Rikka)

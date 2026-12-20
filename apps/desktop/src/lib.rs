@@ -106,7 +106,7 @@ pub fn App() -> impl IntoElement {
         effect(move || {
             if state.get().ready && !checked.get_untracked() {
                 checked.set(true);
-                updates::check(true);
+                updates::check(true, state.get_untracked().beta_updates);
             }
         });
     }

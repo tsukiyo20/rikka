@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Rikka" Manufacturer="Rikka" Language="1033" Version="0.1.4" UpgradeCode="A00816C2-0928-4C96-BF6B-D4F3015B1949">
+  <Product Id="*" Name="Rikka" Manufacturer="Rikka" Language="1033" Version="0.1.5" UpgradeCode="A00816C2-0928-4C96-BF6B-D4F3015B1949">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"/>
     <MajorUpgrade DowngradeErrorMessage="A newer version of Rikka is installed."/>
     <MediaTemplate EmbedCab="yes"/>
@@ -11,6 +11,7 @@
           <Directory Id="INSTALLDIR" Name="Rikka">
             <Component Id="DesktopApp" Guid="7DE3CF4E-36E9-4AC9-8F11-4575CD380617" Win64="yes">
               <File Id="RikkaExe" Source="Rikka.exe"/>
+              <File Id="License" Source="LICENSE"/>
               <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Rikka" Target="[#RikkaExe]" WorkingDirectory="INSTALLDIR"/>
               <RegistryValue Root="HKCU" Key="Software\Rikka" Name="Installed" Type="integer" Value="1" KeyPath="yes"/>
               <RemoveFolder Id="RemoveRikka" On="uninstall"/>

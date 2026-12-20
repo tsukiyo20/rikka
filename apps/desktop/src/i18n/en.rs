@@ -27,6 +27,8 @@ pub(super) const STRINGS: Strings = Strings {
     saved: "Backup saved",
     restored: "Settings restored",
     backup_error: "Check the JSON backup and file permissions.",
+    #[cfg(feature = "release-updates")]
+    update_channel: ("Update channel", "Stable", "Beta includes stable releases"),
     updates: "Check for Updates",
     found_count: "Nearby devices",
     no_route: "No local IPv4 address detected. Check Wi-Fi or Ethernet.",

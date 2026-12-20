@@ -27,6 +27,8 @@ pub(super) const STRINGS: Strings = Strings {
     saved: "備份已儲存",
     restored: "設定已回復",
     backup_error: "操作失敗，請檢查 JSON 備份和檔案權限。",
+    #[cfg(feature = "release-updates")]
+    update_channel: ("更新頻道", "正式版", "Beta 也會接收正式版"),
     updates: "檢查更新",
     found_count: "附近裝置",
     no_route: "未偵測到區域網路 IPv4 位址，請檢查 Wi-Fi 或網路線。",

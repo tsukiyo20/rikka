@@ -27,6 +27,12 @@ pub(super) const STRINGS: Strings = Strings {
     saved: "백업 저장됨",
     restored: "설정 복원됨",
     backup_error: "JSON 백업과 파일 권한을 확인하세요.",
+    #[cfg(feature = "release-updates")]
+    update_channel: (
+        "업데이트 채널",
+        "정식 버전",
+        "Beta에는 정식 버전도 포함됩니다",
+    ),
     updates: "업데이트 확인",
     found_count: "주변 기기",
     no_route: "로컬 IPv4 주소가 없습니다. 연결을 확인하세요.",

@@ -16,6 +16,7 @@ function Add-RikkaSignature([string]$Path) {
 }
 New-Item -ItemType Directory -Path $Output -ErrorAction Stop | Out-Null
 Copy-Item -LiteralPath $Executable -Destination (Join-Path $Output 'Rikka.exe')
+Copy-Item -LiteralPath "$PSScriptRoot\..\..\LICENSE" -Destination $Output
 Push-Location $Output
 try {
     Add-RikkaSignature 'Rikka.exe'

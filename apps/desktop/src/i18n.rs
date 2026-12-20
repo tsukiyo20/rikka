@@ -98,6 +98,8 @@ pub struct Strings {
     pub saved: &'static str,
     pub restored: &'static str,
     pub backup_error: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_channel: (&'static str, &'static str, &'static str),
     pub updates: &'static str,
     pub found_count: &'static str,
     pub no_route: &'static str,

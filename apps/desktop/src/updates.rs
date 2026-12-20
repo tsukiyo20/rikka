@@ -1,4 +1,21 @@
-//! Only release builds with a pinned signed feed may contact the updater.
+//! Keep the update origin and signing key pinned in the executable.
+#[cfg(feature = "release-updates")]
+fn expected() -> Option<serde_json::Value> {
+    let key = option_env!("RIKKA_UPDATE_PUBLIC_KEY").filter(|k| !k.is_empty())?;
+    let mut config = serde_json::json!({"id":"dev.rikka.desktop","name":"Rikka",
+        "version":env!("CARGO_PKG_VERSION"),"publicKey":key});
+    if let Some(repo) = option_env!("RIKKA_UPDATE_REPO").filter(|s| !s.is_empty()) {
+        let base = format!("https://raw.githubusercontent.com/{repo}/rikka-updates");
+        config["url"] = format!("{base}/stable/latest.json").into();
+        config["channels"] = serde_json::json!({"beta":format!("{base}/beta/latest.json")});
+    } else {
+        config["url"] = option_env!("RIKKA_UPDATE_URL")
+            .filter(|u| u.starts_with("https://"))?
+            .into();
+    }
+    Some(config)
+}
+
 #[cfg(feature = "release-updates")]
 pub fn assets() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -6,38 +23,59 @@ pub fn assets() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "macos")]
     let root = root.parent()?.join("Resources");
     let dir = root.join("nsh/assets");
-    let url = option_env!("RIKKA_UPDATE_URL")?;
-    let key = option_env!("RIKKA_UPDATE_PUBLIC_KEY")?;
-    if !url.starts_with("https://") || key.is_empty() {
-        return None;
-    }
-    let expected = serde_json::json!({"id":"dev.rikka.desktop","name":"Rikka","version":env!("CARGO_PKG_VERSION"),"url":url,"publicKey":key});
     let actual: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("nsh-updater.json")).ok()?).ok()?;
-    (actual == expected).then_some(dir)
+    (actual == expected()?).then_some(dir)
 }
 
 #[cfg(feature = "release-updates")]
-pub fn check(quiet: bool) {
+fn channels() -> bool {
+    option_env!("RIKKA_UPDATE_REPO").is_some_and(|s| !s.is_empty())
+}
+
+#[cfg(feature = "release-updates")]
+pub fn check(quiet: bool, beta: bool) {
     use nsh_core::runtime::{UpdatePromptOptions, prompt_for_update};
     if assets().is_some() {
-        nsh_core::prelude::spawn(prompt_for_update(
-            UpdatePromptOptions::default().quiet(quiet),
-        ));
+        let mut options = UpdatePromptOptions::default().quiet(quiet);
+        if beta && channels() {
+            options = options.channel("beta");
+        }
+        nsh_core::prelude::spawn(prompt_for_update(options));
     }
 }
 
-pub fn version_row(t: &'static crate::i18n::Strings) -> nsh_core::prelude::View {
+pub(crate) fn version_row(
+    t: &'static crate::i18n::Strings,
+    beta: bool,
+    dispatch: crate::pages::devices::Dispatcher,
+) -> nsh_core::prelude::View {
     use crate::ui::*;
     #[cfg(feature = "release-updates")]
     if assets().is_some() {
-        return setting_row(
+        use nsh_core::prelude::*;
+        let version = setting_row(
             "Rikka",
             env!("CARGO_PKG_VERSION"),
-            action(t.updates, Kind::Quiet, || check(false)),
+            action(t.updates, Kind::Quiet, move || check(false, beta)),
         );
+        if channels() {
+            let (title, stable, hint) = t.update_channel;
+            return view()
+                .flex_col()
+                .child(setting_row(
+                    title,
+                    hint,
+                    segmented(&[(stable, false), ("Beta", true)], beta, move |enabled| {
+                        dispatch(rikka_session::Command::SetBetaUpdates(enabled))
+                    }),
+                ))
+                .child(line())
+                .child(version);
+        }
+        return version;
     }
-    let _ = t.updates;
+    let _ = (t.updates, beta, dispatch);
     setting_row(
         "Rikka",
         env!("CARGO_PKG_VERSION"),

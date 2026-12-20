@@ -1,0 +1,22 @@
+name: Refresh update channels
+on:
+  release:
+    types: [published, edited, released, unpublished, deleted]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: rikka-updates
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: apps/desktop/release
+      - run: python3 apps/desktop/release/channels.py
+        env:
+          GH_TOKEN: ${{ github.token }}

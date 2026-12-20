@@ -1,0 +1,100 @@
+"""Project complete GitHub releases onto two NSH feeds without any signing keys."""
+import json
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+BRANCH = "rikka-updates"
+FILES = ("latest.json", "latest.json.sig")
+PLATFORMS = {"macos-aarch64": "tar.gz", "windows-x86_64": "zip"}
+
+
+def rank(tag):
+    number = r"(0|[1-9][0-9]*)"
+    match = re.fullmatch(r"v" + r"\.".join([number] * 3) + r"(?:-beta\." + number + ")?", tag)
+    if not match:
+        return None
+    major, minor, patch, beta = match.groups()
+    return int(major), int(minor), int(patch), beta is None, int(beta or 0)
+
+
+def archives(version):
+    return {platform: f"Rikka-{version}-{platform}.{ext}" for platform, ext in PLATFORMS.items()}
+
+
+def select(releases):
+    latest = {}
+    for release in releases:
+        tag = release["tag_name"]
+        order = rank(tag)
+        if release["draft"] or not order:
+            continue
+        # Fail closed on mislabeled releases, including a beta promoted in place.
+        if release["prerelease"] == order[3]:
+            continue
+        required = set(FILES) | set(archives(tag[1:]).values())
+        uploaded = {a["name"] for a in release["assets"] if a["state"] == "uploaded" and a["size"]}
+        if not required <= uploaded:
+            continue
+        for channel in (["beta"] if release["prerelease"] else ["stable", "beta"]):
+            if channel not in latest or order > rank(latest[channel]):
+                latest[channel] = tag
+    return latest
+
+
+def validate(repo, tag, body):
+    data = json.loads(body)
+    if data["id"] != "dev.rikka.desktop" or data["version"] != tag[1:]:
+        raise ValueError("Manifest identity or version differs from the release")
+    for platform, name in archives(tag[1:]).items():
+        asset = data["platforms"][platform]
+        url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+        if asset["url"] != url or not re.fullmatch("[a-f0-9]{64}", asset["sha256"]) or asset["size"] <= 0:
+            raise ValueError(f"Invalid asset for {platform}")
+
+
+def gh(*args, payload=None):
+    return subprocess.check_output(["gh", *args], input=payload, text=True)
+
+
+def sync(repo):
+    api = f"repos/{repo}"
+    refs = json.loads(gh("api", f"{api}/git/matching-refs/heads/{BRANCH}"))
+    parent = next((r["object"]["sha"] for r in refs if r["ref"] == f"refs/heads/{BRANCH}"), None)
+    pages = json.loads(gh("api", "--paginate", "--slurp", f"{api}/releases?per_page=100"))
+    selected = select(r for page in pages for r in page)
+    print("Selected", selected)
+    tree = []
+    with tempfile.TemporaryDirectory() as root:
+        for channel, tag in selected.items():
+            path = Path(root, channel)
+            gh("release", "download", tag, "--repo", repo, "-D", str(path),
+               "-p", FILES[0], "-p", FILES[1])
+            validate(repo, tag, (path / FILES[0]).read_bytes())
+            for name in FILES:
+                tree.append(dict(path=f"{channel}/{name}", mode="100644", type="blob",
+                                 content=(path / name).read_bytes().decode("utf-8")))
+    if not tree and not parent:
+        return
+
+    def write(path, method="POST", **data):
+        return json.loads(gh("api", "-X", method, f"{api}/git/{path}", "--input", "-",
+                             payload=json.dumps(data)))
+
+    # Build an independent tree containing only signed metadata. A stale job
+    # cannot overwrite a newer commit because the ref update is fast-forward.
+    sha = write("trees", tree=tree)["sha"]
+    if parent and json.loads(gh("api", f"{api}/git/commits/{parent}"))["tree"]["sha"] == sha:
+        return
+    commit = write("commits", message="Refresh Rikka update channels", tree=sha,
+                   parents=[parent] if parent else [])
+    if parent:
+        write(f"refs/heads/{BRANCH}", "PATCH", sha=commit["sha"], force=False)
+    else:
+        write("refs", ref=f"refs/heads/{BRANCH}", sha=commit["sha"])
+
+
+if __name__ == "__main__":
+    sync(os.environ["GITHUB_REPOSITORY"])

@@ -1,0 +1,55 @@
+import json
+import unittest
+from unittest.mock import patch
+
+import channels
+
+
+def release(version, pre=False, draft=False):
+    names = [*channels.FILES, *channels.archives(version).values()]
+    return dict(tag_name="v"+version, prerelease=pre, draft=draft,
+                assets=[dict(name=n, state="uploaded", size=42) for n in names])
+
+
+class Channels(unittest.TestCase):
+    def test_order(self):
+        items = [release("1.0.1-beta.10", True), release("1.0.0"), release("1.0.1-beta.2", True)]
+        self.assertEqual(channels.select(items), {"stable": "v1.0.0", "beta": "v1.0.1-beta.10"})
+        items.append(release("1.0.1"))
+        self.assertEqual(channels.select(items), {"stable": "v1.0.1", "beta": "v1.0.1"})
+
+    def test_fail_closed(self):
+        missing = release("2.0.0")
+        missing["assets"].pop()
+        self.assertEqual(channels.select([missing, release("1.0.0", draft=True),
+                         release("1.0.1-beta.1"), release("2.0.1", True), release("dev")]), {})
+        self.assertEqual(channels.select([release("1.0.0-beta.1", True)]), {"beta": "v1.0.0-beta.1"})
+
+    def test_sync(self):
+        writes = []
+
+        def fake(*args, payload=None):
+            if args[0] == "release":
+                tag = args[2]
+                dest = channels.Path(args[args.index("-D")+1])
+                dest.mkdir()
+                platforms = {p: dict(url=f"https://github.com/a/b/releases/download/{tag}/{n}",
+                                     sha256="a"*64, size=42)
+                             for p, n in channels.archives(tag[1:]).items()}
+                data = dict(id="dev.rikka.desktop", version=tag[1:], platforms=platforms)
+                (dest / "latest.json").write_text(json.dumps(data))
+                (dest / "latest.json.sig").write_text("signature")
+            elif payload:
+                writes.append(json.loads(payload))
+                return '{"sha":"new"}'
+            elif "--paginate" in args:
+                return json.dumps([[release("1.1.0-beta.1", True)], [release("1.0.0")]])
+            else:
+                return "[]"
+
+        with patch.object(channels, "gh", fake):
+            channels.sync("a/b")
+        self.assertEqual(len(writes), 3)
+        self.assertEqual({e["path"] for e in writes[0]["tree"]},
+                         {f"{c}/{f}" for c in ("stable", "beta") for f in channels.FILES})
+        self.assertEqual(writes[-1], dict(ref="refs/heads/rikka-updates", sha="new"))

@@ -58,6 +58,7 @@ pub struct Snapshot {
     pub share_config: ShareConfig,
     pub share_state: ShareState,
     pub hide_offline: bool,
+    pub beta_updates: bool,
     pub theme_mode: ThemeMode,
     pub language: LanguagePref,
 }
@@ -98,6 +99,7 @@ impl Default for Snapshot {
             share_config: ShareConfig::default(),
             share_state: ShareState::Idle,
             hide_offline: false,
+            beta_updates: false,
             theme_mode: ThemeMode::System,
             language: LanguagePref::System,
         }
@@ -342,6 +344,7 @@ impl Hub {
             share_config: self.vault.share_config,
             share_state: self.share_state(),
             hide_offline: self.vault.hide_offline,
+            beta_updates: self.vault.beta_updates,
             theme_mode: self.vault.theme_mode,
             language: self.vault.language,
         }

@@ -18,6 +18,10 @@ cargo run --locked -p nsh-app-rikka
 
 Open the app on two supported computers on the same private network. Pair from either side, compare the code and confirm on both. The app saves trust locally. Use matching builds on both computers. Enable Accessibility for Rikka on the Mac to share the pointer.
 
+## Updates
+
+Update-enabled builds check [GitHub Releases](https://github.com/tsukiyo20/rikka/releases) on startup. Choose Stable or Beta in General. See the [release guide](apps/desktop/release/README.md) for supported packages and verification.
+
 ## Explore input delivery
 
 - [Rikka Lab](tools/rikka-lab/README.md) compares three delivery strategies on identical simulated traces. [View sample CSV output](tools/rikka-lab/seed42.csv).
@@ -65,3 +69,7 @@ To check the Windows desktop code from a Mac with the GNU Windows target and Min
 cargo clippy --locked -p nsh-app-rikka -p rikka-session -p rikka-input --target x86_64-pc-windows-gnu --all-targets -- -D warnings
 cargo deny --locked check advisories
 ```
+
+## License
+
+Rikka is licensed under the [GNU General Public License, version 3 only](LICENSE) (GPL-3.0-only).

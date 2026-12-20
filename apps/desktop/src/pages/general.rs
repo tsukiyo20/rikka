@@ -225,7 +225,11 @@ pub fn page(
                         crate::ui::action(t.guide, crate::ui::Kind::Quiet, guide),
                     ))
                     .child(line())
-                    .child(crate::updates::version_row(t)),
+                    .child(crate::updates::version_row(
+                        t,
+                        s.beta_updates,
+                        dispatch.clone(),
+                    )),
             )
     })))
 }

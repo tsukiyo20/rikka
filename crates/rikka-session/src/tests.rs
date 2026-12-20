@@ -114,6 +114,18 @@ impl Node {
 }
 
 #[tokio::test]
+async fn beta_is_opt_in_and_requires_a_successful_write() -> Result<()> {
+    let mut node = Node::new("Desktop", Vault::new()?)?;
+    assert!(!node.hub.vault.beta_updates);
+    node.command(Command::SetBetaUpdates(true));
+    assert!(node.hub.vault.beta_updates);
+    node.hub.save = |_| Err("disk full".into());
+    node.command(Command::SetBetaUpdates(false));
+    assert!(node.hub.vault.beta_updates);
+    Ok(())
+}
+
+#[tokio::test]
 async fn preferences_require_confirmation_and_survive_a_failed_write() -> Result<()> {
     let mut node = Node::new("Desktop", Vault::new()?)?;
     let dir = tempfile::tempdir()?;
