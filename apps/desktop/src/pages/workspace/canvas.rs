@@ -221,8 +221,8 @@ impl CanvasState {
             .justify_between()
             .py(px(10.))
             .child(caption(format!(
-                "{} ({local_visible_count}/{local_count})",
-                t.ws_section_local_displays
+                "{} {local_count} · {} {local_visible_count}",
+                t.ws_attached, t.ws_routed
             )))
             .child(
                 view()

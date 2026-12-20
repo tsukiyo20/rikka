@@ -156,7 +156,14 @@ pub fn App() -> impl IntoElement {
             let mut switching = false;
             while let Some(value) = client.changed().await {
                 let pending = value.switch_status == rikka_session::SwitchStatus::Pending;
-                if switching && !pending {
+                let joined = state.with_untracked(|old| {
+                    value.diagnostics.iter().any(|(id, d)| {
+                        old.diagnostics
+                            .get(id)
+                            .is_none_or(|previous| previous.generation != d.generation)
+                    })
+                });
+                if (switching || joined) && !pending {
                     monitors::refresh();
                 }
                 switching = pending;
@@ -180,6 +187,16 @@ pub fn App() -> impl IntoElement {
         .on_open_change(move |ev| window_open.set(ev.open))
         .content(move || {
             let dispatch = dispatch.clone();
+            desktop::current_window().on_focus_change(move |focused| {
+                if focused
+                    && state.with_untracked(|s| {
+                        s.local_displays.len() > 1
+                            && s.switch_status != rikka_session::SwitchStatus::Pending
+                    })
+                {
+                    monitors::refresh();
+                }
+            });
             let content = dynamic(move || {
                 let dispatch = dispatch.clone();
                 if onboarding.get() && !recovery.get() {

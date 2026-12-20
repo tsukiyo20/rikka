@@ -173,6 +173,44 @@ impl Snapshot {
             })
             .max_by_key(|(_, l)| (l.on_peer, !l.elsewhere))
     }
+    // Never persist a guess or let DDC silence alone remove a screen.
+    // Use only live announcements, and never infer away the last visible output.
+    pub(super) fn infer_inputs(&mut self, fresh: impl Fn(&Id) -> bool) {
+        let mut inferred = BTreeMap::new();
+        let visible = self.local_displays.iter().filter(|d| !d.hidden).count();
+        if visible < 2 {
+            return;
+        }
+        for local in self.local_displays.iter().filter(|d| {
+            !d.hidden && d.probe.input == InputStatus::NoReply && d.probe.fingerprint.is_some()
+        }) {
+            if self.panel(&local.id).is_some() {
+                continue;
+            }
+            let mut candidates = self.devices.iter().filter(|dev| {
+                dev.trusted
+                    && !dev.hidden
+                    && dev.state == State::Connected
+                    && fresh(&dev.id)
+                    && self.matching_display(local, dev).is_some_and(|remote| {
+                        !remote.hidden && matches!(remote.probe.input, InputStatus::Source(1..=255))
+                    })
+            });
+            if let Some(owner) = candidates.next()
+                && candidates.next().is_none()
+            {
+                inferred.insert(local.id.clone(), owner.id.clone());
+            }
+        }
+        if inferred.is_empty() || inferred.len() >= visible {
+            return;
+        }
+        for d in &mut self.local_displays {
+            d.hidden |= inferred.contains_key(&d.id);
+        }
+        self.inferred_inputs = inferred;
+    }
+
     /// A serial match suggests a connection. It cannot tell which PC is visible.
     pub fn matching_display<'a>(
         &self,

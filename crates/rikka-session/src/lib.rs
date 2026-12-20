@@ -86,6 +86,7 @@ impl Drop for ShareSession {
 }
 
 struct Active {
+    received_displays: bool,
     direct: files::Direct,
     files: bool,
     ddc: switching::Channel,

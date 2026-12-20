@@ -48,6 +48,8 @@ pub struct Snapshot {
     pub panels: BTreeMap<Id, PanelPlan>,
     pub name: String,
     pub os: String,
+    /// Temporary evidence, separate from saved cable assignments and user exclusions.
+    pub inferred_inputs: BTreeMap<String, Id>,
     pub local_displays: Vec<DisplayInfo>,
     pub devices: Vec<Device>,
     pub notice: String,
@@ -89,6 +91,7 @@ impl Default for Snapshot {
             panels: Default::default(),
             name: String::new(),
             os: std::env::consts::OS.to_owned(),
+            inferred_inputs: Default::default(),
             local_displays: Vec::new(),
             devices: Vec::new(),
             notice: String::new(),
@@ -248,7 +251,8 @@ impl Hub {
                 d.hidden = self.vault.excluded(&d.id);
             }
         }
-        Snapshot {
+        let mut snapshot = Snapshot {
+            inferred_inputs: Default::default(),
             transfers: self
                 .files
                 .iter()
@@ -347,6 +351,8 @@ impl Hub {
             beta_updates: self.vault.beta_updates,
             theme_mode: self.vault.theme_mode,
             language: self.vault.language,
-        }
+        };
+        snapshot.infer_inputs(|id| self.live.get(id).is_some_and(|a| a.received_displays));
+        snapshot
     }
 }

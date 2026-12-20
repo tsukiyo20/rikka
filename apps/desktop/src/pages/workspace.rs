@@ -76,8 +76,13 @@ pub fn page(
         let t = i18n::strings(lang);
         let trusted: Vec<&Device> = s.devices.iter().filter(|d| d.trusted).collect();
         let topology_card = canvas.card(&s, &trusted, lang, dispatch.clone());
-        let placement_section =
-            devices::placement(&trusted, lang, dispatch.clone(), open_devices.clone());
+        let placement_section = devices::placement(
+            &trusted,
+            &s.positions(),
+            lang,
+            dispatch.clone(),
+            open_devices.clone(),
+        );
         let status_text = match &s.share_state {
             ShareState::Active(_) => t.share_status_active.to_owned(),
             ShareState::Idle => t.share_status_idle.to_owned(),

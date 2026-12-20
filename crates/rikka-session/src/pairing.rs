@@ -126,6 +126,7 @@ impl Hub {
                 clip: Default::default(),
                 quality: Quality::default(),
                 announce: None,
+                received_displays: false,
                 keyboard: false,
                 blocks_input: false,
                 handoff: false,

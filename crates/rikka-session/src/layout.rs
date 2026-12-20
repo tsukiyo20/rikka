@@ -108,6 +108,44 @@ fn valid_displays(displays: &[DisplayInfo]) -> bool {
             .is_none_or(|r| r.width <= 65536 && r.height <= 65536)
 }
 
+fn reanchor(
+    here: &[DisplayInfo],
+    there: &[DisplayInfo],
+    local: Rect,
+    remote: Rect,
+    pos: (i32, i32),
+) -> (i32, i32) {
+    use rikka_core::topology::shared_seam;
+    let (x, y) = pos;
+    if !here.iter().chain(there).any(|d| d.hidden)
+        || shared_seam(local, remote.translated(x, y), 0).is_some()
+    {
+        return pos;
+    }
+    let full = |ds: &[DisplayInfo], fallback: Rect| {
+        ds.iter()
+            .map(DisplayInfo::rect)
+            .reduce(Rect::union)
+            .unwrap_or(fallback)
+    };
+    let a = full(here, local).translated(0, 0);
+    let b = full(there, remote).translated(x, y);
+    let Some(old) = shared_seam(a, b, 0) else {
+        return pos;
+    };
+    let next = match old.side {
+        Side::Right => (local.width, y),
+        Side::Left => (-remote.width, y),
+        Side::Top => (x, -remote.height),
+        Side::Bottom => (x, local.height),
+    };
+    if shared_seam(local, remote.translated(next.0, next.1), 0).is_some() {
+        next
+    } else {
+        pos
+    }
+}
+
 impl Snapshot {
     /// Shared with the workspace. Reserve explicit placements first, then place
     /// connected peers before offline placeholders.
@@ -146,8 +184,11 @@ impl Snapshot {
                 Edge::Top => Side::Top,
                 Edge::Bottom => Side::Bottom,
             };
+            // A previously touching pair can be separated by the width of
+            // an excluded output. Re-anchor that seam without saving a new offset.
             let (x, y) = d
                 .pos
+                .map(|pos| reanchor(&self.local_displays, &d.displays, local, r, pos))
                 .filter(|&(x, y)| !occupied.iter().any(|o| r.translated(x, y).intersects(*o)))
                 .unwrap_or_else(|| auto_place((r.width, r.height), side, local, &occupied));
             result.insert(d.id.clone(), (x, y));
@@ -320,6 +361,7 @@ impl Hub {
         self.receive_signal(&id, layout.ddc, &layout.plan);
         let a = self.live.get_mut(&id).unwrap();
         layout::listen(tasks, a.conn.clone(), id.clone(), n);
+        a.received_displays = false;
         a.direct.lazy_files = layout.lazy_files;
         a.direct.continuous = layout.continuous;
         a.direct.remote = layout.direct;
@@ -374,6 +416,9 @@ impl Hub {
                 self.live.remove(&id);
                 self.notice = "无法保存显示器布局".into();
             }
+        }
+        if let Some(a) = self.live.get_mut(&id) {
+            a.received_displays = true;
         }
     }
 }

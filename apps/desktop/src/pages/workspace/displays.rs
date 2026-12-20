@@ -7,7 +7,7 @@ use crate::{
     ui::{Kind, action, caption, group, line, pill, section_label},
 };
 use nsh_core::prelude::*;
-use rikka_session::{Command, Snapshot, State};
+use rikka_session::{Command, InputStatus, Snapshot, State};
 
 use super::panels::{input_label, panel_menu, wiring_menu};
 pub(super) fn section(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatcher) -> View {
@@ -32,6 +32,25 @@ pub(super) fn section(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatc
         );
         sub.push_str(&super::dimensions(disp));
         let panel = s.panel(&disp.id);
+        let inferred = s
+            .inferred_inputs
+            .get(&disp.id)
+            .and_then(|id| s.devices.iter().find(|dev| dev.id == *id))
+            .and_then(|dev| s.matching_display(disp, dev).map(|remote| (dev, remote)));
+        let status = match (panel, inferred) {
+            (Some((dev, link)), _) if link.on_peer => format!("{} {}", t.panel_inactive, dev.name),
+            (Some((_, link)), _) if link.elsewhere => {
+                format!("{} {}", t.panel_inactive, t.other_device)
+            }
+            (_, Some((dev, _))) => format!("{} {}", t.ws_inferred, dev.name),
+            _ if disp.hidden => t.ws_excluded.into(),
+            (Some((_, link)), _) if link.wiring.conflicts(disp.probe.input, false) => {
+                t.ws_uncertain.into()
+            }
+            (Some(_), _) => t.panel_here.into(),
+            _ if !matches!(disp.probe.input, InputStatus::Source(1..=255)) => t.ws_uncertain.into(),
+            _ => t.ws_routed.into(),
+        };
         sub.push_str(&format!(" · DDC {}", input_label(disp.probe.input, t)));
         if let Some((dev, link)) = panel {
             let remote = dev.displays.iter().find(|d| d.id == link.remote);
@@ -66,27 +85,32 @@ pub(super) fn section(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatc
                         .flex_col()
                         .gap(px(2.))
                         .child(
-                            text(match panel {
-                                Some((dev, link)) if link.on_peer => {
-                                    format!("{}  ·  {} {}", disp.name, t.panel_inactive, dev.name)
-                                }
-                                Some((_, link)) if link.elsewhere => {
-                                    format!("{} · {}", disp.name, t.other_device)
-                                }
-                                _ => disp.name.clone(),
-                            })
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(if disp.hidden {
-                                theme::muted()
-                            } else {
-                                theme::ink()
-                            }),
+                            text(disp.name.clone())
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(if disp.hidden {
+                                    theme::muted()
+                                } else {
+                                    theme::ink()
+                                }),
                         )
+                        .child(caption(status))
                         .child(caption(sub)),
                 )
                 .child(if panel.is_some() {
                     controls.into_element()
+                } else if let Some((dev, remote)) = inferred {
+                    let peer = dev.id.clone();
+                    let target = remote.id.clone();
+                    controls
+                        .child(action(t.ws_confirm_owner, Kind::Quiet, move || {
+                            disp_dispatch(Command::ConfigurePanel {
+                                peer: peer.clone(),
+                                screen: disp_id.clone(),
+                                target: Some((target.clone(), true)),
+                            })
+                        }))
+                        .into_element()
                 } else if can_hide {
                     controls
                         .child(action(

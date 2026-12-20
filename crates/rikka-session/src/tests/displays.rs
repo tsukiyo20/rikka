@@ -420,3 +420,79 @@ async fn wiring_conflict_cannot_delay_peer_input_block() -> Result<()> {
     assert!(!stop.can_send());
     Ok(())
 }
+
+#[tokio::test]
+async fn shared_input_evidence_excludes_only_live_duplicates_and_preserves_the_seam() -> Result<()>
+{
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    let key = Some("e".repeat(64));
+    let mut shared = a.hub.local_displays[0].clone();
+    shared.id = "shared".into();
+    shared.x = -1920;
+    shared.primary = false;
+    shared.probe.fingerprint = key.clone();
+    shared.probe.input = InputStatus::NoReply;
+    a.hub.local_displays.push(shared.clone());
+    b.hub.local_displays[0].probe.fingerprint = key;
+    b.hub.local_displays[0].probe.input = InputStatus::Source(15);
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    a.command(Command::SetPeerPosition(bid.clone(), 3840, 0, Edge::Right));
+    let local = a.local.clone();
+    a.until(|h| h.snapshot(&local).inferred_inputs.contains_key("shared"))
+        .await?;
+    b.until(|h| {
+        h.vault.trusted[&aid].displays.iter().any(|d| d.hidden)
+            && h.vault.trusted[&aid].pos == Some((-3840, 0))
+    })
+    .await?;
+    let sa = a.hub.snapshot(&a.local);
+    let sb = b.hub.snapshot(&b.local);
+    assert_eq!(sa.inferred_inputs["shared"], bid);
+    assert_eq!(sa.positions()[&bid], (1920, 0));
+    assert_eq!(sb.positions()[&aid], (-1920, 0));
+    assert_eq!(
+        sa.routes(&sa.devices[0], sa.positions()[&bid])
+            .unwrap()
+            .excluded
+            .len(),
+        1
+    );
+    assert!(a.hub.vault.local_hidden_displays.is_empty());
+    assert_eq!(a.hub.vault.trusted[&bid].pos, Some((3840, 0)));
+
+    // A stale last-known source, an ambiguous serial or a lone panel is insufficient.
+    a.hub.live.get_mut(&bid).unwrap().received_displays = false;
+    assert!(!a.hub.snapshot(&a.local).local_displays[1].hidden);
+    a.hub.live.get_mut(&bid).unwrap().received_displays = true;
+    a.hub.local_displays[0].probe.fingerprint = shared.probe.fingerprint.clone();
+    assert!(a.hub.snapshot(&a.local).inferred_inputs.is_empty());
+    a.hub.local_displays[0].probe.fingerprint = None;
+    let main = a.hub.local_displays.remove(0);
+    assert!(!a.hub.snapshot(&a.local).local_displays[0].hidden);
+    a.hub.local_displays.insert(0, main);
+
+    shared.probe.input = InputStatus::Source(17);
+    a.command(Command::ProbeResults(vec![(
+        "shared".into(),
+        shared.probe.clone(),
+    )]));
+    assert!(a.hub.snapshot(&a.local).inferred_inputs.is_empty());
+    assert_eq!(a.hub.snapshot(&a.local).positions()[&bid], (3840, 0));
+    shared.probe.input = InputStatus::NoReply;
+    a.command(Command::ProbeResults(vec![("shared".into(), shared.probe)]));
+    a.command(Command::ConfigurePanel {
+        peer: bid,
+        screen: "shared".into(),
+        target: Some(("Win".into(), false)),
+    });
+    let explicit = a.hub.snapshot(&a.local);
+    assert!(explicit.inferred_inputs.is_empty());
+    assert!(!explicit.local_displays[1].hidden);
+    Ok(())
+}

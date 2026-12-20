@@ -124,6 +124,8 @@ fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
     .unwrap();
     app.wait_for("Studio Display").unwrap();
     let texts = app.screen().texts();
+    assert!(texts.contains(&"系统连接 2 · 参与本机布局 2"));
+    assert!(texts.contains(&"输入源待确认"));
     assert!(texts.contains(&"Built-in Retina"));
     assert!(texts.contains(&"≈3840×2160 · 2.0x"));
     assert!(texts.contains(&"MacBook"));
