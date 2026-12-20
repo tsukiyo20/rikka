@@ -1,0 +1,385 @@
+//! CoreGraphics event tap and cursor ownership.
+use super::*;
+
+impl Capture {
+    fn enter(&mut self, p: (i32, i32), delta: (i32, i32)) -> Result<bool> {
+        if !self.control.can_send() {
+            return Ok(false);
+        }
+        let current = self
+            .control
+            .routes
+            .read()
+            .map_err(|_| "routing unavailable")?;
+        let routes = current.as_ref().unwrap_or(&self.routes);
+        let locked = !routes.local.is_empty()
+            && self.control.fullscreen.load(Ordering::Relaxed)
+            && self.control.locked.load(Ordering::Relaxed);
+        let Some(((x, y), back)) = routes.enter(p, delta).filter(|_| !locked) else {
+            if routes.guard && routes.blocked(p) {
+                let (x, y) = routes.visible_point(p);
+                let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(x.into(), y.into()));
+                return Ok(true);
+            }
+            return Ok(false);
+        };
+        let Some(lease) = self.control.focus.acquire() else {
+            return Ok(false);
+        };
+        self.motion = crate::routing::Motion::start(routes, back);
+        self.routes = routes.clone();
+        drop(current);
+        self.lease = Some(lease);
+        self.back = back;
+        if !self.begin((x, y))? {
+            return Ok(false);
+        }
+        self.native = true;
+        self.hidden = CGDisplay::main().hide_cursor().is_ok();
+        self.detached = CGDisplay::associate_mouse_and_mouse_cursor_position(false).is_ok();
+        if !self.dragging
+            && let Some(tile) = self.routes.excluded.first()
+        {
+            // On a shared physical panel park the cursor outside visible outputs.
+            let point = (tile.x + tile.width / 2, tile.y + tile.height / 2);
+            if self.routes.blocked(point) {
+                let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(
+                    point.0.into(),
+                    point.1.into(),
+                ));
+            }
+        }
+        Ok(true)
+    }
+    pub(crate) fn restore(&mut self) {
+        if self.remote {
+            self.captured = Default::default();
+            self.relative.set(false, 0);
+            self.control.in_game.store(false, Ordering::Release);
+            self.remote = false;
+            self.control.engaged.store(false, Ordering::Release);
+            if self.detached {
+                let _ = CGDisplay::associate_mouse_and_mouse_cursor_position(true);
+                self.detached = false;
+            }
+            if std::mem::take(&mut self.native) {
+                let (x, y) = self.back;
+                let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(x.into(), y.into()));
+            }
+        }
+
+        if self.hidden {
+            let _ = CGDisplay::main().show_cursor();
+            self.hidden = false;
+        }
+        self.reset_target();
+    }
+
+    fn event(&mut self, t: u32, e: Event) -> Result<bool> {
+        // SAFETY: Core Graphics owns this non-null event for this callback.
+        let user_data = unsafe { CGEventGetIntegerValueField(e, Field::EVENT_SOURCE_USER_DATA) };
+        if user_data as u64 == INJECTED_TAG {
+            return Ok(false);
+        }
+        let media = if t == 14 {
+            if !self.control.extended_keys {
+                return Ok(false);
+            }
+            let Some(key) = crate::media::read(e) else {
+                return Ok(false);
+            };
+            Some(key)
+        } else {
+            None
+        };
+        let field = |id| unsafe { CGEventGetIntegerValueField(e, id) } as i32;
+        if self.receiving.load(Ordering::Acquire) {
+            if t != 5
+                || field(Field::MOUSE_EVENT_DELTA_X) != 0
+                || field(Field::MOUSE_EVENT_DELTA_Y) != 0
+            {
+                self.control.take_back(&self.out)?;
+            }
+            return Ok(false);
+        }
+        if let Some((scan, down, repeat)) = media {
+            if !self.key_active() || !self.captured.forward(scan, down, repeat) {
+                return Ok(false);
+            }
+            self.ordered(if down { KEY_DOWN } else { KEY_UP }, scan)?;
+            return Ok(true);
+        }
+        if matches!(t, 10..=12) {
+            if !self.key_active() {
+                return Ok(false);
+            }
+            let code = field(Field::KEYBOARD_EVENT_KEYCODE) as u16;
+            let Some(scan) = crate::keys::mac_scan(code, self.control.extended_keys) else {
+                return Ok(false);
+            };
+            // Caps Lock emits a flags change per toggle, not a physical up/down pair.
+            if t == 12 && scan == crate::keys::CAPS {
+                self.ordered(KEY_DOWN, scan)?;
+                self.ordered(KEY_UP, scan)?;
+                return Ok(true);
+            }
+            if scan == crate::keys::FN && !self.control.peer_mac {
+                // Arrows also carry the secondary Fn flag. Only key 63 tracks physical Fn.
+                self.captured.function_down = if t == 12 {
+                    unsafe { CGEventGetFlags(e) & (1 << 23) != 0 }
+                } else {
+                    t == 10
+                };
+                return Ok(true);
+            }
+            let down = if t == 12 {
+                let Some((bit, _)) = modifier(code) else {
+                    return Ok(false);
+                };
+                unsafe { CGEventGetFlags(e) & bit != 0 }
+            } else {
+                t == 10
+            };
+            if !self.captured.forward(
+                scan,
+                down,
+                t == 10 && field(Field::KEYBOARD_EVENT_AUTOREPEAT) != 0,
+            ) {
+                return Ok(false);
+            }
+            let scan = self
+                .captured
+                .navigation(scan, down, self.captured.function_down);
+            self.ordered(if down { KEY_DOWN } else { KEY_UP }, scan)?;
+            return Ok(true);
+        }
+        let dx = field(Field::MOUSE_EVENT_DELTA_X);
+        let dy = field(Field::MOUSE_EVENT_DELTA_Y);
+        if t == 2 && self.release_drag() {
+            return Ok(false);
+        }
+        if !self.remote {
+            if matches!(t, 6 | 7 | 27) {
+                let p = unsafe { CGEventGetLocation(e) };
+                let at = (p.x.round() as i32, p.y.round() as i32);
+                if t == 6 && self.drag_at(at) {
+                    self.dragging = true;
+                    let captured = self.enter(at, (dx, dy))?;
+                    self.dragging = self.remote;
+                    return Ok(captured);
+                }
+                return self.enter(at, (0, 0));
+            }
+            if t == E::MouseMoved as u32 {
+                let p = unsafe { CGEventGetLocation(e) };
+                return self.enter((p.x.round() as i32, p.y.round() as i32), (dx, dy));
+            }
+            return Ok(false);
+        }
+        match t {
+            5 | 6 | 7 | 27 => {
+                if self.relative.active() {
+                    if (dx, dy) != (0, 0) {
+                        self.relative.sample(dx, dy)?;
+                        let now = Instant::now();
+                        self.dirty = true;
+                        self.rest = Some(now + Duration::from_millis(18));
+                        self.flush(now)?;
+                    }
+                    return Ok(true);
+                }
+                self.absolute(dx, dy)?;
+            }
+            1..=4 | 25 | 26 => {
+                let i = field(Field::MOUSE_EVENT_BUTTON_NUMBER);
+                if (0..=2).contains(&i) {
+                    let down = matches!(t, 1 | 3 | 25);
+                    if down != (self.held & (1 << i) != 0) {
+                        self.held ^= 1 << i;
+                        self.ordered(if down { DOWN } else { UP }, i)?;
+                    }
+                }
+            }
+            22 => {
+                let lines = field(Field::SCROLL_WHEEL_EVENT_DELTA_AXIS_1);
+                let amount = if lines != 0 {
+                    lines.saturating_mul(120)
+                } else {
+                    field(Field::SCROLL_WHEEL_EVENT_POINT_DELTA_AXIS_1).saturating_mul(4)
+                };
+                if amount != 0 {
+                    self.ordered(WHEEL, amount.clamp(-12000, 12000))?;
+                }
+            }
+            _ => {}
+        }
+        Ok(true)
+    }
+}
+
+unsafe extern "C" fn callback(_proxy: *mut c_void, t: u32, e: Event, info: *mut c_void) -> Event {
+    // SAFETY: run owns the capture until the tap is invalidated. Callbacks
+    // execute synchronously on this thread inside CFRunLoopRunInMode.
+    let state = unsafe { &mut *info.cast::<Capture>() };
+    if t >= 0xffff_fffe || e.is_null() || state.failed {
+        state.failed = true;
+        return e;
+    }
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| state.event(t, e))) {
+        Ok(Ok(true)) => null_mut(),
+        Ok(Ok(false)) => e,
+        _ => {
+            state.failed = true;
+            null_mut()
+        }
+    }
+}
+
+pub fn run_capture(
+    conn: quinn::Connection,
+    out: Sender<Frame>,
+    screen: Screen,
+    config: ShareConfig,
+    receiving: Arc<AtomicBool>,
+    stop: StopHandle,
+) -> Result<()> {
+    allow_background_cursor();
+    let mut state = Capture::new(
+        conn,
+        out,
+        stop.clone(),
+        receiving,
+        Routes::single(self::screen()?, screen, config.edge),
+        config.hz,
+    );
+    let mask = [
+        E::LeftMouseDown,
+        E::LeftMouseUp,
+        E::RightMouseDown,
+        E::RightMouseUp,
+        E::MouseMoved,
+        E::LeftMouseDragged,
+        E::RightMouseDragged,
+        E::ScrollWheel,
+        E::OtherMouseDown,
+        E::OtherMouseUp,
+        E::OtherMouseDragged,
+    ]
+    .iter()
+    .fold(0u64, |m, e| m | (1 << (*e as u32)));
+    // SAFETY: session tap, head insert, active filtering. No keyboard events.
+    let raw = unsafe { CGEventTapCreate(1, 0, 0, mask, callback, (&raw mut state).cast()) };
+    if raw.is_null() {
+        return Err("无法创建鼠标事件拦截器，请检查系统设置中的辅助功能权限后重试。".into());
+    }
+    let port = unsafe { CFMachPort::wrap_under_create_rule(raw) };
+    let source = port
+        .create_runloop_source(0)
+        .map_err(|_| "run loop unavailable")?;
+    let current = CFRunLoop::get_current();
+    let mode = unsafe { kCFRunLoopDefaultMode };
+    current.add_source(&source, mode);
+    unsafe { CGEventTapEnable(raw, true) };
+    // Keep keyboard interception scoped to a negotiated remote focus.
+    let mut keyboard = None;
+    let mut check = Instant::now();
+    let result = loop {
+        let now = Instant::now();
+        if state.failed {
+            break Err("mouse tap or transport stopped".into());
+        }
+        if stop.is_stopped() {
+            break Ok(());
+        }
+        if now >= check {
+            if state
+                .home
+                .as_ref()
+                .map_or(&state.conn, |h| &h.0)
+                .close_reason()
+                .is_some()
+            {
+                break Ok(());
+            }
+            if !unsafe { CGEventTapIsEnabled(raw) } {
+                break Err("mouse tap disabled".into());
+            }
+            check = now + Duration::from_millis(10);
+        }
+        if let Err(err) = state.flush(now) {
+            break Err(err);
+        }
+        if state.key_monitor() && keyboard.is_none() {
+            let tap = unsafe {
+                CGEventTapCreate(
+                    1,
+                    0,
+                    0,
+                    (1 << 10) | (1 << 11) | (1 << 12) | (1 << 14),
+                    callback,
+                    (&raw mut state).cast(),
+                )
+            };
+            if tap.is_null() {
+                break Err("keyboard tap unavailable".into());
+            }
+            let port = unsafe { CFMachPort::wrap_under_create_rule(tap) };
+            let Ok(src) = port.create_runloop_source(0) else {
+                break Err("keyboard run loop unavailable".into());
+            };
+            current.add_source(&src, mode);
+            state.captured = Default::default();
+            keyboard = Some((port, src));
+        } else if !state.key_monitor()
+            && let Some((port, src)) = keyboard.take()
+        {
+            unsafe { CFMachPortInvalidate(port.as_concrete_TypeRef()) };
+            current.remove_source(&src, mode);
+        }
+        let deadline = if state.dirty {
+            state.next.min(check)
+        } else {
+            check
+        };
+        CFRunLoop::run_in_mode(mode, deadline.saturating_duration_since(now), true);
+    };
+    unsafe {
+        if let Some((port, src)) = keyboard.take() {
+            CFMachPortInvalidate(port.as_concrete_TypeRef());
+            current.remove_source(&src, mode);
+        }
+        CGEventTapEnable(raw, false);
+        CFMachPortInvalidate(raw)
+    };
+    current.remove_source(&source, mode);
+    result
+}
+
+// The public cursor APIs may be ignored for background apps. Resolve
+// WindowServer's optional per-connection property without a hard dependency.
+fn allow_background_cursor() {
+    use core_foundation::{boolean::CFBoolean, string::CFString};
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, name: *const std::ffi::c_char) -> *mut c_void;
+    }
+    type Connection = unsafe extern "C" fn() -> i32;
+    type Set = unsafe extern "C" fn(i32, i32, *const c_void, *const c_void) -> i32;
+    // SAFETY: Darwin RTLD_DEFAULT, checked pointers and the CGS C ABI.
+    unsafe {
+        let handle = (-2isize) as *mut c_void;
+        let get = dlsym(handle, c"_CGSDefaultConnection".as_ptr());
+        let set = dlsym(handle, c"CGSSetConnectionProperty".as_ptr());
+        if get.is_null() || set.is_null() {
+            return;
+        }
+        let id = std::mem::transmute::<*mut c_void, Connection>(get)();
+        let property = CFString::new("SetsCursorInBackground");
+        let value = CFBoolean::true_value();
+        std::mem::transmute::<*mut c_void, Set>(set)(
+            id,
+            id,
+            property.as_CFTypeRef(),
+            value.as_CFTypeRef(),
+        );
+    }
+}

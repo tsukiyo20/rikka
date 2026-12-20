@@ -49,10 +49,15 @@ The second command runs the local QUIC benchmark test. See the desktop README fo
 | --- | --- |
 | [Desktop](apps/desktop/src) | NSH views, native drag providers, monitor I/O and tray actions |
 | [Session actor](crates/orvyn-session/src/actor.rs) | Discovery, command delivery, reconnect scheduling and shutdown |
-| [Session state](crates/orvyn-session/src/lib.rs) | Trust, live permissions, routing and UI snapshots |
+| [Session state](crates/orvyn-session/src/lib.rs) | Owns live connections and dispatches worker events. [Commands](crates/orvyn-session/src/commands.rs) apply user actions, [sharing](crates/orvyn-session/src/sharing.rs) reconciles permissions and [snapshots](crates/orvyn-session/src/snapshot.rs) project state for the UI. |
+| [Pairing](crates/orvyn-session/src/pairing.rs) | Connection lifecycle and trust changes. [Storage](crates/orvyn-session/src/store.rs) persists settings and delegates key protection to [identity](crates/orvyn-session/src/store/identity.rs). |
+| [Workspace](apps/desktop/src/pages/workspace.rs) | Composes device controls, panel wiring, presets and the [topology canvas](apps/desktop/src/pages/workspace/canvas.rs) |
+| [Clipboard](crates/orvyn-session/src/clipboard.rs) | Native clipboard access and revision tracking, with separate [message handling](crates/orvyn-session/src/clipboard/protocol.rs) and [payload conversion](crates/orvyn-session/src/clipboard/codec.rs) |
 | [Transfers](crates/orvyn-session/src/files) | File grants, manifests, staging, drag commitments and deferred delivery |
 | [Input](crates/orvyn-input/src) | Capture, transport and a shared [receive loop](crates/orvyn-input/src/inject.rs) with native keyboard and mouse backends |
 | [Core](crates/orvyn-core/src) | Platform-independent input ordering and display geometry |
+
+Group code by responsibility. Keep hand-written source files under 1,500 lines and split them earlier when responsibilities change independently. Keep platform-specific capture and injection separate, share input policy across platforms, and put new translations in the matching [locale file](apps/desktop/src/i18n). Session integration tests share a [loopback fixture](crates/orvyn-session/src/tests.rs) and are grouped [by feature](crates/orvyn-session/src/tests).
 
 To check the Windows desktop code from a Mac with the GNU Windows target and MinGW installed, run the first command below. The second command requires cargo-deny and reports dependency advisories separately from build results.
 

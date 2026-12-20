@@ -1,24 +1,21 @@
 //! One authenticated stream in the opposite opening direction to pointer input.
 //! Offers contain a channel-local serial only. A request can fetch exactly the
 //! offered revision, never arbitrary clipboard history or a later local copy.
-use super::{Arc, Duration, Result, timeout};
+use super::{Arc, Duration, Result};
 use clipboard_rs::{
     Clipboard, ClipboardContent as Content, ClipboardContext, ContentFormat as Format,
-    RustImageData, common::RustImage,
 };
-use quinn::{Connection, RecvStream, SendStream};
+use quinn::Connection;
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, Ordering},
 };
-use tokio::sync::mpsc;
 
 const LIMIT: usize = 16 * 1024 * 1024;
-const TEXT: usize = 2 * 1024 * 1024;
-const OFFER: u8 = 1;
-const REQUEST: u8 = 2;
-const DATA: u8 = 3;
-
+mod codec;
+mod protocol;
+use codec::{decode, encode};
+use protocol::run;
 #[derive(Default)]
 pub(super) struct Channel {
     pub local: u64,
@@ -88,24 +85,6 @@ impl Channel {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
-struct Rich {
-    text: String,
-    html: Option<String>,
-    rtf: Option<String>,
-}
-impl Rich {
-    fn valid(&self) -> bool {
-        [
-            &self.text,
-            self.html.as_deref().unwrap_or(""),
-            self.rtf.as_deref().unwrap_or(""),
-        ]
-        .iter()
-        .all(|s| s.len() <= TEXT && !s.contains('\0'))
-            && (!self.text.is_empty() || self.html.is_some() || self.rtf.is_some())
-    }
-}
 fn allowed(board: &ClipboardContext) -> bool {
     !board.has(Format::Files) && unrestricted(board)
 }
@@ -122,84 +101,6 @@ fn unrestricted(board: &ClipboardContext) -> bool {
     .iter()
     .any(|name| board.has(Format::Other((*name).to_string())))
 }
-fn encode(board: &ClipboardContext) -> Result<Vec<u8>> {
-    let mut bytes = vec![0];
-    if board.has(Format::Text) || board.has(Format::Html) || board.has(Format::Rtf) {
-        let content = Rich {
-            text: board.get_text().unwrap_or_default().replace("\r\n", "\n"),
-            html: board
-                .get_html()
-                .ok()
-                .map(|s| s.trim_end_matches('\0').into()),
-            rtf: board
-                .get_rich_text()
-                .ok()
-                .map(|s| s.trim_end_matches('\0').into()),
-        };
-        if !content.valid() {
-            return Err("invalid text".into());
-        }
-        serde_json::to_writer(&mut bytes, &content)?;
-        if bytes.len() > 3 * TEXT {
-            return Err("text too large".into());
-        }
-    } else {
-        let image = board.get_image()?;
-        dimensions(image.get_size())?;
-        bytes[0] = 1;
-        bytes.extend_from_slice(image.to_png()?.get_bytes());
-    }
-    if bytes.len() > LIMIT {
-        return Err("clipboard too large".into());
-    }
-    Ok(bytes)
-}
-fn dimensions((w, h): (u32, u32)) -> Result<()> {
-    if w == 0 || h == 0 || w > 8192 || h > 8192 || u64::from(w) * u64::from(h) > 16_777_216 {
-        return Err("invalid image dimensions".into());
-    }
-    Ok(())
-}
-fn decode(data: &[u8]) -> Result<Vec<Content>> {
-    match data.split_first() {
-        Some((0, body)) if data.len() <= 3 * TEXT => {
-            let r: Rich = serde_json::from_slice(body)?;
-            if !r.valid() {
-                return Err("invalid text".into());
-            }
-            let mut items = vec![];
-            if !r.text.is_empty() {
-                #[cfg(windows)]
-                let text = r.text.replace("\r\n", "\n").replace('\n', "\r\n");
-                #[cfg(not(windows))]
-                let text = r.text;
-                items.push(Content::Text(text));
-            }
-            if let Some(html) = r.html {
-                items.push(Content::Html(html))
-            }
-            if let Some(rtf) = r.rtf {
-                items.push(Content::Rtf(rtf))
-            }
-            Ok(items)
-        }
-        Some((1, body)) if data.len() <= LIMIT => {
-            let reader = || {
-                image::ImageReader::with_format(std::io::Cursor::new(body), image::ImageFormat::Png)
-            };
-            dimensions(reader().into_dimensions()?)?;
-            let mut limits = image::Limits::default();
-            limits.max_alloc = Some(128 * 1024 * 1024);
-            let mut png = reader();
-            png.limits(limits);
-            Ok(vec![Content::Image(RustImageData::from_dynamic_image(
-                png.decode()?,
-            ))])
-        }
-        _ => Err("invalid clipboard payload".into()),
-    }
-}
-
 // Never export another peer's write. Serialize the final change-count check
 // with writes from other peers, but keep all OS work off the input runtime.
 static IMPORT: Mutex<Option<u64>> = Mutex::new(None);
@@ -337,131 +238,6 @@ impl Board {
         .await
     }
 }
-struct Message {
-    kind: u8,
-    id: u64,
-    data: Vec<u8>,
-}
-async fn send(tx: &mut SendStream, kind: u8, id: u64, data: &[u8]) -> Result<()> {
-    let mut header = [0; 13];
-    header[0] = kind;
-    header[1..9].copy_from_slice(&id.to_be_bytes());
-    header[9..].copy_from_slice(&(data.len() as u32).to_be_bytes());
-    tx.write_all(&header).await?;
-    for (i, chunk) in data.chunks(16384).enumerate() {
-        if i > 0 {
-            tokio::time::sleep(Duration::from_millis(4)).await;
-        }
-        tx.write_all(chunk).await?;
-    }
-    Ok(())
-}
-fn parse(header: [u8; 13]) -> Result<(u8, u64, usize)> {
-    let kind = header[0];
-    let id = u64::from_be_bytes(header[1..9].try_into()?);
-    let size = u32::from_be_bytes(header[9..].try_into()?) as usize;
-    if id == 0 || !matches!((kind, size), (OFFER | REQUEST, 0) | (DATA, 1..=LIMIT)) {
-        return Err("bad clipboard header".into());
-    }
-    Ok((kind, id, size))
-}
-async fn read(mut rx: RecvStream, out: mpsc::Sender<Message>) -> Result<()> {
-    loop {
-        let mut header = [0; 13];
-        rx.read_exact(&mut header).await?;
-        let (kind, id, len) = parse(header)?;
-        let mut data = vec![0; len];
-        if len > 0 {
-            timeout(Duration::from_secs(30), rx.read_exact(&mut data)).await??;
-        }
-        out.send(Message { kind, id, data })
-            .await
-            .map_err(|_| "clipboard closed")?;
-    }
-}
-async fn run(
-    c: &Connection,
-    open: bool,
-    local: u64,
-    peer: u64,
-    status: &AtomicBool,
-    live: &Arc<AtomicBool>,
-    board: &Board,
-) -> Result<()> {
-    let (mut tx, mut rx) = if open {
-        c.open_bi().await?
-    } else {
-        c.accept_bi().await?
-    };
-    tx.set_priority(-10)?;
-    let hello = |a: u64, b: u64| [&b"OCB1"[..], &a.to_be_bytes(), &b.to_be_bytes()].concat();
-    tx.write_all(&hello(local, peer)).await?;
-    let mut response = [0; 20];
-    timeout(Duration::from_secs(5), rx.read_exact(&mut response)).await??;
-    if response.as_slice() != hello(peer, local) {
-        return Err("stale clipboard grant".into());
-    }
-    let mut seen = board.current().await?;
-    status.store(true, Ordering::Release);
-    let (out, mut inbox) = mpsc::channel(1);
-    let mut timer = tokio::time::interval(Duration::from_millis(120));
-    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut serial = 0;
-    let mut offered = None;
-    let mut pending = None;
-    let manage = async {
-        loop {
-            tokio::select! {
-                _=timer.tick()=>{
-                    let now=board.current().await?;
-                    if now==seen {continue}
-                    seen=now;
-                    pending=None;
-                    offered=None;
-                    if board.can_offer(now).await.unwrap_or(false) {
-                        if serial==u64::MAX{return Err("clipboard serial exhausted".into())}
-                        serial+=1;
-                        offered=Some((serial,now));
-                        send(&mut tx,OFFER,serial,&[]).await?;
-                    }
-                }
-                msg=inbox.recv()=>{
-                    let Message{kind,id,data}=msg.ok_or("clipboard closed")?;
-                    match kind {
-                        OFFER=>{
-                            // Resolve concurrent offers by device order without a wall clock.
-                            let newer=id>serial || (id==serial&&!open);
-                            serial=serial.max(id);
-                            if newer && board.current().await?==seen {
-                                pending=Some((id,seen));
-                                send(&mut tx,REQUEST,id,&[]).await?;
-                            }
-                        }
-                        REQUEST=>{
-                            if let Some((_,rev))=offered.filter(|(n,_)|*n==id){
-                                offered=None;
-                                if let Ok(bytes)=board.export(rev,live.clone()).await {
-                                    send(&mut tx,DATA,id,&bytes).await?;
-                                }
-                            }
-                        }
-                        DATA=>{
-                            if let Some((_,rev))=pending.filter(|(n,_)|*n==id){
-                                pending=None;
-                                seen=board.import(rev,data,live.clone()).await?;
-                                offered=None;
-                            }
-                        }
-                        _=>return Err::<(),super::Error>("unknown clipboard message".into()),
-                    }
-                }
-            }
-        }
-    };
-    tokio::try_join!(read(rx, out), manage)?;
-    Ok(())
-}
-
 pub(super) fn set_file_list(board: &ClipboardContext, paths: Vec<String>) -> Result<()> {
     let mut last = IMPORT.lock().unwrap();
     let result = board.set_files(paths);
@@ -537,47 +313,6 @@ impl Board {
             Ok(())
         })
         .await
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn unicode_html_rtf_and_png_are_bounded() -> Result<()> {
-        let rich = Rich {
-            text: "多行\n👋".into(),
-            html: Some("<b>多行</b>".into()),
-            rtf: Some(r"{\rtf1 test}".into()),
-        };
-        let mut bytes = vec![0];
-        serde_json::to_writer(&mut bytes, &rich)?;
-        let parts = decode(&bytes)?;
-        assert!(matches!(&parts[0],Content::Text(s) if s.replace("\r\n","\n")==rich.text));
-        assert!(matches!(&parts[1], Content::Html(_)));
-        assert!(matches!(&parts[2], Content::Rtf(_)));
-        let mut png = vec![1];
-        png.extend_from_slice(
-            RustImageData::from_dynamic_image(image::DynamicImage::new_rgba8(8, 4))
-                .to_png()?
-                .get_bytes(),
-        );
-        assert!(matches!(&decode(&png)?[0],Content::Image(img) if img.get_size()==(8,4)));
-        assert!(dimensions((8192, 8192)).is_err());
-        assert!(decode(&[1, 0, 1]).is_err());
-        assert!(decode(&[5]).is_err());
-        let mut frame = [0xff; 13];
-        frame[0] = DATA;
-        assert!(parse(frame).is_err());
-        assert!(
-            !Rich {
-                text: "bad\0".into(),
-                html: None,
-                rtf: None
-            }
-            .valid()
-        );
-        Ok(())
     }
 }
 

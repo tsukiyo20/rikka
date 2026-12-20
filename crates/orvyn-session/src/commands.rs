@@ -1,0 +1,380 @@
+//! Desktop commands and dispatch. Reconcile live sessions after changes to saved state.
+use super::*;
+
+#[derive(Clone, Debug)]
+pub enum Command {
+    File(Id, FileAction),
+    Automation(AutomationEdit),
+    Monitor {
+        generation: u64,
+        peer: Id,
+        expected: PanelPlan,
+        screen: String,
+        grant: Option<bool>,
+    },
+    Pair(Id),
+    Allow(Id, u64),
+    Cancel(Id, u64),
+    Forget(Id),
+    SetRelay(Option<Id>),
+    SavePreset(String),
+    ApplyPreset(String),
+    SwitchPreset(Scene),
+    Windows(String, WindowAction),
+    BindPreset(String, u8),
+    DeletePreset(String),
+    SetCorners(bool),
+    SetFullscreen(bool),
+    SetSendInput(Id, bool),
+    SetReceiveInput(Id, bool),
+    SetSpeed(Id, u16),
+    SetGame(Id, bool),
+    SetClipboard(Id, bool),
+    SetDropDestination(Id, DropDestination),
+    SetDirectFiles(Id, bool),
+    SetKeyboard(bool),
+    SetMacShortcuts(bool),
+    SetShareEnabled(bool),
+    SetShareConfig(ShareConfig),
+    SetPeerEdge(Id, Edge),
+    SetPeerPosition(Id, i32, i32, Edge),
+    SetPeerHidden(Id, bool),
+    SetHideOffline(bool),
+    SetDisplayHidden {
+        peer_id: Option<Id>,
+        display_id: String,
+        hidden: bool,
+    },
+    EditPanel {
+        peer: Id,
+        expected: PanelPlan,
+        edit: PanelEdit,
+    },
+    ConfigurePanel {
+        peer: Id,
+        screen: String,
+        target: Option<(String, bool)>,
+    },
+    ReportLocalDisplays(Vec<DisplayInfo>),
+    ProbeResults(Vec<(String, Probe)>),
+    SetThemeMode(ThemeMode),
+    SetLanguage(LanguagePref),
+    ResetLayout,
+    Scan,
+    Shutdown,
+    #[cfg(test)]
+    Disconnect,
+}
+
+impl Hub {
+    pub(super) fn command(&mut self, cmd: Command, local: &Arc<Local>, tasks: &mut JoinSet<Event>) {
+        if !matches!(
+            cmd,
+            Command::ProbeResults(_) | Command::ReportLocalDisplays(_)
+        ) {
+            self.notice.clear();
+        }
+        if (self.scene.is_some() || self.switch_job.is_some())
+            && matches!(
+                cmd,
+                Command::Monitor { .. }
+                    | Command::SwitchPreset(_)
+                    | Command::ApplyPreset(_)
+                    | Command::DeletePreset(_)
+                    | Command::SavePreset(_)
+                    | Command::SetPeerPosition(..)
+                    | Command::SetPeerEdge(..)
+                    | Command::SetPeerHidden(..)
+                    | Command::SetDisplayHidden { .. }
+                    | Command::ConfigurePanel { .. }
+                    | Command::EditPanel { .. }
+                    | Command::ResetLayout
+            )
+        {
+            return;
+        }
+        if matches!(
+            cmd,
+            Command::ApplyPreset(_)
+                | Command::SwitchPreset(_)
+                | Command::Windows(..)
+                | Command::Monitor { grant: None, .. }
+                | Command::EditPanel { .. }
+                | Command::ConfigurePanel { .. }
+                | Command::ResetLayout
+                | Command::SetPeerPosition(..)
+                | Command::SetPeerEdge(..)
+                | Command::SetPeerHidden(..)
+                | Command::SetDisplayHidden { .. }
+        ) {
+            self.automation.manual();
+        }
+        match cmd {
+            Command::Automation(edit) => self.edit_automation(edit),
+            Command::Windows(name, action) => self.window_command(local, name, action, tasks),
+            Command::SwitchPreset(scene) => self.start_scene(&local.id, scene),
+            Command::Monitor {
+                generation,
+                peer,
+                expected,
+                screen,
+                grant,
+            } => {
+                if self
+                    .live
+                    .get(&peer)
+                    .is_some_and(|a| a.generation == generation)
+                {
+                    self.switch_command(peer, expected, screen, grant, tasks)
+                }
+            }
+            Command::Pair(id) => self.dial(local, id, true, tasks),
+            Command::Allow(id, n) => {
+                if let Some(a) = self.live.get_mut(&id).filter(|a| a.generation == n)
+                    && let Some(tx) = a.permit.take()
+                {
+                    a.state = State::Waiting(n);
+                    let _ = tx.send(());
+                }
+            }
+            Command::Cancel(id, n) => {
+                if self.live.get(&id).is_some_and(|a| {
+                    a.generation == n && matches!(a.state, State::Waiting(..) | State::Confirm(..))
+                }) {
+                    self.live.remove(&id);
+                }
+            }
+            Command::File(id, FileAction::Enter(n, uris)) => {
+                self.file_hover(&id, n, true);
+                if let Some(a) = self
+                    .live
+                    .get_mut(&id)
+                    .filter(|a| a.generation == n && a.direct.hover)
+                {
+                    a.direct.uris = Some(uris);
+                }
+            }
+            Command::File(id, FileAction::Hover(n, on)) => {
+                self.file_hover(&id, n, on);
+            }
+            Command::File(id, action @ FileAction::EdgeDrop(n, _)) => {
+                if self
+                    .shares
+                    .get(&id)
+                    .is_some_and(|s| s.stop.drop_zone().is_some())
+                {
+                    if !self.finish_drag(&id, &action) {
+                        self.file_action(id.clone(), action);
+                    }
+                    self.file_hover(&id, n, false);
+                }
+            }
+            Command::File(id, action) => {
+                self.file_action(id, action);
+                return;
+            }
+            Command::Forget(id) => {
+                self.files.remove(&id);
+                self.live.remove(&id);
+                self.dialing.remove(&id);
+                if self.remove_trusted(&local.id, &id).is_err() {
+                    self.notice =
+                        "本次运行已解除配对，但保存失败。重启前请检查磁盘并重新保存设置。".into()
+                }
+            }
+            cmd @ (Command::SetRelay(_)
+            | Command::SavePreset(_)
+            | Command::BindPreset(..)
+            | Command::ApplyPreset(_)
+            | Command::DeletePreset(_)) => {
+                let apply = if let Command::ApplyPreset(name) = &cmd {
+                    Some(name.clone())
+                } else {
+                    None
+                };
+                if let Err(err) = self.workspace(&local.id, cmd) {
+                    self.notice = err.to_string();
+                } else if let Some(name) = apply {
+                    self.window_command(local, name, WindowAction::Restore, tasks);
+                }
+            }
+            cmd @ (Command::SetCorners(_)
+            | Command::SetFullscreen(_)
+            | Command::SetSendInput(..)
+            | Command::SetReceiveInput(..)
+            | Command::SetSpeed(..)
+            | Command::SetGame(..)
+            | Command::SetDropDestination(..)
+            | Command::SetDirectFiles(..)
+            | Command::SetClipboard(..)) => {
+                if !self.update_options(cmd) {
+                    return;
+                }
+            }
+            Command::SetMacShortcuts(enabled) => {
+                let mut next = self.vault.clone();
+                next.mac_shortcuts = enabled;
+                if self.persist(next).is_err() {
+                    self.notice = "保存 Mac 键盘映射设置失败。".into();
+                }
+            }
+            Command::SetKeyboard(enabled) => {
+                let mut next = self.vault.clone();
+                next.keyboard = enabled;
+                if self.persist(next).is_err() {
+                    self.notice = "保存键盘共享设置失败。".into();
+                    if !enabled {
+                        self.vault.keyboard = false;
+                    }
+                }
+            }
+            Command::SetShareEnabled(enabled) => {
+                let mut next = self.vault.clone();
+                next.share_enabled = enabled;
+                if self.persist(next).is_err() {
+                    self.notice = "保存共享开关失败。".into();
+                    if !enabled {
+                        self.vault.share_enabled = false;
+                        self.reconcile(local, tasks);
+                    }
+                    return;
+                }
+                self.share_error = None;
+                for a in self.live.values_mut() {
+                    a.failed = false;
+                }
+            }
+            Command::SetShareConfig(config) => {
+                if config.hz != 0 && ShareConfig::new(config.edge, config.hz).is_err() {
+                    return;
+                }
+                if self.vault.share_config != config {
+                    let mut next = self.vault.clone();
+                    next.share_config = config;
+                    if self.persist(next).is_err() {
+                        self.notice = "保存共享配置失败。".into();
+                        return;
+                    }
+                    self.share_error = None;
+                }
+            }
+            Command::SetPeerEdge(id, edge) => {
+                if self.place_peer(&local.id, &id, edge, None).is_err() {
+                    self.notice = "保存设备方位失败。".into();
+                    return;
+                }
+            }
+            Command::SetPeerPosition(id, x, y, edge) => {
+                if self.place_peer(&local.id, &id, edge, Some((x, y))).is_err() {
+                    self.notice = "保存设备位置失败。".into();
+                    return;
+                }
+            }
+            Command::SetPeerHidden(id, hidden) => {
+                let mut next = self.vault.clone();
+                if let Some(dev) = next.trusted.get_mut(&id) {
+                    dev.hidden = hidden;
+                    if self.persist(next).is_err() {
+                        self.notice = "保存设备可见性失败。".into();
+                    }
+                }
+            }
+            Command::SetHideOffline(hide) => {
+                let mut next = self.vault.clone();
+                next.hide_offline = hide;
+                if self.persist(next).is_err() {
+                    self.notice = "保存离线设备隐藏设置失败。".into();
+                }
+            }
+            Command::SetDisplayHidden {
+                peer_id,
+                display_id,
+                hidden,
+            } => {
+                let mut next = self.vault.clone();
+                match peer_id {
+                    None => {
+                        if hidden {
+                            next.local_hidden_displays.insert(display_id);
+                        } else {
+                            next.local_hidden_displays.remove(&display_id);
+                        }
+                    }
+                    Some(id) => {
+                        if let Some(dev) = next.trusted.get_mut(&id)
+                            && let Some(d) = dev.displays.iter_mut().find(|d| d.id == display_id)
+                        {
+                            d.hidden = hidden;
+                        }
+                    }
+                }
+                if self.persist(next).is_err() {
+                    self.notice = "保存显示器可见性失败。".into();
+                }
+            }
+            Command::EditPanel {
+                peer,
+                expected,
+                edit,
+            } => {
+                if self.edit_panel(&local.id, &peer, &expected, edit).is_err() {
+                    self.notice =
+                        "接线或布局未保存。请将鼠标移回本机，检查连接并重新打开菜单。".into();
+                }
+            }
+            Command::ConfigurePanel {
+                peer,
+                screen,
+                target,
+            } => {
+                if self
+                    .configure_panel(&local.id, &peer, screen, target)
+                    .is_err()
+                {
+                    self.notice = "无法关联，请检查屏幕和端口是否重复。".into();
+                }
+            }
+            Command::ProbeResults(results) => self.refresh_probes(results),
+            Command::ReportLocalDisplays(displays) => self.report_displays(displays),
+            Command::SetThemeMode(mode) => {
+                let mut next = self.vault.clone();
+                next.theme_mode = mode;
+                if self.persist(next).is_err() {
+                    self.notice = "保存外观设置失败。".into();
+                }
+            }
+            Command::SetLanguage(lang) => {
+                let mut next = self.vault.clone();
+                next.language = lang;
+                if self.persist(next).is_err() {
+                    self.notice = "保存语言设置失败。".into();
+                }
+            }
+            Command::ResetLayout => {
+                let mut next = self.vault.clone();
+                for dev in next.trusted.values_mut() {
+                    dev.pos = None;
+                    dev.hidden = false;
+                }
+                next.local_hidden_displays.clear();
+                for id in self.vault.panels.keys() {
+                    next.sync_placement(&local.id, id);
+                }
+                if self.persist(next).is_err() {
+                    self.notice = "重置布局失败。".into();
+                }
+            }
+            Command::Scan => self.retry.clear(),
+            Command::Shutdown => {
+                self.stop_share();
+                return;
+            }
+            #[cfg(test)]
+            Command::Disconnect => {
+                self.stop_share();
+                self.live.clear();
+            }
+        }
+        self.reconcile(local, tasks);
+    }
+}

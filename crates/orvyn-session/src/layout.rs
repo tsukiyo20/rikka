@@ -53,33 +53,34 @@ pub fn bounds(list: &[DisplayInfo]) -> Option<Rect> {
 
 impl Layout {
     pub fn valid(&self) -> bool {
-        let mut ids = BTreeSet::new();
-        self.plan.valid()
-            && self.ddc.valid(&self.plan)
-            && self.displays.len() <= 32
-            && self.displays.iter().all(|d| {
-                d.probe
-                    .fingerprint
-                    .as_ref()
-                    .is_none_or(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
-                    && !d.id.is_empty()
-                    && d.id.len() <= 256
-                    && ids.insert(&d.id)
-                    && d.name.len() <= 512
-                    && !d.name.chars().any(char::is_control)
-                    && (0.25..=10.).contains(&d.scale)
-                    && (-65536..=65536).contains(&d.x)
-                    && (-65536..=65536).contains(&d.y)
-                    && (32..=65536).contains(&d.width)
-                    && (32..=65536).contains(&d.height)
-            })
-            && self
-                .displays
-                .iter()
-                .map(DisplayInfo::rect)
-                .reduce(Rect::union)
-                .is_none_or(|r| r.width <= 65536 && r.height <= 65536)
+        self.plan.valid() && self.ddc.valid(&self.plan) && valid_displays(&self.displays)
     }
+}
+
+fn valid_displays(displays: &[DisplayInfo]) -> bool {
+    let mut ids = BTreeSet::new();
+    displays.len() <= 32
+        && displays.iter().all(|d| {
+            d.probe
+                .fingerprint
+                .as_ref()
+                .is_none_or(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+                && !d.id.is_empty()
+                && d.id.len() <= 256
+                && ids.insert(&d.id)
+                && d.name.len() <= 512
+                && !d.name.chars().any(char::is_control)
+                && (0.25..=10.).contains(&d.scale)
+                && (-65536..=65536).contains(&d.x)
+                && (-65536..=65536).contains(&d.y)
+                && (32..=65536).contains(&d.width)
+                && (32..=65536).contains(&d.height)
+        })
+        && displays
+            .iter()
+            .map(DisplayInfo::rect)
+            .reduce(Rect::union)
+            .is_none_or(|r| r.width <= 65536 && r.height <= 65536)
 }
 
 impl Snapshot {
@@ -349,5 +350,61 @@ impl Hub {
                 self.notice = "无法保存显示器布局".into();
             }
         }
+    }
+}
+
+impl Hub {
+    pub(super) fn refresh_probes(&mut self, results: Vec<(String, Probe)>) {
+        // A failed scan must not leave an old input source on screen.
+        for d in &mut self.local_displays {
+            d.probe = results
+                .iter()
+                .find(|(id, _)| id == &d.id)
+                .map(|(_, p)| p.clone())
+                .unwrap_or_default();
+            if let Some(model) = &d.probe.model {
+                d.name = model.clone();
+            }
+        }
+    }
+
+    pub(super) fn report_displays(&mut self, mut displays: Vec<DisplayInfo>) {
+        for d in &mut displays {
+            if let Some(old) = self.local_displays.iter().find(|old| old.id == d.id) {
+                d.probe = old.probe.clone();
+                if let Some(model) = &d.probe.model {
+                    d.name = model.clone();
+                }
+            }
+        }
+        if valid_displays(&displays) {
+            if !self.local_displays.is_empty() && self.local_displays != displays {
+                // Re-negotiate virtual desktop size and origin on hotplug.
+                self.live.retain(|_, a| a.state != State::Connected);
+                self.retry.clear();
+            }
+            self.local_displays = displays;
+        }
+    }
+}
+
+impl Hub {
+    /// Selecting an edge clears a manual position. Both edits must also update
+    /// the placement advertised for linked panels.
+    pub(super) fn place_peer(
+        &mut self,
+        local: &Id,
+        peer: &Id,
+        edge: Edge,
+        position: Option<(i32, i32)>,
+    ) -> Result<()> {
+        let mut next = self.vault.clone();
+        if let Some(device) = next.trusted.get_mut(peer) {
+            device.edge = edge;
+            device.pos = position;
+            next.sync_placement(local, peer);
+            self.persist(next)?;
+        }
+        Ok(())
     }
 }

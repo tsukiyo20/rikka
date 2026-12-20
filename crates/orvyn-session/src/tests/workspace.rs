@@ -1,0 +1,226 @@
+use super::*;
+
+#[tokio::test]
+async fn named_layout_restores_owners_and_relay_needs_local_opt_in() -> Result<()> {
+    let mut a = Node::new("Desk", Vault::new()?)?;
+    let mut b = Node::new("Laptop", Vault::new()?)?;
+    let peer = b.local.id.clone();
+    let owner = a.local.id.clone();
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(peer.clone(), a.confirm().0));
+    b.command(Command::Allow(owner.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+    assert_eq!(a.hub.vault.trusted[&peer].edge, Edge::Right);
+    assert_eq!(b.hub.vault.trusted[&owner].edge, Edge::Left);
+    let assign = |on_peer| Command::ConfigurePanel {
+        peer: peer.clone(),
+        screen: "Desk".into(),
+        target: Some(("Laptop".into(), on_peer)),
+    };
+    a.command(assign(true));
+    assert!(a.hub.shares.is_empty());
+    b.step().await?;
+    a.step().await?;
+    assert!(b.hub.shares.is_empty());
+    a.command(Command::SavePreset("Studio".into()));
+    a.command(Command::SetRelay(Some(peer.clone())));
+    b.until(|h| h.shares.contains_key(&owner)).await?;
+    assert!(a.hub.shares[&peer].stop.handoff);
+    assert!(a.hub.shares[&peer].stop.extended_keys);
+    let routes = a.hub.shares[&peer]
+        .stop
+        .routes
+        .read()
+        .unwrap()
+        .clone()
+        .unwrap();
+    assert!(routes.local.is_empty() && !routes.guard && routes.remote.len() == 1);
+    let incoming = b.hub.shares[&owner]
+        .stop
+        .routes
+        .read()
+        .unwrap()
+        .clone()
+        .unwrap();
+    assert!(incoming.remote.is_empty() && incoming.local.len() == 1);
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("desk.db");
+    store::save_to_path(&path, &a.hub.vault)?;
+    let loaded = store::load_from_path(&path)?;
+    assert!(loaded.presets.contains_key("Studio"));
+    assert_eq!(loaded.relay, Some(peer.clone()));
+    assert!(loaded.relay_outputs.contains("Desk"));
+    let mut other = a.hub.local_displays[0].clone();
+    other.id = "detached".into();
+    a.hub.local_displays.push(other);
+    assert!(a.hub.snapshot(&a.local).relay.is_none());
+    a.hub.local_displays.pop();
+    let stop = a.hub.shares[&peer].stop.clone();
+    a.command(Command::SetRelay(None));
+    assert!(stop.is_stopped());
+    a.command(assign(false));
+    a.command(Command::SavePreset("Solo".into()));
+    a.command(Command::ApplyPreset("Studio".into()));
+    assert!(a.hub.snapshot(&a.local).local_displays[0].hidden);
+    assert!(a.hub.shares.is_empty() && a.hub.vault.relay.is_none());
+    a.command(Command::ApplyPreset("Solo".into()));
+    assert!(!a.hub.snapshot(&a.local).local_displays[0].hidden);
+    a.command(Command::ConfigurePanel {
+        peer: peer.clone(),
+        screen: "Desk".into(),
+        target: None,
+    });
+    a.command(Command::ApplyPreset("Studio".into()));
+    assert!(!a.hub.notice.is_empty());
+    assert!(a.hub.vault.panels[&peer].links.is_empty());
+    a.command(Command::Forget(peer));
+    assert!(a.hub.vault.presets.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn workspace_keys_are_local_unique_and_persistent() -> Result<()> {
+    let mut node = Node::new("Desk", Vault::new()?)?;
+    for name in ["Split", "Solo"] {
+        node.command(Command::SavePreset(name.into()));
+    }
+    assert!(node.hub.snapshot(&node.local).shortcuts.is_empty());
+    node.command(Command::BindPreset("Solo".into(), 3));
+    node.command(Command::BindPreset("Split".into(), 3));
+    assert!(!node.hub.notice.is_empty());
+    node.command(Command::BindPreset("Split".into(), 10));
+    assert!(!node.hub.notice.is_empty());
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("bindings.db");
+    store::save_to_path(&path, &node.hub.vault)?;
+    let mut node = Node::new("Desk", store::load_from_path(&path)?)?;
+    assert_eq!(
+        node.hub.snapshot(&node.local).shortcuts,
+        BTreeMap::from([("Solo".into(), 3)])
+    );
+    node.command(Command::BindPreset("Solo".into(), 0));
+    node.command(Command::BindPreset("Split".into(), 3));
+    node.command(Command::DeletePreset("Split".into()));
+    assert!(node.hub.snapshot(&node.local).shortcuts.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn automation_rules_survive_restart_pause_and_remove_with_preset() -> Result<()> {
+    let mut node = Node::new("Desk", Vault::new()?)?;
+    for name in ["Office", "Focus"] {
+        node.command(Command::SavePreset(name.into()));
+    }
+    let layout = Trigger::Desktop(Desktop::capture(&node.hub.local_displays));
+    let edit = |node: &mut Node, e| node.command(Command::Automation(e));
+    edit(
+        &mut node,
+        AutomationEdit::Add("Office".into(), layout.clone()),
+    );
+    let rule = node.hub.vault.options.rules[0].clone();
+    assert!(!rule.hardware && rule.enabled);
+    edit(&mut node, AutomationEdit::Add("Focus".into(), layout));
+    assert_eq!(node.hub.automation.status, AutomationStatus::Invalid);
+    assert_eq!(node.hub.vault.options.rules.len(), 1);
+    edit(&mut node, AutomationEdit::Hardware(rule.clone(), true));
+    edit(&mut node, AutomationEdit::Remove(rule));
+    assert_eq!(node.hub.automation.status, AutomationStatus::Invalid);
+    let armed = node.hub.vault.options.rules[0].clone();
+    edit(&mut node, AutomationEdit::Retarget(armed, "Focus".into()));
+    assert!(!node.hub.vault.options.rules[0].hardware);
+    edit(&mut node, AutomationEdit::Pause(true));
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("rules.db");
+    store::save_to_path(&path, &node.hub.vault)?;
+    let mut node = Node::new("Desk", store::load_from_path(&path)?)?;
+    assert!(!node.hub.watching());
+    edit(&mut node, AutomationEdit::Pause(false));
+    let saved = node.hub.vault.options.rules[0].clone();
+    assert!(node.hub.watching());
+    edit(&mut node, AutomationEdit::Enable(saved, false));
+    assert!(!node.hub.watching());
+    node.command(Command::DeletePreset("Focus".into()));
+    assert!(node.hub.vault.options.rules.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn automation_restores_windows_and_respects_manual_override() -> Result<()> {
+    let mut a = Node::new("Desk", Vault::new()?)?;
+    a.hub.windows.simulate();
+    let name = String::from("Local");
+    a.command(Command::SavePreset(name.clone()));
+    a.command(Command::Windows(name.clone(), WindowAction::Remember));
+    a.until(|h| h.windows.status == WindowStatus::Saved(1))
+        .await?;
+    let rule = Rule {
+        preset: name.clone(),
+        trigger: Trigger::Desktop(Desktop::capture(&a.hub.local_displays)),
+        hardware: false,
+        enabled: true,
+    };
+    let now = Instant::now();
+    a.hub.apply_rule(rule.clone(), now, &a.local, &mut a.tasks);
+    assert_eq!(
+        a.hub.automation.status,
+        AutomationStatus::Busy(name.clone())
+    );
+    a.hub.apply_rule(
+        rule.clone(),
+        now + Duration::from_secs(12),
+        &a.local,
+        &mut a.tasks,
+    );
+    assert_eq!(
+        a.hub.automation.status,
+        AutomationStatus::Applied(name.clone())
+    );
+    a.until(|h| {
+        h.windows.status
+            == WindowStatus::Restored {
+                matched: 1,
+                total: 1,
+            }
+    })
+    .await?;
+    a.hub
+        .apply_rule(rule, now + Duration::from_secs(16), &a.local, &mut a.tasks);
+    assert_eq!(a.hub.automation.status, AutomationStatus::Busy(name));
+    Ok(())
+}
+
+#[tokio::test]
+async fn automation_polls_desktop_edges_without_app_access_or_replaying_pause() -> Result<()> {
+    let mut node = Node::new("Studio", Vault::new()?)?;
+    let original = node.hub.local_displays.clone();
+    node.command(Command::SavePreset("Studio".into()));
+    node.command(Command::Automation(AutomationEdit::Add(
+        "Studio".into(),
+        Trigger::Desktop(Desktop::capture(&original)),
+    )));
+    node.hub.poll_rules(&mut node.tasks);
+    node.command(Command::Automation(AutomationEdit::Pause(true)));
+    node.step().await?;
+    assert_eq!(node.hub.automation.status, AutomationStatus::Idle);
+    node.command(Command::Automation(AutomationEdit::Pause(false)));
+    node.hub.poll_rules(&mut node.tasks);
+    node.step().await?;
+    let mut moved = original.clone();
+    moved[0].x = 400;
+    node.command(Command::ReportLocalDisplays(moved));
+    node.hub.poll_rules(&mut node.tasks);
+    node.step().await?;
+    node.command(Command::ReportLocalDisplays(original));
+    node.hub.poll_rules(&mut node.tasks);
+    node.step().await?;
+    assert_eq!(node.hub.automation.status, AutomationStatus::Idle);
+    tokio::time::sleep(Duration::from_millis(1510)).await;
+    node.hub.poll_rules(&mut node.tasks);
+    node.step().await?;
+    assert_eq!(
+        node.hub.automation.status,
+        AutomationStatus::Applied("Studio".into())
+    );
+    Ok(())
+}
