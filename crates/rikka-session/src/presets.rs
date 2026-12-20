@@ -152,8 +152,8 @@ impl Hub {
                             link.on_peer = owner.on_peer;
                             link.elsewhere = owner.elsewhere;
                         }
-                        v.sync_placement(local, &id);
                     }
+                    v.sync_placement(local, &id);
                 }
             }
             _ => unreachable!(),

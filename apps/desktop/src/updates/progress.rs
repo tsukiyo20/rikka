@@ -1,0 +1,242 @@
+//! One update task per app. The status strip stays mounted across tab changes.
+use crate::{i18n::Strings, theme, ui::caption};
+use nsh_core::{
+    element::{
+        AlertDialogRequest, DialogButton, DialogButtonStyle, Owner, desktop, dialog, global,
+    },
+    prelude::*,
+    runtime::{UpdatePromptOptions, prompt_for_update, set_update_presenter},
+};
+use std::{cell::RefCell, rc::Rc};
+
+#[derive(Clone, Default)]
+struct Status {
+    label: Option<String>,
+    percent: Option<f32>,
+}
+
+#[derive(Clone, Default)]
+struct Busy(Option<&'static str>);
+
+pub(super) fn busy() -> Option<&'static str> {
+    global::<Busy>().get().0
+}
+
+pub(super) fn stage(label: &'static str) {
+    global::<Busy>().set(Busy(Some(label)));
+    global::<Status>().set(Status {
+        label: Some(label.into()),
+        percent: None,
+    });
+}
+
+fn transfer(t: &Strings, received: u64, total: Option<u64>) -> Status {
+    let mb = |n: u64| format!("{:.1} MB", n as f64 / 1_000_000.);
+    let percent = total
+        .filter(|&n| n > 0)
+        .map(|n| (received as f64 / n as f64 * 100.).min(99.99) as f32);
+    if total.is_some_and(|size| size > 0 && received >= size) {
+        return Status {
+            label: Some(t.update_verify.into()),
+            percent: None,
+        };
+    }
+    let amount = match (total, percent) {
+        (Some(size), Some(p)) => format!("{} / {} · {}%", mb(received), mb(size), p.floor()),
+        _ => mb(received),
+    };
+    Status {
+        label: Some(format!("{}  {amount}", t.update_downloading)),
+        percent,
+    }
+}
+
+pub(super) fn download(t: &Strings, received: u64, total: Option<u64>) {
+    let status = transfer(t, received, total);
+    let phase = if total.is_some_and(|size| size > 0 && received >= size) {
+        t.update_verify
+    } else {
+        t.update_downloading
+    };
+    if global::<Busy>().get_untracked().0 != Some(phase) {
+        global::<Busy>().set(Busy(Some(phase)));
+    }
+    global::<Status>().set(status);
+}
+
+pub(crate) fn strip() -> impl IntoElement {
+    dynamic(|| {
+        let status = global::<Status>().get();
+        let Some(label) = status.label else {
+            return view();
+        };
+        view()
+            .flex_none()
+            .flex_col()
+            .gap(px(6.))
+            .px(px(22.))
+            .py(px(12.))
+            .bg(theme::surface())
+            .child(caption(label))
+            .child(
+                nsh_base::progress()
+                    .value(status.percent.unwrap_or_default())
+                    .indeterminate(status.percent.is_none())
+                    .track_style(|s| {
+                        s.h(px(5.))
+                            .rounded_full()
+                            .overflow_hidden()
+                            .bg(theme::divider())
+                    })
+                    .indicator_style(|s| s.h_full().rounded_full().bg(theme::accent())),
+            )
+    })
+}
+
+pub(super) fn check(quiet: bool, beta: bool, t: &'static Strings) {
+    if global::<Busy>().get_untracked().0.is_some() {
+        return;
+    }
+    if quiet {
+        global::<Busy>().set(Busy(Some(t.update_checking)));
+    } else {
+        stage(t.update_checking);
+    }
+    Owner::detached().run(|| {
+        spawn(async move {
+            let result = run(quiet, beta, t).await;
+            global::<Status>().set(Status::default());
+            global::<Busy>().set(Busy::default());
+            if let Err(e) = result {
+                prompt(t.update_error.into(), e, t, false).await;
+            }
+        })
+    });
+}
+
+async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<(), String> {
+    #[cfg(windows)]
+    if super::msi::installed() {
+        return super::msi::run(quiet, beta, t)
+            .await
+            .map_err(|e| e.to_string());
+    }
+    // NSH invokes its presenter synchronously when a verified offer is ready.
+    let pending = Rc::new(RefCell::new(None));
+    let slot = pending.clone();
+    set_update_presenter(move |offer| {
+        if !offer.can_install {
+            return false;
+        }
+        *slot.borrow_mut() = Some(offer.clone());
+        true
+    });
+    let mut options = UpdatePromptOptions::default().quiet(quiet);
+    if beta {
+        options = options.channel("beta");
+    }
+    prompt_for_update(options).await;
+    let Some(offer) = pending.take() else {
+        return Ok(());
+    };
+    if !confirm(&offer.version, offer.notes.as_deref(), t).await {
+        return Ok(());
+    }
+    desktop::main_window().show();
+    download(t, 0, None);
+    offer
+        .download(move |n, total| download(t, n, total))
+        .await?;
+    stage(t.update_install);
+    nsh_core::element::timer(std::time::Duration::from_millis(100)).await;
+    offer.install_and_restart().await
+}
+
+pub(super) async fn confirm(version: &str, notes: Option<&str>, t: &Strings) -> bool {
+    let title = format!("Rikka {} → {version}", env!("CARGO_PKG_VERSION"));
+    let notes = notes
+        .unwrap_or_default()
+        .chars()
+        .take(500)
+        .collect::<String>();
+    prompt(title, format!("{}\n\n{notes}", t.update_question), t, true).await
+}
+
+pub(super) async fn prompt(title: String, message: String, t: &Strings, install: bool) -> bool {
+    let mut buttons = vec![DialogButton {
+        text: if install { t.update_confirm } else { "OK" }.into(),
+        style: DialogButtonStyle::Default,
+    }];
+    if install {
+        buttons.push(DialogButton {
+            text: t.dev_cancel.into(),
+            style: DialogButtonStyle::Cancel,
+        });
+    }
+    dialog(AlertDialogRequest {
+        id: 0,
+        title: Some(title),
+        message: Some(message),
+        buttons,
+        cancelable: true,
+        sheet: false,
+        input: None,
+    })
+    .await
+    .index
+        == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::{Lang, strings};
+    #[component]
+    fn ProgressFixture() -> impl IntoElement {
+        use crate::ui::{Kind, action};
+        let t = strings(Lang::ZhHans);
+        desktop::window().id("main").content(move || {
+            view()
+                .flex_col()
+                .child(action("开始", Kind::Quiet, move || {
+                    download(t, 1_000_000, Some(4_000_000))
+                }))
+                .child(action("安装", Kind::Quiet, move || {
+                    stage(t.update_install)
+                }))
+                .child(strip())
+        })
+    }
+
+    #[test]
+    fn mounted_strip_tracks_download_and_install() {
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, windowed_root};
+        let mut app =
+            Headless::start(EngineConfig::new(windowed_root::<ProgressFixture>())).unwrap();
+        app.wait_for("开始").unwrap();
+        app.press("开始").unwrap();
+        app.wait_for("正在下载  1.0 MB / 4.0 MB · 25%").unwrap();
+        app.press("安装").unwrap();
+        app.wait_for(strings(Lang::ZhHans).update_install).unwrap();
+    }
+
+    #[test]
+    fn reports_real_bytes_until_verification() {
+        let t = strings(Lang::ZhHans);
+        let partial = transfer(t, 1_000_000, Some(4_000_000));
+        assert_eq!(partial.percent, Some(25.));
+        assert!(partial.label.unwrap().contains("1.0 MB / 4.0 MB · 25%"));
+        for size in [None, Some(0)] {
+            let status = transfer(t, 1_000_000, size);
+            assert!(status.percent.is_none());
+            assert!(status.label.unwrap().contains("1.0 MB"));
+        }
+        let size = 100_000_000;
+        assert!(transfer(t, size - 1, Some(size)).percent.unwrap() < 100.);
+        assert_eq!(
+            transfer(t, size, Some(size)).label.as_deref(),
+            Some(t.update_verify)
+        );
+    }
+}

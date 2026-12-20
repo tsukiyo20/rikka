@@ -421,7 +421,7 @@ impl Hub {
                     dev.hidden = false;
                 }
                 next.local_hidden_displays.clear();
-                for id in self.vault.panels.keys() {
+                for id in self.vault.trusted.keys() {
                     next.sync_placement(&local.id, id);
                 }
                 if self.persist(next).is_err() {

@@ -4,18 +4,24 @@ pub(super) const STRINGS: Strings = Strings {
     setup_preferences: "시작 및 입력",
     setup_motion: "화면 가장자리를 넘어 이동하면 페어링한 컴퓨터를 제어합니다.",
     setup_next: "다음",
+    setup_finish: "설정 완료",
+    access_allowed: "권한 허용됨",
+    #[cfg(feature = "release-updates")]
+    update_verify: "업데이트 확인 중…",
+    #[cfg(feature = "release-updates")]
+    update_install: "설치 후 Rikka가 다시 시작됩니다…",
     setup_back: "이전",
     welcome: "Rikka 시작하기",
     intro: "키보드와 마우스 한 세트로 여러 컴퓨터를 제어하세요.",
     lan: "같은 네트워크에 연결",
     lan_hint: "두 컴퓨터에서 Rikka을 열고 로컬 네트워크 접근을 허용하세요.",
     access: "입력 제어 허용",
-    access_hint: "손쉬운 사용에서 Rikka을 켜고 다시 확인하세요.",
+    access_hint: "손쉬운 사용에서 현재 Rikka를 허용하세요. 이미 허용했다면 앱을 다시 시작하세요.",
     access_win: "관리자 권한 앱에서는 입력이 제한될 수 있습니다.",
     settings: "설정 열기",
     retry: "다시 확인",
     connect: "컴퓨터 페어링",
-    pair_hint: "기기를 선택하고 두 화면의 코드가 일치하면 확인하세요.",
+    pair_hint: "기기를 선택하고 두 화면의 코드가 일치하면 확인하세요. 나중에 기기에서 페어링할 수 있습니다.",
     skip: "건너뛰기",
     guide: "설정 가이드",
     recover: "비정상 종료 감지",
@@ -37,18 +43,18 @@ pub(super) const STRINGS: Strings = Strings {
         "정식 버전",
         "Beta에는 정식 버전도 포함됩니다",
     ),
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_checking: "업데이트 확인 중…",
+    #[cfg(feature = "release-updates")]
+    update_checking: "업데이트 확인 중…",
     #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "최신 버전입니다.",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_install: "다운로드 후 다시 시작",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_question: "설치 파일을 다운로드하고 검증한 후 같은 폴더에서 업데이트하고 다시 시작합니다. 먼저 파일 전송을 완료하세요.",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_downloading: "다운로드 중",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_error: "Rikka 업데이트 실패",
+    #[cfg(feature = "release-updates")]
+    update_confirm: "다운로드 후 다시 시작",
+    #[cfg(feature = "release-updates")]
+    update_question: "설치 파일을 다운로드하고 검증한 후 같은 폴더에서 업데이트하고 다시 시작합니다. 먼저 파일 전송을 완료하세요.",
+    #[cfg(feature = "release-updates")]
+    update_downloading: "다운로드 중",
+    #[cfg(feature = "release-updates")]
+    update_error: "Rikka 업데이트 실패",
     updates: "업데이트 확인",
     found_count: "주변 기기",
     no_route: "로컬 IPv4 주소가 없습니다. 연결을 확인하세요.",
@@ -288,6 +294,5 @@ pub(super) const STRINGS: Strings = Strings {
     gen_running: "실행 중",
     gen_devices_title: "연결된 기기",
     gen_perm_title: "입력 권한 및 공유 채널",
-    gen_ok: "정상",
     gen_attention: "확인 필요",
 };

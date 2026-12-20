@@ -8,7 +8,7 @@ Use matching builds on all computers. Version 0.1.4 starts with a new local iden
 
 ## First launch and recovery
 
-First launch opens a dedicated setup window. Choose launch at login and review mouse and keyboard sharing, then check permissions and pair devices. Computers upgrading from the earlier inline guide also see this flow once, with saved preferences preserved. You can skip it or reopen it from **General**. On macOS, choose **Open Settings** and allow Rikka in Accessibility. Return to Rikka and choose **Check again**. If event capture still fails, quit from the menu bar and reopen the same copy of the app. Windows may restrict input to elevated windows.
+First launch opens a dedicated setup window. Choose launch at login and review mouse and keyboard sharing, then check permissions. Choose **Finish setup** to pair later in Devices. Computers upgrading from the earlier inline guide also see this flow once, with saved preferences preserved. You can skip it or reopen it from **General**. On macOS, choose **Open Settings** and allow Rikka in Accessibility. Returning to Rikka refreshes the permission automatically. **Check again** retries the input session. If event capture still fails, quit from the menu bar and reopen the same copy of the app. Windows may restrict input to elevated windows.
 
 **General** shows discovery status, the nearby device count, connection quality and the input channel separately. Choose **Rescan** after changing networks. A running discovery service alone cannot confirm multicast reachability.
 
@@ -28,7 +28,7 @@ If a device does not appear, choose Search again (重新搜索). Check that both
 
 ## Use three or more computers
 
-Install the same build on all computers. If the keyboard and mouse are attached to A, pair A directly with B and C. In Workspace on A, arrange the visible screens in a row with touching edges. Move from A through B to C and back. A sends input directly to the current destination over its own authenticated connection. B and C need a separate pairing only if they also need to control each other. Arrange the workspace on each computer that supplies physical input.
+Install the same build on all computers. If the keyboard and mouse are attached to A, pair A directly with B and C. In Workspace on A, arrange the visible screens in a row with touching edges. Move from A through B to C and back. A sends input directly to the current destination over its own authenticated connection. B and C need a separate pairing only if they also need to control each other. Each directly paired computer saves the opposite edge and inverse offset, even without monitor wiring. For example, when B is to the right of A, B shows A on its left. Offline edits synchronize on reconnect. Each pair exchanges only its own placement. A third computer does not receive the positions of other peers through A.
 
 Under Sharing, **Control this peer** and **Allow control of this Mac or PC** are independent per-device permissions. Both default to on for trusted peers and persist across restarts. Either end can prevent control in a given direction. Keyboard sharing still requires both ends to enable it. Clipboard and monitor permissions remain separate.
 

@@ -180,7 +180,7 @@ pub fn App() -> impl IntoElement {
         .on_open_change(move |ev| window_open.set(ev.open))
         .content(move || {
             let dispatch = dispatch.clone();
-            dynamic(move || {
+            let content = dynamic(move || {
                 let dispatch = dispatch.clone();
                 if onboarding.get() && !recovery.get() {
                     return view()
@@ -379,7 +379,14 @@ pub fn App() -> impl IntoElement {
                     .child(sidebar)
                     .child(view().w(px(0.5)).bg(theme::sidebar_divider()))
                     .child(main_pane)
-            })
+            });
+            #[cfg(feature = "release-updates")]
+            let content = view()
+                .flex_1()
+                .flex_col()
+                .child(content)
+                .child(updates::progress::strip());
+            content
         })
 }
 

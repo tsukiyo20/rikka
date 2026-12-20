@@ -75,6 +75,12 @@ pub struct Strings {
     pub setup_preferences: &'static str,
     pub setup_motion: &'static str,
     pub setup_next: &'static str,
+    pub setup_finish: &'static str,
+    pub access_allowed: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_verify: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_install: &'static str,
     pub setup_back: &'static str,
     pub welcome: &'static str,
     pub intro: &'static str,
@@ -104,18 +110,18 @@ pub struct Strings {
     pub backup_error: &'static str,
     #[cfg(feature = "release-updates")]
     pub update_channel: (&'static str, &'static str, &'static str),
-    #[cfg(all(windows, feature = "release-updates"))]
-    pub msi_checking: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_checking: &'static str,
     #[cfg(all(windows, feature = "release-updates"))]
     pub msi_current: &'static str,
-    #[cfg(all(windows, feature = "release-updates"))]
-    pub msi_install: &'static str,
-    #[cfg(all(windows, feature = "release-updates"))]
-    pub msi_question: &'static str,
-    #[cfg(all(windows, feature = "release-updates"))]
-    pub msi_downloading: &'static str,
-    #[cfg(all(windows, feature = "release-updates"))]
-    pub msi_error: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_confirm: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_question: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_downloading: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_error: &'static str,
     pub updates: &'static str,
     pub found_count: &'static str,
     pub no_route: &'static str,
@@ -362,7 +368,6 @@ pub struct Strings {
     pub gen_running: &'static str,
     pub gen_devices_title: &'static str,
     pub gen_perm_title: &'static str,
-    pub gen_ok: &'static str,
     pub gen_attention: &'static str,
 }
 

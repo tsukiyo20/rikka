@@ -2,6 +2,8 @@
 mod installer;
 #[cfg(all(windows, feature = "release-updates"))]
 mod msi;
+#[cfg(feature = "release-updates")]
+pub(crate) mod progress;
 // Keep the update origin and signing key pinned in the executable.
 #[cfg(feature = "release-updates")]
 fn expected() -> Option<serde_json::Value> {
@@ -42,19 +44,9 @@ fn channels() -> bool {
 }
 
 #[cfg(feature = "release-updates")]
-pub(crate) fn check(quiet: bool, beta: bool, _t: &'static crate::i18n::Strings) {
-    #[cfg(windows)]
-    if msi::installed() {
-        msi::check(quiet, beta && channels(), _t);
-        return;
-    }
-    use nsh_core::runtime::{UpdatePromptOptions, prompt_for_update};
-    if assets().is_some() {
-        let mut options = UpdatePromptOptions::default().quiet(quiet);
-        if beta && channels() {
-            options = options.channel("beta");
-        }
-        nsh_core::prelude::spawn(prompt_for_update(options));
+pub(crate) fn check(quiet: bool, beta: bool, t: &'static crate::i18n::Strings) {
+    if available() {
+        progress::check(quiet, beta && channels(), t);
     }
 }
 
@@ -76,17 +68,15 @@ pub(crate) fn version_row(
     #[cfg(feature = "release-updates")]
     if available() {
         use nsh_core::prelude::*;
-        #[cfg(windows)]
-        if msi::installed()
-            && let Some(label) = msi::status()
-        {
-            return setting_row("Rikka", env!("CARGO_PKG_VERSION"), pill(label));
-        }
-        let version = setting_row(
-            "Rikka",
-            env!("CARGO_PKG_VERSION"),
-            action(t.updates, Kind::Quiet, move || check(false, beta, t)),
-        );
+        let version = if let Some(phase) = progress::busy() {
+            setting_row("Rikka", env!("CARGO_PKG_VERSION"), pill(phase))
+        } else {
+            setting_row(
+                "Rikka",
+                env!("CARGO_PKG_VERSION"),
+                action(t.updates, Kind::Quiet, move || check(false, beta, t)),
+            )
+        };
         if channels() {
             let (title, stable, hint) = t.update_channel;
             return view()

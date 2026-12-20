@@ -390,7 +390,7 @@ impl Hub {
 
 impl Hub {
     /// Selecting an edge clears a manual position. Both edits must also update
-    /// the placement advertised for linked panels.
+    /// the placement advertised to the paired device.
     pub(super) fn place_peer(
         &mut self,
         local: &Id,

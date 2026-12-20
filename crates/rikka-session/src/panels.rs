@@ -103,12 +103,11 @@ impl Vault {
         let plan = self.panels.entry(peer.clone()).or_default();
         plan.version = (plan.version.0 + 1, local > peer);
         let d = &self.trusted[peer];
-        plan.placement = (!plan.links.is_empty()).then_some((d.edge, d.pos));
+        plan.placement = Some((d.edge, d.pos));
     }
     pub(super) fn sync_placement(&mut self, local: &Id, peer: &Id) {
-        if self.panels.get(peer).is_some_and(|p| !p.links.is_empty()) {
-            self.revise(local, peer)
-        }
+        // Placement belongs to the pair even without shared monitor cables.
+        self.revise(local, peer)
     }
     // A screen can have cables to several trusted peers. Only advertise
     // whether either endpoint owns it. Do not disclose other peers' IDs.

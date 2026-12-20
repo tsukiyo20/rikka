@@ -224,3 +224,46 @@ async fn automation_polls_desktop_edges_without_app_access_or_replaying_pause() 
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn ordinary_peers_share_positions_edges_and_offline_edits() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Windows", Vault::new()?)?;
+    let (aid, bid) = (a.local.id.clone(), b.local.id.clone());
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+    a.command(Command::SetPeerPosition(
+        bid.clone(),
+        1920,
+        -84,
+        Edge::Right,
+    ));
+    b.until(|h| h.vault.trusted[&aid].pos == Some((-1920, 84)))
+        .await?;
+    assert!(b.hub.vault.panels[&aid].links.is_empty());
+    assert_eq!(b.hub.snapshot(&b.local).positions()[&aid], (-1920, 84));
+    b.command(Command::SetPeerEdge(aid.clone(), Edge::Top));
+    a.until(|h| h.vault.trusted[&bid].edge == Edge::Bottom)
+        .await?;
+    assert_eq!(a.hub.vault.trusted[&bid].pos, None);
+    let saved = (a.hub.vault.clone(), b.hub.vault.clone());
+    drop((a, b));
+    let mut a = Node::new("Mac", saved.0)?;
+    let mut b = Node::new("Windows", saved.1)?;
+    a.command(Command::SetPeerPosition(
+        bid.clone(),
+        20,
+        1080,
+        Edge::Bottom,
+    ));
+    a.open(&mut b, false).await?;
+    tokio::try_join!(a.step(), b.step())?;
+    b.until(|h| h.vault.trusted[&aid].pos == Some((-20, -1080)))
+        .await?;
+    b.command(Command::ResetLayout);
+    a.until(|h| h.vault.trusted[&bid].pos.is_none()).await?;
+    Ok(())
+}

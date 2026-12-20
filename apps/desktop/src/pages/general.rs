@@ -14,7 +14,7 @@ pub fn page(
     dispatch: Dispatcher,
     guide: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
-    let allowed = signal(rikka_session::input_access());
+    let allowed = super::setup::access_state(dispatch.clone());
     let login = super::setup::Login::new();
     page_shell(view().child(dynamic(move || {
         let s = state.get();

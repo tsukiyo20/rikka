@@ -4,18 +4,24 @@ pub(super) const STRINGS: Strings = Strings {
     setup_preferences: "起動と入力",
     setup_motion: "画面の端を越えると、ペアリングしたコンピュータを操作できます。",
     setup_next: "次へ",
+    setup_finish: "設定を完了",
+    access_allowed: "許可済み",
+    #[cfg(feature = "release-updates")]
+    update_verify: "アップデートを検証中…",
+    #[cfg(feature = "release-updates")]
+    update_install: "インストール後に Rikka を再起動します…",
     setup_back: "戻る",
     welcome: "Rikka へようこそ",
     intro: "複数のパソコンを一組のキーボードとマウスで操作します。",
     lan: "同じネットワークに接続",
     lan_hint: "両方で Rikka を開き、ローカルネットワークを許可します。",
     access: "入力の制御を許可",
-    access_hint: "アクセシビリティで Rikka を許可し、再確認してください。",
+    access_hint: "アクセシビリティで現在の Rikka を許可してください。許可済みならアプリを再起動してください。",
     access_win: "管理者権限のアプリでは操作が制限されます。",
     settings: "設定を開く",
     retry: "再確認",
     connect: "パソコンをペアリング",
-    pair_hint: "端末を選び、両方の画面で同じコードを確認します。",
+    pair_hint: "端末を選び、両方の画面で同じコードを確認します。後から「デバイス」でペアリングできます。",
     skip: "スキップ",
     guide: "セットアップ",
     recover: "前回の終了が不完全です",
@@ -33,18 +39,18 @@ pub(super) const STRINGS: Strings = Strings {
     backup_error: "JSON ファイルとアクセス権を確認してください。",
     #[cfg(feature = "release-updates")]
     update_channel: ("更新チャンネル", "安定版", "Beta には安定版も含まれます"),
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_checking: "更新を確認中…",
+    #[cfg(feature = "release-updates")]
+    update_checking: "更新を確認中…",
     #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "最新バージョンです。",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_install: "ダウンロードして再起動",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_question: "インストーラをダウンロードして検証し、同じフォルダに更新して再起動します。先にファイル転送を完了してください。",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_downloading: "ダウンロード中",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_error: "Rikka を更新できませんでした",
+    #[cfg(feature = "release-updates")]
+    update_confirm: "ダウンロードして再起動",
+    #[cfg(feature = "release-updates")]
+    update_question: "インストーラをダウンロードして検証し、同じフォルダに更新して再起動します。先にファイル転送を完了してください。",
+    #[cfg(feature = "release-updates")]
+    update_downloading: "ダウンロード中",
+    #[cfg(feature = "release-updates")]
+    update_error: "Rikka を更新できませんでした",
     updates: "更新を確認",
     found_count: "近くのデバイス",
     no_route: "ローカル IPv4 がありません。接続を確認してください。",
@@ -284,6 +290,5 @@ pub(super) const STRINGS: Strings = Strings {
     gen_running: "稼働中",
     gen_devices_title: "接続デバイス状況",
     gen_perm_title: "入力権限と共有チャネル",
-    gen_ok: "正常",
     gen_attention: "要確認",
 };

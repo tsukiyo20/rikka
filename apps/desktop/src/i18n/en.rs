@@ -4,18 +4,24 @@ pub(super) const STRINGS: Strings = Strings {
     setup_preferences: "Startup and input",
     setup_motion: "Move past the screen edge to control a paired computer.",
     setup_next: "Next",
+    setup_finish: "Finish setup",
+    access_allowed: "Access granted",
+    #[cfg(feature = "release-updates")]
+    update_verify: "Verifying update…",
+    #[cfg(feature = "release-updates")]
+    update_install: "Installing and restarting Rikka…",
     setup_back: "Back",
     welcome: "Welcome to Rikka",
     intro: "Use one keyboard and mouse across your computers.",
     lan: "Join the same network",
     lan_hint: "Open Rikka on both computers and allow local network access.",
     access: "Allow mouse and keyboard control",
-    access_hint: "Enable Rikka in Accessibility, then check again.",
+    access_hint: "Allow Rikka in Accessibility. If already enabled, reopen this copy of Rikka and check its entry again.",
     access_win: "Windows may block input to elevated apps.",
     settings: "Open Settings",
     retry: "Check again",
     connect: "Pair a computer",
-    pair_hint: "Select a device and confirm the matching code on both screens.",
+    pair_hint: "Select a device and confirm the matching code on both screens. You can pair later in Devices.",
     skip: "Skip setup",
     guide: "Setup guide",
     recover: "Rikka closed unexpectedly",
@@ -33,18 +39,18 @@ pub(super) const STRINGS: Strings = Strings {
     backup_error: "Check the JSON backup and file permissions.",
     #[cfg(feature = "release-updates")]
     update_channel: ("Update channel", "Stable", "Beta includes stable releases"),
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_checking: "Check for updates…",
+    #[cfg(feature = "release-updates")]
+    update_checking: "Checking for updates…",
     #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "You are up to date.",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_install: "Download and restart",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_question: "Rikka will download and verify the installer, then restart in the same folder. Finish any file transfers first.",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_downloading: "Downloading",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_error: "Could not update Rikka",
+    #[cfg(feature = "release-updates")]
+    update_confirm: "Download and restart",
+    #[cfg(feature = "release-updates")]
+    update_question: "Rikka will download and verify the installer, then restart in the same folder. Finish any file transfers first.",
+    #[cfg(feature = "release-updates")]
+    update_downloading: "Downloading",
+    #[cfg(feature = "release-updates")]
+    update_error: "Could not update Rikka",
     updates: "Check for Updates",
     found_count: "Nearby devices",
     no_route: "No local IPv4 address detected. Check Wi-Fi or Ethernet.",
@@ -284,6 +290,5 @@ pub(super) const STRINGS: Strings = Strings {
     gen_running: "Running",
     gen_devices_title: "Connected Devices",
     gen_perm_title: "Input Permission & Channel",
-    gen_ok: "OK",
     gen_attention: "Action Needed",
 };

@@ -1,10 +1,8 @@
 //! MSI installations share the signed NSH feed but never unpack the portable ZIP.
 use super::installer::{self, Result};
+use super::progress::{self, prompt};
 use crate::i18n::Strings;
-use nsh_core::element::{
-    AlertDialogRequest, DialogButton, DialogButtonStyle, blocking, desktop, dialog, global, timer,
-};
-use nsh_core::prelude::spawn;
+use nsh_core::element::{blocking, desktop, timer};
 use std::{
     fs,
     io::Read,
@@ -26,13 +24,6 @@ fn worker() -> Option<PathBuf> {
 
 pub(super) fn installed() -> bool {
     worker().is_some() && super::expected().is_some()
-}
-
-#[derive(Default, Clone)]
-struct Status(Option<String>);
-
-pub(super) fn status() -> Option<String> {
-    global::<Status>().get().0
 }
 
 struct Offer {
@@ -85,9 +76,9 @@ fn download(offer: Offer, progress: Arc<AtomicU64>) -> Result<tempfile::TempDir>
     fs::write(work.path().join("latest.json"), offer.manifest)?;
     fs::write(work.path().join("latest.json.sig"), offer.signature)?;
     let file = fs::File::create_new(work.path().join("Rikka.msi"))?;
-    let total = offer.asset.size.ok_or("Missing size")?;
+
     installer::copy_verified(&offer.asset, get(&offer.asset.url, 600)?, file, |n| {
-        progress.store(n * 100 / total, Ordering::Relaxed);
+        progress.store(n, Ordering::Relaxed);
     })?;
     Ok(work)
 }
@@ -118,50 +109,7 @@ fn start_worker(path: &Path, beta: bool) -> Result<()> {
     Ok(())
 }
 
-async fn prompt(title: String, message: String, t: &Strings, install: bool) -> bool {
-    let mut buttons = vec![DialogButton {
-        text: if install { t.msi_install } else { "OK" }.into(),
-        style: DialogButtonStyle::Default,
-    }];
-    if install {
-        buttons.push(DialogButton {
-            text: t.dev_cancel.into(),
-            style: DialogButtonStyle::Cancel,
-        });
-    }
-    dialog(AlertDialogRequest {
-        id: 0,
-        title: Some(title),
-        message: Some(message),
-        buttons,
-        cancelable: true,
-        sheet: false,
-        input: None,
-    })
-    .await
-    .index
-        == 0
-}
-
-pub(super) fn check(quiet: bool, beta: bool, t: &'static Strings) {
-    let status = global::<Status>();
-    if status.get_untracked().0.is_some() {
-        return;
-    }
-    status.set(Status(Some(t.msi_checking.into())));
-    // A progress redraw or navigating away from General must not cancel installation.
-    nsh_core::element::Owner::detached().run(|| {
-        spawn(async move {
-            let result = run(quiet, beta, t).await;
-            status.set(Status::default());
-            if let Err(e) = result {
-                prompt(t.msi_error.into(), e.to_string(), t, false).await;
-            }
-        })
-    });
-}
-
-async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<()> {
+pub(super) async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<()> {
     let offer = match blocking(move || find(beta)).await? {
         Ok(Some(offer)) => offer,
         Err(_) if quiet => return Ok(()),
@@ -179,42 +127,29 @@ async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<()> {
             return Ok(());
         }
     };
-    let title = format!(
-        "Rikka {} → {}",
-        env!("CARGO_PKG_VERSION"),
-        offer.asset.version
-    );
-    let notes = offer
-        .asset
-        .notes
-        .as_deref()
-        .unwrap_or("")
-        .chars()
-        .take(500)
-        .collect::<String>();
-    if !prompt(title, format!("{}\n\n{notes}", t.msi_question), t, true).await {
+    if !progress::confirm(&offer.asset.version, offer.asset.notes.as_deref(), t).await {
         return Ok(());
     }
-    let status = global::<Status>();
+    desktop::main_window().show();
+    let total = offer.asset.size;
+    progress::download(t, 0, total);
     let progress = Arc::new(AtomicU64::new(0));
     let counter = progress.clone();
     let job = blocking(move || download(offer, counter));
     while !job.is_finished() {
-        status.set(Status(Some(format!(
-            "{} {}%",
-            t.msi_downloading,
-            progress.load(Ordering::Relaxed)
-        ))));
+        progress::download(t, progress.load(Ordering::Relaxed), total);
         timer(Duration::from_millis(250)).await;
     }
     let work = job.await??;
-    status.set(Status(Some(t.msi_install.into())));
+    progress::stage(t.update_verify);
     blocking(move || -> Result<()> {
         start_worker(work.path(), beta)?;
         let _ = work.keep();
         Ok(())
     })
     .await??;
+    progress::stage(t.update_install);
+    timer(Duration::from_millis(100)).await;
     desktop::quit();
     Ok(())
 }

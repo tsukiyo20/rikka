@@ -4,18 +4,24 @@ pub(super) const STRINGS: Strings = Strings {
     setup_preferences: "啟動與鍵鼠",
     setup_motion: "將滑鼠移過螢幕邊緣，即可控制已配對的電腦。",
     setup_next: "下一步",
+    setup_finish: "完成引導",
+    access_allowed: "已授權",
+    #[cfg(feature = "release-updates")]
+    update_verify: "正在驗證更新…",
+    #[cfg(feature = "release-updates")]
+    update_install: "正在安裝，完成後將自動重新啟動 Rikka…",
     setup_back: "上一步",
     welcome: "歡迎使用 Rikka",
     intro: "用一組鍵鼠，在多台電腦之間自由切換。",
     lan: "連接同一區域網路",
     lan_hint: "在兩台電腦上開啟 Rikka，允許取用區域網路。",
     access: "允許鍵鼠控制",
-    access_hint: "在「輔助使用」中開啟 Rikka，返回後重新檢查。",
+    access_hint: "在「輔助使用」允許 Rikka。若已開啟，請確認授權的是目前使用的版本，並結束後重新開啟。",
     access_win: "Windows 可能限制對系統管理員應用程式的控制。",
     settings: "開啟系統設定",
     retry: "重新檢查",
     connect: "配對電腦",
-    pair_hint: "選取附近的電腦，核對兩邊的配對碼後分別確認。",
+    pair_hint: "選取附近的電腦，核對兩邊的配對碼後分別確認。稍後可在「裝置」中配對。",
     skip: "略過引導",
     guide: "使用指南",
     recover: "上次未正常結束",
@@ -33,18 +39,18 @@ pub(super) const STRINGS: Strings = Strings {
     backup_error: "操作失敗，請檢查 JSON 備份和檔案權限。",
     #[cfg(feature = "release-updates")]
     update_channel: ("更新頻道", "正式版", "Beta 也會接收正式版"),
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_checking: "正在檢查更新…",
+    #[cfg(feature = "release-updates")]
+    update_checking: "正在檢查更新…",
     #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "已是最新版本。",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_install: "下載並重新啟動",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_question: "Rikka 將下載並驗證安裝程式，在原目錄升級後重新啟動。請先完成檔案傳輸。",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_downloading: "正在下載",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_error: "更新 Rikka 失敗",
+    #[cfg(feature = "release-updates")]
+    update_confirm: "下載並重新啟動",
+    #[cfg(feature = "release-updates")]
+    update_question: "Rikka 將下載並驗證安裝程式，在原目錄升級後重新啟動。請先完成檔案傳輸。",
+    #[cfg(feature = "release-updates")]
+    update_downloading: "正在下載",
+    #[cfg(feature = "release-updates")]
+    update_error: "更新 Rikka 失敗",
     updates: "檢查更新",
     found_count: "附近裝置",
     no_route: "未偵測到區域網路 IPv4 位址，請檢查 Wi-Fi 或網路線。",
@@ -284,6 +290,5 @@ pub(super) const STRINGS: Strings = Strings {
     gen_running: "運作中",
     gen_devices_title: "裝置連線概覽",
     gen_perm_title: "輸入權限與共享通道",
-    gen_ok: "正常",
     gen_attention: "需處理",
 };

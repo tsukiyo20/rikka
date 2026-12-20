@@ -11,6 +11,33 @@ pub fn first_run(s: &Snapshot) -> bool {
     s.ready && !s.options.setup_done
 }
 
+pub(super) fn access_state(send: Dispatcher) -> Signal<bool> {
+    let allowed = signal(rikka_session::input_access());
+    #[cfg(target_os = "macos")]
+    desktop::current_window().on_focus_change(move |focused| {
+        if focused {
+            refresh_access(allowed, &send, false);
+        }
+    });
+    #[cfg(not(target_os = "macos"))]
+    let _ = send;
+    allowed
+}
+
+fn refresh_access(allowed: Signal<bool>, send: &Dispatcher, manual: bool) {
+    apply_access(allowed, send, manual, rikka_session::input_access());
+}
+
+fn apply_access(allowed: Signal<bool>, send: &Dispatcher, manual: bool, granted: bool) {
+    let changed = allowed.get_untracked() != granted;
+    if changed {
+        allowed.set(granted);
+    }
+    if granted && (changed || manual) {
+        send(Command::RetryInput);
+    }
+}
+
 pub fn permission(t: &'static Strings, allowed: Signal<bool>, send: Dispatcher) -> View {
     let ok = allowed.get();
     let mut controls = view().flex_row().items_center().gap(px(8.)).child(dot(ok));
@@ -28,7 +55,7 @@ pub fn permission(t: &'static Strings, allowed: Signal<bool>, send: Dispatcher) 
     let hint = if cfg!(windows) {
         t.access_win
     } else if ok {
-        t.gen_ok
+        t.access_allowed
     } else {
         t.access_hint
     };
@@ -36,11 +63,7 @@ pub fn permission(t: &'static Strings, allowed: Signal<bool>, send: Dispatcher) 
         t.access,
         hint,
         controls.child(action(t.retry, Kind::Quiet, move || {
-            let granted = rikka_session::input_access();
-            allowed.set(granted);
-            if granted {
-                send(Command::RetryInput)
-            }
+            refresh_access(allowed, &send, true);
         })),
     )
 }
@@ -112,7 +135,7 @@ pub fn guide(
     devices: impl Fn() + Copy + 'static,
     close: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
-    let allowed = signal(rikka_session::input_access());
+    let allowed = access_state(send.clone());
     let login = Login::new();
     let pairing = signal(false);
     page_shell(view().child(dynamic(move || {
@@ -121,6 +144,7 @@ pub fn guide(
         let dismiss = send.clone();
         let first = first_run(&s);
         let scan = send.clone();
+        let access = send.clone();
         let keys = send.clone();
         let mouse = send.clone();
         let finish = send.clone();
@@ -191,6 +215,7 @@ pub fn guide(
                             },
                         ))
                         .child(action(t.setup_next, Kind::Primary, move || {
+                            refresh_access(allowed, &access, false);
                             pairing.set(true)
                         })),
                 );
@@ -218,7 +243,7 @@ pub fn guide(
                     .child(setting_row(
                         t.connect,
                         t.pair_hint,
-                        action(t.dev_pair, Kind::Primary, move || {
+                        action(t.dev_pair, Kind::Quiet, move || {
                             if first {
                                 finish(Command::SetupDone(true));
                             }
@@ -244,6 +269,12 @@ pub fn guide(
                     )
                     .child(action(t.setup_back, Kind::Quiet, move || {
                         pairing.set(false)
+                    }))
+                    .child(action(t.setup_finish, Kind::Primary, move || {
+                        if first {
+                            dismiss(Command::SetupDone(true));
+                        }
+                        close();
                     })),
             )
     })))
@@ -270,6 +301,44 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     static ACTIONS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
+
+    #[component]
+    fn PermissionFixture() -> impl IntoElement {
+        app_window().id("main").content(|| {
+            let allowed = signal(false);
+            let retries = signal(0);
+            let (tx, rx) = std::sync::mpsc::channel();
+            let send: Dispatcher = Arc::new(move |c| tx.send(c).unwrap());
+            let t = i18n::strings(i18n::Lang::ZhHans);
+            let check = send.clone();
+            view()
+                .flex_col()
+                .child(action("授权", Kind::Quiet, move || {
+                    apply_access(allowed, &check, false, true);
+                    apply_access(allowed, &check, false, true);
+                    retries.set(
+                        rx.try_iter()
+                            .filter(|c| matches!(c, Command::RetryInput))
+                            .count(),
+                    );
+                }))
+                .child(dynamic(move || permission(t, allowed, send.clone())))
+                .child(dynamic(move || {
+                    caption(format!("Retries {}", retries.get()))
+                }))
+        })
+    }
+
+    #[test]
+    fn permission_grant_refreshes_view_and_retries_once() {
+        let mut app =
+            Headless::start(EngineConfig::new(windowed_root::<PermissionFixture>())).unwrap();
+        app.wait_for("授权").unwrap();
+        app.press("授权").unwrap();
+        #[cfg(target_os = "macos")]
+        app.wait_for("已授权").unwrap();
+        app.wait_for("Retries 1").unwrap();
+    }
 
     #[component]
     fn SetupFixture() -> impl IntoElement {
@@ -302,6 +371,7 @@ mod tests {
         app.press("键盘跟随鼠标").unwrap();
         app.press("下一步").unwrap();
         app.press("重新搜索").unwrap();
+        app.press("完成引导").unwrap();
         app.press("上一步").unwrap();
         app.press("跳过引导").unwrap();
         assert!(matches!(
@@ -309,6 +379,7 @@ mod tests {
             [
                 Command::SetKeyboard(false),
                 Command::Scan,
+                Command::SetupDone(true),
                 Command::SetupDone(true)
             ]
         ));
