@@ -18,7 +18,7 @@ pub(super) struct Item {
     hash: Option<[u8; 32]>,
 }
 
-fn valid_name(s: &str) -> bool {
+pub(super) fn valid_name(s: &str) -> bool {
     let base = s
         .split('.')
         .next()

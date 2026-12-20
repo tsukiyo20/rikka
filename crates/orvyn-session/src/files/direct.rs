@@ -4,6 +4,7 @@ use super::*;
 pub(crate) type Staged = Arc<Mutex<Option<tempfile::TempDir>>>;
 #[derive(Default)]
 pub(crate) struct Direct {
+    pub lazy_files: bool,
     pub continuous: bool,
     pub uris: Option<Vec<String>>,
     pub remote: bool,

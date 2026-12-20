@@ -18,6 +18,7 @@ pub enum DragState {
 #[derive(Clone)]
 pub struct DragTicket {
     state: Arc<AtomicU8>,
+    pub(super) promise: Option<FilePromise>,
     focused: Arc<dyn Fn() -> bool + Send + Sync>,
     rejected: Arc<AtomicBool>,
     notify: Arc<tokio::sync::Notify>,
@@ -42,12 +43,16 @@ impl DragTicket {
         notify: Arc<tokio::sync::Notify>,
     ) -> Self {
         Self {
+            promise: None,
             state: Arc::new(AtomicU8::new(PENDING)),
             rejected,
             notify,
             focused,
             epoch,
         }
+    }
+    pub fn promise(&self) -> Option<&FilePromise> {
+        self.promise.as_ref()
     }
     pub fn state(&self) -> DragState {
         if !(self.focused)() {
@@ -105,7 +110,7 @@ impl Hub {
                 && self
                     .files
                     .get(id)
-                    .is_some_and(|j| j.mode == DRAG && j.running())
+                    .is_some_and(|j| matches!(j.mode, DRAG | LAZY) && j.running())
             {
                 self.files.remove(id);
             }
@@ -160,6 +165,7 @@ mod tests {
     use super::*;
     fn ticket() -> DragTicket {
         DragTicket {
+            promise: None,
             state: Arc::new(AtomicU8::new(PENDING)),
             rejected: Default::default(),
             notify: Default::default(),

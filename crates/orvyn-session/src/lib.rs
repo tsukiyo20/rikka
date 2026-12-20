@@ -4,7 +4,9 @@ pub use automation::{AppIdentity, AutomationEdit, AutomationStatus, Desktop, Rul
 pub use windows::running_apps;
 mod clipboard;
 mod files;
-pub use files::{DragState, DragTicket, DropDestination, FileAction, FilePhase, Transfer};
+pub use files::{
+    DragState, DragTicket, DropDestination, FileAction, FilePhase, FilePromise, Transfer,
+};
 mod panels;
 mod scenes;
 mod windows;
@@ -30,6 +32,7 @@ pub struct Options {
 }
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Diagnostics {
+    pub lazy_files: bool,
     pub continuous: bool,
     pub direct_files: bool,
     pub drop_preview: bool,
@@ -534,6 +537,7 @@ impl Hub {
                 s.options.clipboard.contains(id) && d.trusted,
             );
             let layout = Layout {
+                lazy_files: cfg!(any(windows, target_os = "macos")),
                 continuous: s.options.drop_destinations.get(id)
                     == Some(&DropDestination::Continuous),
                 direct: s.options.direct_files.as_ref() == Some(id),
@@ -793,6 +797,8 @@ impl Hub {
                     (
                         id.clone(),
                         Diagnostics {
+                            lazy_files: a.direct.lazy_files
+                                && cfg!(any(windows, target_os = "macos")),
                             continuous: a.direct.enabled
                                 && a.direct.continuous
                                 && self.vault.options.drop_destinations.get(id)
@@ -1070,6 +1076,7 @@ impl Hub {
                 self.receive_signal(&id, layout.ddc, &layout.plan);
                 let a = self.live.get_mut(&id).unwrap();
                 layout::listen(tasks, a.conn.clone(), id.clone(), n);
+                a.direct.lazy_files = layout.lazy_files;
                 a.direct.continuous = layout.continuous;
                 a.direct.remote = layout.direct;
                 a.direct.preview = layout.drag;
@@ -1508,6 +1515,7 @@ impl Hub {
                 }
                 if (Layout {
                     direct: false,
+                    lazy_files: false,
                     continuous: false,
                     drag: false,
                     files: true,

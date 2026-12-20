@@ -15,6 +15,9 @@ mod landing;
 pub use landing::DropDestination;
 mod direct;
 mod drag;
+mod lazy;
+pub use lazy::FilePromise;
+pub(super) const LAZY: u8 = 0xf6;
 pub use drag::{DragState, DragTicket};
 pub(super) const DRAG: u8 = 0xf5;
 pub(super) use direct::{Direct, Staged};
@@ -33,6 +36,7 @@ pub enum FilePhase {
     #[default]
     Preparing,
     Waiting,
+    Deferred,
     Incoming,
     Sending,
     Receiving,
@@ -92,7 +96,12 @@ impl Drop for Job {
         self.task.abort();
     }
 }
+enum Prepared {
+    Snapshot(batch::Source),
+    Deferred(lazy::Selected),
+}
 struct Work {
+    lazy_files: bool,
     rejected: Arc<AtomicBool>,
     focus: Option<StopHandle>,
     receiving_epoch: fn(&StopHandle, u64) -> bool,
@@ -128,7 +137,8 @@ impl Work {
     ) -> Result<()> {
         let halt = self.halt.clone();
         let automatic = self.mode != OFFER;
-        let batch = clipboard::native(move || {
+        let lazy = cfg!(any(windows, target_os = "macos")) && self.lazy_files && gesture.is_some();
+        let source = clipboard::native(move || {
             use clipboard_rs::{Clipboard, ClipboardContext};
             let paths = match action {
                 FileAction::Paste => ClipboardContext::new()?
@@ -149,9 +159,23 @@ impl Work {
                     .collect::<Result<Vec<_>>>()?,
                 _ => return Err("invalid action".into()),
             };
-            batch::Source::scan(paths, &halt, automatic)
+            if lazy
+                && let [path] = paths.as_slice()
+                && let Some(file) = lazy::Selected::open(path)?
+            {
+                return Ok(Prepared::Deferred(file));
+            }
+            batch::Source::scan(paths, &halt, automatic).map(Prepared::Snapshot)
         })
         .await?;
+        let batch = match source {
+            Prepared::Snapshot(batch) => batch,
+            Prepared::Deferred(file) => {
+                return self
+                    .send_lazy(file, reply, gesture.ok_or("missing gesture")?)
+                    .await;
+            }
+        };
         if let Some(rev) = revision
             && self.board.current().await? != rev
         {
@@ -394,12 +418,15 @@ impl Hub {
             Start::Send(FileAction::EdgeDrop(..)) => return,
             _ => OFFER,
         };
-        if mode == DRAG
+        if matches!(mode, DRAG | LAZY)
             && (!a.direct.continuous
                 || self.vault.options.drop_destinations.get(&id)
                     != Some(&DropDestination::Continuous)
                 || !self.shares.contains_key(&id))
         {
+            return;
+        }
+        if mode == LAZY && !a.direct.lazy_files {
             return;
         }
         if mode != OFFER && !a.direct.enabled {
@@ -426,6 +453,7 @@ impl Hub {
             .unwrap_or_default();
         let rejected = Arc::new(AtomicBool::new(false));
         let work = Work {
+            lazy_files: a.direct.lazy_files,
             rejected: rejected.clone(),
             receiving_epoch: self.receiving_epoch,
             focus: self.shares.get(&id).map(|s| s.stop.clone()),
@@ -470,6 +498,7 @@ impl Hub {
                     work.send(FileAction::Send(paths), rx, Some(rev), None)
                         .await
                 }
+                Start::Receive(_, stream, LAZY) => work.receive_lazy(stream, base).await,
                 Start::Receive(_, stream, _) => work.receive(stream, decision, base, dest).await,
             };
             if work.status.borrow().phase == FilePhase::Copied {
@@ -503,7 +532,7 @@ impl Hub {
         );
     }
     pub(super) fn file_stream(&mut self, id: Id, tag: u8, token: u64, stream: RecvStream) {
-        if matches!(tag, OFFER | COPY | DROP | DRAG) {
+        if matches!(tag, OFFER | COPY | DROP | DRAG | LAZY) {
             self.start_file(id, Start::Receive(token, stream, tag));
         } else if let Some(job) = self.files.get_mut(&id)
             && job.token == token

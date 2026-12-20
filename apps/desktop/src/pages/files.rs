@@ -119,6 +119,7 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
         .get(id)
         .cloned()
         .unwrap_or_default();
+    let lazy = s.diagnostics.get(id).is_some_and(|d| d.lazy_files);
     let paired = s.diagnostics.get(id).is_some_and(|d| d.continuous);
     let id = id.to_owned();
     let tx = dispatch.clone();
@@ -185,7 +186,9 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
             )
         }
         Dest::Continuous => {
-            row = row.child(caption(if paired {
+            row = row.child(caption(if paired && lazy {
+                t.file_lazy
+            } else if paired {
                 t.file_ready_drag
             } else {
                 t.file_pending_drag
@@ -229,6 +232,7 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
         let phase = match f.phase {
             Phase::Preparing => t.file_preparing,
             Phase::Waiting => t.file_waiting,
+            Phase::Deferred => t.file_deferred,
             Phase::Incoming => t.file_incoming,
             Phase::Sending => t.file_sending,
             Phase::Receiving => t.file_receiving,

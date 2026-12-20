@@ -1,0 +1,70 @@
+//! A file promise is a pasteboard writer, not a URL to an empty placeholder.
+use objc2::{
+    AnyThread, DefinedClass, define_class, msg_send, rc::Retained, runtime::ProtocolObject,
+};
+use objc2_app_kit::{NSDraggingItem, NSFilePromiseProvider, NSFilePromiseProviderDelegate};
+use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSOperationQueue, NSString, NSURL};
+use orvyn_session::FilePromise;
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "OrvynFileWriter"]
+    #[ivars=FilePromise]
+    struct Writer;
+    unsafe impl NSObjectProtocol for Writer {}
+    unsafe impl NSFilePromiseProviderDelegate for Writer {
+        #[unsafe(method_id(filePromiseProvider:fileNameForType:))]
+        fn name(&self, _provider: &NSFilePromiseProvider, _kind: &NSString) -> Retained<NSString> {
+            NSString::from_str(self.ivars().name())
+        }
+        #[unsafe(method_id(operationQueueForFilePromiseProvider:))]
+        fn queue(&self, _provider: &NSFilePromiseProvider) -> Retained<NSOperationQueue> {
+            NSOperationQueue::new()
+        }
+        #[unsafe(method(filePromiseProvider:writePromiseToURL:completionHandler:))]
+        fn write(
+            &self,
+            _provider: &NSFilePromiseProvider,
+            url: &NSURL,
+            completion: &block2::DynBlock<dyn Fn(*mut NSError)>,
+        ) {
+            let success = url.isFileURL()
+                && url.path().is_some_and(|path| {
+                    self.ivars()
+                        .write_to(std::path::Path::new(&path.to_string()))
+                        .is_ok()
+                });
+            if success {
+                completion.call((std::ptr::null_mut(),));
+            } else {
+                // No user info dictionary or untrusted Objective-C objects.
+                let error = unsafe {
+                    NSError::errorWithDomain_code_userInfo(
+                        &NSString::from_str("dev.orvyn.transfer"),
+                        1,
+                        None,
+                    )
+                };
+                completion.call((Retained::as_ptr(&error).cast_mut(),));
+            }
+        }
+    }
+);
+
+pub(super) fn item(file: &FilePromise) -> Retained<NSDraggingItem> {
+    let writer = Writer::alloc().set_ivars(file.clone());
+    let writer: Retained<Writer> = unsafe { msg_send![super(writer), init] };
+    let provider = NSFilePromiseProvider::initWithFileType_delegate(
+        NSFilePromiseProvider::alloc(),
+        &NSString::from_str("public.data"),
+        ProtocolObject::from_ref(&*writer),
+    );
+    // delegate is weak. Keep it alive for the lifetime of this provider.
+    unsafe {
+        provider.setUserInfo(Some(&writer));
+    }
+    NSDraggingItem::initWithPasteboardWriter(
+        NSDraggingItem::alloc(),
+        ProtocolObject::from_ref(&*provider),
+    )
+}

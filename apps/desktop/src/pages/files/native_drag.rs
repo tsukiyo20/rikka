@@ -59,6 +59,8 @@ pub(super) fn start(paths: Vec<PathBuf>) {
 }
 
 #[cfg(target_os = "macos")]
+mod apple;
+#[cfg(target_os = "macos")]
 mod mac {
     use super::*;
     use objc2::{
@@ -194,6 +196,19 @@ mod mac {
         point.x -= 16.;
         point.y -= 16.;
         let mut items = Vec::new();
+        if let Some(file) = ticket.as_ref().and_then(DragTicket::promise) {
+            let item = super::apple::item(file);
+            #[allow(deprecated)]
+            let icon =
+                NSWorkspace::sharedWorkspace().iconForFileType(&NSString::from_str("public.data"));
+            unsafe {
+                item.setDraggingFrame_contents(
+                    NSRect::new(point, NSSize::new(32., 32.)),
+                    Some(&icon),
+                );
+            }
+            items.push(item);
+        }
         for path in paths {
             let Some(path) = path.to_str() else { return };
             let name = NSString::from_str(path);
@@ -234,6 +249,8 @@ mod mac {
     }
 }
 
+#[cfg(windows)]
+mod shell;
 #[cfg(windows)]
 mod win {
     use super::*;
@@ -304,8 +321,13 @@ mod win {
                 SHParseDisplayName(&HSTRING::from(path.as_os_str()), None, &mut id, 0, None)?;
                 ids.0.push(id);
             }
-            let array = SHCreateShellItemArrayFromIDLists(&ids.0)?;
-            let object: IDataObject = array.BindToHandler(None, &BHID_DataObject)?;
+            let object: IDataObject =
+                if let Some(file) = ticket.as_ref().and_then(DragTicket::promise) {
+                    super::shell::object(file.clone())?
+                } else {
+                    let array = SHCreateShellItemArrayFromIDLists(&ids.0)?;
+                    array.BindToHandler(None, &BHID_DataObject)?
+                };
             if let Some(ticket) = ticket {
                 use windows::Win32::{
                     System::Threading::GetCurrentThreadId,

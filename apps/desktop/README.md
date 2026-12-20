@@ -53,13 +53,15 @@ Open **File transfer** and enable **Direct copy and drop** on both computers for
 
 ### Continuous drag (experimental)
 
-On both computers select **Continuous drag** for each other under **File transfer**. Wait for the ready message. This changes when data leaves the source. Crossing the shared edge while dragging a local file starts sending the file **before release**. Cancelling cannot recall data already sent. Hovering over the edge without crossing does not start this transfer.
+On both computers select **Continuous drag** for each other under **File transfer**. Wait for the ready message. This changes when data leaves the source. Crossing the shared edge sends file details and may also send contents **before release**. Cancelling cannot recall data already sent. Hovering over the edge without crossing does not start this transfer.
 
 1. Drag from Finder or Explorer. Pause over the device label, cross the edge and keep holding the left button.
-2. Wait for the native file icon. Orvyn verifies all bytes before offering real local files to the desktop, an open folder or an app. Larger files and slow networks take longer.
+2. Wait for the native file icon. A large file may appear before its contents have transferred.
 3. Move over a target that accepts the file type and release once. The target receives a copy. To withdraw, cancel the original drag before releasing.
 
-An early release, an unavailable native drag session or a reported rejection falls back to the file card. If only the receiver selects this mode, incoming edge drops use the card. The **App** option keeps the two-gesture workflow. A completed transfer confirms that the receiver has a local copy in Downloads. It does not confirm that the target imported it. Keep that copy while the app uses it. Only local file URLs are supported. Virtual and promised items may need to be saved first.
+When both computers support on-demand delivery, a **single local file from 1 MiB through 256 MiB** appears as a file promise on macOS or a virtual file on Windows. Only its name and size travel with the drag. After release, a content request starts the transfer. The target may wait while Orvyn receives and verifies the full file. Keep both computers online and leave the original unchanged. A change in size or modification time causes the transfer to fail. A target that never requests the contents times out after 90 seconds.
+
+Smaller files, folders, multi-selection and older continuous-drag peers use the original transfer-before-release workflow. Some applications only accept existing paths. An early release, an unavailable native drag session or a reported rejection falls back to the file card and can still transfer the file after release. If only the receiver selects this mode, incoming edge drops use the card. The **App** option keeps the two-gesture workflow. A completed transfer confirms that the receiver has a local copy in Downloads. It does not confirm that the target imported it. Keep that copy while the app uses it. Only local file URLs are supported. Virtual and promised items may need to be saved first.
 
 ## Transfer files manually
 
