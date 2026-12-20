@@ -10,7 +10,7 @@ Run the sweep when both machines can stay awake and otherwise idle for about 12 
 
 1. On the Mac, launch `Start-Sweep-Mac.command`. Keep its terminal open. Choose the physical LAN IPv4 address if prompted. The ten-minute limit applies only to waiting for the first connection.
 2. Transfer the newly selected `Rikka-Sweep-Windows-x64.zip` to Windows and extract it into a fresh writable directory. Launch `Start-Windows.cmd` once. The client connects to the Mac and both computers alternate sending on that connection.
-3. Wait for 48 completed stages. The Mac reveals `sweep-host.html` in its session folder. Windows writes `sweep-client.html` beside its launcher. Each endpoint receives the results for both directions. Client → Host is Windows → Mac with this setup.
+3. Wait for 48 completed stages. The Mac reveals `sweep-host.summary.csv` in its session folder. Windows writes `sweep-client.summary.csv` beside its launcher. Each endpoint receives the results for both directions. Client → Host is Windows → Mac with this setup.
 
 The sweep uses 125, 250, 333, 500, 1,000, 2,000, 4,000 and 8,000 Hz. Each direction gets 15 seconds worth of synthetic samples at each rate in each of three rounds. The second round reverses the rate and direction order. The third begins at 1,000 Hz. Each second of the trace includes one press and release each for a mouse button and a key. No sample is skipped at the generator. After a missed period the sender resets its deadline, so actual duration can be longer. The receiver validates control events and the final position independently of datagram counts.
 
@@ -36,7 +36,7 @@ cargo run --locked --release -p rikka-link -- --quick-sweep loopback target/swee
 
 ### Report files
 
-Each endpoint writes a stage log (`.jsonl`), per-stage metrics (`.csv`), a per-rate rollup (`.summary.csv`) and a standalone interactive report (`.html`). The JSONL file gets one record per completed stage. If interrupted, export the completed rows without reconnecting.
+Each endpoint writes a stage log (`.jsonl`), per-stage metrics (`.csv`) and a per-rate rollup (`.summary.csv`). The JSONL file gets one record per completed stage. If interrupted, export the completed rows without reconnecting.
 
 ```sh
 cargo run --locked --release -p rikka-link -- report target/sweep-01/sweep-host.jsonl

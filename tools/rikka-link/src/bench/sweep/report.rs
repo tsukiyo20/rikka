@@ -146,11 +146,9 @@ pub fn export(path: &Path) -> Result<()> {
     if rows.is_empty() {
         return Err("no completed stages".into());
     }
-    let html = include_str!("sweep.html").replace("__ROWS__", &serde_json::to_string(&rows)?);
     fs::write(path.with_extension("csv"), trials(&rows))?;
     fs::write(path.with_extension("summary.csv"), summary(&rows))?;
-    fs::write(path.with_extension("html"), html)?;
-    println!("Report: {}", path.with_extension("html").display());
+    println!("Report: {}", path.with_extension("summary.csv").display());
     Ok(())
 }
 

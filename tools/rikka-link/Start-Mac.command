@@ -61,9 +61,9 @@ status=0
 wait "$pid" || status=$?
 trap - EXIT
 if [[ "${1:-}" != *sweep ]]; then cat "$log"; fi
-if [[ -f "$session/sweep-host.html" ]]; then
-  echo "本次报告 $session/sweep-host.html"
-  if [[ "$ip" != 127.0.0.1 ]]; then /usr/bin/open -R "$session/sweep-host.html" || true; fi
+if [[ -f "$session/sweep-host.summary.csv" ]]; then
+  echo "本次报告 $session/sweep-host.summary.csv"
+  if [[ "$ip" != 127.0.0.1 ]]; then /usr/bin/open -R "$session/sweep-host.summary.csv" || true; fi
 fi
 echo "结果保存在 $log"
 exit "$status"
