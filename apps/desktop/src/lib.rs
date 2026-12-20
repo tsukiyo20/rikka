@@ -4,6 +4,7 @@ mod pages;
 mod theme;
 mod tray;
 mod ui;
+pub mod updates;
 
 use nsh_base::title_bar;
 use nsh_core::{
@@ -69,6 +70,9 @@ fn native(registry: &mut Registry) {
 #[component]
 pub fn App() -> impl IntoElement {
     let active_tab = signal(Tab::Workspace);
+    let guide_open = signal(false);
+    let onboarding = signal(false);
+    let recovery = signal(false);
     let window_open = signal(true);
     let state = signal(CLIENT.get().map(Client::snapshot).unwrap_or_default());
     let dispatch = default_dispatch();
@@ -80,6 +84,14 @@ pub fn App() -> impl IntoElement {
     });
 
     effect(move || {
+        let snapshot = state.get();
+        let show = pages::setup::first_run(&snapshot);
+        if onboarding.get_untracked() != show {
+            onboarding.set(show);
+        }
+        if recovery.get_untracked() != snapshot.recovery {
+            recovery.set(snapshot.recovery);
+        }
         let appearance = match state.get().theme_mode {
             ThemeMode::System => Appearance::System,
             ThemeMode::Light => Appearance::Light,
@@ -87,6 +99,17 @@ pub fn App() -> impl IntoElement {
         };
         set_color_scheme(appearance);
     });
+
+    #[cfg(feature = "release-updates")]
+    {
+        let checked = signal(false);
+        effect(move || {
+            if state.get().ready && !checked.get_untracked() {
+                checked.set(true);
+                updates::check(true);
+            }
+        });
+    }
 
     let display_dispatch = dispatch.clone();
     effect(move || {
@@ -280,14 +303,45 @@ pub fn App() -> impl IntoElement {
                 .flex_col()
                 .bg(theme::window_bg())
                 .child(title_bar().h(px(28.)))
-                .child(dynamic(move || match active_tab.get() {
-                    Tab::Workspace => {
-                        pages::workspace::page(state, dispatch.clone(), open_devices).into_element()
+                .child(dynamic(move || {
+                    if recovery.get() {
+                        let s = state.get();
+                        return pages::setup::recovery(
+                            i18n::strings(i18n::current(s.language)),
+                            dispatch.clone(),
+                        )
+                        .into_element();
                     }
-                    Tab::Devices => pages::devices::page(state, dispatch.clone()).into_element(),
-                    Tab::Sharing => pages::sharing::page(state, dispatch.clone()).into_element(),
-                    Tab::Files => pages::files::page(state, dispatch.clone()).into_element(),
-                    Tab::General => pages::general::page(state, dispatch.clone()).into_element(),
+                    match active_tab.get() {
+                        Tab::Workspace if guide_open.get() || onboarding.get() => {
+                            pages::setup::guide(
+                                state,
+                                dispatch.clone(),
+                                move || {
+                                    guide_open.set(false);
+                                    open_devices()
+                                },
+                                move || guide_open.set(false),
+                            )
+                            .into_element()
+                        }
+                        Tab::Workspace => {
+                            pages::workspace::page(state, dispatch.clone(), open_devices)
+                                .into_element()
+                        }
+                        Tab::Devices => {
+                            pages::devices::page(state, dispatch.clone()).into_element()
+                        }
+                        Tab::Sharing => {
+                            pages::sharing::page(state, dispatch.clone()).into_element()
+                        }
+                        Tab::Files => pages::files::page(state, dispatch.clone()).into_element(),
+                        Tab::General => pages::general::page(state, dispatch.clone(), move || {
+                            guide_open.set(true);
+                            active_tab.set(Tab::Workspace)
+                        })
+                        .into_element(),
+                    }
                 }));
 
             view()

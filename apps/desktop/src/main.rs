@@ -19,6 +19,8 @@ fn main() -> impl std::process::Termination {
             title: "Orvyn".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "dev.orvyn.desktop".to_owned(),
+            #[cfg(feature = "release-updates")]
+            asset_base: nsh_app_orvyn::updates::assets().map(platform::AssetBase::Directory),
             size: (820, 580),
             ..Default::default()
         },

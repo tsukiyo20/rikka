@@ -49,6 +49,23 @@ pub(crate) struct Capture {
 }
 
 impl Capture {
+    // An inbound keyboard handoff can arrive without a local mouse event.
+    // Keep its hook deadline and all pending movement/drop deadlines unchanged.
+    pub(crate) fn poll_ms(&self) -> u32 {
+        if self.remote
+            || self.dirty
+            || self.dragging
+            || self.control.remote_focus()
+            || self.rest.is_some()
+            || self.close_drop.is_some()
+            || (self.control.handoff && self.control.keyboard.load(Ordering::Acquire))
+        {
+            10
+        } else {
+            100
+        }
+    }
+
     pub(crate) fn new(
         conn: quinn::Connection,
         out: Sender<Frame>,

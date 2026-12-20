@@ -28,8 +28,8 @@ impl Client {
     }
     pub fn stop(&self) {
         self.send(Command::Shutdown);
-        for _ in 0..40 {
-            if self.tx.is_closed() {
+        for _ in 0..100 {
+            if self.rx.has_changed().is_err() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -39,17 +39,46 @@ impl Client {
         Self::with_monitor(|_, _, _| false)
     }
     pub fn with_monitor(monitor_io: MonitorIo) -> Self {
-        let (tx, commands) = mpsc::channel(32);
+        Self::launch(monitor_io, Vault::load, Vault::save)
+    }
+    fn launch(
+        monitor_io: MonitorIo,
+        load: impl FnOnce() -> Result<(std::fs::File, Vault)> + Send + 'static,
+        save: fn(&Vault) -> Result<()>,
+    ) -> Self {
+        let (tx, mut commands) = mpsc::channel(32);
         let (updates, rx) = watch::channel(Snapshot::default());
         let shutdown = Arc::new(Notify::new());
         let exit = shutdown.clone();
+        let replay = tx.downgrade();
         std::thread::spawn(move || {
             let run = || -> Result<()> {
-                let (_guard, vault) = Vault::load()?;
+                let (guard, vault) = load()?;
+                // The exclusive lock spans the entire run. A nonempty lock file
+                // indicates that teardown did not finish on the previous run.
+                let interrupted = guard.metadata()?.len() != 0;
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?;
                 runtime.block_on(async {
+                    let mut displays = None;
+                    let mut probes = None;
+                    if interrupted {
+                        updates.send_modify(|s| {
+                            s.recovery = true;
+                            s.language = vault.language;
+                            s.theme_mode = vault.theme_mode;
+                        });
+                        loop {
+                            match next_command(&mut commands, &exit).await {
+                                Some(Command::ResumeStartup) => break,
+                                Some(Command::ReportLocalDisplays(v)) => displays = Some(v),
+                                Some(Command::ProbeResults(v)) => probes = Some(v),
+                                None | Some(Command::Shutdown) => return Ok(()),
+                                _ => {}
+                            }
+                        }
+                    }
                     let name = wire::clean(&gethostname::gethostname().to_string_lossy());
                     let local = Local::new(
                         if name.is_empty() {
@@ -59,22 +88,34 @@ impl Client {
                         },
                         vault.key()?,
                     )?;
+                    guard.set_len(1)?;
+                    if let Some(tx) = replay.upgrade() {
+                        if let Some(v) = displays {
+                            tx.try_send(Command::ReportLocalDisplays(v))?;
+                        }
+                        if let Some(v) = probes {
+                            tx.try_send(Command::ProbeResults(v))?;
+                        }
+                    }
                     run_actor(
                         Arc::new(local),
                         vault,
                         commands,
                         exit,
                         &updates,
-                        Vault::save,
+                        save,
                         monitor_io,
                     )
-                    .await
+                    .await?;
+                    guard.set_len(0)?;
+                    Ok(())
                 })
             };
             if let Err(err) = run() {
                 eprintln!("Orvyn: {err}");
                 updates.send_modify(|s| {
                     s.ready = false;
+                    s.recovery = false;
                     s.devices.clear();
                     s.notice = if err.to_string().contains("already running") {
                         "Orvyn 已在运行，请切换到原窗口。"
@@ -116,6 +157,7 @@ pub(super) async fn run_actor(
     let mut events = daemon.browse(SERVICE)?;
     let mut hub = Hub::new(vault, save);
     hub.monitor_io = monitor_io;
+    hub.lan_available = paths::lan_available();
     let mut tasks = JoinSet::new();
     let mut progress = tokio::time::interval(Duration::from_millis(200));
     progress.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -150,6 +192,7 @@ pub(super) async fn run_actor(
                 let Some(cmd) = cmd else { break };
                 if matches!(cmd, Command::Shutdown) { break }
                 if matches!(cmd, Command::Scan) {
+                    hub.lan_available=paths::lan_available();
                     daemon.stop_browse(SERVICE)?;
                     events = daemon.browse(SERVICE)?;
                     verify = Instant::now();
@@ -282,4 +325,48 @@ async fn shutdown_preempts_full_command_queue() {
             .is_none()
     );
     assert!(matches!(commands.try_recv(), Ok(Command::Scan)));
+}
+
+#[cfg(test)]
+fn interrupted_client() -> Result<(Client, std::fs::File)> {
+    let file = tempfile::tempfile()?;
+    file.set_len(1)?;
+    let guard = file.try_clone()?;
+    let c = Client::launch(
+        |_, _, _| false,
+        move || Ok((guard, Vault::new()?)),
+        |_| Ok(()),
+    );
+    Ok((c, file))
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn interrupted_session_does_not_start_on_scan_or_quit() -> Result<()> {
+    let (mut c, file) = interrupted_client()?;
+    let s = timeout(Duration::from_secs(2), c.changed()).await?.unwrap();
+    assert!(s.recovery && !s.ready);
+    c.send(Command::Scan);
+    c.stop();
+    assert!(c.rx.has_changed().is_err());
+    assert!(!c.snapshot().ready);
+    assert_eq!(file.metadata()?.len(), 1);
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "starts LAN discovery with a temporary identity"]
+async fn resume_and_clean_exit_clear_marker() -> Result<()> {
+    let (mut c, file) = interrupted_client()?;
+    timeout(Duration::from_secs(5), async {
+        assert!(c.changed().await.unwrap().recovery);
+        c.send(Command::ResumeStartup);
+        let s = c.changed().await.unwrap();
+        assert!(s.ready && !s.recovery);
+        c.stop();
+    })
+    .await?;
+    assert_eq!(file.metadata()?.len(), 0);
+    Ok(())
 }

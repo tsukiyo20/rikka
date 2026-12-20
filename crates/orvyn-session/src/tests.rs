@@ -112,3 +112,46 @@ impl Node {
         }
     }
 }
+
+#[tokio::test]
+async fn preferences_require_confirmation_and_survive_a_failed_write() -> Result<()> {
+    let mut node = Node::new("Desktop", Vault::new()?)?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("settings.json");
+    node.command(Command::SetThemeMode(ThemeMode::Dark));
+    node.command(Command::ExportSettings(path.clone()));
+    node.until(|h| h.backup_status == BackupStatus::Saved)
+        .await?;
+    node.command(Command::SetThemeMode(ThemeMode::Light));
+    for (apply, fail) in [(false, false), (true, true), (true, false)] {
+        node.command(Command::ImportSettings(path.clone()));
+        node.until(|h| h.backup_status == BackupStatus::Confirm)
+            .await?;
+        assert_eq!(node.hub.vault.theme_mode, ThemeMode::Light);
+        node.hub.save = if fail {
+            |_| Err("disk full".into())
+        } else {
+            |_| Ok(())
+        };
+        node.command(Command::ConfirmImport(apply));
+        assert_eq!(
+            node.hub.vault.theme_mode,
+            if apply && !fail {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            }
+        );
+        assert_eq!(
+            node.hub.backup_status,
+            if fail {
+                BackupStatus::Failed
+            } else if apply {
+                BackupStatus::Restored
+            } else {
+                BackupStatus::Idle
+            }
+        );
+    }
+    Ok(())
+}

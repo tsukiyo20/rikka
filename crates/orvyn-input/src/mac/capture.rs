@@ -291,6 +291,9 @@ pub fn run_capture(
         if stop.is_stopped() {
             break Ok(());
         }
+        // CFRunLoop also wakes immediately on local input.
+        let poll = Duration::from_millis(state.poll_ms().into());
+        check = check.min(now + poll);
         if now >= check {
             if state
                 .home
@@ -304,7 +307,7 @@ pub fn run_capture(
             if !unsafe { CGEventTapIsEnabled(raw) } {
                 break Err("mouse tap disabled".into());
             }
-            check = now + Duration::from_millis(10);
+            check = now + poll;
         }
         if let Err(err) = state.flush(now) {
             break Err(err);

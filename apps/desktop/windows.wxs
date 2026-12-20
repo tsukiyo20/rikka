@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Orvyn" Manufacturer="Orvyn" Language="1033" Version="0.1.0" UpgradeCode="9EDE06E6-8263-4BEA-9D47-6786CCAE9D27">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Orvyn is installed."/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsDir" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="Orvyn">
+            <Component Id="DesktopApp" Guid="D488CB00-4070-46F7-A7FF-7D6695D48B10" Win64="yes">
+              <File Id="OrvynExe" Source="Orvyn.exe"/>
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Orvyn" Target="[#OrvynExe]" WorkingDirectory="INSTALLDIR"/>
+              <RegistryValue Root="HKCU" Key="Software\Orvyn" Name="Installed" Type="integer" Value="1" KeyPath="yes"/>
+              <RemoveFolder Id="RemoveOrvyn" On="uninstall"/>
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Main" Title="Orvyn" Level="1"><ComponentRef Id="DesktopApp"/></Feature>
+  </Product>
+</Wix>

@@ -53,7 +53,7 @@ pub(crate) async fn run(
         let f = tokio::select! {
             biased;
             _ = stop.cancelled() => return Ok(()),
-            _ = tick.tick() => {
+            _ = tick.tick(), if lease.is_some() => {
                 stop.revoke_if_blocked()?;
                 if stop.reclaim.load(Ordering::Acquire) != 0 {
                     mouse.release_buttons();

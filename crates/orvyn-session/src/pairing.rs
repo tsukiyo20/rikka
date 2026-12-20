@@ -28,6 +28,7 @@ impl Hub {
         let pos = existing.as_ref().and_then(|t| t.pos);
         let hidden = existing.as_ref().is_some_and(|t| t.hidden);
         let displays = existing.map(|t| t.displays).unwrap_or_default();
+        next.options.setup_done = true;
         next.trusted.insert(
             id.clone(),
             TrustedDevice {

@@ -242,8 +242,9 @@ pub fn run_capture(
     if hook.is_null() {
         return Err("SetWindowsHookExW failed".into());
     }
-    // SAFETY: 10ms timer wakes GetMessageW to flush motion and check stop conditions.
-    let timer = unsafe { SetTimer(null_mut(), 0, 10, None) };
+    // enter() posts WM_NULL immediately on a local crossing.
+    let mut interval = state.poll_ms();
+    let mut timer = unsafe { SetTimer(null_mut(), 0, interval, None) };
 
     if timer == 0 {
         unsafe {
@@ -283,6 +284,16 @@ pub fn run_capture(
                 UnhookWindowsHookEx(keyboard);
             }
             keyboard = null_mut();
+        }
+        let next = state.poll_ms();
+        if next != interval {
+            // SAFETY: a thread timer with the same id replaces the previous timer.
+            let replacement = unsafe { SetTimer(null_mut(), timer, next, None) };
+            if replacement == 0 {
+                break Err("cannot update input timer".into());
+            }
+            timer = replacement;
+            interval = next;
         }
         // SAFETY: standard Win32 message loop for this capture thread.
         let status = unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) };

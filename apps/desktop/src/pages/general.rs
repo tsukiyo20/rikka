@@ -9,7 +9,12 @@ use crate::{
 use nsh_core::{element::desktop, prelude::*};
 use orvyn_session::{Command, LanguagePref, ShareState, Snapshot, State, ThemeMode};
 
-pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
+pub fn page(
+    state: Signal<Snapshot>,
+    dispatch: Dispatcher,
+    guide: impl Fn() + Copy + 'static,
+) -> impl IntoElement {
+    let allowed = signal(orvyn_session::input_access());
     let login_enabled = signal(false);
     let login_notice = signal(String::new());
 
@@ -30,12 +35,34 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             .iter()
             .filter(|d| matches!(d.state, State::Connected))
             .count();
-        let (perm_label, perm_ok) = match &s.share_state {
-            ShareState::Active(_) => (t.share_status_active.to_owned(), true),
-            ShareState::Idle => (t.share_status_idle.to_owned(), true),
-            ShareState::Paused => (t.share_status_paused.to_owned(), true),
-            ShareState::Unavailable(msg) => (msg.clone(), false),
-        };
+        let scan = dispatch.clone();
+        let mut details = view().flex_col().gap(px(5.)).py(px(12.));
+        for d in &s.devices {
+            if let (Some(rtt), Some(diag)) = (d.rtt_ms, s.diagnostics.get(&d.id)) {
+                details = details.child(caption(format!(
+                    "{} · {} · RTT {} ms · ±{} ms · {} {:.1}%",
+                    d.name,
+                    diag.path,
+                    rtt,
+                    d.jitter_ms,
+                    t.loss,
+                    diag.loss_permille as f32 / 10.
+                )));
+            }
+        }
+        if online_count == 0 {
+            details = details.child(caption(if s.lan_available == Some(false) {
+                t.no_route
+            } else {
+                t.troubleshoot
+            }));
+        }
+        if let ShareState::Unavailable(msg) = &s.share_state {
+            details = details.child(caption(msg.clone()));
+        }
+        if !s.notice.is_empty() {
+            details = details.child(caption(s.notice.clone()));
+        }
         let local_name = if s.name.is_empty() {
             "Orvyn".to_owned()
         } else {
@@ -157,25 +184,48 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                             .child(line())
                             .child(setting_row(
                                 t.gen_devices_title,
-                                format!("{online_count} / {trusted_count}"),
+                                format!(
+                                    "{} · {}",
+                                    t.found_count,
+                                    s.devices
+                                        .iter()
+                                        .filter(|d| d.state != orvyn_session::State::Offline)
+                                        .count()
+                                ),
                                 pill(format!("{online_count} / {trusted_count}")),
                             ))
                             .child(line())
+                            .child(super::setup::permission(t, allowed, dispatch.clone()))
+                            .child(line())
                             .child(setting_row(
                                 t.gen_perm_title,
-                                perm_label,
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(dot(perm_ok))
-                                    .child(caption(if perm_ok {
-                                        t.gen_ok
-                                    } else {
-                                        t.gen_attention
-                                    })),
-                            )),
+                                match &s.share_state {
+                                    ShareState::Active(_) => t.share_status_active,
+                                    ShareState::Paused => t.share_status_paused,
+                                    ShareState::Idle => t.share_status_idle,
+                                    ShareState::Unavailable(_) => t.gen_attention,
+                                },
+                                crate::ui::action(
+                                    t.dev_rescan,
+                                    crate::ui::Kind::Quiet,
+                                    move || scan(Command::Scan),
+                                ),
+                            ))
+                            .child(line())
+                            .child(details),
                     ),
+            )
+            .child(
+                group()
+                    .child(super::backup::row(t, s.backup_status, dispatch.clone()))
+                    .child(line())
+                    .child(setting_row(
+                        t.guide,
+                        t.intro,
+                        crate::ui::action(t.guide, crate::ui::Kind::Quiet, guide),
+                    ))
+                    .child(line())
+                    .child(crate::updates::version_row(t)),
             )
     })))
 }
@@ -208,7 +258,7 @@ mod tests {
         });
         app_window()
             .id("main")
-            .content(move || page(state, dispatch.clone()))
+            .content(move || page(state, dispatch.clone(), || {}))
     }
 
     #[test]

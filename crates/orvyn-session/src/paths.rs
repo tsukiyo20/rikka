@@ -11,6 +11,11 @@ pub(super) struct History {
     pub penalty: u32,
     pub sampled: Option<Instant>,
 }
+pub(super) fn lan_available() -> Option<bool> {
+    Some(if_addrs::get_if_addrs().ok()?.iter().any(
+        |i| matches!(i.ip(),std::net::IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified()),
+    ))
+}
 fn candidates(
     addrs: &[SocketAddr],
     local: &[(Ipv4Addr, Ipv4Addr)],

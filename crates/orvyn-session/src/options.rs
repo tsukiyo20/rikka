@@ -4,6 +4,7 @@ use super::*;
 #[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Options {
+    pub setup_done: bool,
     pub drop_destinations: BTreeMap<Id, DropDestination>,
     pub direct_files: Option<Id>,
     pub rules: Vec<Rule>,
@@ -21,6 +22,7 @@ impl Hub {
     pub(super) fn update_options(&mut self, cmd: Command) -> bool {
         let mut next = self.vault.clone();
         match cmd {
+            Command::SetupDone(v) => next.options.setup_done = v,
             Command::SetCorners(v) => next.options.corners = v,
             Command::SetFullscreen(v) => next.options.fullscreen = v,
             Command::SetSendInput(id, enabled) if next.trusted.contains_key(&id) => {

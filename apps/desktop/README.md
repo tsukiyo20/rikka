@@ -2,6 +2,16 @@
 
 A native Rust and NSH app for macOS and Windows. This build discovers nearby devices, pairs them and keeps a trusted QUIC connection open. Trusted peers can share mouse input in either direction. Optional keyboard sharing follows remote pointer focus. Named workspaces support optional monitor input switching and local window placement. Use this build on both computers for display exchange.
 
+## First launch and recovery
+
+The setup guide appears on an unpaired computer. You can skip it or reopen it from **General**. On macOS, choose **Open Settings** and allow Orvyn in Accessibility. Return to Orvyn and choose **Check again**. If event capture still fails, quit from the menu bar and reopen the same copy of the app. Windows may restrict input to elevated windows.
+
+**General** shows discovery status, the nearby device count, connection quality and the input channel separately. Choose **Rescan** after changing networks. A running discovery service alone cannot confirm multicast reachability.
+
+Use **General → Settings backup** to export a local .json file. Import validates the file before asking to replace theme, language, default edge and frequency, shortcut mapping, corner and fullscreen preferences and offline visibility. Pairings, keys, access grants, automation, display assignments and file paths stay on this computer.
+
+If the last session ended unexpectedly, Orvyn waits for **Resume** before starting network connections. Quit from the tray if you want to keep it paused. The recovery screen does not reset your data.
+
 ## Pair two computers
 
 1. Open Orvyn on both computers on the same private IPv4 LAN. Allow local network access on macOS and private network access on Windows if prompted.
@@ -197,10 +207,17 @@ cargo test --locked -p orvyn-session mdns -- --ignored
 
 The last test starts two temporary identities and uses real multicast on a private network. It checks discovery, pairing, reconnection and revocation without reading or changing the system trust store.
 
-To build the Apple Silicon app and Windows x64 ZIP on macOS, install the Rust GNU Windows target and MinGW tools, then run:
+To build the Apple Silicon app, Windows x64 portable ZIP and per-user MSI on macOS, install the Rust GNU Windows target, MinGW tools and wixl. Choose a fresh absolute output directory.
 
 ```sh
 apps/desktop/package-mac.sh "$PWD/target/packages"
 ```
 
 The Mac test build uses an ad hoc signature. The Windows test binary is unsigned. Rebuilding may require renewing Accessibility permission. The separate [pointer experiment](../pointer/README.md) has its own session and permissions.
+
+
+### Local builds and rollback
+
+The MSI installs into the current user's local Programs folder and creates a Start menu shortcut. Quit Orvyn before changing builds. Keep the previous ZIP for each platform. To roll back a compatible test build, quit both copies, extract the previous ZIP into a fresh folder and run that version on both computers. Uninstall the MSI first if switching to a portable build on Windows. Do not remove the application data folder. A settings export cannot reverse a database migration.
+
+Test packages have no update feed. A release build can opt in by setting ORVYN_UPDATE_URL to the HTTPS manifest URL and ORVYN_UPDATE_PUBLIC_KEY to the base64 NSH public key during packaging. Both must match the packaged metadata. NSH checks on startup and offers manual checks in General. Use the Mac tar.gz and the complete Windows portable ZIP for signed feeds. The MSI is managed separately. A feed rollback requires a compatible, known-good build repackaged with a higher version and a newly signed manifest. Never publish unsigned test binaries as production updates.

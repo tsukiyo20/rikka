@@ -20,6 +20,12 @@ mod windows;
 mod wire;
 
 pub use actor::Client;
+mod backup;
+pub use backup::BackupStatus;
+pub fn input_access() -> bool {
+    orvyn_input::session::preflight().is_ok()
+}
+
 pub use automation::{AppIdentity, AutomationEdit, AutomationStatus, Desktop, Rule, Trigger};
 pub use commands::Command;
 pub use files::{
@@ -130,6 +136,9 @@ struct Hub {
     seq: u64,
     shares: BTreeMap<Id, ShareSession>,
     focus: orvyn_input::routing::Focus,
+    lan_available: Option<bool>,
+    backup_status: BackupStatus,
+    pending_import: Option<backup::Preferences>,
     share_error: Option<String>,
     save: fn(&Vault) -> Result<()>,
     run_share: ShareRunner,
@@ -163,6 +172,9 @@ impl Hub {
             seq: 0,
             shares: BTreeMap::new(),
             focus: Default::default(),
+            lan_available: None,
+            backup_status: BackupStatus::Idle,
+            pending_import: None,
             share_error: None,
             save,
             run_share,
@@ -190,6 +202,17 @@ impl Hub {
     }
     fn handle(&mut self, event: Event, local: &Local, tasks: &mut JoinSet<Event>) {
         match event {
+            Event::Backup(result) => {
+                self.backup_status = match result {
+                    Ok(Some(prefs)) => {
+                        self.pending_import = Some(prefs);
+                        BackupStatus::Confirm
+                    }
+                    Ok(None) => BackupStatus::Saved,
+                    Err(_) => BackupStatus::Failed,
+                };
+                return;
+            }
             Event::FileCopy(id, generation, grant, revision, paths) => {
                 self.copied_files(id, generation, grant, revision, paths, tasks);
                 return;
@@ -282,6 +305,7 @@ impl Hub {
     }
 }
 enum Event {
+    Backup(Result<Option<backup::Preferences>>),
     FileCopy(Id, u64, u64, u64, Vec<std::path::PathBuf>),
     File(Id, u64, u8, u64, quinn::RecvStream),
     Automation(u64, Instant, Option<String>),

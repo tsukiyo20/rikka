@@ -3,6 +3,12 @@ use super::*;
 
 #[derive(Clone, Debug)]
 pub enum Command {
+    SetupDone(bool),
+    ResumeStartup,
+    RetryInput,
+    ExportSettings(std::path::PathBuf),
+    ImportSettings(std::path::PathBuf),
+    ConfirmImport(bool),
     File(Id, FileAction),
     Automation(AutomationEdit),
     Monitor {
@@ -110,6 +116,55 @@ impl Hub {
             self.automation.manual();
         }
         match cmd {
+            Command::ResumeStartup => return,
+            Command::RetryInput => {
+                self.share_error = None;
+                for active in self.live.values_mut() {
+                    active.failed = false;
+                }
+            }
+            Command::ExportSettings(path) => {
+                if matches!(
+                    self.backup_status,
+                    BackupStatus::Busy | BackupStatus::Confirm
+                ) {
+                    return;
+                }
+                self.backup_status = BackupStatus::Busy;
+                let prefs = backup::Preferences::from_vault(&self.vault);
+                tasks.spawn_blocking(move || Event::Backup(prefs.save(&path).map(|_| None)));
+                return;
+            }
+            Command::ImportSettings(path) => {
+                if matches!(
+                    self.backup_status,
+                    BackupStatus::Busy | BackupStatus::Confirm
+                ) {
+                    return;
+                }
+                self.backup_status = BackupStatus::Busy;
+                tasks.spawn_blocking(move || {
+                    Event::Backup(backup::Preferences::load(&path).map(Some))
+                });
+                return;
+            }
+            Command::ConfirmImport(apply) => {
+                let Some(prefs) = self.pending_import.take() else {
+                    return;
+                };
+                self.backup_status = BackupStatus::Idle;
+                if !apply {
+                    return;
+                }
+                let mut next = self.vault.clone();
+                prefs.apply(&mut next);
+                if self.persist(next).is_err() {
+                    self.backup_status = BackupStatus::Failed;
+                    return;
+                }
+                self.backup_status = BackupStatus::Restored;
+                self.share_error = None;
+            }
             Command::Automation(edit) => self.edit_automation(edit),
             Command::Windows(name, action) => self.window_command(local, name, action, tasks),
             Command::SwitchPreset(scene) => self.start_scene(&local.id, scene),
@@ -198,7 +253,8 @@ impl Hub {
                     self.window_command(local, name, WindowAction::Restore, tasks);
                 }
             }
-            cmd @ (Command::SetCorners(_)
+            cmd @ (Command::SetupDone(_)
+            | Command::SetCorners(_)
             | Command::SetFullscreen(_)
             | Command::SetSendInput(..)
             | Command::SetReceiveInput(..)

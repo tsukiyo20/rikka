@@ -12,6 +12,7 @@ nsh-core = { version = "=0.8.0", features = ["svg"] }
 nsh-base = "=0.8.0"
 ring = "0.17"
 env_logger = "0.11"
+serde_json = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "=0.8.0", default-features = false, features = ["svg"] }
@@ -33,3 +34,6 @@ nsh-platform-windows = { version = "=0.8.0", default-features = false, features 
 [dev-dependencies]
 nsh-engine = { version = "=0.8.0", default-features = false }
 nsh-testing = "=0.8.0"
+
+[features]
+release-updates = ["nsh-core/updater", "nsh-platform-macos/updater", "nsh-platform-windows/updater", "nsh-platform-windows/net", "dep:serde_json"]

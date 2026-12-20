@@ -29,6 +29,9 @@ pub enum ShareState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
+    pub lan_available: Option<bool>,
+    pub recovery: bool,
+    pub backup_status: BackupStatus,
     pub transfers: BTreeMap<Id, Transfer>,
     pub automation: AutomationStatus,
     pub remembered: BTreeMap<String, usize>,
@@ -75,6 +78,9 @@ impl Default for Snapshot {
             progress: None,
             grants: Default::default(),
             switch_status: Default::default(),
+            lan_available: None,
+            recovery: false,
+            backup_status: BackupStatus::Idle,
             options: Default::default(),
             diagnostics: Default::default(),
             presets: vec![],
@@ -274,6 +280,9 @@ impl Hub {
             } else {
                 self.switch_status
             },
+            recovery: false,
+            lan_available: self.lan_available,
+            backup_status: self.backup_status,
             options: self.vault.options.clone(),
             diagnostics: self
                 .live
