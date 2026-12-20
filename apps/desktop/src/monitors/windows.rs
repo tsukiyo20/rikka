@@ -38,7 +38,12 @@ fn edid(path: &str) -> Option<Vec<u8>> {
     }
     Some(data.get(..len as usize)?.to_vec())
 }
-type Names = std::collections::BTreeMap<String, String>;
+#[derive(Default)]
+struct Target {
+    name: Option<String>,
+    rotation: Option<u16>,
+}
+type Names = std::collections::BTreeMap<String, Target>;
 fn probe(m: HMONITOR, names: &Names, change: Option<&mut Change>) -> Option<(String, Probe)> {
     let mut info = MONITORINFOEXW::default();
     info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
@@ -64,11 +69,30 @@ fn probe(m: HMONITOR, names: &Names, change: Option<&mut Change>) -> Option<(Str
             return None;
         }
         let block = edid(&path);
+        let target = names.get(&path.to_ascii_lowercase());
+        let hardware = path.split('#').nth(1).filter(|s| {
+            s.len() == 7
+                && s.bytes().take(3).all(|b| b.is_ascii_alphabetic())
+                && s.bytes().skip(3).all(|b| b.is_ascii_hexdigit())
+        });
+        let vendor = block
+            .as_deref()
+            .and_then(base_block)
+            .and_then(|e| vendor_code(u16::from_be_bytes([e[8], e[9]])))
+            .or_else(|| hardware.map(|s| s[..3].to_ascii_uppercase()));
         let mut probe = Probe {
-            model: names
-                .get(&path.to_ascii_lowercase())
-                .cloned()
-                .or_else(|| block.as_deref().and_then(model_name)),
+            vendor,
+            mm: block.as_deref().and_then(edid_size),
+            rotation: target.and_then(|target| target.rotation),
+            model: target
+                .and_then(|target| target.name.clone())
+                .or_else(|| {
+                    block
+                        .as_deref()
+                        .and_then(model_name)
+                        .filter(|s| !generic(s))
+                })
+                .or_else(|| hardware.map(str::to_owned)),
             fingerprint: block.as_deref().and_then(fingerprint),
             input: InputStatus::Unknown,
         };
@@ -168,9 +192,16 @@ fn resolve_names(names: &mut Names) {
             }
             let path = text(&target.monitorDevicePath);
             let friendly = text(&target.monitorFriendlyDeviceName);
-            if !generic(friendly.trim()) && !friendly.chars().any(char::is_control) {
-                names.insert(path.to_ascii_lowercase(), friendly.trim().to_owned());
-            }
+            let name = (!generic(friendly.trim()) && !friendly.chars().any(char::is_control))
+                .then(|| friendly.trim().to_owned());
+            let rotation = match p.targetInfo.rotation {
+                DISPLAYCONFIG_ROTATION_IDENTITY => Some(0),
+                DISPLAYCONFIG_ROTATION_ROTATE90 => Some(90),
+                DISPLAYCONFIG_ROTATION_ROTATE180 => Some(180),
+                DISPLAYCONFIG_ROTATION_ROTATE270 => Some(270),
+                _ => None,
+            };
+            names.insert(path.to_ascii_lowercase(), Target { name, rotation });
         }
     }
 }

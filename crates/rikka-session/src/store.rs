@@ -41,6 +41,14 @@ pub struct Probe {
     // Local discovery hint. Only the resolved DisplayInfo name is advertised.
     #[serde(skip)]
     pub model: Option<String>,
+    /// Manufacturer code from the display, never inferred from a product name.
+    #[serde(skip)]
+    pub vendor: Option<String>,
+    /// Unrotated physical dimensions. Orient using the current desktop bounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mm: Option<(u16, u16)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<u16>,
     pub fingerprint: Option<String>,
     pub input: InputStatus,
 }

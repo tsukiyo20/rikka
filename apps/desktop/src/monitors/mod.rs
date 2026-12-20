@@ -68,6 +68,36 @@ pub(super) fn generic(name: &str) -> bool {
 }
 
 #[cfg(any(windows, target_os = "macos", test))]
+fn vendor_code(id: u16) -> Option<String> {
+    let letters = [(id >> 10) & 31, (id >> 5) & 31, id & 31];
+    if id & 0x8000 != 0 || !letters.iter().all(|n| (1..=26).contains(n)) {
+        return None;
+    }
+    Some(
+        letters
+            .into_iter()
+            .map(|n| char::from(b'@' + n as u8))
+            .collect(),
+    )
+}
+
+#[cfg(any(windows, test))]
+fn edid_size(edid: &[u8]) -> Option<(u16, u16)> {
+    let e = base_block(edid)?;
+    for d in e[54..126].as_chunks::<18>().0 {
+        if d[0] == 0 && d[1] == 0 {
+            continue;
+        }
+        let w = u16::from(d[12]) | (u16::from(d[14] & 0xf0) << 4);
+        let h = u16::from(d[13]) | (u16::from(d[14] & 15) << 8);
+        if w >= 30 && h >= 30 {
+            return Some((w, h));
+        }
+    }
+    (e[21] > 0 && e[22] > 0).then_some((u16::from(e[21]) * 10, u16::from(e[22]) * 10))
+}
+
+#[cfg(any(windows, target_os = "macos", test))]
 fn fingerprint(edid: &[u8]) -> Option<String> {
     use ring::digest::{SHA256, digest};
     let e = base_block(edid)?;
@@ -118,6 +148,12 @@ fn physical_identity_ignores_timing_and_rejects_bad_or_generic_serials() {
     let seal = |e: &mut [u8; 128]| e[127] = e[..127].iter().fold(0u8, |a, b| a.wrapping_sub(*b));
     seal(&mut e);
     assert_eq!(fingerprint(&e), None);
+    assert_eq!(vendor_code(20588).as_deref(), Some("TCL"));
+    assert_eq!(vendor_code(0), None);
+    e[21] = 70;
+    e[22] = 39;
+    seal(&mut e);
+    assert_eq!(edid_size(&e), Some((700, 390)));
     e[57] = 0xfc;
     e[59..67].copy_from_slice(b"R32U81\n ");
     assert_eq!(model_name(&e), None);

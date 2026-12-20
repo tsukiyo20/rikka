@@ -39,6 +39,30 @@ pub(super) struct Layout {
 }
 
 impl DisplayInfo {
+    pub fn oriented_mm(&self) -> Option<(u16, u16)> {
+        let (w, h) = self.probe.mm?;
+        if !(30..=5000).contains(&w) || !(30..=5000).contains(&h) {
+            return None;
+        }
+        Some(if (self.width < self.height) != (w < h) {
+            (h, w)
+        } else {
+            (w, h)
+        })
+    }
+
+    fn resolve_name(&mut self) {
+        if let Some(model) = &self.probe.model {
+            self.name = model.clone();
+        }
+        if let Some(vendor) = &self.probe.vendor
+            && !self.name.to_ascii_uppercase().starts_with(vendor)
+            && self.name.len() + vendor.len() < 512
+        {
+            self.name = format!("{vendor} {}", self.name);
+        }
+    }
+
     pub fn rect(&self) -> Rect {
         Rect::new(self.x, self.y, self.width, self.height)
     }
@@ -65,6 +89,7 @@ fn valid_displays(displays: &[DisplayInfo]) -> bool {
                 .fingerprint
                 .as_ref()
                 .is_none_or(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+                && matches!(d.probe.rotation, None | Some(0 | 90 | 180 | 270))
                 && !d.id.is_empty()
                 && d.id.len() <= 256
                 && ids.insert(&d.id)
@@ -362,9 +387,7 @@ impl Hub {
                 .find(|(id, _)| id == &d.id)
                 .map(|(_, p)| p.clone())
                 .unwrap_or_default();
-            if let Some(model) = &d.probe.model {
-                d.name = model.clone();
-            }
+            d.resolve_name();
         }
     }
 
@@ -372,9 +395,7 @@ impl Hub {
         for d in &mut displays {
             if let Some(old) = self.local_displays.iter().find(|old| old.id == d.id) {
                 d.probe = old.probe.clone();
-                if let Some(model) = &d.probe.model {
-                    d.name = model.clone();
-                }
+                d.resolve_name();
             }
         }
         if valid_displays(&displays) {

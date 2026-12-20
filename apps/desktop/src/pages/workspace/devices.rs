@@ -119,7 +119,15 @@ pub(super) fn placement(
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme::ink()),
                             )
-                            .child(caption(sub)),
+                            .child(caption(sub))
+                            .child(view().flex_col().children(d.displays.iter().map(|screen| {
+                                caption(format!(
+                                    "{} · {}{}",
+                                    screen.name,
+                                    super::format_resolution(screen, &d.os),
+                                    super::dimensions(screen)
+                                ))
+                            }))),
                     )
                     .child(segmented(
                         &[

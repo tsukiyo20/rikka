@@ -40,6 +40,18 @@ fn format_resolution(d: &DisplayInfo, os: &str) -> String {
     }
 }
 
+fn dimensions(d: &DisplayInfo) -> String {
+    let mut detail = String::new();
+    if let Some((w, h)) = d.oriented_mm() {
+        let inches = f64::from(w).hypot(f64::from(h)) / 25.4;
+        detail.push_str(&format!(" · ≈{inches:.1}″ · {w}×{h} mm"));
+    }
+    if let Some(angle) = d.probe.rotation {
+        detail.push_str(&format!(" · {angle}°"));
+    }
+    detail
+}
+
 pub fn page(
     state: Signal<Snapshot>,
     dispatch: Dispatcher,

@@ -27,9 +27,17 @@ unsafe extern "C" {
     fn CFStringCreateWithCString(alloc: Ref, str: *const c_char, encoding: u32) -> Ref;
     fn CFEqual(a: Ref, b: Ref) -> u8;
 }
+#[repr(C)]
+struct Size {
+    width: f64,
+    height: f64,
+}
+
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGGetOnlineDisplayList(cap: u32, out: *mut u32, count: *mut u32) -> i32;
+    fn CGDisplayScreenSize(id: u32) -> Size;
+    fn CGDisplayRotation(id: u32) -> f64;
     fn CGDisplayVendorNumber(id: u32) -> u32;
     fn CGDisplayModelNumber(id: u32) -> u32;
     fn CGDisplaySerialNumber(id: u32) -> u32;
@@ -89,6 +97,21 @@ fn input(service: &Owned, addr: u32) -> InputStatus {
     }
     InputStatus::NoReply
 }
+fn stable_id(id: u32) -> String {
+    // SAFETY: the ID comes from the online display list. Match NSH's key.
+    unsafe {
+        let vendor = CGDisplayVendorNumber(id);
+        let model = CGDisplayModelNumber(id);
+        let serial = CGDisplaySerialNumber(id);
+        let key = if serial == 0 {
+            format!("{vendor:x}:{model:x}:unit{}", CGDisplayUnitNumber(id))
+        } else {
+            format!("{vendor:x}:{model:x}:{serial:x}")
+        };
+        display_id(&key)
+    }
+}
+
 fn probe(obj: u32, ids: &[u32], change: Option<&mut Change>) -> Option<(String, Probe)> {
     if !matches(obj, c"Location", c"External") {
         return None;
@@ -116,11 +139,6 @@ fn probe(obj: u32, ids: &[u32], change: Option<&mut Change>) -> Option<(String, 
         if candidates.next().is_some() {
             return None;
         }
-        let key = if serial == 0 {
-            format!("{vendor:x}:{model:x}:unit{}", CGDisplayUnitNumber(id))
-        } else {
-            format!("{vendor:x}:{model:x}:{serial:x}")
-        };
         let mut parent = 0;
         let mut addr = 0x37;
         if IORegistryEntryGetParentEntry(obj, c"IOService".as_ptr(), &mut parent) == 0 {
@@ -129,7 +147,7 @@ fn probe(obj: u32, ids: &[u32], change: Option<&mut Change>) -> Option<(String, 
             }
             IOObjectRelease(parent);
         }
-        let id = display_id(&key);
+        let id = stable_id(id);
         if change.as_ref().is_some_and(|job| job.screen != id) {
             return None;
         }
@@ -144,9 +162,9 @@ fn probe(obj: u32, ids: &[u32], change: Option<&mut Change>) -> Option<(String, 
         Some((
             id,
             Probe {
-                model: None,
                 fingerprint: fingerprint(&e),
                 input: current,
+                ..Default::default()
             },
         ))
     }
@@ -175,6 +193,23 @@ pub(super) fn scan(mut change: Option<&mut Change>) -> Vec<(String, Probe)> {
         if CGGetOnlineDisplayList(32, ids.as_mut_ptr(), &mut count) != 0 {
             return out;
         }
+        // Inventory is independent of DDC. Intel Macs and displays on another
+        // input can expose a valid CoreGraphics identity without an I2C service.
+        for &id in &ids[..count as usize] {
+            let size = CGDisplayScreenSize(id);
+            let rotation = CGDisplayRotation(id);
+            out.push((
+                stable_id(id),
+                Probe {
+                    vendor: vendor_code(CGDisplayVendorNumber(id) as u16),
+                    mm: (size.width > 0. && size.height > 0.)
+                        .then(|| (size.width.round() as u16, size.height.round() as u16)),
+                    rotation: matches!(rotation, 0.0 | 90.0 | 180.0 | 270.0)
+                        .then_some(rotation as u16),
+                    ..Default::default()
+                },
+            ));
+        }
         let dict = IOServiceMatching(c"DCPAVServiceProxy".as_ptr());
         if dict.is_null() || IOServiceGetMatchingServices(0, dict, &mut iter) != 0 {
             return out;
@@ -184,8 +219,11 @@ pub(super) fn scan(mut change: Option<&mut Change>) -> Vec<(String, Probe)> {
             if obj == 0 {
                 break;
             }
-            if let Some(pair) = probe(obj, &ids[..count as usize], change.as_deref_mut()) {
-                out.push(pair)
+            if let Some((id, ddc)) = probe(obj, &ids[..count as usize], change.as_deref_mut())
+                && let Some((_, panel)) = out.iter_mut().find(|(key, _)| *key == id)
+            {
+                panel.input = ddc.input;
+                panel.fingerprint = ddc.fingerprint;
             }
             IOObjectRelease(obj);
         }
@@ -213,7 +251,10 @@ fn live_read_only() {
     let results = read();
     for (id, p) in &results {
         eprintln!(
-            "{id}: {:?}, serial available={}",
+            "{id}: {:?} {:?} mm {:?}° {:?}, serial available={}",
+            p.vendor,
+            p.mm,
+            p.rotation,
             p.input,
             p.fingerprint.is_some()
         );

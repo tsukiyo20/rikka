@@ -11,6 +11,7 @@ use rikka_session::{Command, Device, DisplayInfo, Snapshot, State};
 
 mod drag;
 mod geometry;
+mod sizes;
 use geometry::{compute_layout, group_bounds, visible_displays};
 use rikka_core::topology::{self, CanvasTransform, Rect, Side};
 const CANVAS_W: f32 = 552.0;
@@ -19,6 +20,7 @@ const CANVAS_PAD: f32 = 22.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct CanvasState {
+    comparing: Signal<bool>,
     canvas_width: Signal<f32>,
     preview: Signal<Option<Rect>>,
     drag_token: Signal<u64>,
@@ -26,6 +28,7 @@ pub(super) struct CanvasState {
 impl CanvasState {
     pub(super) fn new() -> Self {
         Self {
+            comparing: signal(false),
             canvas_width: signal(CANVAS_W),
             preview: signal(None),
             drag_token: signal(0),
@@ -57,6 +60,9 @@ impl CanvasState {
             &s.positions(),
             canvas_width.get(),
         );
+        let comparison = sizes::panels(&local_visible, &placed_peers, &s.name);
+        let compare = self.comparing;
+        let showing = compare.get() && comparison.len() >= 2;
         let mut seams = Vec::new();
         let mut reachable_tiles = local_rects.clone();
         let mut canvas = view()
@@ -115,12 +121,6 @@ impl CanvasState {
                     format!("{} · {}", panel.name, format_resolution(disp, &dev.os))
                 } else if dev.displays.is_empty() {
                     os_label(&dev.os).to_owned()
-                } else if p.displays.len() == 1 {
-                    format!(
-                        "{} · {}",
-                        os_label(&dev.os),
-                        format_resolution(disp, &dev.os)
-                    )
                 } else {
                     disp.name.clone()
                 };
@@ -247,10 +247,26 @@ impl CanvasState {
                     })),
             );
 
-        group()
-            .child(toolbar)
-            .child(line())
-            .child(view().py(px(14.)).items_center().child(canvas))
+        let mut card = group().child(toolbar).child(line());
+        if comparison.len() >= 2 {
+            card = card.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(12.))
+                    .pt(px(10.))
+                    .child(view().flex_1().child(caption(t.ws_units)))
+                    .child(action(
+                        if showing { t.ws_edit } else { t.ws_sizes },
+                        Kind::Quiet,
+                        move || compare.set(!showing),
+                    )),
+            );
+        }
+        if showing {
+            canvas = sizes::render(&comparison, canvas_width);
+        }
+        card.child(view().py(px(14.)).items_center().child(canvas))
     }
 }
 fn local_tiles(
@@ -269,7 +285,9 @@ fn local_tiles(
 
     for (disp, rect) in local_visible.iter().zip(local_rects.iter()) {
         let (cx, cy, cw, ch) = tf.to_canvas(*rect);
-        let res = if s.panel(&disp.id).is_some() {
+        let res = if s.panel(&disp.id).is_some()
+            || (local_visible.len() == 1 && !s.local_displays.is_empty())
+        {
             disp.name.clone()
         } else if s.local_displays.is_empty() {
             "—".into()

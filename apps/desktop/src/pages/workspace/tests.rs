@@ -37,7 +37,11 @@ fn MultiDisplayFixture() -> impl IntoElement {
         language: LanguagePref::ZhHans,
         local_displays: vec![
             DisplayInfo {
-                probe: Default::default(),
+                probe: rikka_session::Probe {
+                    mm: Some((702, 389)),
+                    rotation: Some(0),
+                    ..Default::default()
+                },
                 id: "mac-main".into(),
                 name: "Studio Display".into(),
                 x: 0,
@@ -49,7 +53,10 @@ fn MultiDisplayFixture() -> impl IntoElement {
                 hidden: false,
             },
             DisplayInfo {
-                probe: Default::default(),
+                probe: rikka_session::Probe {
+                    mm: Some((320, 200)),
+                    ..Default::default()
+                },
                 id: "mac-side".into(),
                 name: "Built-in Retina".into(),
                 x: -1440,
@@ -122,6 +129,16 @@ fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
     assert!(texts.contains(&"MacBook"));
     assert!(texts.contains(&"DevBox"));
 
+    app.press("尺寸对比").unwrap();
+    app.wait_for("编辑布局").unwrap();
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .any(|s| s.contains("702×389 mm"))
+    );
+    app.press("编辑布局").unwrap();
+    app.wait_for("尺寸对比").unwrap();
     app.drag(
         "MacBook >> nth=0",
         point(px(-50.), px(20.)),

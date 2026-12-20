@@ -89,6 +89,11 @@ pub(super) const STRINGS: Strings = Strings {
     ws_section_quick: "Quick Controls",
     ws_hide_offline: "Hide Offline",
     ws_show_offline: "Show Offline",
+    ws_sizes: "Compare sizes",
+    ws_edit: "Edit layout",
+    ws_units: "Layout uses pointer coordinates. Size comparison uses reported panel dimensions, arranged side by side.",
+    #[cfg(target_os = "macos")]
+    access_repair: "macOS has not granted this copy access. If Rikka is already enabled in Accessibility, quit Rikka, remove its old entry with −, add the app shown below with +, enable it and reopen Rikka.",
     ws_reset_layout: "Reset Layout",
     ws_primary_display: "Local",
     ws_secondary_display: "Ext",

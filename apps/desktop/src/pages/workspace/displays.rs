@@ -30,6 +30,7 @@ pub(super) fn section(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatc
                 String::new()
             }
         );
+        sub.push_str(&super::dimensions(disp));
         let panel = s.panel(&disp.id);
         sub.push_str(&format!(" · DDC {}", input_label(disp.probe.input, t)));
         if let Some((dev, link)) = panel {

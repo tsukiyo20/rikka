@@ -185,11 +185,20 @@ async fn probe_failure_and_hotplug_do_not_reassign_an_invisible_desktop() -> Res
         tcl.id.clone(),
         Probe {
             model: Some("R32U81".into()),
+            vendor: Some("TCL".into()),
+            mm: Some((390, 700)),
+            rotation: Some(0),
             input: InputStatus::Source(17),
-            fingerprint: None,
+            ..Default::default()
         },
     )]));
-    assert_eq!(a.hub.local_displays[1].name, "R32U81");
+    let panel = &a.hub.local_displays[1];
+    assert_eq!(panel.name, "TCL R32U81");
+    let mut copy: DisplayInfo = serde_json::from_slice(&serde_json::to_vec(panel)?)?;
+    assert_eq!(copy.name, panel.name);
+    assert_eq!(copy.oriented_mm(), Some((700, 390)));
+    std::mem::swap(&mut copy.width, &mut copy.height);
+    assert_eq!(copy.oriented_mm(), Some((390, 700)));
     a.command(Command::ProbeResults(vec![]));
     assert_eq!(a.hub.live[&b.local.id].generation, generation);
     assert_eq!(a.hub.local_displays[1].probe.input, InputStatus::Unknown);

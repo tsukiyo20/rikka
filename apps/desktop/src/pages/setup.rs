@@ -38,18 +38,59 @@ fn apply_access(allowed: Signal<bool>, send: &Dispatcher, manual: bool, granted:
     }
 }
 
+fn open_access_settings() {
+    std::thread::spawn(|| {
+        const ACCESSIBILITY: &str =
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+        let _ = std::process::Command::new("/usr/bin/open")
+            .arg(ACCESSIBILITY)
+            .status();
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn explain_access(t: &'static Strings) {
+    use nsh_core::element::{AlertDialogRequest, DialogButton, DialogButtonStyle, dialog};
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let app = exe
+        .ancestors()
+        .find(|p| p.extension().is_some_and(|ext| ext == "app"))
+        .unwrap_or(&exe);
+    let message = format!("{}\n\n{}", t.access_repair, app.display());
+    spawn(async move {
+        let reply = dialog(AlertDialogRequest {
+            id: 0,
+            title: Some(t.access.into()),
+            message: Some(message),
+            buttons: vec![
+                DialogButton {
+                    text: t.settings.into(),
+                    style: DialogButtonStyle::Default,
+                },
+                DialogButton {
+                    text: t.dev_cancel.into(),
+                    style: DialogButtonStyle::Cancel,
+                },
+            ],
+            cancelable: true,
+            sheet: false,
+            input: None,
+        })
+        .await;
+        if reply.index == 0 {
+            open_access_settings();
+        }
+    });
+}
+
 pub fn permission(t: &'static Strings, allowed: Signal<bool>, send: Dispatcher) -> View {
     let ok = allowed.get();
     let mut controls = view().flex_row().items_center().gap(px(8.)).child(dot(ok));
     if !ok && cfg!(target_os = "macos") {
         controls = controls.child(action(t.settings, Kind::Primary, || {
-            std::thread::spawn(|| {
-                const ACCESSIBILITY: &str =
-                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
-                let _ = std::process::Command::new("/usr/bin/open")
-                    .arg(ACCESSIBILITY)
-                    .status();
-            });
+            open_access_settings();
         }));
     }
     let hint = if cfg!(windows) {
@@ -64,6 +105,10 @@ pub fn permission(t: &'static Strings, allowed: Signal<bool>, send: Dispatcher) 
         hint,
         controls.child(action(t.retry, Kind::Quiet, move || {
             refresh_access(allowed, &send, true);
+            #[cfg(target_os = "macos")]
+            if !allowed.get_untracked() {
+                explain_access(t);
+            }
         })),
     )
 }
