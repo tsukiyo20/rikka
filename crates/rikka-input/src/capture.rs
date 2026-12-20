@@ -20,6 +20,8 @@ pub(crate) struct Capture {
     pub(crate) native: bool,
     pub(crate) home: Option<(quinn::Connection, Sender<Frame>, StopHandle)>,
     #[cfg(windows)]
+    pub(crate) cursor: crate::windows::cursor::Hider,
+    #[cfg(windows)]
     pub(crate) anchor: (i32, i32),
     #[cfg(windows)]
     pub(crate) last_local: Option<(i32, i32)>,
@@ -88,6 +90,8 @@ impl Capture {
             close_drop: None,
             remote: false,
             native: false,
+            #[cfg(windows)]
+            cursor: Default::default(),
             #[cfg(windows)]
             anchor: (0, 0),
             #[cfg(windows)]
@@ -192,6 +196,11 @@ impl Capture {
         Ok(())
     }
     pub(crate) fn flush(&mut self, now: Instant) -> Result<()> {
+        if !self.remote {
+            self.idle_cursor(
+                self.control.focus.parked_by(&self.control) && !self.control.is_stopped(),
+            );
+        }
         if self.close_drop.is_some_and(|t| now >= t) {
             self.close_drop = None;
             self.control.drag_point(None);

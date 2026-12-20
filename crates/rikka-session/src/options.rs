@@ -4,6 +4,8 @@ use super::*;
 #[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Options {
+    // Earlier builds marked this complete simply by pairing.
+    #[serde(rename = "guided_setup_done")]
     pub setup_done: bool,
     pub drop_destinations: BTreeMap<Id, DropDestination>,
     pub direct_files: Option<Id>,

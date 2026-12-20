@@ -52,6 +52,7 @@ pub fn screen() -> Result<Screen> {
 }
 
 mod capture;
+pub(crate) mod cursor;
 mod inject;
 pub use capture::run_capture;
 pub use inject::run_inject;

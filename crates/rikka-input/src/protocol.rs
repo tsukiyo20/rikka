@@ -145,6 +145,9 @@ impl Frame {
 
 #[derive(Default)]
 pub struct Gate {
+    // A QUIC datagram can beat the ordered ENTER. Retain only the newest
+    // cumulative position, without granting focus or injecting anything.
+    early: Option<Snapshot>,
     epoch: u64,
     active: bool,
     receiver: Receiver,
@@ -187,6 +190,15 @@ impl Gate {
             }
             return Ok(());
         }
+        if f.kind == MOVE && epoch > self.epoch {
+            if self
+                .early
+                .is_none_or(|s| (epoch, f.at.motion.seq) > (s.motion.epoch, s.motion.seq))
+            {
+                self.early = Some(f.at);
+            }
+            return Ok(());
+        }
         if f.kind == ENTER {
             if self.active || epoch <= self.epoch {
                 return Err("unexpected entry".into());
@@ -196,6 +208,11 @@ impl Gate {
             self.barrier = 0;
             self.receiver = Receiver::new(epoch);
             self.active = true;
+            if self.early.is_some_and(|s| s.motion.epoch <= epoch)
+                && let Some(sample) = self.early.take()
+            {
+                self.receiver.offer(sample);
+            }
         }
         if f.kind == MOVE {
             if self.active && self.relative.is_none() {
@@ -273,6 +290,30 @@ mod tests {
             SCREEN.step((500, 0), (3, -5), Edge::Bottom, true),
             Some((503, 0))
         );
+    }
+
+    #[test]
+    fn early_moves_wait_for_their_own_focus_and_keep_the_latest_position() -> Result<()> {
+        let mut source = Source::new(3);
+        let mut frame = |kind, dx| Frame {
+            kind,
+            value: 0,
+            at: source.sample(dx, 0).unwrap(),
+        };
+        let enter = frame(ENTER, 2);
+        let slow = frame(MOVE, 7);
+        let fast = frame(MOVE, 11);
+        let mut gate = Gate::default();
+        for f in [fast, slow] {
+            gate.apply(f, |_| panic!("no focus"))?;
+        }
+        let mut seen = vec![];
+        gate.apply(enter, |f| {
+            seen.push((f.kind, f.at.motion.x));
+            Ok(())
+        })?;
+        assert_eq!(seen, [(ENTER, 2), (MOVE, 20)]);
+        Ok(())
     }
 
     #[test]

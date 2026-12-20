@@ -92,9 +92,9 @@ async fn files_over_quic_require_current_approval_resume_and_leave_input_connect
     a.step().await?;
     let resumed = file_state(&a, &bid, Sending).await?;
     assert!(resumed.done >= interrupted.done);
-    a.command(Command::SetKeyboard(true));
+    a.command(Command::SetKeyboard(false));
     b.step().await?;
-    assert!(b.hub.live[&aid].keyboard);
+    assert!(!b.hub.live[&aid].keyboard);
     let received = file_state(&b, &aid, Done).await?;
     file_state(&a, &bid, Done).await?;
     let root = received.folder.unwrap().join("演示 folder");

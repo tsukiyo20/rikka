@@ -151,6 +151,69 @@ async fn mock_inject(
 }
 
 #[tokio::test]
+async fn motion_during_partial_enter_and_cursor_after_exit() -> Result<()> {
+    let (_server, a, _client, b) = quic_pair().await?;
+    let mut tx = a.open_uni().await?;
+    let mut src = Source::new(21);
+    let enter = Frame {
+        kind: ENTER,
+        at: src.sample(2, 8).unwrap(),
+        value: 0,
+    }
+    .bytes();
+    // Force the reliable stream to stall midway through a focus change.
+    tx.write_all(&enter[..5]).await?;
+    let rx = b.accept_uni().await?;
+    let mut stop = StopHandle::new();
+    stop.handoff = true;
+    let receiving = Arc::new(AtomicBool::new(false));
+    let log = Arc::new(Mutex::new(vec![]));
+    let task = tokio::spawn(mock_inject(
+        b,
+        rx,
+        Screen {
+            width: 100,
+            height: 100,
+        },
+        receiving.clone(),
+        stop.clone(),
+        log.clone(),
+    ));
+    let motion = Frame {
+        kind: MOVE,
+        at: src.sample(37, 0).unwrap(),
+        value: 0,
+    };
+    a.send_datagram(motion.bytes().to_vec().into())?;
+    tokio::time::sleep(Duration::from_millis(25)).await;
+    assert!(log.lock().unwrap().is_empty());
+    tx.write_all(&enter[5..]).await?;
+    timeout(Duration::from_secs(2), async {
+        while log.lock().unwrap().len() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    assert_eq!(*log.lock().unwrap(), [(ENTER, 2), (MOVE, 39)]);
+    let exit = Frame {
+        kind: EXIT,
+        ..motion
+    };
+    tx.write_all(&exit.bytes()).await?;
+    timeout(Duration::from_secs(2), async {
+        while !stop.focus.parked_by(&stop) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    assert!(!receiving.load(Ordering::Acquire));
+    tx.finish()?;
+    timeout(Duration::from_secs(2), task).await???;
+    assert!(!stop.focus.parked_by(&stop));
+    Ok(())
+}
+
+#[tokio::test]
 async fn interrupted_input_without_exit_releases_focus() -> Result<()> {
     let (_server, a, _client, b) = quic_pair().await?;
     let mut tx = a.open_uni().await?;

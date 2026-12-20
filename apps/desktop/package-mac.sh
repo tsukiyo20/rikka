@@ -85,5 +85,6 @@ cp target/x86_64-pc-windows-gnu/release/nsh-app-rikka.exe "$out/Rikka.exe"
 cp "$out/Rikka.exe" LICENSE apps/desktop/README.md "$tmp/Rikka/"
 cp apps/desktop/windows.wxs "$tmp/Rikka/"
 (cd "$tmp/Rikka" && wixl -D "ProductVersion=$msi_version" -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)
+python3 apps/desktop/release/msi_ui.py "$out/Rikka-Windows-x64.msi"
 rm "$tmp/Rikka/windows.wxs"
 (cd "$tmp" && zip -qr "$out/Rikka-Windows-x64.zip" Rikka)

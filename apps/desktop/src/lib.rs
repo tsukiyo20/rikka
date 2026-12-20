@@ -71,7 +71,7 @@ fn native(registry: &mut Registry) {
 pub fn App() -> impl IntoElement {
     let active_tab = signal(Tab::Workspace);
     let guide_open = signal(false);
-    let onboarding = signal(false);
+    let onboarding = signal(CLIENT.get().is_some());
     let recovery = signal(false);
     let window_open = signal(true);
     let state = signal(CLIENT.get().map(Client::snapshot).unwrap_or_default());
@@ -85,7 +85,8 @@ pub fn App() -> impl IntoElement {
 
     effect(move || {
         let snapshot = state.get();
-        let show = pages::setup::first_run(&snapshot);
+        let show =
+            (!snapshot.ready && CLIENT.get().is_some()) || pages::setup::first_run(&snapshot);
         if onboarding.get_untracked() != show {
             onboarding.set(show);
         }
@@ -174,147 +175,166 @@ pub fn App() -> impl IntoElement {
         .on_open_change(move |ev| window_open.set(ev.open))
         .content(move || {
             let dispatch = dispatch.clone();
-            let sidebar = view()
-                .w(px(196.))
-                .flex_none()
-                .flex_col()
-                .bg(theme::sidebar_bg())
-                .child(title_bar().h(px(38.)))
-                .child(
-                    view()
+            dynamic(move || {
+                let dispatch = dispatch.clone();
+                if onboarding.get() && !recovery.get() {
+                    return view()
                         .flex_1()
                         .flex_col()
-                        .px(px(14.))
-                        .pb(px(14.))
-                        .gap(px(5.))
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(9.))
-                                .px(px(9.))
-                                .py(px(10.))
-                                .child(glyph(BRAND, 21., theme::ink()))
-                                .child(
-                                    text("Rikka")
-                                        .text_size(px(18.))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(theme::ink()),
-                                ),
-                        )
-                        .child(dynamic(move || {
-                            let t = i18n::strings(i18n::current(state.get().language));
-                            view()
-                                .flex_col()
-                                .gap(px(3.))
-                                .child(nav(
-                                    t.nav_workspace,
-                                    LAYOUT,
-                                    move || active_tab.get() == Tab::Workspace,
-                                    move || active_tab.set(Tab::Workspace),
-                                ))
-                                .child(nav(
-                                    t.nav_devices,
-                                    DEVICES,
-                                    move || active_tab.get() == Tab::Devices,
-                                    move || active_tab.set(Tab::Devices),
-                                ))
-                                .child(nav(
-                                    t.nav_sharing,
-                                    SHARING,
-                                    move || active_tab.get() == Tab::Sharing,
-                                    move || active_tab.set(Tab::Sharing),
-                                ))
-                                .child(nav(
-                                    if pages::files::pending(&state.get()) {
-                                        t.file_incoming
-                                    } else {
-                                        t.file_files
-                                    },
-                                    FILES,
-                                    move || active_tab.get() == Tab::Files,
-                                    move || active_tab.set(Tab::Files),
-                                ))
-                                .child(nav(
-                                    t.nav_general,
-                                    SLIDERS,
-                                    move || active_tab.get() == Tab::General,
-                                    move || active_tab.set(Tab::General),
-                                ))
-                        }))
-                        .child(view().flex_1())
-                        .child(line())
-                        .child(
-                            view()
-                                .flex_col()
-                                .gap(px(4.))
-                                .p(px(8.))
-                                .child(
-                                    text(move || {
-                                        i18n::strings(i18n::current(state.get().language))
-                                            .this_device
-                                    })
-                                    .text_size(px(12.))
-                                    .text_color(theme::muted()),
-                                )
-                                .child(
-                                    text(move || {
-                                        let name = state.get().name;
-                                        if name.is_empty() {
-                                            "Rikka".to_owned()
+                        .bg(theme::window_bg())
+                        .child(title_bar().h(px(38.)))
+                        .child(pages::setup::guide(
+                            state,
+                            dispatch,
+                            move || active_tab.set(Tab::Devices),
+                            || {},
+                        ));
+                }
+                let sidebar = view()
+                    .w(px(196.))
+                    .flex_none()
+                    .flex_col()
+                    .bg(theme::sidebar_bg())
+                    .child(title_bar().h(px(38.)))
+                    .child(
+                        view()
+                            .flex_1()
+                            .flex_col()
+                            .px(px(14.))
+                            .pb(px(14.))
+                            .gap(px(5.))
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(9.))
+                                    .px(px(9.))
+                                    .py(px(10.))
+                                    .child(glyph(BRAND, 21., theme::ink()))
+                                    .child(
+                                        text("Rikka")
+                                            .text_size(px(18.))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme::ink()),
+                                    ),
+                            )
+                            .child(dynamic(move || {
+                                let t = i18n::strings(i18n::current(state.get().language));
+                                view()
+                                    .flex_col()
+                                    .gap(px(3.))
+                                    .child(nav(
+                                        t.nav_workspace,
+                                        LAYOUT,
+                                        move || active_tab.get() == Tab::Workspace,
+                                        move || active_tab.set(Tab::Workspace),
+                                    ))
+                                    .child(nav(
+                                        t.nav_devices,
+                                        DEVICES,
+                                        move || active_tab.get() == Tab::Devices,
+                                        move || active_tab.set(Tab::Devices),
+                                    ))
+                                    .child(nav(
+                                        t.nav_sharing,
+                                        SHARING,
+                                        move || active_tab.get() == Tab::Sharing,
+                                        move || active_tab.set(Tab::Sharing),
+                                    ))
+                                    .child(nav(
+                                        if pages::files::pending(&state.get()) {
+                                            t.file_incoming
                                         } else {
-                                            name
-                                        }
-                                    })
-                                    .text_color(theme::ink())
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::MEDIUM),
-                                )
-                                .child(
-                                    view()
-                                        .flex_row()
-                                        .gap(px(6.))
-                                        .items_center()
-                                        .child(view().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(
-                                            move || {
-                                                if state.get().ready {
-                                                    theme::status_online()
-                                                } else {
-                                                    theme::status_offline()
-                                                }
-                                            },
-                                        ))
-                                        .child(
-                                            text(move || {
-                                                let s = state.get();
-                                                let t = i18n::strings(i18n::current(s.language));
-                                                if s.ready { t.discovery_on } else { t.not_ready }
-                                            })
-                                            .text_size(px(11.5))
-                                            .text_color(theme::muted()),
-                                        ),
-                                ),
-                        ),
-                );
+                                            t.file_files
+                                        },
+                                        FILES,
+                                        move || active_tab.get() == Tab::Files,
+                                        move || active_tab.set(Tab::Files),
+                                    ))
+                                    .child(nav(
+                                        t.nav_general,
+                                        SLIDERS,
+                                        move || active_tab.get() == Tab::General,
+                                        move || active_tab.set(Tab::General),
+                                    ))
+                            }))
+                            .child(view().flex_1())
+                            .child(line())
+                            .child(
+                                view()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .p(px(8.))
+                                    .child(
+                                        text(move || {
+                                            i18n::strings(i18n::current(state.get().language))
+                                                .this_device
+                                        })
+                                        .text_size(px(12.))
+                                        .text_color(theme::muted()),
+                                    )
+                                    .child(
+                                        text(move || {
+                                            let name = state.get().name;
+                                            if name.is_empty() {
+                                                "Rikka".to_owned()
+                                            } else {
+                                                name
+                                            }
+                                        })
+                                        .text_color(theme::ink())
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::MEDIUM),
+                                    )
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .gap(px(6.))
+                                            .items_center()
+                                            .child(view().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(
+                                                move || {
+                                                    if state.get().ready {
+                                                        theme::status_online()
+                                                    } else {
+                                                        theme::status_offline()
+                                                    }
+                                                },
+                                            ))
+                                            .child(
+                                                text(move || {
+                                                    let s = state.get();
+                                                    let t =
+                                                        i18n::strings(i18n::current(s.language));
+                                                    if s.ready {
+                                                        t.discovery_on
+                                                    } else {
+                                                        t.not_ready
+                                                    }
+                                                })
+                                                .text_size(px(11.5))
+                                                .text_color(theme::muted()),
+                                            ),
+                                    ),
+                            ),
+                    );
 
-            let open_devices = move || active_tab.set(Tab::Devices);
-            let main_pane = view()
-                .flex_1()
-                .flex_col()
-                .bg(theme::window_bg())
-                .child(title_bar().h(px(28.)))
-                .child(dynamic(move || {
-                    if recovery.get() {
-                        let s = state.get();
-                        return pages::setup::recovery(
-                            i18n::strings(i18n::current(s.language)),
-                            dispatch.clone(),
-                        )
-                        .into_element();
-                    }
-                    match active_tab.get() {
-                        Tab::Workspace if guide_open.get() || onboarding.get() => {
-                            pages::setup::guide(
+                let open_devices = move || active_tab.set(Tab::Devices);
+                let main_pane = view()
+                    .flex_1()
+                    .flex_col()
+                    .bg(theme::window_bg())
+                    .child(title_bar().h(px(28.)))
+                    .child(dynamic(move || {
+                        if recovery.get() {
+                            let s = state.get();
+                            return pages::setup::recovery(
+                                i18n::strings(i18n::current(s.language)),
+                                dispatch.clone(),
+                            )
+                            .into_element();
+                        }
+                        match active_tab.get() {
+                            Tab::Workspace if guide_open.get() => pages::setup::guide(
                                 state,
                                 dispatch.clone(),
                                 move || {
@@ -323,34 +343,38 @@ pub fn App() -> impl IntoElement {
                                 },
                                 move || guide_open.set(false),
                             )
-                            .into_element()
-                        }
-                        Tab::Workspace => {
-                            pages::workspace::page(state, dispatch.clone(), open_devices)
+                            .into_element(),
+                            Tab::Workspace => {
+                                pages::workspace::page(state, dispatch.clone(), open_devices)
+                                    .into_element()
+                            }
+                            Tab::Devices => {
+                                pages::devices::page(state, dispatch.clone()).into_element()
+                            }
+                            Tab::Sharing => {
+                                pages::sharing::page(state, dispatch.clone()).into_element()
+                            }
+                            Tab::Files => {
+                                pages::files::page(state, dispatch.clone()).into_element()
+                            }
+                            Tab::General => {
+                                pages::general::page(state, dispatch.clone(), move || {
+                                    guide_open.set(true);
+                                    active_tab.set(Tab::Workspace)
+                                })
                                 .into_element()
+                            }
                         }
-                        Tab::Devices => {
-                            pages::devices::page(state, dispatch.clone()).into_element()
-                        }
-                        Tab::Sharing => {
-                            pages::sharing::page(state, dispatch.clone()).into_element()
-                        }
-                        Tab::Files => pages::files::page(state, dispatch.clone()).into_element(),
-                        Tab::General => pages::general::page(state, dispatch.clone(), move || {
-                            guide_open.set(true);
-                            active_tab.set(Tab::Workspace)
-                        })
-                        .into_element(),
-                    }
-                }));
+                    }));
 
-            view()
-                .flex_1()
-                .flex_row()
-                .bg(theme::window_bg())
-                .child(sidebar)
-                .child(view().w(px(0.5)).bg(theme::sidebar_divider()))
-                .child(main_pane)
+                view()
+                    .flex_1()
+                    .flex_row()
+                    .bg(theme::window_bg())
+                    .child(sidebar)
+                    .child(view().w(px(0.5)).bg(theme::sidebar_divider()))
+                    .child(main_pane)
+            })
         })
 }
 

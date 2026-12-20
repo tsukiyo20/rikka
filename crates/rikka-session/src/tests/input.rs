@@ -31,11 +31,12 @@ async fn auto_start_pause_reconfigure_and_failure_keep_connection() -> Result<()
             .keyboard
             .load(std::sync::atomic::Ordering::Acquire)
     };
-    a.command(Command::SetKeyboard(true));
+    assert!(allowed(&a, &b) && allowed(&b, &a));
+    a.command(Command::SetKeyboard(false));
     b.step().await?;
     assert!(!allowed(&a, &b) && !allowed(&b, &a));
-    b.command(Command::SetKeyboard(true));
-    a.step().await?;
+    a.command(Command::SetKeyboard(true));
+    b.step().await?;
     assert!(allowed(&a, &b) && allowed(&b, &a));
     b.command(Command::SetKeyboard(false));
     a.step().await?;
@@ -140,8 +141,12 @@ async fn two_peers_update_independent_routes_and_pause() -> Result<()> {
 
 #[tokio::test]
 async fn game_mode_requires_both_permissions_on_each_side() -> Result<()> {
-    let mut a = Node::new("A", Vault::new()?)?;
-    let mut b = Node::new("B", Vault::new()?)?;
+    let mut vault = Vault::new()?;
+    vault.keyboard = false;
+    let mut a = Node::new("A", vault)?;
+    let mut vault = Vault::new()?;
+    vault.keyboard = false;
+    let mut b = Node::new("B", vault)?;
     a.open(&mut b, true).await?;
     let (aid, bid) = (a.local.id.clone(), b.local.id.clone());
     a.command(Command::Allow(bid.clone(), a.confirm().0));

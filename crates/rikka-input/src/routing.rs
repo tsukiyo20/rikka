@@ -9,6 +9,9 @@ use std::sync::{
 #[derive(Default, Clone)]
 pub struct Focus {
     busy: Arc<AtomicBool>,
+    // The session that last relinquished incoming focus parks its native cursor.
+    // Physical input or a new focus anywhere on this desktop cancels parking.
+    parked: Arc<std::sync::atomic::AtomicUsize>,
     peers: Arc<std::sync::Mutex<Vec<std::sync::Weak<Endpoint>>>>,
 }
 
@@ -75,11 +78,33 @@ impl Focus {
             })
     }
 
+    pub(crate) fn park(&self, session: &crate::StopHandle) {
+        self.parked
+            .store(Arc::as_ptr(&session.incoming) as usize, Ordering::Release);
+    }
+    pub(crate) fn parked_by(&self, session: &crate::StopHandle) -> bool {
+        self.parked.load(Ordering::Acquire) == Arc::as_ptr(&session.incoming) as usize
+    }
+    // A retired session must not unpark a different peer's cursor.
+    pub(crate) fn forget(&self, session: &crate::StopHandle) {
+        let _ = self.parked.compare_exchange(
+            Arc::as_ptr(&session.incoming) as usize,
+            0,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+    }
+    pub(crate) fn unpark(&self) {
+        self.parked.store(0, Ordering::Release);
+    }
     pub(crate) fn acquire(&self) -> Option<Lease> {
         self.busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .ok()
-            .map(|_| Lease(self.clone()))
+            .map(|_| {
+                self.unpark();
+                Lease(self.clone())
+            })
     }
 }
 impl Drop for Lease {
@@ -175,6 +200,7 @@ impl Routes {
         }
         // An OS still driving a hidden output lets a fast sample land many pixels
         // beyond the seam. Project it back before testing the visible edge.
+        let sample = p;
         let p = if self.blocked(p) {
             self.visible_point(p)
         } else {
@@ -184,6 +210,20 @@ impl Routes {
             for &r in &self.remote {
                 let Some(entry) = self.entry_on(l, r, p, (dx, dy)) else {
                     continue;
+                };
+                // Preserve motion past the seam when the OS still drives the
+                // other computer's panel. Never extrapolate a clipped sample.
+                let projected = (sample.0 - self.offset.0, sample.1 - self.offset.1);
+                let entry = if sample != p && contains(r, projected) {
+                    match (dx, dy) {
+                        (x, _) if sample.0 != p.0 && x > 0 => (entry.0.max(projected.0), entry.1),
+                        (x, _) if sample.0 != p.0 && x < 0 => (entry.0.min(projected.0), entry.1),
+                        (_, y) if y > 0 => (entry.0, entry.1.max(projected.1)),
+                        (_, y) if y < 0 => (entry.0, entry.1.min(projected.1)),
+                        _ => entry,
+                    }
+                } else {
+                    entry
                 };
                 return Some((
                     entry,
@@ -255,14 +295,18 @@ impl Routes {
                 if !along(s, at) {
                     continue;
                 }
+                let landing = (
+                    next.0.saturating_add(self.offset.0),
+                    next.1.saturating_add(self.offset.1),
+                );
                 let point = match s.side {
-                    Side::Left if next.0 >= r.right() => (l.x + 6, at.1),
-                    Side::Right if next.0 < r.x => (l.right() - 7, at.1),
-                    Side::Top if next.1 >= r.bottom() => (at.0, l.y + 6),
-                    Side::Bottom if next.1 < r.y => (at.0, l.bottom() - 7),
+                    Side::Left if next.0 >= r.right() => ((l.x + 1).max(landing.0), at.1),
+                    Side::Right if next.0 < r.x => ((l.right() - 2).min(landing.0), at.1),
+                    Side::Top if next.1 >= r.bottom() => (at.0, (l.y + 1).max(landing.1)),
+                    Side::Bottom if next.1 < r.y => (at.0, (l.bottom() - 2).min(landing.1)),
                     _ => continue,
                 };
-                return Step::Return(point);
+                return Step::Return(clamp(l, point));
             }
         }
         Step::Move(end)
@@ -285,7 +329,7 @@ mod tests {
         };
         assert!(a.enter((-1, 299), (1, 0)).is_none());
         assert_eq!(a.enter((-1, 300), (1, 0)).unwrap().0, (2, 0));
-        assert_eq!(a.step((0, 299), (-4, 0), false), Step::Return((-7, 599)));
+        assert_eq!(a.step((0, 299), (-4, 0), false), Step::Return((-4, 599)));
         assert_eq!(a.step((0, 300), (-4, 0), false), Step::Move((0, 300)));
         assert_eq!(a.step((0, 299), (-4, 0), true), Step::Move((0, 299)));
         assert_eq!(a.step((599, 99), (4, 0), false), Step::Move((603, 99)));
@@ -301,15 +345,30 @@ mod tests {
             origin: (-1080, 0),
             ..Default::default()
         };
-        assert_eq!(r.enter((83, 500), (100, 0)).unwrap().0, (1922, 300));
+        assert_eq!(r.enter((83, 500), (100, 0)).unwrap().0, (2003, 300));
         assert_eq!(r.enter((83, 10), (100, 0)), None);
         assert!(r.blocked((83, 10)));
         assert_eq!(r.visible_point((83, 10)), (-1, 10));
         assert!(!r.accepts(1080, 500));
         assert_eq!(
             r.step((1922, 300), (-30, 0), false),
-            Step::Return((-7, 500))
+            Step::Return((-28, 500))
         );
+    }
+    #[test]
+    fn parking_is_exclusive_and_cleared_on_new_focus_or_local_motion() {
+        let focus = Focus::default();
+        let a = crate::StopHandle::new();
+        let b = crate::StopHandle::new();
+        focus.park(&a);
+        assert!(focus.parked_by(&a) && !focus.parked_by(&b));
+        let _lease = focus.acquire().unwrap();
+        assert!(!focus.parked_by(&a));
+        focus.park(&b);
+        focus.forget(&a);
+        assert!(focus.parked_by(&b));
+        focus.unpark();
+        assert!(!focus.parked_by(&b));
     }
     #[test]
     fn only_one_pointer_owns_focus() {

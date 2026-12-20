@@ -22,6 +22,7 @@ pub(crate) trait MouseSink {
 struct Reset<'a>(&'a AtomicBool, &'a StopHandle);
 impl Drop for Reset<'_> {
     fn drop(&mut self) {
+        self.1.focus.forget(self.1);
         self.0.store(false, Ordering::SeqCst);
         if self.1.incoming.swap(0, Ordering::AcqRel) != 0 {
             self.1.reclaim.store(0, Ordering::Release);
@@ -130,6 +131,9 @@ pub(crate) async fn run(
         })?;
         if !gate.is_active() && lease.is_some() {
             keys.release()?;
+            if stop.handoff && stop.reclaim.load(Ordering::Acquire) == 0 && !stop.is_stopped() {
+                stop.focus.park(&stop);
+            }
             stop.in_game.store(false, Ordering::Release);
             stop.incoming.store(0, Ordering::Release);
             stop.reclaim.store(0, Ordering::Release);

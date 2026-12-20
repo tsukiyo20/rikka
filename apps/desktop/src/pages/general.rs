@@ -3,10 +3,10 @@ use crate::{
     pages::devices::Dispatcher,
     ui::{
         caption, dot, group, line, page_shell, page_title, pill, section_label, segmented,
-        setting_row, toggle_switch,
+        setting_row,
     },
 };
-use nsh_core::{element::desktop, prelude::*};
+use nsh_core::prelude::*;
 use rikka_session::{Command, LanguagePref, ShareState, Snapshot, State, ThemeMode};
 
 pub fn page(
@@ -15,13 +15,7 @@ pub fn page(
     guide: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     let allowed = signal(rikka_session::input_access());
-    let login_enabled = signal(false);
-    let login_notice = signal(String::new());
-
-    spawn(async move {
-        login_enabled.set(desktop::launch_at_login().await);
-    });
-
+    let login = super::setup::Login::new();
     page_shell(view().child(dynamic(move || {
         let s = state.get();
         let lang = i18n::current(s.language);
@@ -68,15 +62,6 @@ pub fn page(
         } else {
             s.name.clone()
         };
-
-        let enabled = login_enabled.get();
-        let note = login_notice.get();
-        let login_subtitle = if note.is_empty() {
-            t.gen_login_desc.to_owned()
-        } else {
-            note
-        };
-        let unavail_msg = t.gen_login_unavail;
 
         view()
             .flex_col()
@@ -133,32 +118,11 @@ pub fn page(
                     .flex_col()
                     .gap(px(8.))
                     .child(section_label(t.gen_section_startup))
-                    .child(
-                        group()
-                            .child(setting_row(
-                                t.gen_login_title,
-                                login_subtitle,
-                                toggle_switch(t.gen_login_title, enabled, move |next| {
-                                    login_notice.set(String::new());
-                                    spawn(async move {
-                                        match desktop::set_launch_at_login(next).await {
-                                            Ok(()) => {
-                                                login_enabled.set(desktop::launch_at_login().await);
-                                            }
-                                            Err(_) => {
-                                                login_notice.set(unavail_msg.into());
-                                            }
-                                        }
-                                    });
-                                }),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.gen_tray_title,
-                                t.gen_tray_desc,
-                                pill(t.gen_enabled),
-                            )),
-                    ),
+                    .child(group().child(login.row(t)).child(line()).child(setting_row(
+                        t.gen_tray_title,
+                        t.gen_tray_desc,
+                        pill(t.gen_enabled),
+                    ))),
             )
             .child(
                 view()

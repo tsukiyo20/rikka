@@ -2,6 +2,19 @@
 use super::*;
 
 impl Capture {
+    pub(crate) fn idle_cursor(&mut self, parked: bool) {
+        if parked == self.hidden {
+            return;
+        }
+        allow_background_cursor();
+        if parked {
+            self.hidden = CGDisplay::main().hide_cursor().is_ok();
+        } else if CGDisplay::main().show_cursor().is_ok() {
+            self.hidden = false;
+        }
+        // Reset WindowServer's association before switching to raw deltas.
+        let _ = CGDisplay::associate_mouse_and_mouse_cursor_position(true);
+    }
     fn enter(&mut self, p: (i32, i32), delta: (i32, i32)) -> Result<bool> {
         if !self.control.can_send() {
             return Ok(false);
@@ -35,7 +48,7 @@ impl Capture {
             return Ok(false);
         }
         self.native = true;
-        self.hidden = CGDisplay::main().hide_cursor().is_ok();
+        self.idle_cursor(true);
         self.detached = CGDisplay::associate_mouse_and_mouse_cursor_position(false).is_ok();
         if !self.dragging
             && let Some(tile) = self.routes.excluded.first()
@@ -68,10 +81,7 @@ impl Capture {
             }
         }
 
-        if self.hidden {
-            let _ = CGDisplay::main().show_cursor();
-            self.hidden = false;
-        }
+        self.idle_cursor(false);
         self.reset_target();
     }
 
@@ -93,6 +103,15 @@ impl Capture {
             None
         };
         let field = |id| unsafe { CGEventGetIntegerValueField(e, id) } as i32;
+        if !self.remote
+            && self.control.focus.parked_by(&self.control)
+            && (t != 5
+                || field(Field::MOUSE_EVENT_DELTA_X) != 0
+                || field(Field::MOUSE_EVENT_DELTA_Y) != 0)
+        {
+            self.control.focus.unpark();
+            self.idle_cursor(false);
+        }
         if self.receiving.load(Ordering::Acquire) {
             if t != 5
                 || field(Field::MOUSE_EVENT_DELTA_X) != 0

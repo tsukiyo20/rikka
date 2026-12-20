@@ -72,6 +72,10 @@ pub fn edge_short(lang: Lang, edge: Edge) -> &'static str {
 
 pub struct Strings {
     // Navigation & sidebar
+    pub setup_preferences: &'static str,
+    pub setup_motion: &'static str,
+    pub setup_next: &'static str,
+    pub setup_back: &'static str,
     pub welcome: &'static str,
     pub intro: &'static str,
     pub lan: &'static str,

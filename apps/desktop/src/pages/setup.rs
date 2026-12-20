@@ -4,11 +4,11 @@ use crate::{
     theme,
     ui::*,
 };
-use nsh_core::prelude::*;
+use nsh_core::{element::desktop, prelude::*};
 use rikka_session::{Command, Snapshot};
 
 pub fn first_run(s: &Snapshot) -> bool {
-    s.ready && !s.options.setup_done && !s.devices.iter().any(|d| d.trusted)
+    s.ready && !s.options.setup_done
 }
 
 pub fn permission(t: &'static Strings, allowed: Signal<bool>, send: Dispatcher) -> View {
@@ -45,6 +45,67 @@ pub fn permission(t: &'static Strings, allowed: Signal<bool>, send: Dispatcher) 
     )
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Login {
+    login_enabled: Signal<bool>,
+    login_notice: Signal<String>,
+}
+impl Login {
+    pub(super) fn new() -> Self {
+        let login_enabled = signal(false);
+        let login_notice = signal(String::new());
+
+        spawn(async move {
+            login_enabled.set(desktop::launch_at_login().await);
+        });
+
+        Self {
+            login_enabled,
+            login_notice,
+        }
+    }
+    pub(super) fn row(self, t: &'static Strings) -> View {
+        let Self {
+            login_enabled,
+            login_notice,
+        } = self;
+        let enabled = login_enabled.get();
+        let note = login_notice.get();
+        let login_subtitle = if note.is_empty() {
+            t.gen_login_desc.to_owned()
+        } else {
+            note
+        };
+        let unavail_msg = t.gen_login_unavail;
+
+        setting_row(
+            t.gen_login_title,
+            login_subtitle,
+            toggle_switch(t.gen_login_title, enabled, move |next| {
+                login_notice.set(String::new());
+                spawn(async move {
+                    match desktop::set_launch_at_login(next).await {
+                        Ok(()) => {
+                            login_enabled.set(desktop::launch_at_login().await);
+                        }
+                        Err(_) => {
+                            login_notice.set(unavail_msg.into());
+                        }
+                    }
+                });
+            }),
+        )
+    }
+}
+fn heading_step(n: u8, title: &'static str) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(10.))
+        .child(pill(format!("{n} / 2")))
+        .child(heading(title))
+}
+
 pub fn guide(
     state: Signal<Snapshot>,
     send: Dispatcher,
@@ -52,36 +113,90 @@ pub fn guide(
     close: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     let allowed = signal(rikka_session::input_access());
+    let login = Login::new();
+    let pairing = signal(false);
     page_shell(view().child(dynamic(move || {
         let s = state.get();
         let t = i18n::strings(i18n::current(s.language));
         let dismiss = send.clone();
         let first = first_run(&s);
         let scan = send.clone();
-        view()
-            .flex_col()
-            .gap(px(20.))
-            .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(14.))
-                    .child(
-                        view()
-                            .p(px(12.))
-                            .rounded(px(15.))
-                            .bg(theme::ink())
-                            .child(glyph(BRAND, 36., theme::window_bg())),
-                    )
-                    .child(
-                        view()
-                            .flex_col()
-                            .flex_1()
-                            .gap(px(4.))
-                            .child(page_title(t.welcome))
-                            .child(caption(t.intro)),
-                    ),
-            )
+        let keys = send.clone();
+        let mouse = send.clone();
+        let finish = send.clone();
+        let header = view().flex_col().gap(px(20.)).child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(14.))
+                .child(
+                    view()
+                        .p(px(12.))
+                        .rounded(px(15.))
+                        .bg(theme::ink())
+                        .child(glyph(BRAND, 36., theme::window_bg())),
+                )
+                .child(
+                    view()
+                        .flex_col()
+                        .flex_1()
+                        .gap(px(4.))
+                        .child(page_title(t.welcome))
+                        .child(caption(t.intro)),
+                ),
+        );
+        if !s.ready {
+            return header.child(caption(if s.notice.is_empty() {
+                t.dev_preparing.to_owned()
+            } else {
+                s.notice
+            }));
+        }
+        if !pairing.get() {
+            return header
+                .child(heading_step(1, t.setup_preferences))
+                .child(
+                    group()
+                        .child(login.row(t))
+                        .child(line())
+                        .child(setting_row(
+                            t.sharing_mouse_title,
+                            t.setup_motion,
+                            toggle_switch(t.sharing_mouse_title, s.share_enabled, move |v| {
+                                mouse(Command::SetShareEnabled(v))
+                            }),
+                        ))
+                        .child(line())
+                        .child(setting_row(
+                            t.sharing_kb_title,
+                            t.keyboard_hint,
+                            toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
+                                keys(Command::SetKeyboard(v))
+                            }),
+                        )),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(action(
+                            if first { t.skip } else { t.nav_workspace },
+                            Kind::Quiet,
+                            move || {
+                                if first {
+                                    dismiss(Command::SetupDone(true));
+                                }
+                                close();
+                            },
+                        ))
+                        .child(action(t.setup_next, Kind::Primary, move || {
+                            pairing.set(true)
+                        })),
+                );
+        }
+        header
+            .child(heading_step(2, t.connect))
             .child(
                 group()
                     .child(setting_row(
@@ -103,7 +218,12 @@ pub fn guide(
                     .child(setting_row(
                         t.connect,
                         t.pair_hint,
-                        action(t.dev_pair, Kind::Primary, devices),
+                        action(t.dev_pair, Kind::Primary, move || {
+                            if first {
+                                finish(Command::SetupDone(true));
+                            }
+                            devices()
+                        }),
                     )),
             )
             .child(
@@ -122,16 +242,9 @@ pub fn guide(
                                 s.notice
                             })),
                     )
-                    .child(action(
-                        if first { t.skip } else { t.nav_workspace },
-                        Kind::Quiet,
-                        move || {
-                            if first {
-                                dismiss(Command::SetupDone(true));
-                            }
-                            close();
-                        },
-                    )),
+                    .child(action(t.setup_back, Kind::Quiet, move || {
+                        pairing.set(false)
+                    })),
             )
     })))
 }
@@ -185,11 +298,19 @@ mod tests {
         assert!(!first_run(&s));
         let mut app = Headless::start(EngineConfig::new(windowed_root::<SetupFixture>())).unwrap();
         app.wait_for("欢迎使用 Rikka").unwrap();
+        app.wait_for("登录时自动启动").unwrap();
+        app.press("键盘跟随鼠标").unwrap();
+        app.press("下一步").unwrap();
         app.press("重新搜索").unwrap();
+        app.press("上一步").unwrap();
         app.press("跳过引导").unwrap();
         assert!(matches!(
             ACTIONS.lock().unwrap().as_slice(),
-            [Command::Scan, Command::SetupDone(true)]
+            [
+                Command::SetKeyboard(false),
+                Command::Scan,
+                Command::SetupDone(true)
+            ]
         ));
     }
 }

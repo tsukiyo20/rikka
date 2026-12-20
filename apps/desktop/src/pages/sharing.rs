@@ -398,7 +398,7 @@ mod tests {
             commands.as_slice(),
             [
                 Command::SetShareEnabled(false),
-                Command::SetKeyboard(true),
+                Command::SetKeyboard(false),
                 Command::SetMacShortcuts(true),
                 Command::SetShareConfig(ShareConfig {
                     edge: Edge::Left,

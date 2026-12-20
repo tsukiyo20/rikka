@@ -1,6 +1,10 @@
 use super::Strings;
 
 pub(super) const STRINGS: Strings = Strings {
+    setup_preferences: "시작 및 입력",
+    setup_motion: "화면 가장자리를 넘어 이동하면 페어링한 컴퓨터를 제어합니다.",
+    setup_next: "다음",
+    setup_back: "이전",
     welcome: "Rikka 시작하기",
     intro: "키보드와 마우스 한 세트로 여러 컴퓨터를 제어하세요.",
     lan: "같은 네트워크에 연결",

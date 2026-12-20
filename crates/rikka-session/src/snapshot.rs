@@ -93,7 +93,7 @@ impl Default for Snapshot {
             devices: Vec::new(),
             notice: String::new(),
             ready: false,
-            keyboard: false,
+            keyboard: true,
             mac_shortcuts: false,
             share_enabled: true,
             share_config: ShareConfig::default(),

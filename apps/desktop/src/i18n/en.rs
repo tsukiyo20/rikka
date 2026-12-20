@@ -1,6 +1,10 @@
 use super::Strings;
 
 pub(super) const STRINGS: Strings = Strings {
+    setup_preferences: "Startup and input",
+    setup_motion: "Move past the screen edge to control a paired computer.",
+    setup_next: "Next",
+    setup_back: "Back",
     welcome: "Welcome to Rikka",
     intro: "Use one keyboard and mouse across your computers.",
     lan: "Join the same network",

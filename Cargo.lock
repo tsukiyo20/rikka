@@ -2282,7 +2282,7 @@ dependencies = [
 
 [[package]]
 name = "nsh-app-rikka"
-version = "0.1.6-beta.1"
+version = "0.1.6-beta.2"
 dependencies = [
  "block2",
  "dispatch2",

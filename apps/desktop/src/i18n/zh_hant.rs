@@ -1,6 +1,10 @@
 use super::Strings;
 
 pub(super) const STRINGS: Strings = Strings {
+    setup_preferences: "啟動與鍵鼠",
+    setup_motion: "將滑鼠移過螢幕邊緣，即可控制已配對的電腦。",
+    setup_next: "下一步",
+    setup_back: "上一步",
     welcome: "歡迎使用 Rikka",
     intro: "用一組鍵鼠，在多台電腦之間自由切換。",
     lan: "連接同一區域網路",

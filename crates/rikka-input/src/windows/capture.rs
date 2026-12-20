@@ -6,6 +6,13 @@ thread_local! {
 }
 
 impl WinCapture {
+    pub(crate) fn idle_cursor(&mut self, parked: bool) {
+        if parked {
+            self.cursor.hide(None);
+        } else {
+            self.cursor.show();
+        }
+    }
     fn enter(&mut self, p: (i32, i32), delta: (i32, i32)) -> Result<bool> {
         if !self.control.can_send() {
             return Ok(false);
@@ -55,6 +62,7 @@ impl WinCapture {
         // SAFETY: moves cursor to the center anchor so subsequent deltas stay unclamped.
         unsafe {
             if !self.dragging {
+                self.cursor.hide(Some(self.anchor));
                 SetCursorPos(self.anchor.0, self.anchor.1);
             }
             // Wake GetMessage immediately to arm the negotiated keyboard hook.
@@ -62,7 +70,8 @@ impl WinCapture {
         }
         Ok(true)
     }
-    pub(crate) fn resume_anchor(&self) {
+    pub(crate) fn resume_anchor(&mut self) {
+        self.cursor.hide(Some(self.anchor));
         // SAFETY: the capture still owns the pointer and the original UP has been delivered.
         unsafe {
             SetCursorPos(self.anchor.0, self.anchor.1);
@@ -83,12 +92,18 @@ impl WinCapture {
                 }
             }
         }
+        self.cursor.show();
         self.reset_target();
         self.last_local = None;
     }
     fn handle_event(&mut self, msg: u32, info: &MSLLHOOKSTRUCT) -> Result<bool> {
         if info.dwExtraInfo == INJECTED_TAG as usize || info.flags & LLMHF_INJECTED != 0 {
             return Ok(false);
+        }
+        if !self.remote && self.control.focus.parked_by(&self.control) {
+            self.control.focus.unpark();
+            self.cursor.show();
+            self.last_local = Some((info.pt.x, info.pt.y));
         }
         if msg == WM_LBUTTONUP && self.release_drag() {
             // Leave the cursor over the native drop target until OLE processes UP.
@@ -221,6 +236,7 @@ pub fn run_capture(
         Routes::single(screen()?, remote_screen, config.edge),
         config.hz,
     );
+    state.cursor.prepare()?;
     state.anchor = unsafe {
         (
             GetSystemMetrics(SM_CXSCREEN) / 2,

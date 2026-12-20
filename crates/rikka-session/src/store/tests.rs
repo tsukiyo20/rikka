@@ -12,8 +12,8 @@ fn sqlite_persists_identity_devices_2d_positions_displays_and_settings() -> Resu
     assert!(vault.share_enabled);
     assert!(!vault.hide_offline);
 
-    assert!(!vault.keyboard);
-    vault.keyboard = true;
+    assert!(vault.keyboard);
+    vault.keyboard = false;
     assert!(!vault.mac_shortcuts);
     vault.mac_shortcuts = true;
     vault.options.block_send.insert("peer-1".into());
@@ -73,7 +73,7 @@ fn sqlite_persists_identity_devices_2d_positions_displays_and_settings() -> Resu
     let reloaded = load_from_path(&db)?;
     assert_eq!(reloaded.key()?.public_key().as_ref(), pubkey.as_slice());
     assert!(!reloaded.share_enabled);
-    assert!(reloaded.keyboard);
+    assert!(!reloaded.keyboard);
     assert_eq!(vault.options, reloaded.options);
     assert!(reloaded.mac_shortcuts);
     assert!(reloaded.hide_offline);

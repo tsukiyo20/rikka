@@ -123,7 +123,7 @@ impl Vault {
         Ok(Self {
             secret: secret.as_ref().to_vec(),
             trusted: BTreeMap::new(),
-            keyboard: false,
+            keyboard: true,
             options: Default::default(),
             mac_shortcuts: false,
             share_enabled: true,
@@ -351,7 +351,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     }
 
     let mut options = super::Options::default();
-    let mut keyboard = false;
+    let mut keyboard = true;
     let mut mac_shortcuts = false;
     let mut share_enabled = true;
     let mut default_edge = Edge::default_for_host();

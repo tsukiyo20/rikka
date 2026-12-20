@@ -1,0 +1,111 @@
+//! The window under the pointer owns WM_SETCURSOR. A small non-activating
+//! window at the hook anchor keeps other apps from restoring their cursor.
+//! No global cursor replacement or persistent change to the system scheme.
+use super::*;
+use windows_sys::Win32::{Foundation::HWND, System::LibraryLoader::GetModuleHandleW};
+
+#[derive(Default)]
+pub(crate) struct Hider {
+    window: HWND,
+    visible: bool,
+}
+
+unsafe extern "system" fn cursor_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // SAFETY: no userdata, callbacks run on the hook's message thread.
+    unsafe {
+        if msg == WM_SETCURSOR {
+            SetCursor(null_mut());
+            return 1;
+        }
+        DefWindowProcW(hwnd, msg, w, l)
+    }
+}
+
+impl Hider {
+    pub(crate) fn prepare(&mut self) -> Result<()> {
+        let class = windows_sys::w!("RikkaCursorAnchor");
+        // SAFETY: static class name and procedure. Other peer threads may
+        // already have registered this class in the same executable.
+        unsafe {
+            let instance = GetModuleHandleW(null_mut());
+            RegisterClassW(&WNDCLASSW {
+                hInstance: instance,
+                lpfnWndProc: Some(cursor_proc),
+                lpszClassName: class,
+                ..Default::default()
+            });
+            self.window = CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
+                class,
+                null_mut(),
+                WS_POPUP,
+                0,
+                0,
+                1,
+                1,
+                null_mut(),
+                null_mut(),
+                instance,
+                null_mut(),
+            );
+            // Alpha zero is hit-test transparent and passes WM_SETCURSOR through.
+            if self.window.is_null()
+                || SetLayeredWindowAttributes(self.window, 0, 1, LWA_ALPHA) == 0
+            {
+                return Err(std::io::Error::last_os_error().into());
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn hide(&mut self, anchor: Option<(i32, i32)>) {
+        if self.visible {
+            return;
+        }
+        // SAFETY: the window and message loop belong to this thread. When
+        // incoming control ends keep the cursor at its last physical location.
+        unsafe {
+            let (x, y) = match anchor {
+                Some(point) => point,
+                None => {
+                    let mut p = windows_sys::Win32::Foundation::POINT::default();
+                    if GetCursorPos(&mut p) == 0 {
+                        return;
+                    }
+                    (p.x, p.y)
+                }
+            };
+            self.visible = SetWindowPos(
+                self.window,
+                HWND_TOPMOST,
+                x,
+                y,
+                1,
+                1,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            ) != 0;
+            if self.visible {
+                SetCursor(null_mut());
+            }
+        }
+    }
+    pub(crate) fn show(&mut self) {
+        if std::mem::take(&mut self.visible) {
+            // SAFETY: reveal the underlying window without changing focus.
+            unsafe {
+                ShowWindow(self.window, SW_HIDE);
+                SetCursor(LoadCursorW(null_mut(), IDC_ARROW));
+            }
+        }
+    }
+}
+impl Drop for Hider {
+    fn drop(&mut self) {
+        self.show();
+        if !self.window.is_null() {
+            // SAFETY: owned by this capture thread.
+            unsafe {
+                DestroyWindow(self.window);
+            }
+        }
+    }
+}

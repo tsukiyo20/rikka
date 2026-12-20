@@ -1,6 +1,10 @@
 use super::Strings;
 
 pub(super) const STRINGS: Strings = Strings {
+    setup_preferences: "起動と入力",
+    setup_motion: "画面の端を越えると、ペアリングしたコンピュータを操作できます。",
+    setup_next: "次へ",
+    setup_back: "戻る",
     welcome: "Rikka へようこそ",
     intro: "複数のパソコンを一組のキーボードとマウスで操作します。",
     lan: "同じネットワークに接続",

@@ -1,6 +1,6 @@
 # Rikka Desktop
 
-A native Rust and NSH app for macOS and Windows. This build discovers nearby devices, pairs them and keeps a trusted QUIC connection open. Trusted peers can share mouse input in either direction. Optional keyboard sharing follows remote pointer focus. Named workspaces support optional monitor input switching and local window placement. Use this build on both computers for display exchange.
+A native Rust and NSH app for macOS and Windows. This build discovers nearby devices, pairs them and keeps a trusted QUIC connection open. Trusted peers can share mouse input in either direction. Keyboard sharing follows pointer focus by default on new installations. Named workspaces support optional monitor input switching and local window placement. Use this build on both computers for display exchange.
 
 ## Development builds
 
@@ -8,7 +8,7 @@ Use matching builds on all computers. Version 0.1.4 starts with a new local iden
 
 ## First launch and recovery
 
-The setup guide appears on an unpaired computer. You can skip it or reopen it from **General**. On macOS, choose **Open Settings** and allow Rikka in Accessibility. Return to Rikka and choose **Check again**. If event capture still fails, quit from the menu bar and reopen the same copy of the app. Windows may restrict input to elevated windows.
+First launch opens a dedicated setup window. Choose launch at login and review mouse and keyboard sharing, then check permissions and pair devices. Computers upgrading from the earlier inline guide also see this flow once, with saved preferences preserved. You can skip it or reopen it from **General**. On macOS, choose **Open Settings** and allow Rikka in Accessibility. Return to Rikka and choose **Check again**. If event capture still fails, quit from the menu bar and reopen the same copy of the app. Windows may restrict input to elevated windows.
 
 **General** shows discovery status, the nearby device count, connection quality and the input channel separately. Choose **Rescan** after changing networks. A running discovery service alone cannot confirm multicast reachability.
 
@@ -211,7 +211,7 @@ cargo test --locked -p rikka-session mdns -- --ignored
 
 The last test starts two temporary identities and uses real multicast on a private network. It checks discovery, pairing, reconnection and revocation without reading or changing the system trust store.
 
-To build the universal macOS DMG, Windows x64 portable ZIP and per-user MSI on Apple Silicon, install the Intel Mac and GNU Windows targets with `rustup target add x86_64-apple-darwin x86_64-pc-windows-gnu`, plus MinGW tools and wixl. Choose a fresh absolute output directory.
+To build the universal macOS DMG, Windows x64 portable ZIP and per-user MSI on Apple Silicon, install the Intel Mac and GNU Windows targets with `rustup target add x86_64-apple-darwin x86_64-pc-windows-gnu`, plus MinGW tools, wixl, msibuild and msiinfo. Choose a fresh absolute output directory.
 
 ```sh
 apps/desktop/package-mac.sh "$PWD/target/packages"
@@ -224,7 +224,7 @@ The Mac test build uses an ad hoc signature. The Windows test binary is unsigned
 
 ### Local builds and rollback
 
-Open the DMG and drag Rikka into Applications on Apple Silicon or Intel Macs. The MSI installs into the current user's local Programs folder and creates a Start menu shortcut. Quit Rikka before changing builds. Keep the previous ZIP for each platform. To roll back a compatible test build, quit both copies, extract the previous ZIP into a fresh folder and run that version on both computers. Uninstall the MSI first if switching to a portable build on Windows. Do not remove the application data folder. A settings export cannot reverse a database migration.
+Open the DMG and drag Rikka into Applications on Apple Silicon or Intel Macs. The MSI defaults to the current user's local Programs folder. Choose a writable installation folder, confirm the location, then select **Open Rikka** or use the Start menu shortcut. Quit Rikka before changing builds. Keep the previous ZIP for each platform. To roll back a compatible test build, quit both copies, extract the previous ZIP into a fresh folder and run that version on both computers. Uninstall the MSI first if switching to a portable build on Windows. Do not remove the application data folder. A settings export cannot reverse a database migration.
 
 ### GitHub updates
 
