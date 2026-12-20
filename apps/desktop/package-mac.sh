@@ -59,7 +59,11 @@ if [[ -n "${RIKKA_DEVELOPER_ID:-}" ]]; then
   fi
 else
   [[ -z "${RIKKA_NOTARY_PROFILE:-}" ]] || { echo "Missing Developer ID" >&2; exit 1; }
-  codesign --force --sign - "$bundle"
+  if [[ -d "$HOME/.config/rikka/mac-signing" ]]; then
+    apps/desktop/release/local-sign.sh "$bundle"
+  else
+    codesign --force --sign - "$bundle"
+  fi
 fi
 codesign --verify --strict "$bundle"
 [[ ! -e "$out/Rikka.app" ]] || { echo "Use a fresh output folder" >&2; exit 1; }

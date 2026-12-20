@@ -223,7 +223,15 @@ apps/desktop/package-mac.sh "$PWD/target/packages"
 
 The default app icon is a white pointer on a black tile. Set `RIKKA_ICON=light` when packaging to reverse the colors on both platforms.
 
-The Mac test build uses an ad hoc signature. The Windows test binary is unsigned. Rebuilding may require renewing Accessibility permission. The separate [pointer experiment](../pointer/README.md) has its own session and permissions.
+By default a Mac with no configured signing identity produces an ad hoc test build. For a consistent local signing identity across rebuilds, run the following once with OpenSSL 3 or newer on your PATH.
+
+```sh
+apps/desktop/release/local-sign.sh --init
+```
+
+The packager automatically reuses the certificate and private key in `~/.config/rikka/mac-signing/`. Keep an encrypted offline backup of both files. The private key is unencrypted on disk with owner-only access. The script imports the identity into a temporary keychain for codesign and removes it after signing. It does not grant system trust. A missing or expired key in that directory stops packaging. Setting `RIKKA_DEVELOPER_ID` takes precedence for distribution builds.
+
+A local signature does not provide notarization or Gatekeeper approval. Recheck Accessibility when changing the signing identity or bundle ID. The Windows test binary is unsigned. The separate [pointer experiment](../pointer/README.md) has its own session and permissions.
 
 
 ### Local builds and rollback
