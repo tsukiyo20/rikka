@@ -279,3 +279,75 @@ pub(super) fn announce(
         Event::Closed(id, n)
     });
 }
+
+impl Hub {
+    // Session grants have already changed even if a physical wiring update
+    // conflicts. The event dispatcher always reconciles after this returns.
+    pub(super) fn receive_layout(
+        &mut self,
+        id: Id,
+        n: u64,
+        layout: Layout,
+        local: &Local,
+        tasks: &mut JoinSet<Event>,
+    ) {
+        self.receive_signal(&id, layout.ddc, &layout.plan);
+        let a = self.live.get_mut(&id).unwrap();
+        layout::listen(tasks, a.conn.clone(), id.clone(), n);
+        a.direct.lazy_files = layout.lazy_files;
+        a.direct.continuous = layout.continuous;
+        a.direct.remote = layout.direct;
+        a.direct.preview = layout.drag;
+        a.files = layout.files;
+        a.game = layout.game && layout.keyboard;
+        a.clip.remote = layout.clipboard;
+        a.keyboard = layout.keyboard;
+        a.blocks_input = layout.blocks_input;
+        a.handoff = layout.handoff;
+        a.extended_keys = layout.extended_keys;
+        a.relay = layout.relay && layout.handoff;
+        a.willing = layout.enabled;
+        let newer =
+            layout.plan.version > self.vault.panels.get(&id).map_or((0, false), |p| p.version);
+        if self
+            .vault
+            .trusted
+            .get(&id)
+            .is_some_and(|d| newer || d.displays != layout.displays)
+        {
+            let mut next = self.vault.clone();
+            let device = next.trusted.get_mut(&id).unwrap();
+            device.displays = layout.displays;
+            if newer {
+                let plan = layout.plan.reverse();
+                if let Some((edge, pos)) = plan.placement {
+                    device.edge = edge;
+                    device.pos = pos;
+                }
+                for link in &plan.links {
+                    next.local_hidden_displays.remove(&link.local);
+                }
+                let changes = plan.links.clone();
+                let previous = next.panels.insert(id.clone(), plan).unwrap_or_default();
+                for l in &changes {
+                    if !l.elsewhere && !previous.links.contains(l) {
+                        next.propagate(&local.id, &id, &l.local, l.on_peer, Some(l.wiring.here));
+                    }
+                }
+                for l in previous.links {
+                    if l.on_peer && !changes.iter().any(|c| c.local == l.local) {
+                        next.propagate(&local.id, &id, &l.local, false, None);
+                    }
+                }
+                if !next.wiring_valid() {
+                    self.notice = "显示器端口冲突，请重新检查接线。".into();
+                    return;
+                }
+            }
+            if self.persist(next).is_err() {
+                self.live.remove(&id);
+                self.notice = "无法保存显示器布局".into();
+            }
+        }
+    }
+}

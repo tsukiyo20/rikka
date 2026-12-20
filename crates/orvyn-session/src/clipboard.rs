@@ -500,27 +500,29 @@ impl Board {
     pub(super) async fn publish_files(
         &self,
         dir: tempfile::TempDir,
+        roots: Vec<std::path::PathBuf>,
         expected: u64,
         halt: Arc<AtomicBool>,
         staged: super::files::Staged,
     ) -> Result<()> {
+        // Use manifest order and never copy unrelated files added by the OS.
+        let files: Vec<_> = roots.iter().map(|root| dir.path().join(root)).collect();
         #[cfg(test)]
         if let Some(sim) = &self.simulated {
             let mut state = sim.lock().unwrap();
             if state.rev != expected || halt.load(Ordering::Acquire) {
                 return Err("superseded".into());
             }
-            state.files = std::fs::read_dir(dir.path())?
-                .map(|p| p.map(|v| v.path()))
-                .collect::<std::io::Result<_>>()?;
+            state.files = files;
             state.imported = true;
             state.rev += 1;
             *staged.lock().unwrap() = Some(dir);
             return Ok(());
         }
         native(move || {
-            let paths = std::fs::read_dir(dir.path())?
-                .map(|p| Ok(p?.path().to_str().ok_or("invalid local path")?.to_owned()))
+            let paths = files
+                .into_iter()
+                .map(|p| Ok(p.to_str().ok_or("invalid local path")?.to_owned()))
                 .collect::<Result<Vec<_>>>()?;
             let board = ClipboardContext::new()?;
             let mut last = IMPORT.lock().unwrap();
@@ -577,4 +579,32 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn imported_files_follow_manifest_order_and_exclude_unlisted_entries() -> Result<()> {
+    let sim = Arc::new(Mutex::new(Simulated::default()));
+    let board = Board {
+        simulated: Some(sim.clone()),
+    };
+    let dir = tempfile::tempdir()?;
+    let paths = ["z", "a"].map(|name| dir.path().join(name));
+    std::fs::write(dir.path().join(".DS_Store"), "metadata")?;
+    for p in &paths {
+        std::fs::write(p, "file")?;
+    }
+    let staged = super::files::Staged::default();
+    board
+        .publish_files(
+            dir,
+            vec!["z".into(), "a".into()],
+            0,
+            Default::default(),
+            staged.clone(),
+        )
+        .await?;
+    assert_eq!(sim.lock().unwrap().files, paths);
+    assert!(board.file_paths(1).await?.is_empty());
+    Ok(())
 }

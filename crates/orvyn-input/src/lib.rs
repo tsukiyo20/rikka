@@ -21,3 +21,6 @@ pub use session::{ShareEvent, run_bidirectional};
 #[cfg(any(windows, target_os = "macos"))]
 mod capture;
 pub mod routing;
+
+#[cfg(any(test, windows, target_os = "macos"))]
+mod inject;

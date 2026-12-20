@@ -190,7 +190,7 @@ impl Work {
             timeout(IDLE, tx.write_all(&buf[..n])).await??;
             left -= n as u64;
             self.status.send_modify(|s| s.done += n as u64);
-            tokio::time::sleep(Duration::from_secs_f64(n as f64 / 8388608.)).await;
+            pace(n).await;
         }
         if !unchanged(file.metadata().await?) {
             return Err("source changed during read".into());

@@ -51,9 +51,10 @@ mod presets;
 pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
 mod layout;
 use layout::Layout;
+mod actor;
 mod store;
 mod wire;
-use mdns_sd::{ServiceDaemon, ServiceEvent};
+pub use actor::Client;
 use orvyn_input::StopHandle;
 pub use orvyn_input::{Edge, ShareConfig};
 use std::{
@@ -70,7 +71,7 @@ use tokio::{
     task::JoinSet,
     time::timeout,
 };
-use wire::{Link, Local, Peer, SERVICE};
+use wire::{Link, Local, Peer};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 type Result<T> = std::result::Result<T, Error>;
@@ -243,81 +244,6 @@ pub enum Command {
     Shutdown,
     #[cfg(test)]
     Disconnect,
-}
-#[derive(Clone)]
-pub struct Client {
-    tx: mpsc::Sender<Command>,
-    rx: watch::Receiver<Snapshot>,
-}
-impl Client {
-    pub async fn changed(&mut self) -> Option<Snapshot> {
-        self.rx.changed().await.ok()?;
-        Some(self.rx.borrow_and_update().clone())
-    }
-    pub fn snapshot(&self) -> Snapshot {
-        self.rx.borrow().clone()
-    }
-    pub fn send(&self, cmd: Command) {
-        let _ = self.tx.try_send(cmd);
-    }
-    pub fn stop(&self) {
-        self.send(Command::Shutdown);
-        for _ in 0..40 {
-            if self.tx.is_closed() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }
-    pub fn start() -> Self {
-        Self::with_monitor(|_, _, _| false)
-    }
-    pub fn with_monitor(monitor_io: MonitorIo) -> Self {
-        let (tx, commands) = mpsc::channel(32);
-        let (updates, rx) = watch::channel(Snapshot::default());
-        std::thread::spawn(move || {
-            let run = || -> Result<()> {
-                let (_guard, vault) = Vault::load()?;
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?;
-                runtime.block_on(async {
-                    let name = wire::clean(&gethostname::gethostname().to_string_lossy());
-                    let local = Local::new(
-                        if name.is_empty() {
-                            "Orvyn".into()
-                        } else {
-                            name
-                        },
-                        vault.key()?,
-                    )?;
-                    run_actor(
-                        Arc::new(local),
-                        vault,
-                        commands,
-                        &updates,
-                        Vault::save,
-                        monitor_io,
-                    )
-                    .await
-                })
-            };
-            if let Err(err) = run() {
-                eprintln!("Orvyn: {err}");
-                updates.send_modify(|s| {
-                    s.ready = false;
-                    s.devices.clear();
-                    s.notice = if err.to_string().contains("already running") {
-                        "Orvyn 已在运行，请切换到原窗口。"
-                    } else {
-                        "启动失败，请检查本地数据目录写入权限和局域网权限后重新打开。"
-                    }
-                    .into()
-                });
-            }
-        });
-        Self { tx, rx }
-    }
 }
 type ShareFuture = Pin<Box<dyn Future<Output = Result<()>> + Send>>;
 type ShareRunner = fn(quinn::Connection, bool, ShareConfig, StopHandle) -> ShareFuture;
@@ -655,6 +581,8 @@ impl Hub {
             *session.stop.routes.write().unwrap() = Some(routes);
         }
         self.shares.retain(|id, _| keep.contains(id));
+        // Validate drag jobs against the new input permissions and routes.
+        self.sync_drags();
     }
     fn snapshot(&self, local: &Local) -> Snapshot {
         let ids: BTreeSet<_> = self
@@ -851,19 +779,25 @@ impl Hub {
             language: self.vault.language,
         }
     }
-    fn persist(&mut self, mut next: Vault) -> Result<()> {
+    fn persist(&mut self, next: Vault) -> Result<()> {
+        self.commit(next, false)
+    }
+    fn commit(&mut self, mut next: Vault, revoke: bool) -> Result<()> {
         next.options.rules.retain(|r| {
             next.presets.contains_key(&r.preset)
                 && !matches!(&r.trigger,Trigger::Connected(id) if !next.trusted.contains_key(id))
         });
-        (self.save)(&next)?;
+        let saved = (self.save)(&next);
+        if saved.is_err() && !revoke {
+            return saved;
+        }
         if next.options.rules != self.vault.options.rules
             || next.options.automation_paused != self.vault.options.automation_paused
         {
             self.automation.reset();
         }
         self.vault = next;
-        Ok(())
+        saved
     }
     fn upsert_trusted(&mut self, id: &Id, name: String) -> Result<()> {
         let mut next = self.vault.clone();
@@ -929,7 +863,9 @@ impl Hub {
             next.relay_outputs.clear();
         }
         next.presets.retain(|_, p| !p.devices.contains_key(id));
-        self.persist(next)
+        // Revocation takes effect in memory even on a read-only/full disk.
+        // The next successful settings write will retry persisting it.
+        self.commit(next, true)
     }
     fn dial(&mut self, local: &Arc<Local>, id: Id, manual: bool, tasks: &mut JoinSet<Event>) {
         if self.live.contains_key(&id) || self.dialing.contains_key(&id) {
@@ -1064,6 +1000,8 @@ impl Hub {
                 }
                 let a = self.live.get_mut(&id).unwrap();
                 a.state = State::Connected;
+                // Backoff belongs to a failed attempt, never a confirmed link.
+                self.retry.remove(&id);
                 self.notice.clear();
             }
             Event::Closed(id, n) if self.live.get(&id).is_some_and(|a| a.generation == n) => {
@@ -1073,70 +1011,7 @@ impl Hub {
             Event::Layout(id, n, layout)
                 if self.live.get(&id).is_some_and(|a| a.generation == n) =>
             {
-                self.receive_signal(&id, layout.ddc, &layout.plan);
-                let a = self.live.get_mut(&id).unwrap();
-                layout::listen(tasks, a.conn.clone(), id.clone(), n);
-                a.direct.lazy_files = layout.lazy_files;
-                a.direct.continuous = layout.continuous;
-                a.direct.remote = layout.direct;
-                a.direct.preview = layout.drag;
-                a.files = layout.files;
-                a.game = layout.game && layout.keyboard;
-                a.clip.remote = layout.clipboard;
-                a.keyboard = layout.keyboard;
-                a.blocks_input = layout.blocks_input;
-                a.handoff = layout.handoff;
-                a.extended_keys = layout.extended_keys;
-                a.relay = layout.relay && layout.handoff;
-                a.willing = layout.enabled;
-                let newer = layout.plan.version
-                    > self.vault.panels.get(&id).map_or((0, false), |p| p.version);
-                if self
-                    .vault
-                    .trusted
-                    .get(&id)
-                    .is_some_and(|d| newer || d.displays != layout.displays)
-                {
-                    let mut next = self.vault.clone();
-                    let device = next.trusted.get_mut(&id).unwrap();
-                    device.displays = layout.displays;
-                    if newer {
-                        let plan = layout.plan.reverse();
-                        if let Some((edge, pos)) = plan.placement {
-                            device.edge = edge;
-                            device.pos = pos;
-                        }
-                        for link in &plan.links {
-                            next.local_hidden_displays.remove(&link.local);
-                        }
-                        let changes = plan.links.clone();
-                        let previous = next.panels.insert(id.clone(), plan).unwrap_or_default();
-                        for l in &changes {
-                            if !l.elsewhere && !previous.links.contains(l) {
-                                next.propagate(
-                                    &local.id,
-                                    &id,
-                                    &l.local,
-                                    l.on_peer,
-                                    Some(l.wiring.here),
-                                );
-                            }
-                        }
-                        for l in previous.links {
-                            if l.on_peer && !changes.iter().any(|c| c.local == l.local) {
-                                next.propagate(&local.id, &id, &l.local, false, None);
-                            }
-                        }
-                        if !next.wiring_valid() {
-                            self.notice = "显示器端口冲突，请重新检查接线。".into();
-                            return;
-                        }
-                    }
-                    if self.persist(next).is_err() {
-                        self.live.remove(&id);
-                        self.notice = "无法保存显示器布局".into();
-                    }
-                }
+                self.receive_layout(id, n, layout, local, tasks);
             }
             Event::ShareEnded(id, n, err)
                 if self.shares.get(&id).is_some_and(|s| s.generation == n) =>
@@ -1267,7 +1142,8 @@ impl Hub {
                 self.live.remove(&id);
                 self.dialing.remove(&id);
                 if self.remove_trusted(&local.id, &id).is_err() {
-                    self.notice = "解除失败，无法写入本地数据库。".into()
+                    self.notice =
+                        "本次运行已解除配对，但保存失败。重启前请检查磁盘并重新保存设置。".into()
                 }
             }
             cmd @ (Command::SetRelay(_)
@@ -1597,117 +1473,5 @@ enum Event {
     Closed(Id, u64),
     ShareEnded(Id, u64, Option<String>),
 }
-async fn run_actor(
-    local: Arc<Local>,
-    vault: Vault,
-    mut commands: mpsc::Receiver<Command>,
-    updates: &watch::Sender<Snapshot>,
-    save: fn(&Vault) -> Result<()>,
-    monitor_io: MonitorIo,
-) -> Result<()> {
-    let daemon = ServiceDaemon::new()?;
-    daemon.disable_interface(vec![mdns_sd::IfKind::IPv6, mdns_sd::IfKind::LoopbackV4])?;
-    let ad = local.advertisement()?;
-    let fullname = ad.get_fullname().to_owned();
-    daemon.register(ad)?;
-    let mut events = daemon.browse(SERVICE)?;
-    let mut hub = Hub::new(vault, save);
-    hub.monitor_io = monitor_io;
-    let mut tasks = JoinSet::new();
-    let mut progress = tokio::time::interval(Duration::from_millis(200));
-    progress.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut rules = tokio::time::interval(Duration::from_millis(750));
-    rules.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut tick = tokio::time::interval(Duration::from_secs(2));
-    let mut verify = Instant::now() + Duration::from_secs(15);
-    loop {
-        let next = hub.snapshot(&local);
-        updates.send_if_modified(|old| {
-            if *old != next {
-                *old = next;
-                true
-            } else {
-                false
-            }
-        });
-        tokio::select! {
-            _=hub.drop_changed.notified()=>{
-                for (id,a) in &mut hub.live{
-                    if !hub.shares.get(id).is_some_and(|s|s.stop.drop_target.hovered.load(std::sync::atomic::Ordering::Acquire)){a.direct.hover=false;}
-                }
-                hub.reconcile(&local,&mut tasks);
-            }
-            _=hub.drag_ready.notified()=>{},
-            _=progress.tick(),if hub.files.values().any(|j|j.running())=>{},
-            cmd=commands.recv()=>{
-                let Some(cmd)=cmd else{break};
-                if matches!(cmd,Command::Shutdown){break}
-                if matches!(cmd,Command::Scan){
-                    daemon.stop_browse(SERVICE)?;
-                    events=daemon.browse(SERVICE)?;
-                    verify=Instant::now();
-                }
-                hub.command(cmd,&local,&mut tasks)
-            }
-            event=events.recv_async()=>match event?{
-                ServiceEvent::ServiceResolved(info)=>{
-                    if let Some(peer)=Peer::parse(&info).filter(|p|p.id!=local.id)
-                        &&(hub.found.len()<128||hub.found.contains_key(&peer.id)||hub.vault.trusted.contains_key(&peer.id)){
-                        if hub.found.get(&peer.id).is_none_or(|old|old.addrs!=peer.addrs||old.cert!=peer.cert){
-                            hub.retry.remove(&peer.id);
-                        }
-                        hub.found.insert(peer.id.clone(),peer);
-                    }
-                }
-                ServiceEvent::ServiceRemoved(_,service)=>hub.found.retain(|_,p|p.service!=service),
-                _=>{}
-            },
-            Some(incoming)=local.ep.accept(),if tasks.len()<64=>{
-                let node=local.clone();
-                tasks.spawn(async move{
-                    let link=timeout(Duration::from_secs(6),async{node.identify(incoming.await?,None).await}).await.ok().and_then(Result::ok);
-                    Event::Inbound(link)
-                });
-            }
-            Some(event)=tasks.join_next()=>hub.handle(event?,&local,&mut tasks),
-            _=rules.tick(),if hub.watching()=>hub.poll_rules(&mut tasks),
-            _=tick.tick()=>{
-                for (id,a) in &mut hub.live{
-                    if a.state!=State::Connected{continue}
-                    let path=a.conn.stats().path;
-                    a.quality.sample(path.sent_packets,path.lost_packets,path.rtt.as_millis() as u32);
-                    if local.id<*id && let std::net::IpAddr::V4(ip)=a.conn.remote_address().ip(){
-                        let h=hub.history.entry(id.clone()).or_default();
-                        let key=(a.source,ip);
-                        if h.last!=Some(key){h.penalty=0;}
-                        h.last=Some(key);
-                        h.sampled=Some(Instant::now());
-                        let penalty=(a.quality.jitter*2+a.quality.loss_permille/2).min(100);
-                        h.penalty=(h.penalty*3/4).max(penalty);
-                    }
-                    if let Some(session)=hub.shares.get(id){
-                        a.quality.peak=session.stop.inject_us.swap(0,std::sync::atomic::Ordering::Relaxed);
-                        session.stop.rate.store(a.quality.rate(hub.vault.share_config.hz),std::sync::atomic::Ordering::Relaxed);
-                    }
-                }
-                let now=Instant::now();
-                if now>=verify{
-                    for p in hub.found.values(){let _=daemon.verify(p.service.clone(),Duration::from_secs(4));}
-                    verify=now+Duration::from_secs(20);
-                }
-                let ids:Vec<_>=hub.vault.trusted.keys().filter(|id|local.id<**id&&hub.retry.get(*id).is_none_or(|at|*at<=now)).cloned().collect();
-                for id in ids{hub.dial(&local,id,false,&mut tasks)}
-            }
-        }
-    }
-    hub.stop_share();
-    local.ep.close(0u32.into(), b"quit");
-    if let Ok(done) = daemon.unregister(&fullname) {
-        let _ = timeout(Duration::from_millis(350), done.recv_async()).await;
-    }
-    let _ = daemon.shutdown();
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests;

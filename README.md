@@ -42,3 +42,21 @@ cargo fmt --all --check
 ```
 
 The second command runs the local QUIC benchmark test. See the desktop README for the optional multicast test. To test only the platform-independent core, run `cargo test --locked -p orvyn-core`. The [desktop tests](apps/desktop/README.md) use the Native Shell (NSH) headless Rust runner.
+
+## Code map
+
+| Component | Responsibility |
+| --- | --- |
+| [Desktop](apps/desktop/src) | NSH views, native drag providers, monitor I/O and tray actions |
+| [Session actor](crates/orvyn-session/src/actor.rs) | Discovery, command delivery, reconnect scheduling and shutdown |
+| [Session state](crates/orvyn-session/src/lib.rs) | Trust, live permissions, routing and UI snapshots |
+| [Transfers](crates/orvyn-session/src/files) | File grants, manifests, staging, drag commitments and deferred delivery |
+| [Input](crates/orvyn-input/src) | Capture, transport and a shared [receive loop](crates/orvyn-input/src/inject.rs) with native keyboard and mouse backends |
+| [Core](crates/orvyn-core/src) | Platform-independent input ordering and display geometry |
+
+To check the Windows desktop code from a Mac with the GNU Windows target and MinGW installed, run the first command below. The second command requires cargo-deny and reports dependency advisories separately from build results.
+
+```sh
+cargo clippy --locked -p nsh-app-orvyn -p orvyn-session -p orvyn-input --target x86_64-pc-windows-gnu --all-targets -- -D warnings
+cargo deny --locked check advisories
+```

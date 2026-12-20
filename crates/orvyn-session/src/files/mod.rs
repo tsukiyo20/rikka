@@ -24,6 +24,13 @@ pub(super) use direct::{Direct, Staged};
 pub(super) const COPY: u8 = 0xf3;
 pub(super) const DROP: u8 = 0xf4;
 const AUTO_LIMIT: u64 = 256 * 1024 * 1024;
+const BYTES_PER_SECOND: u64 = 8 * 1024 * 1024;
+async fn pace(bytes: usize) {
+    tokio::time::sleep(Duration::from_secs_f64(
+        bytes as f64 / BYTES_PER_SECOND as f64,
+    ))
+    .await;
+}
 const CHUNK: usize = 64 * 1024;
 const MANIFEST: usize = 512 * 1024;
 const WAIT: Duration = Duration::from_secs(120);
@@ -75,6 +82,7 @@ type Partial = Arc<Mutex<Option<([u8; 32], std::fs::File)>>>;
 pub(super) struct Job {
     pub rejected: Arc<AtomicBool>,
     generation: u64,
+    sending: bool,
     mode: u8,
     pub status: watch::Sender<Transfer>,
     task: tokio::task::JoinHandle<()>,
@@ -220,7 +228,7 @@ impl Work {
             self.status.send_modify(|s| s.done += n as u64);
             left -= n as u64;
             // Pace even on an uncongested LAN, at most 8 MiB/s per peer.
-            tokio::time::sleep(Duration::from_secs_f64(n as f64 / 8388608.)).await;
+            pace(n).await;
         }
         if let Some((_, mut release)) = gesture {
             let mut ready = [0];
@@ -345,7 +353,7 @@ impl Work {
         }
         if let Some(revision) = revision {
             self.board
-                .publish_files(dir, revision, self.halt.clone(), self.staged.clone())
+                .publish_files(dir, roots, revision, self.halt.clone(), self.staged.clone())
                 .await?;
             self.phase(FilePhase::Copied);
         } else {
@@ -379,8 +387,14 @@ impl Work {
                     return Err("uncommitted drop".into());
                 }
             }
-            let (folder, paths) =
-                tokio::task::spawn_blocking(move || dest.publish(dir, roots)).await??;
+            let halt = self.halt.clone();
+            let (folder, paths) = tokio::task::spawn_blocking(move || {
+                if halt.load(Ordering::Acquire) {
+                    return Err("cancelled".into());
+                }
+                dest.publish(dir, roots)
+            })
+            .await??;
             if let Some(ticket) = pending {
                 native = !ticket.0.release();
             }
@@ -418,11 +432,15 @@ impl Hub {
             Start::Send(FileAction::EdgeDrop(..)) => return,
             _ => OFFER,
         };
+        let sending = !matches!(start, Start::Receive(..));
         if matches!(mode, DRAG | LAZY)
             && (!a.direct.continuous
                 || self.vault.options.drop_destinations.get(&id)
                     != Some(&DropDestination::Continuous)
-                || !self.shares.contains_key(&id))
+                || !self
+                    .shares
+                    .get(&id)
+                    .is_some_and(|s| drag::permits(&s.stop, sending)))
         {
             return;
         }
@@ -469,7 +487,6 @@ impl Hub {
         };
         let (reply, rx) = oneshot::channel();
         let (accept, decision) = oneshot::channel();
-        let sending = !matches!(start, Start::Receive(..));
         let base = self.downloads.clone();
         let dest = if matches!(mode, DROP | DRAG) {
             self.vault
@@ -519,6 +536,7 @@ impl Hub {
             Job {
                 rejected,
                 generation: a.generation,
+                sending,
                 mode,
                 status,
                 task,

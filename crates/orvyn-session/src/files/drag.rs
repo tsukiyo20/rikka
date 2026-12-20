@@ -97,8 +97,16 @@ impl Drop for Pending {
     }
 }
 
+pub(super) fn permits(stop: &StopHandle, sending: bool) -> bool {
+    if sending {
+        stop.can_send()
+    } else {
+        !stop.is_stopped() && !stop.block_receive.load(Ordering::Acquire)
+    }
+}
+
 impl Hub {
-    pub(super) fn sync_drags(&mut self) {
+    pub(crate) fn sync_drags(&mut self) {
         let mut start = Vec::new();
         for (id, a) in &mut self.live {
             let authorized = a.direct.enabled
@@ -106,12 +114,15 @@ impl Hub {
                 && self.vault.options.drop_destinations.get(id)
                     == Some(&DropDestination::Continuous)
                 && self.shares.contains_key(id);
-            if !authorized
-                && self
-                    .files
-                    .get(id)
-                    .is_some_and(|j| matches!(j.mode, DRAG | LAZY) && j.running())
-            {
+            if self.files.get(id).is_some_and(|job| {
+                matches!(job.mode, DRAG | LAZY)
+                    && job.running()
+                    && (!authorized
+                        || !self
+                            .shares
+                            .get(id)
+                            .is_some_and(|s| permits(&s.stop, job.sending)))
+            }) {
                 self.files.remove(id);
             }
             let active = authorized

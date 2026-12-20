@@ -82,7 +82,6 @@ impl Hub {
                 }
             }
         }
-        self.sync_drags();
         self.files.retain(|id, job| {
             job.mode == OFFER
                 || !job.running()

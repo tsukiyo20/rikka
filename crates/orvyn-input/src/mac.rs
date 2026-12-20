@@ -1,3 +1,4 @@
+use crate::inject::{KeySink, MouseSink};
 use crate::{
     Result,
     config::{INJECTED_TAG, ShareConfig, StopHandle},
@@ -530,7 +531,8 @@ impl MacMouse {
         }
         mv
     }
-
+}
+impl MouseSink for MacMouse {
     fn inject(&mut self, f: Frame) -> Result<()> {
         if f.kind == ENTER {
             self.game = false;
@@ -585,14 +587,6 @@ impl MacMouse {
         }
         Ok(())
     }
-}
-
-impl Drop for MacMouse {
-    fn drop(&mut self) {
-        self.release_buttons();
-    }
-}
-impl MacMouse {
     fn release_buttons(&mut self) {
         for (i, held) in self.held.iter().enumerate() {
             if *held {
@@ -609,115 +603,31 @@ impl MacMouse {
         self.held = [false; 3];
     }
 }
+impl Drop for MacMouse {
+    fn drop(&mut self) {
+        self.release_buttons();
+    }
+}
 
 pub async fn run_inject(
     conn: &quinn::Connection,
-    mut rx: quinn::RecvStream,
+    rx: quinn::RecvStream,
     screen: Screen,
     receiving: Arc<AtomicBool>,
     stop: StopHandle,
 ) -> Result<()> {
-    struct Reset(Arc<AtomicBool>);
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            self.0.store(false, Ordering::SeqCst);
-        }
-    }
-    let _reset = Reset(receiving.clone());
-
     let bounds = desktop_bounds()?;
-    let mut mouse = MacMouse::new((bounds.x, bounds.y));
-    let mut lease = None;
-    let mut keys = Keyboard::default();
-    let mut gate = Gate::default();
-    let mut tick = tokio::time::interval(Duration::from_millis(16));
-    let mut bytes = [0; LEN];
-    let mut used = 0;
-    loop {
-        let f = tokio::select! {
-            biased;
-            _ = stop.cancelled() => return Ok(()),
-            _ = tick.tick() => {
-                stop.revoke_if_blocked()?;
-                if stop.reclaim.load(Ordering::Acquire)!=0{
-                    mouse.release_buttons();keys.release()?;
-                }else if !stop.keyboard.load(Ordering::Acquire){keys.release()?;}
-                continue;
-            }
-            n = rx.read(&mut bytes[used..]) => {
-                let Some(n) = n? else { return Ok(()) };
-                used += n;
-                if used < LEN { continue }
-                used = 0;
-                Frame::parse(&bytes, screen, false)?
-            }
-            packet = conn.read_datagram() => Frame::parse(&packet?, screen, true)?
-        };
-        if f.kind == RECLAIM {
-            if stop.handoff {
-                stop.returning
-                    .fetch_max(f.at.motion.epoch, Ordering::AcqRel);
-            }
-            continue;
-        }
-        stop.revoke_if_blocked()?;
-        if stop.reclaim.load(Ordering::Acquire) != 0 {
-            mouse.release_buttons();
-            keys.release()?;
-        }
-        if f.kind == EXIT && mouse.held.contains(&true) {
-            // Forced return (permission revocation or hook shutdown).
-            mouse.release_buttons();
-        }
-        if f.kind == ENTER {
-            if gate.is_active() {
-                return Err("unexpected entry".into());
-            }
-            lease = stop.admit(f.at.motion.epoch)?;
-        }
-        gate.apply(f, |event| {
-            if lease.is_none()
-                || stop.block_receive.load(Ordering::Acquire)
-                || stop.reclaim.load(Ordering::Acquire) != 0
-            {
-                return Ok(());
-            }
-            if event.kind != REL_MOVE {
-                stop.validate_target(&event)?;
-            }
-            if event.kind == GAME && event.value == 1 && !stop.game.load(Ordering::Acquire) {
-                return Err("relative input not enabled".into());
-            }
-            if event.kind == REL_MOVE && !stop.game.load(Ordering::Acquire) {
-                return Ok(());
-            }
-            if matches!(event.kind, KEY_DOWN | KEY_UP) {
-                if stop.keyboard.load(Ordering::Acquire) {
-                    keys.apply(event)?;
-                }
-                return Ok(());
-            }
-            if event.kind == GAME {
-                stop.in_game.store(event.value == 1, Ordering::Release);
-            }
-            let start = Instant::now();
-            let result = mouse.inject(event);
-            stop.inject_us.fetch_max(
-                start.elapsed().as_micros().min(u32::MAX as u128) as u32,
-                Ordering::Relaxed,
-            );
-            result
-        })?;
-        if !gate.is_active() && lease.is_some() {
-            stop.in_game.store(false, Ordering::Release);
-            stop.incoming.store(0, Ordering::Release);
-            stop.reclaim.store(0, Ordering::Release);
-            keys.release()?;
-            stop.engaged.store(false, Ordering::Release);
-            lease = None;
-        }
-        receiving.store(lease.is_some(), Ordering::SeqCst);
-    }
+    let mouse = MacMouse::new((bounds.x, bounds.y));
+    crate::inject::run(
+        conn,
+        rx,
+        screen,
+        receiving,
+        stop,
+        mouse,
+        Keyboard::default(),
+    )
+    .await
 }
 
 // The public cursor APIs may be ignored for background apps. Resolve
@@ -817,6 +727,8 @@ impl Keyboard {
         *flags = next;
         Ok(())
     }
+}
+impl KeySink for Keyboard {
     fn apply(&mut self, f: Frame) -> Result<()> {
         let repeat = f.kind == KEY_DOWN && self.held.contains(f.value);
         self.held.transition(f.kind, f.value, |k, d| {

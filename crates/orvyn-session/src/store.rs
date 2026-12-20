@@ -252,18 +252,25 @@ fn tighten_file_permissions(path: &Path) {
 }
 
 fn open_db(path: &Path) -> Result<Connection> {
-    let conn = Connection::open(path)?;
+    let mut conn = Connection::open(path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
-    migrate(&conn)?;
+    migrate(&mut conn)?;
     tighten_file_permissions(path);
     Ok(conn)
 }
 
-fn migrate(conn: &Connection) -> Result<()> {
+fn migrate(conn: &mut Connection) -> Result<()> {
     let version: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if !(0..=SCHEMA_VERSION).contains(&version) {
+        return Err("unsupported Orvyn database version".into());
+    }
+    if version == SCHEMA_VERSION {
+        return Ok(());
+    }
+    let tx = conn.transaction()?;
     if version < 1 {
-        conn.execute_batch(
+        tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS meta (
                 key   TEXT PRIMARY KEY,
                 value BLOB NOT NULL
@@ -285,18 +292,16 @@ fn migrate(conn: &Connection) -> Result<()> {
                 displays_json TEXT NOT NULL DEFAULT '[]'
             );",
         )?;
-        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        return Ok(());
-    }
-    if version < 2 {
-        conn.execute_batch(
+    } else {
+        tx.execute_batch(
             "ALTER TABLE devices ADD COLUMN pos_x INTEGER;
              ALTER TABLE devices ADD COLUMN pos_y INTEGER;
              ALTER TABLE devices ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
              ALTER TABLE devices ADD COLUMN displays_json TEXT NOT NULL DEFAULT '[]';",
         )?;
-        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -311,6 +316,14 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
         .optional()?;
 
     let Some(raw_secret) = raw_secret else {
+        let existing: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM devices) OR EXISTS(SELECT 1 FROM settings)",
+            [],
+            |r| r.get(0),
+        )?;
+        if existing {
+            return Err("missing identity in existing database".into());
+        }
         let vault = Vault::new()?;
         drop(conn);
         save_to_path(path, &vault)?;
@@ -352,10 +365,11 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     for row in rows {
         let (k, v) = row?;
         match k.as_str() {
-            "options" => options = serde_json::from_str(&v).unwrap_or_default(),
+            // Defaulting malformed settings would silently remove input blocks.
+            "options" => options = serde_json::from_str(&v)?,
             "mac_shortcuts" => mac_shortcuts = v == "true",
             "keyboard" => keyboard = v == "true",
-            "share_enabled" => share_enabled = v != "false",
+            "share_enabled" => share_enabled = v.parse()?,
             "default_edge" => default_edge = edge_from_str(&v),
             "default_hz" => {
                 if let Ok(hz) = v.parse::<u32>()
@@ -800,4 +814,33 @@ mod tests {
         assert!(!after_revoke.trusted.contains_key("peer-1"));
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn damaged_settings_or_missing_identity_cannot_reset_grants() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join(DB_NAME);
+    let vault = load_from_path(&path)?;
+    for key in ["options", "share_enabled"] {
+        open_db(&path)?.execute("UPDATE settings SET value='broken' WHERE key=?1", [key])?;
+        assert!(load_from_path(&path).is_err());
+        save_to_path(&path, &vault)?;
+    }
+    open_db(&path)?.execute("DELETE FROM meta WHERE key='identity_secret'", [])?;
+    assert!(load_from_path(&path).is_err());
+    assert!(load_from_path(&path).is_err());
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn migrations_roll_back_and_reject_newer_versions() -> Result<()> {
+    let mut conn = Connection::open_in_memory()?;
+    conn.execute_batch("CREATE TABLE devices(id TEXT, pos_y INTEGER); PRAGMA user_version=1;")?;
+    assert!(migrate(&mut conn).is_err());
+    assert!(conn.prepare("SELECT pos_x FROM devices").is_err());
+    conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)?;
+    assert!(migrate(&mut conn).is_err());
+    Ok(())
 }

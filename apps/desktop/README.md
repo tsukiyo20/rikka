@@ -177,6 +177,8 @@ The Rust session worker advertises and browses `_orvyn._udp.local.`. Each side s
 
 Existing plaintext SQLite identities migrate on first open. Migration preserves the public key. Missing keys or failed authentication stop startup to prevent silently replacing an existing identity. Restore the matching key and database together.
 
+If Orvyn cannot save an unpairing, it still disconnects the device and removes trust for the current run. Resolve the write error and save a settings change before restarting. Otherwise the old pairing can return on restart. Orvyn refuses to load a newer database schema or malformed sharing options to avoid silently resetting permissions.
+
 ## Test the workspace
 
 1. Only pair computers you trust with mouse input. Both sides must enable sharing. Allow Accessibility on the Mac. The app can reconnect after a restart.

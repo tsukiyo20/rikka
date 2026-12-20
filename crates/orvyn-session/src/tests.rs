@@ -120,6 +120,7 @@ async fn dual_consent_relaunch_and_offline_revocation() -> Result<()> {
     tokio::try_join!(a.step(), b.step())?;
     assert_eq!(a.state(), State::Connected);
     assert_eq!(b.state(), State::Connected);
+    assert!(!b.hub.retry.contains_key(&a.local.id));
     let backup = |node: &Node| -> Result<Vault> {
         Ok(serde_json::from_slice(&serde_json::to_vec(
             &node.hub.vault,
@@ -292,7 +293,13 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
                 None
             }
         };
-        let (n, c) = code(&*ay.wait_for(|s| code(s, &b.id).is_some()).await?, &b.id).unwrap();
+        let (n, c) = {
+            let update = ay
+                .wait_for(|s| code(s, &b.id).is_some() || !s.notice.is_empty())
+                .await?;
+            code(&update, &b.id)
+                .ok_or_else(|| format!("pairing failed before confirmation: {}", update.notice))?
+        };
         let (m, d) = code(&*by.wait_for(|s| code(s, &a.id).is_some()).await?, &a.id).unwrap();
         assert_eq!(c, d);
         eprintln!("waiting for trust");
@@ -308,6 +315,7 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
             .await?;
         by.wait_for(|s| state(s, &a.id) != Some(State::Connected))
             .await?;
+        eprintln!("waiting for authenticated reconnect");
         ay.wait_for(|s| state(s, &b.id) == Some(State::Connected))
             .await?;
         by.wait_for(|s| state(s, &a.id) == Some(State::Connected))
@@ -321,8 +329,24 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
     };
     timeout(Duration::from_secs(25), async {
         tokio::try_join!(
-            run_actor(a.clone(), av, ar, &ax, |_| Ok(()), |_, _, _| false),
-            run_actor(b.clone(), bv, br, &bx, |_| Ok(()), |_, _, _| false),
+            actor::run_actor(
+                a.clone(),
+                av,
+                ar,
+                Default::default(),
+                &ax,
+                |_| Ok(()),
+                |_, _, _| false
+            ),
+            actor::run_actor(
+                b.clone(),
+                bv,
+                br,
+                Default::default(),
+                &bx,
+                |_| Ok(()),
+                |_, _, _| false
+            ),
             drive
         )
     })
@@ -1854,7 +1878,7 @@ async fn continuous_large_file_requires_commit_and_native_demand() -> Result<()>
     };
     let urls = vec![url::Url::from_file_path(&path).unwrap().to_string()];
     let payload = vec![27u8; 1024 * 1024];
-    for scenario in ["withdraw", "edit", "consume", "reject"] {
+    for scenario in ["withdraw", "edit", "consume", "reject", "revoke"] {
         let dest = tempfile::tempdir()?;
         b.hub.downloads = Some(dest.path().into());
         if scenario == "withdraw" {
@@ -1872,8 +1896,15 @@ async fn continuous_large_file_requires_commit_and_native_demand() -> Result<()>
         b.step().await?;
         b.step().await?;
         a.step().await?;
-        timeout(Duration::from_secs(3), b.hub.drag_ready.notified()).await?;
-        let status = b.hub.files[&aid].status.borrow().clone();
+        // The shared wakeup can also come from a previous native rejection.
+        // Observe this transfer, even if a prior notification is still pending.
+        let mut transfer = b.hub.files[&aid].status.subscribe();
+        let status = timeout(
+            Duration::from_secs(3),
+            transfer.wait_for(|s| s.flight.is_some()),
+        )
+        .await??
+        .clone();
         let (ticket, paths) = status.flight.unwrap();
         let file = ticket.promise().unwrap().clone();
         eprintln!(
@@ -1887,6 +1918,20 @@ async fn continuous_large_file_requires_commit_and_native_demand() -> Result<()>
         assert!(file.materialize().is_none());
         assert_eq!(status.done, 0);
         assert_eq!(std::fs::read_dir(dest.path())?.count(), 0);
+        if scenario == "revoke" {
+            b.command(Command::SetReceiveInput(aid.clone(), false));
+            assert!(!b.hub.files.contains_key(&aid));
+            assert!(b.hub.live[&aid].direct.enabled);
+            timeout(Duration::from_secs(2), async {
+                while ticket.state() != DragState::Cancelled {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await?;
+            assert!(file.materialize().is_none());
+            assert_eq!(std::fs::read_dir(dest.path())?.count(), 0);
+            continue;
+        }
         if scenario == "withdraw" {
             a.command(Command::File(bid.clone(), FileAction::Hover(gen_id, false)));
             b.step().await?;
@@ -1943,5 +1988,75 @@ async fn continuous_large_file_requires_commit_and_native_demand() -> Result<()>
             assert!(file.write_to(&target).is_err());
         }
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_forget_still_revokes_this_session() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    a.open(&mut b, true).await?;
+    let id = b.local.id.clone();
+    a.command(Command::Allow(id.clone(), a.confirm().0));
+    b.command(Command::Allow(a.local.id.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    let stop = a.hub.shares[&id].stop.clone();
+    a.hub.save = |_| Err("disk full".into());
+    a.command(Command::SetDirectFiles(id.clone(), true));
+    assert!(a.hub.vault.options.direct_files.is_none());
+    a.command(Command::Forget(id.clone()));
+    assert!(stop.is_stopped());
+    assert!(!a.hub.live.contains_key(&id));
+    assert!(!a.hub.vault.trusted.contains_key(&id));
+    assert!(!a.hub.notice.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn wiring_conflict_cannot_delay_peer_input_block() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let mut c = Node::new("C", Vault::new()?)?;
+    for peer in [&mut b, &mut c] {
+        a.open(peer, true).await?;
+        a.command(Command::Allow(peer.local.id.clone(), a.confirm().0));
+        peer.command(Command::Allow(a.local.id.clone(), peer.confirm().0));
+        for _ in 0..2 {
+            tokio::try_join!(a.step(), peer.step())?;
+        }
+    }
+    let plan = |remote: &str| PanelPlan {
+        version: (1, false),
+        links: vec![PanelLink {
+            local: "A".into(),
+            remote: remote.into(),
+            on_peer: false,
+            elsewhere: false,
+            wiring: Wiring {
+                here: Some(1),
+                there: Some(2),
+            },
+        }],
+        placement: None,
+    };
+    a.hub.vault.panels.insert(c.local.id.clone(), plan("C"));
+    let id = b.local.id.clone();
+    let generation = a.hub.live[&id].generation;
+    let mut layout = b.hub.live[&a.local.id].announce.as_ref().unwrap().1.clone();
+    layout.plan = plan("B").reverse();
+    layout.blocks_input = true;
+    assert!(layout.valid());
+    let stop = a.hub.shares[&id].stop.clone();
+    assert!(stop.can_send());
+    a.hub.handle(
+        Event::Layout(id.clone(), generation, layout),
+        &a.local,
+        &mut a.tasks,
+    );
+    assert!(a.hub.notice.contains("端口冲突"));
+    assert!(!a.hub.vault.panels.contains_key(&id));
+    assert!(!stop.can_send());
     Ok(())
 }

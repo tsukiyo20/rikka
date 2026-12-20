@@ -276,7 +276,7 @@ where
 mod tests {
     use super::*;
     use crate::protocol::{
-        DOWN, ENTER, EXIT, GAME, Gate, KEY_DOWN, KEY_UP, LEN, MOVE, REL_MOVE, REL_REST, UP,
+        DOWN, ENTER, EXIT, GAME, KEY_DOWN, KEY_UP, MOVE, REL_MOVE, REL_REST, UP,
     };
     use orvyn_core::pointer::{Button, Source};
     use std::sync::Mutex;
@@ -389,36 +389,86 @@ mod tests {
         Ok(())
     }
 
+    struct Log(Arc<Mutex<Vec<(u8, i64)>>>);
+    impl crate::inject::MouseSink for Log {
+        fn inject(&mut self, f: Frame) -> Result<()> {
+            self.0.lock().unwrap().push((f.kind, f.at.motion.x));
+            Ok(())
+        }
+        fn release_buttons(&mut self) {}
+    }
+    impl crate::inject::KeySink for Log {
+        fn apply(&mut self, f: Frame) -> Result<()> {
+            crate::inject::MouseSink::inject(self, f)
+        }
+        fn release(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+
     async fn mock_inject(
         conn: Connection,
-        mut rx: RecvStream,
+        rx: RecvStream,
         screen: Screen,
         receiving: Arc<AtomicBool>,
         stop: StopHandle,
         log: Arc<Mutex<Vec<(u8, i64)>>>,
     ) -> Result<()> {
-        let mut gate = Gate::default();
-        let mut bytes = [0; LEN];
-        let mut used = 0;
-        loop {
-            let f = tokio::select! {
-                biased;
-                _ = stop.cancelled() => return Ok(()),
-                n = rx.read(&mut bytes[used..]) => {
-                    let Some(n) = n? else { return Ok(()) };
-                    used += n;
-                    if used < LEN { continue }
-                    used = 0;
-                    Frame::parse(&bytes, screen, false)?
-                }
-                packet = conn.read_datagram() => Frame::parse(&packet?, screen, true)?
-            };
-            gate.apply(f, |ev| {
-                log.lock().unwrap().push((ev.kind, ev.at.motion.x));
-                Ok(())
-            })?;
-            receiving.store(gate.is_active(), Ordering::SeqCst);
-        }
+        stop.game.store(true, Ordering::Release);
+        stop.keyboard.store(true, Ordering::Release);
+        crate::inject::run(
+            &conn,
+            rx,
+            screen,
+            receiving,
+            stop,
+            Log(log.clone()),
+            Log(log),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn interrupted_input_without_exit_releases_focus() -> Result<()> {
+        let (_server, a, _client, b) = quic_pair().await?;
+        let mut tx = a.open_uni().await?;
+        let mut source = Source::new(7);
+        let enter = Frame {
+            kind: ENTER,
+            at: source.sample(5, 6).unwrap(),
+            value: 0,
+        };
+        tx.write_all(&enter.bytes()).await?;
+        let rx = b.accept_uni().await?;
+        let stop = StopHandle::new();
+        let receiving = Arc::new(AtomicBool::new(false));
+        let log = Arc::new(Mutex::new(vec![]));
+        let task = tokio::spawn(mock_inject(
+            b,
+            rx,
+            Screen {
+                width: 100,
+                height: 100,
+            },
+            receiving.clone(),
+            stop.clone(),
+            log,
+        ));
+        timeout(Duration::from_secs(2), async {
+            while !receiving.load(Ordering::Acquire) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        assert!(stop.receiving_epoch(7));
+        assert!(stop.focus.acquire().is_none());
+        tx.finish()?;
+        timeout(Duration::from_secs(2), task).await???;
+        assert!(!receiving.load(Ordering::Acquire));
+        assert!(!stop.remote_focus());
+        assert!(!stop.receiving_epoch(7));
+        assert!(stop.focus.acquire().is_some());
+        Ok(())
     }
 
     #[tokio::test]
