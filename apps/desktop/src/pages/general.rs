@@ -64,7 +64,7 @@ pub fn page(
             details = details.child(caption(s.notice.clone()));
         }
         let local_name = if s.name.is_empty() {
-            "OWS".to_owned()
+            "Rikka".to_owned()
         } else {
             s.name.clone()
         };

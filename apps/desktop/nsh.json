@@ -1,8 +1,8 @@
 {
-  "name": "OWS",
+  "name": "Rikka",
   "id": "dev.orvyn.desktop",
-  "version": "0.1.2",
-  "build": 4,
+  "version": "0.1.3",
+  "build": 5,
   "rust": ".",
   "root": "App"
 }

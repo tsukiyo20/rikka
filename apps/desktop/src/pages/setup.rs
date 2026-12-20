@@ -184,7 +184,7 @@ mod tests {
         s.options.setup_done = true;
         assert!(!first_run(&s));
         let mut app = Headless::start(EngineConfig::new(windowed_root::<SetupFixture>())).unwrap();
-        app.wait_for("欢迎使用 OWS").unwrap();
+        app.wait_for("欢迎使用 Rikka").unwrap();
         app.press("重新搜索").unwrap();
         app.press("跳过引导").unwrap();
         assert!(matches!(

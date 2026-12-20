@@ -38,7 +38,7 @@ pub fn row(t: &'static Strings, status: Status, send: Dispatcher) -> View {
                 let send = other.clone();
                 spawn(async move {
                     if let Ok(Some(path)) =
-                        pick_save_path(SaveDialog::new().file_name("OWS.json")).await
+                        pick_save_path(SaveDialog::new().file_name("Rikka.json")).await
                     {
                         send(Command::ExportSettings(path));
                     }

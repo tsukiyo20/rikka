@@ -196,7 +196,7 @@ pub fn App() -> impl IntoElement {
                                 .py(px(10.))
                                 .child(glyph(BRAND, 21., theme::ink()))
                                 .child(
-                                    text("OWS")
+                                    text("Rikka")
                                         .text_size(px(18.))
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(theme::ink()),
@@ -261,7 +261,7 @@ pub fn App() -> impl IntoElement {
                                     text(move || {
                                         let name = state.get().name;
                                         if name.is_empty() {
-                                            "OWS".to_owned()
+                                            "Rikka".to_owned()
                                         } else {
                                             name
                                         }

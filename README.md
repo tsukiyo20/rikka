@@ -1,6 +1,6 @@
-# OWS
+# Rikka
 
-OWS (**One Workspace System**) is a desktop coordination prototype for paired computers and shared displays. You can save named layouts using device identities, screen connections and positions. The current native input backends support macOS and Windows. The [native desktop app](apps/desktop/README.md) discovers nearby devices, pairs them and reconnects over QUIC.
+Rikka is a desktop coordination prototype for paired computers and shared displays. You can save named layouts using device identities, screen connections and positions. The current native input backends support macOS and Windows. The [native desktop app](apps/desktop/README.md) discovers nearby devices, pairs them and reconnects over QUIC.
 
 **Share a mouse in either direction** from the desktop app. Start at 500 Hz, arrange the screens and cross a blue seam. Pause sharing from the tray or Sharing settings. The [one-way CLI experiment](apps/pointer/README.md) remains available for testing.
 
@@ -16,7 +16,7 @@ Use stable Rust with support for the 2024 edition. Run these commands from the r
 cargo run --locked -p nsh-app-orvyn
 ```
 
-Open the app on two supported computers on the same private network. Pair from either side, compare the code and confirm on both. The app saves trust locally. Use matching builds on both computers. Enable Accessibility for OWS on the Mac to share the pointer.
+Open the app on two supported computers on the same private network. Pair from either side, compare the code and confirm on both. The app saves trust locally. Use matching builds on both computers. Enable Accessibility for Rikka on the Mac to share the pointer.
 
 ## Explore input delivery
 

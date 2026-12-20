@@ -149,7 +149,7 @@ impl Vault {
             .truncate(false)
             .write(true)
             .open(dir.join("session.lock"))?;
-        guard.try_lock().map_err(|_| "OWS is already running")?;
+        guard.try_lock().map_err(|_| "Rikka is already running")?;
         let vault = load_from_path(&dir.join(DB_NAME))?;
         Ok((guard, vault))
     }
@@ -267,7 +267,7 @@ fn open_db(path: &Path) -> Result<Connection> {
 fn migrate(conn: &mut Connection) -> Result<()> {
     let version: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if !(0..=SCHEMA_VERSION).contains(&version) {
-        return Err("unsupported OWS database version".into());
+        return Err("unsupported Rikka database version".into());
     }
     if version == SCHEMA_VERSION {
         return Ok(());

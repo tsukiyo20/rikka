@@ -11,7 +11,7 @@ pub fn assets() -> Option<std::path::PathBuf> {
     if !url.starts_with("https://") || key.is_empty() {
         return None;
     }
-    let expected = serde_json::json!({"id":"dev.orvyn.desktop","name":"OWS","version":env!("CARGO_PKG_VERSION"),"url":url,"publicKey":key});
+    let expected = serde_json::json!({"id":"dev.orvyn.desktop","name":"Rikka","version":env!("CARGO_PKG_VERSION"),"url":url,"publicKey":key});
     let actual: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dir.join("nsh-updater.json")).ok()?).ok()?;
     (actual == expected).then_some(dir)
@@ -32,14 +32,14 @@ pub fn version_row(t: &'static crate::i18n::Strings) -> nsh_core::prelude::View 
     #[cfg(feature = "release-updates")]
     if assets().is_some() {
         return setting_row(
-            "OWS",
+            "Rikka",
             env!("CARGO_PKG_VERSION"),
             action(t.updates, Kind::Quiet, || check(false)),
         );
     }
     let _ = t.updates;
     setting_row(
-        "OWS",
+        "Rikka",
         env!("CARGO_PKG_VERSION"),
         pill(std::env::consts::ARCH),
     )
