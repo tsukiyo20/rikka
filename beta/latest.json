@@ -1,0 +1,17 @@
+{
+  "id": "dev.rikka.desktop",
+  "version": "0.1.6-beta.1",
+  "notes": "First public beta for Apple Silicon Macs and Windows x64 PCs.\n\n- Pair nearby computers and share your keyboard and mouse in either direction.\n- Choose General → Update channel → Beta on each computer to receive pre-releases. Stable is the default. There is no stable release yet.\n- Use matching versions on both computers. Test with non-sensitive data.\n\nmacOS: Extract the tar.gz archive and move Rikka.app to Applications. This build is ad hoc signed and not notarized. Grant Accessibility only if you want to share input.\n\nWindows: Extract the complete ZIP to a dedicated, writable folder and run Rikka.exe. Keep the nsh folder beside the executable. This portable build has no Authenticode signature.\n\nNSH verifies the signed update manifest and checks each archive before installation. The two latest.json files are for the updater.\n",
+  "platforms": {
+    "macos-aarch64": {
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.1/Rikka-0.1.6-beta.1-macos-aarch64.tar.gz",
+      "sha256": "fe64696c2371753e73510f7f9330f0aa619d7340da0557f99fda6f6d8c93a454",
+      "size": 13279175
+    },
+    "windows-x86_64": {
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.1/Rikka-0.1.6-beta.1-windows-x86_64.zip",
+      "sha256": "4a5b47c2bb258764533bbd0dd452a204ffb09331815b04cf9f69238850b20435",
+      "size": 31079809
+    }
+  }
+}
