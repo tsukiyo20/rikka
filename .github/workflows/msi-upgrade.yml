@@ -14,11 +14,16 @@ permissions: {}
 jobs:
   upgrade:
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: [Programs, 'Test Apps']
     timeout-minutes: 6
     steps:
       - name: Upgrade the first MSI with updater support using its shipped worker
         shell: pwsh
         env:
+          APP_FOLDER: ${{ matrix.folder }}
           EXPECTED_VERSION: ${{ inputs.expected_version }}
           EXPECTED_EXE_SHA256: ${{ inputs.expected_exe_sha256 }}
         run: |
@@ -29,7 +34,7 @@ jobs:
           if ((Get-FileHash $old).Hash -ne 'db0746fe53992aa3522fbcd43f79e9109ebaf12eac59ddcb45ecf6de8dfffcc0') {
             throw 'Unexpected baseline package'
           }
-          $dest = "$env:LOCALAPPDATA\Test Apps\Rikka"
+          $dest = "$env:LOCALAPPDATA\$env:APP_FOLDER\Rikka"
           $install = Start-Process msiexec.exe -ArgumentList "/i `"$old`" /qn /norestart INSTALLDIR=`"$dest`"" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Baseline install failed: $($install.ExitCode)" }
           $exe = "$dest\Rikka.exe"
@@ -65,6 +70,15 @@ jobs:
           $app.WaitForExit()
           if (!$worker.WaitForExit(45000) -or $worker.ExitCode -ne 0) {
             Get-Process -Name Rikka,RikkaUpdate,msiexec -ErrorAction SilentlyContinue | Format-Table Name,Id,MainWindowTitle
+            Get-CimInstance Win32_Process -Filter "Name = 'msiexec.exe'" | ForEach-Object { Write-Host $_.CommandLine }
+            Add-Type -AssemblyName UIAutomationClient
+            Add-Type -AssemblyName UIAutomationTypes
+            foreach ($process in Get-Process msiexec,RikkaUpdate -ErrorAction SilentlyContinue) {
+              if ($process.MainWindowHandle -eq 0) { continue }
+              $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+              $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+                ForEach-Object { Write-Host $_.Current.Name }
+            }
             Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='MsiInstaller'} -MaxEvents 8 -ErrorAction SilentlyContinue | Format-List Id,Message
             Get-ChildItem "$env:TEMP\MSI*.log","$env:WINDIR\Temp\MSI*.log" -ErrorAction SilentlyContinue | ForEach-Object {
               Write-Host $_.Name
