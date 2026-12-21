@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "0.1.6-beta.3",
-  "notes": "## Rikka 0.1.6 Beta 3\n\n- Track update downloads and installation progress from any tab.\n- Finish setup without pairing. macOS now checks Accessibility again when you return to Rikka.\n- Sync paired computer positions and screen edges. See monitor identifiers, rotation and physical size when available. Shared displays can be excluded from pointer routing when input readings indicate another source.\n- Windows MSI installations now support signed in-app updates starting with this version.\n\n### Upgrading\n- **macOS and Windows portable** \u2014 select Beta in General and check for updates. The universal DMG supports Apple Silicon and Intel.\n- **Windows MSI on Beta 1 or 2** \u2014 quit Rikka and install the Beta 3 MSI once in the same folder. Select Beta to receive subsequent pre-releases.\n- **macOS** \u2014 the bundle ID is now `com.rikka.app`. Recheck launch at login and Accessibility. If an old enabled entry no longer works, quit Rikka, remove that entry in System Settings \u2192 Privacy & Security \u2192 Accessibility, add the current Rikka.app, enable it and reopen the app.\n\nExisting pairing data is retained. The update manifest is signed. The Mac app is self-signed and has not been notarized by Apple. Windows binaries do not have Authenticode signatures.\n",
+  "version": "0.1.6-beta.4",
+  "notes": "## Rikka 0.1.6 Beta 4\n\n- Arrange displays directly on a single workspace canvas scaled by reported physical dimensions. Narrow tiles prioritize diagonal size. The display list shows the full measurements when available.\n- Drag and snap computers without editing pointer coordinates. Blue seams now require a matching logical connection.\n- On macOS, opening Accessibility settings from Rikka requests access for the running copy. If an old entry persists, quit System Settings and Rikka, reopen Rikka and request access again.\n\n### Updating from Beta 3\n\nSelect Beta under General and check for updates on both computers. Windows MSI installations can now exercise their first in-app upgrade. Let Rikka close and reopen, then check that the version is 0.1.6-beta.4. MSI installations from Beta 1 or Beta 2 still need one manual MSI upgrade.\n\nThe universal DMG supports Apple Silicon and Intel. The Mac app uses the same self-signed identity as Beta 3 and is not notarized. Windows binaries are not Authenticode signed. The update manifest is signed separately.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.3/Rikka-0.1.6-beta.3-macos-aarch64.tar.gz",
-      "sha256": "979cd0681031519a7154405536a9d3dbc1fdda0c5fe7b92b9b02c1c22c0717c1",
-      "size": 13387486
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.4/Rikka-0.1.6-beta.4-macos-aarch64.tar.gz",
+      "sha256": "d0af4fefc7a22722067cda064f755cca1d70f6d0b2c6658d3560b33a25479715",
+      "size": 13401723
     },
     "macos-x86_64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.3/Rikka-0.1.6-beta.3-macos-x86_64.tar.gz",
-      "sha256": "612ef3c8b82ed9a6990d8e317fccf409c92e61c50d999946a9102ab7af6146b1",
-      "size": 14589802
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.4/Rikka-0.1.6-beta.4-macos-x86_64.tar.gz",
+      "sha256": "9e38a147f9d7365a4899533e20809ea8b484558f324a8ed159c190f5ed36fd4d",
+      "size": 14608716
     },
     "windows-x86_64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.3/Rikka-0.1.6-beta.3-windows-x86_64.zip",
-      "sha256": "027d4967b0798973d497d612e150b75123ebda3e2cef3f48a07677f9309e84bf",
-      "size": 31235492
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.4/Rikka-0.1.6-beta.4-windows-x86_64.zip",
+      "sha256": "1407f9d64f8243e0da24ec92bd393ce14ee7671a7dc079552052416d6a4d0b9f",
+      "size": 31257936
     },
     "windows-x86_64-msi": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.3/Rikka-0.1.6-beta.3-windows-x86_64.msi",
-      "sha256": "db0746fe53992aa3522fbcd43f79e9109ebaf12eac59ddcb45ecf6de8dfffcc0",
-      "size": 34840064
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.4/Rikka-0.1.6-beta.4-windows-x86_64.msi",
+      "sha256": "a4c150141703716875070730694aff567110731bde179ff0a2f80f99b29a3c6b",
+      "size": 34862592
     }
   }
 }
