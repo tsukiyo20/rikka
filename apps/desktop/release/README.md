@@ -1,10 +1,20 @@
 # Publish a Rikka update
 
+## GitHub Actions
+
+Update the package version in Cargo.toml, Cargo.lock and nsh.json. Increase the build in nsh.json and Info.plist. Push to main and select **Actions → Build and release Rikka → Run workflow** on main. Leave **Publish** unchecked for a build and signature test. To release, enable **Publish** and enter release notes. The version determines the channel. A beta suffix creates a prerelease. The workflow checks seven draft uploads against their local SHA-256 digests, publishes the release, then refreshes the feeds explicitly. Check that the channels job finishes. If only that job fails, rerun **Refresh update channels**. Inspect an incomplete draft before retrying. The workflow never overwrites an existing tag or draft.
+
+The GitHub environment `release` allows deployments from the main branch only. It holds `RIKKA_MAC_PRIVATE_KEY` and `RIKKA_MAC_CERTIFICATE` in PEM format and `RIKKA_UPDATE_SECRET` for the NSH feed. Keep offline backups and review changes to main before signing, especially workflows and packaging scripts. The checked-in update public key must match the secret.
+
+To exercise a published Beta update on a clean Windows runner, run **Verify Windows MSI upgrade** with the target version (without v) and the SHA-256 of Rikka.exe from the corresponding ZIP. It installs Beta 3 in a custom folder, downloads the current Beta feed, starts the installed updater and simulates app exit after the worker verifies the package. It checks the replacement executable and relaunch. Test the in-app UI separately.
+
+## Local packaging
+
 The macOS app, Windows x64 portable folder and MSI installation share one signed NSH feed. The signed manifest covers the version, release notes, pinned archive URLs, sizes and SHA-256 hashes. Manifest signing is independent of Apple Developer ID and Authenticode. Keep the Ed25519 secret outside Git and back it up offline. Use the same key for every release.
 
 ## Prepare locally
 
-Use the macOS [packaging prerequisites](../README.md#local-builds-and-rollback), NSH CLI and GitHub CLI. Run from the repository root. For the upstream release, reuse the key matching `rikka-update.pub`. For a new distribution, create a key once with `(umask 077 && nsh keygen "$HOME/rikka-update")`. Never include the secret in release assets or CI.
+Use the macOS [packaging prerequisites](../README.md#local-builds-and-rollback), NSH CLI and GitHub CLI. Run from the repository root. For the upstream release, reuse the key matching `rikka-update.pub`. For a new distribution, create a key once with `(umask 077 && nsh keygen "$HOME/rikka-update")`. Keep secrets out of release assets, logs and unprotected workflows.
 
 Set the exact version in the desktop Cargo.toml and nsh.json, refresh Cargo.lock and increment the build in nsh.json and Info.plist. Use the numeric part in Info.plist. MSI ProductVersion uses major.minor.build for both beta and stable releases. Keep the build increasing, including when promoting a beta. Commit and push the matching source before publishing.
 
@@ -43,6 +53,6 @@ gh release create "$tag" "$RIKKA_BUILD/$tag/"* --repo "$RIKKA_UPDATE_REPO" \
 | v0.2.0-beta.1 | Yes | Beta |
 | v0.2.0 | No | Stable and Beta |
 
-The **Refresh update channels** workflow scans all GitHub Releases, ignores drafts, incomplete assets and mismatched tags, and picks the highest eligible version per channel. A final release outranks its own betas. Publish a new final build to promote a beta. The workflow copies the signed manifest and signature unchanged into the dedicated `rikka-updates` branch. No signing key is needed on GitHub. Clients check the signature before accepting the archive hashes.
+The **Refresh update channels** workflow scans all GitHub Releases, ignores drafts, incomplete assets and mismatched tags, and picks the highest eligible version per channel. A final release outranks its own betas. Publish a new final build to promote a beta. The workflow copies the signed manifest and signature unchanged into the dedicated `rikka-updates` branch. The channel refresh job needs no signing key. Clients check the signature before accepting the archive hashes.
 
 Channels without eligible releases serve the signed empty manifest in `empty/`. It offers no downloads. If you fork the project, sign this manifest with your own update key. Allow for GitHub's raw content cache. If uploads finish late or another workflow publishes with GITHUB_TOKEN, run **Refresh update channels** manually. Verify the workflow and both channel URLs in the packaged nsh-updater.json. To recover from a bad release, publish a compatible fixed build under a higher version.
