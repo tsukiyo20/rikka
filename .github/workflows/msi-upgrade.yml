@@ -48,6 +48,10 @@ jobs:
           Invoke-WebRequest $asset.url -OutFile "$work\Rikka.msi"
           if ((Get-FileHash "$work\Rikka.msi").Hash -ne $asset.sha256) { throw 'Bad download' }
           Write-Host "Installed Beta 3 in $dest and downloaded $($feed.version)"
+          # This is a disposable runner. Enable MSI diagnostics for the worker's child.
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+          New-Item -Path $policy -Force | Out-Null
+          New-ItemProperty -Path $policy -Name Logging -PropertyType String -Value 'voicewarmupx' -Force | Out-Null
           $app = Start-Process $exe -PassThru
           $info = [Diagnostics.ProcessStartInfo]::new("$cache\RikkaUpdate.exe","$($app.Id) beta")
           $info.WorkingDirectory = $work.FullName
@@ -59,7 +63,17 @@ jobs:
           Write-Host 'Beta 3 worker verified the update. Simulating desktop shutdown.'
           $app.Kill()
           $app.WaitForExit()
-          if (!$worker.WaitForExit(90000) -or $worker.ExitCode -ne 0) { throw 'Worker did not finish' }
+          if (!$worker.WaitForExit(45000) -or $worker.ExitCode -ne 0) {
+            Get-Process -Name Rikka,RikkaUpdate,msiexec -ErrorAction SilentlyContinue | Format-Table Name,Id,MainWindowTitle
+            Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='MsiInstaller'} -MaxEvents 8 -ErrorAction SilentlyContinue | Format-List Id,Message
+            Get-ChildItem "$env:TEMP\MSI*.log","$env:WINDIR\Temp\MSI*.log" -ErrorAction SilentlyContinue | ForEach-Object {
+              Write-Host $_.Name
+              Select-String -Path $_.FullName -Pattern 'Return value 3|MainEngineThread is returning|Error [0-9]{4}|Installation failed' -Context 5,1 | Select-Object -Last 8
+            }
+            Write-Host "MSI still cached: $(Test-Path "$work\Rikka.msi")"
+            if (Test-Path $exe) { Get-FileHash $exe }
+            throw 'Worker did not finish'
+          }
           if ((Get-FileHash $exe).Hash -ne $env:EXPECTED_EXE_SHA256) { throw 'Installed executable mismatch' }
           if (!(Test-Path "$dest\RikkaUpdate.exe") -or (Test-Path "$work\Rikka.msi")) { throw 'Worker missing or cache not cleaned' }
           $new = Get-Process -Name Rikka | Where-Object Path -eq $exe
