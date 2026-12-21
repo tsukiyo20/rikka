@@ -2,6 +2,7 @@
 use super::{
     CanvasState,
     geometry::{PlacedPeer, derive_edge},
+    sizes::{self, Pair},
 };
 use crate::pages::devices::Dispatcher;
 use nsh_core::{element::PanEvent, prelude::*};
@@ -15,7 +16,7 @@ fn snapped(start: Rect, dx: i32, dy: i32, targets: &[Rect], tf: CanvasTransform)
 }
 pub(super) fn group(
     p: &PlacedPeer<'_>,
-    local_bounds: Rect,
+    local_bounds: Pair,
     peers: &[PlacedPeer<'_>],
     tf: CanvasTransform,
     state: CanvasState,
@@ -27,14 +28,15 @@ pub(super) fn group(
         ..
     } = state;
     let dev = p.device;
-    let (gx, gy, gw, gh) = tf.to_canvas(p.bounds);
+    let (gx, gy, gw, gh) = tf.to_canvas(p.bounds.visual);
     let drag_x = animated_value(0.);
     let drag_y = animated_value(0.);
 
     let peer_id_end = dev.id.clone();
-    let start_bounds = p.bounds;
+    let start_bounds = p.bounds.visual;
+    let logical = p.bounds.logical;
     let fallback_edge = dev.edge;
-    let anchors: Vec<Rect> = std::iter::once(local_bounds)
+    let pairs: Vec<Pair> = std::iter::once(local_bounds)
         .chain(
             peers
                 .iter()
@@ -43,6 +45,7 @@ pub(super) fn group(
         )
         .collect();
 
+    let anchors: Vec<_> = pairs.iter().map(|a| a.visual).collect();
     view()
         .absolute()
         .left(px(gx))
@@ -87,7 +90,11 @@ pub(super) fn group(
                 return;
             }
             let placed_rect = snapped(start_bounds, wdx, wdy, &anchors, tf);
-            let edge = derive_edge(local_bounds, placed_rect, fallback_edge);
+            if placed_rect == start_bounds {
+                return;
+            }
+            let edge = derive_edge(local_bounds.visual, placed_rect, fallback_edge);
+            let placed_rect = sizes::commit(placed_rect, logical, &pairs);
             dispatch(Command::SetPeerPosition(
                 peer_id_end.clone(),
                 placed_rect.x,

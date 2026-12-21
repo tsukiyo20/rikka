@@ -39,6 +39,8 @@ fn apply_access(allowed: Signal<bool>, send: &Dispatcher, manual: bool, granted:
 }
 
 fn open_access_settings() {
+    #[cfg(target_os = "macos")]
+    rikka_session::request_input_access();
     std::thread::spawn(|| {
         const ACCESSIBILITY: &str =
             "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
@@ -58,7 +60,7 @@ fn explain_access(t: &'static Strings) {
         .ancestors()
         .find(|p| p.extension().is_some_and(|ext| ext == "app"))
         .unwrap_or(&exe);
-    let message = format!("{}\n\n{}", t.access_repair, app.display());
+    let message = format!("{}\n\n{}\ncom.rikka.app", t.access_repair, app.display());
     spawn(async move {
         let reply = dialog(AlertDialogRequest {
             id: 0,

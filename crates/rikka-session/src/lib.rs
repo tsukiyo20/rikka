@@ -22,6 +22,8 @@ mod wire;
 pub use actor::Client;
 mod backup;
 pub use backup::BackupStatus;
+#[cfg(target_os = "macos")]
+pub use rikka_input::mac::request_input_access;
 pub fn input_access() -> bool {
     rikka_input::session::preflight().is_ok()
 }

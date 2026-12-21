@@ -1,5 +1,8 @@
 //! Transform OS display coordinates into a normalized, fitted workspace.
-use super::{CANVAS_H, CANVAS_PAD};
+use super::{
+    CANVAS_H, CANVAS_PAD,
+    sizes::{self, Pair},
+};
 use rikka_core::topology::{self, CanvasTransform, Rect, Side};
 use rikka_session::{Device, DisplayInfo, Edge};
 
@@ -63,9 +66,27 @@ pub(super) fn derive_edge(local: Rect, placed: Rect, fallback: Edge) -> Edge {
 
 pub(super) struct PlacedPeer<'a> {
     pub(super) device: &'a Device,
-    pub(super) origin: (i32, i32),
     pub(super) displays: Vec<DisplayInfo>,
-    pub(super) bounds: Rect,
+    pub(super) tiles: Vec<Rect>,
+    pub(super) bounds: Pair,
+}
+
+fn panels(list: &[DisplayInfo]) -> (Rect, Vec<Rect>) {
+    let raw: Vec<_> = list
+        .iter()
+        .map(|d| Rect::new(d.x, d.y, d.width, d.height))
+        .collect();
+    let mut tiles = sizes::layout(&raw, &list.iter().map(sizes::size).collect::<Vec<_>>());
+    let bounds = tiles
+        .iter()
+        .copied()
+        .reduce(Rect::union)
+        .unwrap_or(Rect::new(0, 0, 523, 294));
+    for tile in &mut tiles {
+        tile.x -= bounds.x;
+        tile.y -= bounds.y;
+    }
+    (bounds.translated(0, 0), tiles)
 }
 
 pub(super) fn compute_layout<'a>(
@@ -73,36 +94,57 @@ pub(super) fn compute_layout<'a>(
     peers: &[&'a Device],
     positions: &std::collections::BTreeMap<String, (i32, i32)>,
     width: f32,
-) -> (Rect, Vec<Rect>, Vec<PlacedPeer<'a>>, CanvasTransform) {
-    let local_raw = group_bounds(local_displays);
-    let local_rects: Vec<Rect> = local_displays
-        .iter()
-        .map(|d| Rect::new(d.x - local_raw.x, d.y - local_raw.y, d.width, d.height))
-        .collect();
-    let local_bounds = Rect::new(0, 0, local_raw.width, local_raw.height);
-
-    let mut placed = Vec::with_capacity(peers.len());
-
-    for &dev in peers {
-        let displays = visible_displays(&dev.displays, &dev.name);
+) -> (Pair, Vec<Rect>, Vec<PlacedPeer<'a>>, CanvasTransform) {
+    let (visual, local_rects) = panels(local_displays);
+    let local = Pair {
+        logical: group_bounds(local_displays).translated(0, 0),
+        visual,
+    };
+    let mut placed = Vec::new();
+    let mut raw = Vec::new();
+    let mut dims = Vec::new();
+    if !local_rects.is_empty() {
+        raw.push(local.logical);
+        dims.push((visual.width, visual.height));
+    }
+    let skip = raw.len();
+    for &device in peers {
+        let displays = visible_displays(&device.displays, &device.name);
         if displays.is_empty() {
             continue;
         }
-        let raw = group_bounds(&displays);
-        let (ox, oy) = positions[&dev.id];
-        let bounds = raw.translated(ox, oy);
+        let (x, y) = positions[&device.id];
+        let logical = group_bounds(&displays).translated(x, y);
+        let (visual, tiles) = panels(&displays);
+        raw.push(logical);
+        dims.push((visual.width, visual.height));
         placed.push(PlacedPeer {
-            device: dev,
-            origin: (ox, oy),
+            device,
             displays,
-            bounds,
+            tiles,
+            bounds: Pair { logical, visual },
         });
     }
-
-    let mut all_rects = local_rects.clone();
-    for p in &placed {
-        all_rects.push(p.bounds);
+    let all = sizes::layout(&raw, &dims);
+    for (p, r) in placed.iter_mut().zip(&all[skip..]) {
+        p.bounds.visual = *r;
     }
-    let tf = CanvasTransform::fit(&all_rects, width, CANVAS_H, CANVAS_PAD);
-    (local_bounds, local_rects, placed, tf)
+    let tf = CanvasTransform::fit(&all, width, CANVAS_H, CANVAS_PAD);
+    (local, local_rects, placed, tf)
+}
+
+/// A drawn seam needs a corresponding pointer route between the same panels.
+pub(super) fn paired_tiles(displays: &[DisplayInfo], tiles: &[Rect], bounds: Pair) -> Vec<Pair> {
+    let raw = group_bounds(displays);
+    displays
+        .iter()
+        .zip(tiles)
+        .map(|(d, r)| Pair {
+            logical: d.rect().translated(
+                bounds.logical.x + d.x - raw.x,
+                bounds.logical.y + d.y - raw.y,
+            ),
+            visual: r.translated(bounds.visual.x + r.x, bounds.visual.y + r.y),
+        })
+        .collect()
 }

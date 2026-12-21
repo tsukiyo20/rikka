@@ -53,7 +53,6 @@ pub(super) fn relay_row(
 
 pub(super) fn placement(
     trusted: &[&Device],
-    positions: &std::collections::BTreeMap<String, (i32, i32)>,
     lang: i18n::Lang,
     dispatch: Dispatcher,
     open_devices: impl Fn() + 'static,
@@ -81,17 +80,13 @@ pub(super) fn placement(
             let edge_dispatch = dispatch.clone();
             let hide_dispatch = dispatch.clone();
             let next_hidden = !d.hidden;
-            let pos_text = match d.pos.and_then(|_| positions.get(&d.id)) {
-                Some((x, y)) => format!(" · ({x}, {y})"),
-                None => String::new(),
-            };
             let sub = format!(
                 "{} · {}{}",
                 os_label(&d.os),
                 if d.hidden {
                     t.ws_hide.to_owned()
                 } else {
-                    format!("{}{pos_text}", i18n::edge_label(lang, d.edge))
+                    i18n::edge_label(lang, d.edge).to_owned()
                 },
                 if !matches!(d.state, State::Connected) {
                     format!(" · {}", t.dev_status_offline)

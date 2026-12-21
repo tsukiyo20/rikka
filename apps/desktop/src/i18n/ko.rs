@@ -93,11 +93,8 @@ pub(super) const STRINGS: Strings = Strings {
     ws_section_quick: "빠른 제어",
     ws_hide_offline: "오프라인 숨기기",
     ws_show_offline: "오프라인 표시",
-    ws_sizes: "크기 비교",
-    ws_edit: "배치 편집",
-    ws_units: "배치는 포인터 좌표를 사용합니다. 크기 비교는 보고된 실제 크기로 나란히 표시합니다.",
     #[cfg(target_os = "macos")]
-    access_repair: "현재 앱에 권한이 없습니다. 이미 허용했다면 Rikka를 종료하고 손쉬운 사용에서 기존 항목을 −로 삭제한 다음 +로 아래 앱을 추가하고 허용한 후 다시 여세요.",
+    access_repair: "이 버전은 권한이 없습니다. 이미 허용했다면 시스템 설정과 Rikka를 종료한 후 Rikka를 다시 열어 여기서 권한을 요청하세요. 이전 항목이 남아 있다면 삭제한 후 아래 앱을 추가하세요.",
     ws_reset_layout: "배치 초기화",
     ws_primary_display: "로컬",
     ws_secondary_display: "확장",

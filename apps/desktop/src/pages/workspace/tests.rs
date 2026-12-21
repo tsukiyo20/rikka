@@ -127,20 +127,13 @@ fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
     assert!(texts.contains(&"系统连接 2 · 参与本机布局 2"));
     assert!(texts.contains(&"输入源待确认"));
     assert!(texts.contains(&"Built-in Retina"));
-    assert!(texts.contains(&"≈3840×2160 · 2.0x"));
+    assert!(texts.iter().any(|s| s.starts_with("31.6″")), "{texts:?}");
+    assert!(texts.iter().any(|s| s.starts_with("14.9″")), "{texts:?}");
+    assert!(!texts.contains(&"尺寸对比"));
+    assert!(!texts.iter().any(|s| s.contains("(4000, 540)")));
     assert!(texts.contains(&"MacBook"));
     assert!(texts.contains(&"DevBox"));
 
-    app.press("尺寸对比").unwrap();
-    app.wait_for("编辑布局").unwrap();
-    assert!(
-        app.screen()
-            .texts()
-            .iter()
-            .any(|s| s.contains("702×389 mm"))
-    );
-    app.press("编辑布局").unwrap();
-    app.wait_for("尺寸对比").unwrap();
     app.drag(
         "MacBook >> nth=0",
         point(px(-50.), px(20.)),

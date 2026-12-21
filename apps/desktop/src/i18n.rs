@@ -163,9 +163,6 @@ pub struct Strings {
     pub ws_section_quick: &'static str,
     pub ws_hide_offline: &'static str,
     pub ws_show_offline: &'static str,
-    pub ws_sizes: &'static str,
-    pub ws_edit: &'static str,
-    pub ws_units: &'static str,
     #[cfg(target_os = "macos")]
     pub access_repair: &'static str,
     pub ws_reset_layout: &'static str,

@@ -1,104 +1,168 @@
-//! Read-only comparison. Never use millimetres for hit testing or persisted offsets.
-use super::{CANVAS_H, CANVAS_PAD, geometry::PlacedPeer, theme};
-use nsh_core::prelude::*;
+//! Project pointer rectangles to physical space for editing. Only pointer
+//! coordinates leave the canvas. Computer groups and their panels use the same map.
+use rikka_core::topology::{self, Rect, Side};
 use rikka_session::DisplayInfo;
 
-pub(super) struct Panel {
-    label: String,
-    owner: String,
-    w: f32,
-    h: f32,
-    local: bool,
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Pair {
+    pub logical: Rect,
+    pub visual: Rect,
 }
 
-pub(super) fn panels(local: &[DisplayInfo], peers: &[PlacedPeer<'_>], name: &str) -> Vec<Panel> {
-    let mut list = vec![];
-    let mut add = |d: &DisplayInfo, owner: &str, local: bool, x: i32| {
-        if let Some((w, h)) = d.oriented_mm() {
-            list.push((
-                x,
-                Panel {
-                    label: d.name.clone(),
-                    owner: owner.into(),
-                    w: w.into(),
-                    h: h.into(),
-                    local,
-                },
-            ));
-        }
-    };
-    let origin = local.iter().map(|d| d.x).min().unwrap_or_default();
-    for d in local {
-        add(d, name, true, d.x - origin);
+pub(super) fn size(d: &DisplayInfo) -> (i32, i32) {
+    if let Some((w, h)) = d.oriented_mm() {
+        return (w.into(), h.into());
     }
-    for peer in peers {
-        let origin = peer.displays.iter().map(|d| d.x).min().unwrap_or_default();
-        for d in &peer.displays {
-            add(d, &peer.device.name, false, peer.origin.0 + d.x - origin);
-        }
-    }
-    list.sort_by_key(|(x, _)| *x);
-    list.into_iter().map(|(_, p)| p).collect()
+    // Unknown diagonal: preserve aspect ratio without inventing a measurement label.
+    let scale = 600. / (d.width as f64).hypot(d.height as f64).max(1.);
+    (
+        ((d.width as f64 * scale).round() as i32).max(1),
+        ((d.height as f64 * scale).round() as i32).max(1),
+    )
 }
 
-pub(super) fn render(panels: &[Panel], width: Signal<f32>) -> View {
-    let mut canvas = view()
-        .relative()
-        .w_full()
-        .h(px(CANVAS_H))
-        .rounded(px(10.))
-        .bg(theme::pin_bg())
-        .on_layout(move |b: &Bounds<Points>| {
-            let w = b.size.width.0;
-            if w > 0. && (width.get_untracked() - w).abs() > 0.5 {
-                width.set(w);
-            }
-        });
-    let total = panels.iter().map(|p| p.w).sum::<f32>();
-    let tallest = panels.iter().map(|p| p.h).fold(1f32, f32::max);
-    let available = (width.get() - 2. * CANVAS_PAD).max(1.);
-    let gap = (available / (panels.len() as f32 * 4.)).min(10.);
-    let gaps = gap * panels.len().saturating_sub(1) as f32;
-    let scale = ((available - gaps) / total).min((CANVAS_H - 2. * CANVAS_PAD) / tallest);
-    let mut x = (width.get() - total * scale - gaps) / 2.;
-    for p in panels {
-        let (w, h) = (p.w * scale, p.h * scale);
-        let label = |s: String| {
-            text(s)
-                .text_size(px(11.))
-                .text_color(theme::ink())
-                .truncate()
-        };
-        canvas = canvas.child(
-            view()
-                .absolute()
-                .left(px(x))
-                .top(px((CANVAS_H - h) / 2.))
-                .w(px(w))
-                .h(px(h))
-                .rounded(px(7.))
-                .border_1()
-                .border_color(theme::sidebar_divider())
-                .bg(if p.local {
-                    theme::accent_tint()
-                } else {
-                    theme::remote_tint()
-                })
-                .flex_col()
-                .justify_center()
-                .gap(px(4.))
-                .p(px(6.))
-                .overflow_hidden()
-                .child(label(p.label.clone()))
-                .child(label(format!(
-                    "{:.1}″ · {}×{} mm",
-                    p.w.hypot(p.h) / 25.4,
-                    p.w,
-                    p.h
-                )))
-                .child(label(p.owner.clone())),
+pub(super) fn label(d: &DisplayInfo, os: &str) -> String {
+    if let Some((w, h)) = d.oriented_mm() {
+        format!(
+            "{:.1}″ · {w}×{h} mm",
+            f64::from(w).hypot(f64::from(h)) / 25.4
+        )
+    } else {
+        super::super::format_resolution(d, os)
+    }
+}
+
+// An offset toward the far end consumes the anchor's span. In the other
+// direction it consumes the moving screen's span. Swapping endpoints negates it.
+fn offset(delta: i32, a: i32, b: i32, to_a: i32, to_b: i32) -> i32 {
+    if delta == 0 {
+        return 0;
+    }
+    if delta == a - b && to_a != to_b {
+        return to_a - to_b;
+    }
+    if (delta * 2 - (a - b)).abs() <= 1 && to_a != to_b {
+        return (to_a - to_b) / 2;
+    }
+    let (span, target) = if delta > 0 { (a, to_a) } else { (b, to_b) };
+    let v = (delta as f64 * target as f64 / span.max(1) as f64).round() as i32;
+    if delta.abs() < span {
+        v.clamp(1 - target, target - 1)
+    } else {
+        v
+    }
+}
+
+fn project(anchor: Rect, panel: Rect, dest: Rect, size: Rect) -> Rect {
+    let x = dest.x
+        + offset(
+            panel.x - anchor.x,
+            anchor.width,
+            panel.width,
+            dest.width,
+            size.width,
         );
-        x += w + gap;
+    let y = dest.y
+        + offset(
+            panel.y - anchor.y,
+            anchor.height,
+            panel.height,
+            dest.height,
+            size.height,
+        );
+    match topology::shared_seam(anchor, panel, 0).map(|s| s.side) {
+        Some(Side::Left) => size.translated(dest.x - size.width, y),
+        Some(Side::Right) => size.translated(dest.right(), y),
+        Some(Side::Top) => size.translated(x, dest.y - size.height),
+        Some(Side::Bottom) => size.translated(x, dest.bottom()),
+        None => size.translated(x, y),
     }
-    canvas
+}
+
+pub(super) fn layout(raw: &[Rect], sizes: &[(i32, i32)]) -> Vec<Rect> {
+    let mut result: Vec<_> = sizes.iter().map(|&(w, h)| Rect::new(0, 0, w, h)).collect();
+    if raw.is_empty() {
+        return result;
+    }
+    let mut done = vec![0];
+    let mut remaining: Vec<_> = (1..raw.len()).collect();
+    while !remaining.is_empty() {
+        // Follow real seams before placing disconnected groups, independent of peer order.
+        let (i, j) = done
+            .iter()
+            .flat_map(|&i| remaining.iter().map(move |&j| (i, j)))
+            .min_by_key(|&(i, j)| {
+                let (a, b) = (raw[i], raw[j]);
+                let overlap = topology::shared_seam(a, b, 0).map_or(0, |s| s.end - s.start);
+                let gap = (a.x - b.right()).max(b.x - a.right()).max(0)
+                    + (a.y - b.bottom()).max(b.y - a.bottom()).max(0);
+                (gap, -overlap)
+            })
+            .unwrap();
+        let mut next = project(raw[i], raw[j], result[i], result[j]);
+        let anchors: Vec<_> = done.iter().map(|&k| result[k]).collect();
+        if anchors.iter().any(|a| a.intersects(next)) {
+            let (x, y) = topology::snap_position(next, &anchors, 0);
+            next = next.translated(x, y);
+        }
+        result[j] = next;
+        done.push(j);
+        remaining.retain(|&k| k != j);
+    }
+    result
+}
+
+pub(super) fn commit(visual: Rect, logical: Rect, anchors: &[Pair]) -> Rect {
+    let Some(a) = anchors
+        .iter()
+        .max_by_key(|a| topology::shared_seam(a.visual, visual, 0).map_or(0, |s| s.end - s.start))
+    else {
+        return logical;
+    };
+    let projected = project(a.visual, visual, a.logical, logical);
+    let targets: Vec<_> = anchors.iter().map(|a| a.logical).collect();
+    let (x, y) = topology::snap_position(projected, &targets, 0);
+    logical.translated(x, y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn portrait_and_landscape_keep_real_size_and_drag_to_all_sides() {
+        let mac = Rect::new(0, 0, 1080, 1920);
+        let win = Rect::new(1080, 0, 3840, 2160);
+        let r = layout(&[mac, win], &[(341, 591), (702, 389)]);
+        assert_eq!(r[1], Rect::new(341, 0, 702, 389));
+        for (x, y, lx, ly) in [
+            (341, 0, 1080, 0),
+            (-702, 0, -3840, 0),
+            (0, 591, 0, 1920),
+            (0, -389, 0, -2160),
+            (341, 197, 1080, 640),
+        ] {
+            let p = commit(
+                r[1].translated(x, y),
+                win,
+                &[Pair {
+                    logical: mac,
+                    visual: r[0],
+                }],
+            );
+            assert_eq!((p.x, p.y), (lx, ly));
+        }
+    }
+    #[test]
+    fn handles_chains_in_reverse_order() {
+        let r = layout(
+            &[
+                Rect::new(0, 0, 100, 100),
+                Rect::new(300, 0, 100, 100),
+                Rect::new(100, 0, 200, 100),
+            ],
+            &[(50, 80), (70, 80), (90, 60)],
+        );
+        assert_eq!(r[1].x, 140);
+        assert_eq!(r[2].x, 50);
+    }
 }

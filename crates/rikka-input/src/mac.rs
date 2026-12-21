@@ -73,6 +73,21 @@ unsafe extern "C" {
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     fn AXIsProcessTrusted() -> bool;
+    fn AXIsProcessTrustedWithOptions(options: core_foundation::dictionary::CFDictionaryRef)
+    -> bool;
+    static kAXTrustedCheckOptionPrompt: core_foundation::string::CFStringRef;
+}
+
+/// Ask on behalf of the running process, never during polling or startup.
+pub fn request_input_access() {
+    use core_foundation::{boolean::CFBoolean, dictionary::CFDictionary, string::CFString};
+    // SAFETY: ApplicationServices owns the constant, and the dictionary
+    // stays alive for this call. The asynchronous prompt requires a later recheck.
+    unsafe {
+        let key = CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt);
+        let options = CFDictionary::from_CFType_pairs(&[(key, CFBoolean::true_value())]);
+        AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef());
+    }
 }
 
 pub fn preflight() -> Result<()> {

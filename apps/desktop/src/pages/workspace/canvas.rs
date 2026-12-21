@@ -1,5 +1,5 @@
 //! Topology rendering. Keep gesture signals alive across reactive redraws.
-use super::{format_resolution, os_label};
+use super::os_label;
 use crate::{
     i18n,
     pages::devices::Dispatcher,
@@ -12,7 +12,7 @@ use rikka_session::{Command, Device, DisplayInfo, Snapshot, State};
 mod drag;
 mod geometry;
 mod sizes;
-use geometry::{compute_layout, group_bounds, visible_displays};
+use geometry::{compute_layout, visible_displays};
 use rikka_core::topology::{self, CanvasTransform, Rect, Side};
 const CANVAS_W: f32 = 552.0;
 const CANVAS_H: f32 = 264.0;
@@ -20,7 +20,6 @@ const CANVAS_PAD: f32 = 22.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct CanvasState {
-    comparing: Signal<bool>,
     canvas_width: Signal<f32>,
     preview: Signal<Option<Rect>>,
     drag_token: Signal<u64>,
@@ -28,7 +27,6 @@ pub(super) struct CanvasState {
 impl CanvasState {
     pub(super) fn new() -> Self {
         Self {
-            comparing: signal(false),
             canvas_width: signal(CANVAS_W),
             preview: signal(None),
             drag_token: signal(0),
@@ -60,11 +58,9 @@ impl CanvasState {
             &s.positions(),
             canvas_width.get(),
         );
-        let comparison = sizes::panels(&local_visible, &placed_peers, &s.name);
-        let compare = self.comparing;
-        let showing = compare.get() && comparison.len() >= 2;
         let mut seams = Vec::new();
-        let mut reachable_tiles = local_rects.clone();
+        let mut reachable_tiles =
+            geometry::paired_tiles(&local_visible, &local_rects, local_bounds);
         let mut canvas = view()
             .relative()
             .w_full()
@@ -86,7 +82,6 @@ impl CanvasState {
             let dev = p.device;
             let is_active = dev.controlling;
             let is_online = matches!(dev.state, State::Connected);
-            let raw = group_bounds(&p.displays);
             let mut peer_group =
                 drag::group(p, local_bounds, &placed_peers, tf, self, dispatch.clone());
             // Compare only with other computers, never with a sibling panel.
@@ -97,30 +92,25 @@ impl CanvasState {
                     .diagnostics
                     .get(&dev.id)
                     .is_some_and(|d| d.peer_blocks_input);
-            for disp in &p.displays {
-                let rel = Rect::new(disp.x - raw.x, disp.y - raw.y, disp.width, disp.height);
+            let pairs = geometry::paired_tiles(&p.displays, &p.tiles, p.bounds);
+            for ((disp, &rel), target) in p.displays.iter().zip(&p.tiles).zip(pairs) {
                 let dx = rel.x as f32 * tf.scale;
                 let dy = rel.y as f32 * tf.scale;
                 let dw = (rel.width as f32 * tf.scale).max(24.0);
                 let dh = (rel.height as f32 * tf.scale).max(18.0);
                 if can_send && !disp.hidden {
-                    let target = rel.translated(p.origin.0 + rel.x, p.origin.1 + rel.y);
                     reachable_tiles.push(target);
                     for &lr in &reachable_tiles[..previous] {
-                        if let Some(seam) = topology::shared_seam(lr, target, 0) {
-                            seams.push((lr, seam));
+                        if let Some(seam) = topology::shared_seam(lr.visual, target.visual, 0)
+                            && topology::shared_seam(lr.logical, target.logical, 0)
+                                .is_some_and(|s| s.side == seam.side)
+                        {
+                            seams.push((lr.visual, seam));
                         }
                     }
                 }
-                let linked = s
-                    .panels
-                    .get(&dev.id)
-                    .and_then(|plan| plan.links.iter().find(|l| l.remote == disp.id))
-                    .and_then(|l| s.local_displays.iter().find(|d| d.id == l.local));
-                let subtitle = if let Some(panel) = linked {
-                    format!("{} · {}", panel.name, format_resolution(disp, &dev.os))
-                } else if dev.displays.is_empty() {
-                    os_label(&dev.os).to_owned()
+                let subtitle = if dev.displays.is_empty() {
+                    os_label(&dev.os).into()
                 } else {
                     disp.name.clone()
                 };
@@ -146,30 +136,23 @@ impl CanvasState {
                         } else {
                             theme::card_border()
                         })
-                        .p(px(8.))
-                        .flex_col()
-                        .justify_between()
-                        .child(
+                        .child(tile_content(
+                            dw,
+                            dh,
                             view()
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
                                 .child(caption(i18n::edge_label(lang, dev.edge)))
                                 .child(dot(is_online)),
-                        )
-                        .child(
-                            view()
-                                .flex_col()
-                                .gap(px(1.))
-                                .child(
-                                    text(dev.name.clone())
-                                        .truncate()
-                                        .text_size(px(11.5))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(theme::ink()),
-                                )
-                                .child(caption(subtitle)),
-                        ),
+                            dev.name.clone(),
+                            subtitle,
+                            if dev.displays.is_empty() {
+                                String::new()
+                            } else {
+                                sizes::label(disp, &dev.os)
+                            },
+                        )),
                 );
             }
             canvas = canvas.child(peer_group);
@@ -247,25 +230,7 @@ impl CanvasState {
                     })),
             );
 
-        let mut card = group().child(toolbar).child(line());
-        if comparison.len() >= 2 {
-            card = card.child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(12.))
-                    .pt(px(10.))
-                    .child(view().flex_1().child(caption(t.ws_units)))
-                    .child(action(
-                        if showing { t.ws_edit } else { t.ws_sizes },
-                        Kind::Quiet,
-                        move || compare.set(!showing),
-                    )),
-            );
-        }
-        if showing {
-            canvas = sizes::render(&comparison, canvas_width);
-        }
+        let card = group().child(toolbar).child(line());
         card.child(view().py(px(14.)).items_center().child(canvas))
     }
 }
@@ -285,20 +250,12 @@ fn local_tiles(
 
     for (disp, rect) in local_visible.iter().zip(local_rects.iter()) {
         let (cx, cy, cw, ch) = tf.to_canvas(*rect);
-        let res = if s.panel(&disp.id).is_some()
-            || (local_visible.len() == 1 && !s.local_displays.is_empty())
-        {
-            disp.name.clone()
-        } else if s.local_displays.is_empty() {
-            "—".into()
+        let res = if s.local_displays.is_empty() {
+            String::new()
         } else {
-            format_resolution(disp, &s.os)
+            sizes::label(disp, &s.os)
         };
-        let title = if local_visible.len() == 1 {
-            local_name.clone()
-        } else {
-            disp.name.clone()
-        };
+        let title = local_name.clone();
         canvas = canvas.child(
             view()
                 .absolute()
@@ -313,10 +270,9 @@ fn local_tiles(
                 .gradient_to(theme::surface())
                 .border_1()
                 .border_color(theme::sidebar_divider())
-                .p(px(8.))
-                .flex_col()
-                .justify_between()
-                .child(
+                .child(tile_content(
+                    cw,
+                    ch,
                     view()
                         .flex_row()
                         .items_center()
@@ -335,22 +291,64 @@ fn local_tiles(
                         } else {
                             t.ws_secondary_display
                         })),
-                )
-                .child(
-                    view()
-                        .flex_col()
-                        .gap(px(1.))
-                        .child(
-                            text(title)
-                                .truncate()
-                                .text_size(px(11.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::ink()),
-                        )
-                        .child(caption(res)),
-                ),
+                    title,
+                    disp.name.clone(),
+                    res,
+                )),
         );
     }
 
     canvas
+}
+
+fn tile_line(label: String) -> impl IntoElement {
+    text(label)
+        .text_size(px(10.5))
+        .text_color(theme::muted())
+        .truncate()
+}
+
+fn tile_content(
+    width: f32,
+    height: f32,
+    header: View,
+    owner: String,
+    model: String,
+    measurement: String,
+) -> View {
+    let mut content = view()
+        .flex_col()
+        .w_full()
+        .h_full()
+        .p(px(if height < 60. { 3. } else { 7. }))
+        .justify_between();
+    if height >= 84. && width >= 88. {
+        content = content.child(header);
+    }
+    let mut lines = view().flex_col().gap(px(1.));
+    if height >= 40. || measurement.is_empty() {
+        lines = lines.child(
+            text(owner)
+                .truncate()
+                .text_size(px(11.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme::ink()),
+        );
+    }
+    if height >= 62. || measurement.is_empty() && height >= 40. {
+        lines = lines.child(tile_line(model));
+    }
+    if !measurement.is_empty() {
+        let label = if width < 126. {
+            measurement
+                .split(" · ")
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        } else {
+            measurement
+        };
+        lines = lines.child(tile_line(label));
+    }
+    content.child(lines)
 }

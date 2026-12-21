@@ -89,11 +89,8 @@ pub(super) const STRINGS: Strings = Strings {
     ws_section_quick: "クイック操作",
     ws_hide_offline: "オフラインを隠す",
     ws_show_offline: "オフラインを表示",
-    ws_sizes: "サイズ比較",
-    ws_edit: "配置を編集",
-    ws_units: "配置にはカーソル座標を使います。サイズ比較では報告された実寸で横に並べます。",
     #[cfg(target_os = "macos")]
-    access_repair: "このアプリには権限がありません。許可済みの場合は Rikka を終了し、アクセシビリティで古い項目を「−」で削除し、「+」で下記のアプリを追加し、許可してから再起動してください。",
+    access_repair: "このバージョンは未許可です。許可済みの場合はシステム設定と Rikka を終了し、Rikka を開いてここから許可をリクエストしてください。古い項目が残る場合は削除し、下記のアプリを追加してください。",
     ws_reset_layout: "配置をリセット",
     ws_primary_display: "ローカル",
     ws_secondary_display: "拡張",

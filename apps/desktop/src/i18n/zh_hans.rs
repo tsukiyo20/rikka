@@ -89,11 +89,8 @@ pub(super) const STRINGS: Strings = Strings {
     ws_section_quick: "快捷控制",
     ws_hide_offline: "隐藏离线设备",
     ws_show_offline: "显示离线设备",
-    ws_sizes: "尺寸对比",
-    ws_edit: "编辑布局",
-    ws_units: "布局按鼠标坐标绘制。尺寸对比按显示器上报的物理尺寸并排展示。",
     #[cfg(target_os = "macos")]
-    access_repair: "macOS 未授权当前副本。若「辅助功能」里的 Rikka 已开启，请退出 Rikka，点「−」移除旧条目，再点「+」添加下方应用，开启权限后重新打开。",
+    access_repair: "macOS 未授权当前版本。若 Rikka 已开启，请先完全退出「系统设置」和 Rikka，再打开 Rikka，从这里请求授权。若仍有旧条目，移除后重新添加下方应用。",
     ws_reset_layout: "重置排列",
     ws_primary_display: "本机",
     ws_secondary_display: "副屏",
