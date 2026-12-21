@@ -1,0 +1,104 @@
+name: Build and release Rikka
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the version in nsh.json after verification
+        type: boolean
+        default: false
+      notes:
+        description: Release notes (required for publication)
+        type: string
+permissions: {}
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'tsukiyo20/rikka'
+    runs-on: macos-15
+    environment: release
+    timeout-minutes: 55
+    permissions:
+      contents: write
+    env:
+      RIKKA_UPDATE_REPO: ${{ github.repository }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check release inputs
+        env:
+          NOTES: ${{ inputs.notes }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          test "$(uname -m)" = arm64
+          if [[ "$PUBLISH" == true ]]; then test -n "$NOTES"; fi
+          printf '%s\n' "${NOTES:-Build verification only}" > "$RUNNER_TEMP/notes.md"
+          echo "RIKKA_BUILD=$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
+          echo "RIKKA_UPDATE_PUBLIC_KEY=$(cat apps/desktop/release/rikka-update.pub)" >> "$GITHUB_ENV"
+      - name: Install cross-compilation tools
+        run: |
+          brew install mingw-w64 msitools
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add x86_64-apple-darwin x86_64-pc-windows-gnu
+          rustc --version
+      - name: Test release selection and desktop behavior
+        run: |
+          python3 -m unittest discover -s apps/desktop/release
+          cargo test --workspace --locked --features release-updates
+      - name: Build universal Mac app, DMG, MSI and portable ZIP
+        env:
+          MAC_CERT: ${{ secrets.RIKKA_MAC_CERTIFICATE }}
+          MAC_KEY: ${{ secrets.RIKKA_MAC_PRIVATE_KEY }}
+        run: |
+          umask 077
+          dir="$HOME/.config/rikka/mac-signing"
+          test -n "$MAC_CERT" && test -n "$MAC_KEY" || exit 1
+          mkdir -p "$(dirname "$dir")"
+          mkdir "$dir"
+          trap 'rm -f "$dir/private.pem" "$dir/certificate.pem"' EXIT
+          printf '%s\n' "$MAC_CERT" > "$dir/certificate.pem"
+          printf '%s\n' "$MAC_KEY" > "$dir/private.pem"
+          unset MAC_CERT MAC_KEY
+          umask 022
+          apps/desktop/package-mac.sh "$RIKKA_BUILD"
+      - name: Sign and validate all update packages
+        env:
+          UPDATE_KEY: ${{ secrets.RIKKA_UPDATE_SECRET }}
+        run: |
+          umask 077
+          test -n "$UPDATE_KEY"
+          key="$RUNNER_TEMP/update.secret"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$UPDATE_KEY" > "$key"
+          unset UPDATE_KEY
+          python3 apps/desktop/release/prepare.py "$RIKKA_BUILD" "$key" "$RUNNER_TEMP/notes.md"
+          cargo test --locked -p nsh-app-rikka --features release-updates --test update_release -- --ignored
+      - name: Verify draft assets and publish
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 apps/desktop/release/publish.py "$RIKKA_BUILD" "$RUNNER_TEMP/notes.md"
+  channels:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: rikka-updates
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/desktop/release
+      - name: Refresh feeds explicitly after a GITHUB_TOKEN release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 apps/desktop/release/channels.py
