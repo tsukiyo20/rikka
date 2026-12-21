@@ -21,9 +21,10 @@ mod worker {
         fs,
         io::{self, Write},
         os::windows::{
-            ffi::OsStringExt,
+            ffi::{OsStrExt, OsStringExt},
             fs::OpenOptionsExt,
             io::{AsRawHandle, FromRawHandle, OwnedHandle},
+            process::CommandExt,
         },
         path::PathBuf,
         process::Command,
@@ -120,13 +121,24 @@ mod worker {
             .share_mode(1)
             .open(&package)?;
         installer::copy_verified(&update, &mut file, io::sink(), |_| {})?;
-        let mut location = OsString::from("INSTALLDIR=");
-        location.push(app.parent().ok_or("No install directory")?);
+        // msiexec parses PROPERTY="value with spaces" itself. Command::arg
+        // would quote the entire assignment and open the installer help window.
+        let directory = app.parent().ok_or("No install directory")?;
+        if directory
+            .as_os_str()
+            .encode_wide()
+            .any(|c| matches!(c, 0..=31 | 34))
+        {
+            return Err("Invalid installation path".into());
+        }
+        let mut location = OsString::from("INSTALLDIR=\"");
+        location.push(directory);
+        location.push("\"");
         let mut cmd = Command::new(msiexec()?);
         cmd.arg("/i")
             .arg(&package)
             .args(["/passive", "/norestart"])
-            .arg(location);
+            .raw_arg(location);
         io::stdout().write_all(b"READY\n")?;
         io::stdout().flush()?;
         // SAFETY: the handle refers to the original running process, even if its PID is reused.

@@ -10,19 +10,52 @@ on:
         description: SHA-256 of the release Rikka.exe
         required: true
         type: string
-permissions: {}
+permissions:
+  contents: read
 jobs:
   upgrade:
     runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
-        folder: [Programs, 'Test Apps']
-    timeout-minutes: 6
+        include:
+          - folder: Programs
+            worker: shipped
+          - folder: Test Apps
+            worker: candidate
+    timeout-minutes: 12
     steps:
-      - name: Upgrade the first MSI with updater support using its shipped worker
+      - uses: actions/checkout@v4
+        if: matrix.worker == 'candidate'
+        with:
+          persist-credentials: false
+      - name: Compile the current worker against the baseline version
+        if: matrix.worker == 'candidate'
+        shell: pwsh
+        run: |
+          $test = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\worker"
+          Copy-Item apps/desktop/src/updates/worker.rs,apps/desktop/src/updates/installer.rs $test
+          $env:RIKKA_UPDATE_PUBLIC_KEY = (Get-Content apps/desktop/release/rikka-update.pub -Raw).Trim()
+          Set-Location $test
+          @'
+          [package]
+          name = "candidate"
+          version = "0.1.6-beta.3"
+          edition = "2024"
+          [[bin]]
+          name = "RikkaUpdate"
+          path = "worker.rs"
+          [dependencies]
+          dirs = "6"
+          serde_json = "1"
+          nsh-updater = "=0.8.1"
+          windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"] }
+          '@ | Set-Content Cargo.toml
+          cargo build
+      - name: Exercise signed update and relaunch
         shell: pwsh
         env:
+          WORKER: ${{ matrix.worker }}
           APP_FOLDER: ${{ matrix.folder }}
           EXPECTED_VERSION: ${{ inputs.expected_version }}
           EXPECTED_EXE_SHA256: ${{ inputs.expected_exe_sha256 }}
@@ -40,7 +73,11 @@ jobs:
           $exe = "$dest\Rikka.exe"
           $cache = "$env:LOCALAPPDATA\com.rikka.app\updates"
           $work = New-Item -ItemType Directory -Path "$cache\msi-test" -Force
-          Copy-Item "$dest\RikkaUpdate.exe" $cache
+          if ($env:WORKER -eq 'candidate') {
+            Copy-Item "$env:RUNNER_TEMP\worker\target\debug\RikkaUpdate.exe" $cache
+          } else {
+            Copy-Item "$dest\RikkaUpdate.exe" $cache
+          }
           $base = "https://raw.githubusercontent.com/$repo/rikka-updates/beta"
           foreach ($file in 'latest.json','latest.json.sig') {
             Invoke-WebRequest "$base/$file" -OutFile "$work\$file"
@@ -65,7 +102,7 @@ jobs:
           $worker = [Diagnostics.Process]::Start($info)
           $ready = $worker.StandardOutput.ReadLineAsync()
           if (!$ready.Wait(30000) -or $ready.Result -ne 'READY') { throw 'Worker did not accept the signed update' }
-          Write-Host 'Beta 3 worker verified the update. Simulating desktop shutdown.'
+          Write-Host "$env:WORKER worker verified the update. Simulating desktop shutdown."
           $app.Kill()
           $app.WaitForExit()
           if (!$worker.WaitForExit(45000) -or $worker.ExitCode -ne 0) {
