@@ -1,0 +1,67 @@
+name: Verify Windows MSI upgrade
+on:
+  workflow_dispatch:
+    inputs:
+      expected_version:
+        description: Expected version on the public Beta feed
+        required: true
+        type: string
+      expected_exe_sha256:
+        description: SHA-256 of the release Rikka.exe
+        required: true
+        type: string
+permissions: {}
+jobs:
+  upgrade:
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - name: Upgrade the first MSI with updater support using its shipped worker
+        shell: pwsh
+        env:
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_EXE_SHA256: ${{ inputs.expected_exe_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = 'tsukiyo20/rikka'
+          $old = "$env:RUNNER_TEMP\base.msi"
+          Invoke-WebRequest "https://github.com/$repo/releases/download/v0.1.6-beta.3/Rikka-0.1.6-beta.3-windows-x86_64.msi" -OutFile $old
+          if ((Get-FileHash $old).Hash -ne 'db0746fe53992aa3522fbcd43f79e9109ebaf12eac59ddcb45ecf6de8dfffcc0') {
+            throw 'Unexpected baseline package'
+          }
+          $dest = "$env:LOCALAPPDATA\Test Apps\Rikka"
+          $install = Start-Process msiexec.exe -ArgumentList "/i `"$old`" /qn /norestart INSTALLDIR=`"$dest`"" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Baseline install failed: $($install.ExitCode)" }
+          $exe = "$dest\Rikka.exe"
+          $cache = "$env:LOCALAPPDATA\com.rikka.app\updates"
+          $work = New-Item -ItemType Directory -Path "$cache\msi-test" -Force
+          Copy-Item "$dest\RikkaUpdate.exe" $cache
+          $base = "https://raw.githubusercontent.com/$repo/rikka-updates/beta"
+          foreach ($file in 'latest.json','latest.json.sig') {
+            Invoke-WebRequest "$base/$file" -OutFile "$work\$file"
+          }
+          $feed = Get-Content "$work\latest.json" -Raw | ConvertFrom-Json
+          $asset = $feed.platforms.'windows-x86_64-msi'
+          if ($feed.version -ne $env:EXPECTED_VERSION -or !$asset.url.StartsWith("https://github.com/$repo/releases/download/")) {
+            throw "Unexpected feed version or URL: $($feed.version)"
+          }
+          Invoke-WebRequest $asset.url -OutFile "$work\Rikka.msi"
+          if ((Get-FileHash "$work\Rikka.msi").Hash -ne $asset.sha256) { throw 'Bad download' }
+          Write-Host "Installed Beta 3 in $dest and downloaded $($feed.version)"
+          $app = Start-Process $exe -PassThru
+          $info = [Diagnostics.ProcessStartInfo]::new("$cache\RikkaUpdate.exe","$($app.Id) beta")
+          $info.WorkingDirectory = $work.FullName
+          $info.UseShellExecute = $false
+          $info.RedirectStandardOutput = $true
+          $worker = [Diagnostics.Process]::Start($info)
+          $ready = $worker.StandardOutput.ReadLineAsync()
+          if (!$ready.Wait(30000) -or $ready.Result -ne 'READY') { throw 'Worker did not accept the signed update' }
+          Write-Host 'Beta 3 worker verified the update. Simulating desktop shutdown.'
+          $app.Kill()
+          $app.WaitForExit()
+          if (!$worker.WaitForExit(90000) -or $worker.ExitCode -ne 0) { throw 'Worker did not finish' }
+          if ((Get-FileHash $exe).Hash -ne $env:EXPECTED_EXE_SHA256) { throw 'Installed executable mismatch' }
+          if (!(Test-Path "$dest\RikkaUpdate.exe") -or (Test-Path "$work\Rikka.msi")) { throw 'Worker missing or cache not cleaned' }
+          $new = Get-Process -Name Rikka | Where-Object Path -eq $exe
+          if (!$new) { throw 'No relaunched app at the original location' }
+          Write-Host "Verified $($feed.version) at $exe, relaunched as PID $($new.Id)"
