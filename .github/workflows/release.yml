@@ -40,6 +40,24 @@ jobs:
           printf '%s\n' "${NOTES:-Build verification only}" > "$RUNNER_TEMP/notes.md"
           echo "RIKKA_BUILD=$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
           echo "RIKKA_UPDATE_PUBLIC_KEY=$(cat apps/desktop/release/rikka-update.pub)" >> "$GITHUB_ENV"
+      - name: Test signing identity on a small native bundle
+        env:
+          MAC_CERT: ${{ secrets.RIKKA_MAC_CERTIFICATE }}
+          MAC_KEY: ${{ secrets.RIKKA_MAC_PRIVATE_KEY }}
+        run: |
+          umask 077
+          dir="$HOME/.config/rikka/mac-signing"
+          mkdir -p "$(dirname "$dir")"
+          mkdir "$dir"
+          trap 'rm -f "$dir/private.pem" "$dir/certificate.pem"; rmdir "$dir"' EXIT
+          printf '%s\n' "$MAC_CERT" > "$dir/certificate.pem"
+          printf '%s\n' "$MAC_KEY" > "$dir/private.pem"
+          unset MAC_CERT MAC_KEY
+          bundle="$RUNNER_TEMP/probe/Rikka.app"
+          mkdir -p "$bundle/Contents/MacOS"
+          cp apps/desktop/Info.plist "$bundle/Contents/"
+          cp /usr/bin/true "$bundle/Contents/MacOS/Rikka"
+          apps/desktop/release/local-sign.sh "$bundle"
       - name: Install cross-compilation tools
         run: |
           brew install mingw-w64 msitools

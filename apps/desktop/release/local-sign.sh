@@ -37,6 +37,13 @@ openssl pkcs12 -export -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1
 security create-keychain -p "$password" "$kc"
 security unlock-keychain -p "$password" "$kc"
 security import "$tmp/identity.p12" -k "$kc" -P "$password" -T /usr/bin/codesign
+if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; then
+  # Hosted signing runs without a GUI session. Limit the search list and
+  # non-interactive access to this job's temporary keychain.
+  security list-keychains -d user -s "$kc"
+  security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$kc" >/dev/null
+  security find-identity -p codesigning "$kc" | grep -qi "$id"
+fi
 codesign --force --keychain "$kc" --sign "$id" --timestamp=none "$bundle"
 codesign --verify --strict --all-architectures \
   -R="identifier \"com.rikka.app\" and certificate leaf = H\"$id\"" "$bundle"
