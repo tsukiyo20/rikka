@@ -6,7 +6,7 @@ Update the package version in Cargo.toml, Cargo.lock and nsh.json. Increase the 
 
 The GitHub environment `release` allows deployments from the main branch only. It holds `RIKKA_MAC_PRIVATE_KEY` and `RIKKA_MAC_CERTIFICATE` in PEM format and `RIKKA_UPDATE_SECRET` for the NSH feed. Keep offline backups and review changes to main before signing, especially workflows and packaging scripts. The checked-in update public key must match the secret.
 
-To exercise a published Beta update on a clean Windows runner, run **Verify Windows MSI upgrade** with the target version (without v) and the SHA-256 of Rikka.exe from the corresponding ZIP. It installs Beta 3 in a custom folder, downloads the current Beta feed, starts the installed updater and simulates app exit after the worker verifies the package. It checks the replacement executable and relaunch. Test the in-app UI separately.
+To exercise a published Beta update on a clean Windows runner, run **Verify Windows MSI upgrade** with the target version (without v) and the SHA-256 of Rikka.exe from the corresponding ZIP. Both jobs install Beta 3, fetch the public Beta feed and simulate app exit after the worker verifies the update. The default path uses the shipped worker. The path with spaces uses the worker from the selected commit compiled with the Beta 3 version, because the shipped Beta 3 and Beta 4 workers quote paths with spaces incorrectly. Both jobs check the replacement executable and relaunch. Test the in-app UI separately.
 
 ## Local packaging
 
