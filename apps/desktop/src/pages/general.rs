@@ -1,10 +1,7 @@
 use crate::{
     i18n,
     pages::devices::Dispatcher,
-    ui::{
-        caption, dot, group, line, page_shell, page_title, pill, section_label, segmented,
-        setting_row,
-    },
+    ui::{caption, dot, group, line, page_shell, pill, section_label, segmented, setting_row},
 };
 use nsh_core::prelude::*;
 use rikka_session::{Command, LanguagePref, ShareState, Snapshot, State, ThemeMode};
@@ -16,7 +13,12 @@ pub fn page(
 ) -> impl IntoElement {
     let allowed = super::setup::access_state(dispatch.clone());
     let login = super::setup::Login::new();
-    page_shell(view().child(dynamic(move || {
+    let diag_open = signal(false);
+    let modal_dispatch = dispatch.clone();
+    view()
+        .relative()
+        .flex_1()
+        .child(page_shell(view().child(dynamic(move || {
         let s = state.get();
         let lang = i18n::current(s.language);
         let t = i18n::strings(lang);
@@ -66,14 +68,11 @@ pub fn page(
         view()
             .flex_col()
             .gap(px(20.))
-            .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(page_title(t.nav_general))
-                    .child(caption(t.gen_subtitle)),
-            )
+            .child(crate::ui::page_header(
+                crate::ui::SLIDERS,
+                t.nav_general,
+                t.gen_subtitle,
+            ))
             .child(
                 view()
                     .flex_col()
@@ -118,18 +117,53 @@ pub fn page(
                     .flex_col()
                     .gap(px(8.))
                     .child(section_label(t.gen_section_startup))
-                    .child(group().child(login.row(t)).child(line()).child(setting_row(
-                        t.gen_tray_title,
-                        t.gen_tray_desc,
-                        pill(t.gen_enabled),
-                    ))),
+                    .child(
+                        group()
+                            .child(login.row(t))
+                            .child(line())
+                            .child(setting_row(
+                                t.gen_tray_title,
+                                t.gen_tray_desc,
+                                pill(t.gen_enabled),
+                            ))
+                            .child(line())
+                            .child(super::setup::permission(t, allowed, dispatch.clone())),
+                    ),
+            )
+            .child(
+                group()
+                    .child(super::backup::row(t, s.backup_status, dispatch.clone()))
+                    .child(line())
+                    .child(setting_row(
+                        t.guide,
+                        t.intro,
+                        crate::ui::action(t.guide, crate::ui::Kind::Quiet, guide),
+                    ))
+                    .child(line())
+                    .child(crate::updates::version_row(
+                        t,
+                        s.beta_updates,
+                        dispatch.clone(),
+                    )),
             )
             .child(
                 view()
                     .flex_col()
                     .gap(px(8.))
-                    .child(section_label(t.gen_section_diag))
                     .child(
+                        nsh_base::button()
+                            .accessibility_label(t.gen_section_diag)
+                            .on_press(move || diag_open.set(!diag_open.get_untracked()))
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .hover(|s| s.opacity(0.8))
+                            .child(section_label(t.gen_section_diag))
+                            .child(caption(if diag_open.get() { "⌃" } else { "⌄" })),
+                    )
+                    .child(if !diag_open.get() {
+                        view()
+                    } else {
                         group()
                             .child(setting_row(
                                 t.gen_mdns_title,
@@ -159,8 +193,6 @@ pub fn page(
                                 pill(format!("{online_count} / {trusted_count}")),
                             ))
                             .child(line())
-                            .child(super::setup::permission(t, allowed, dispatch.clone()))
-                            .child(line())
                             .child(setting_row(
                                 t.gen_perm_title,
                                 match &s.share_state {
@@ -176,26 +208,16 @@ pub fn page(
                                 ),
                             ))
                             .child(line())
-                            .child(details),
-                    ),
+                            .child(details)
+                    }),
             )
-            .child(
-                group()
-                    .child(super::backup::row(t, s.backup_status, dispatch.clone()))
-                    .child(line())
-                    .child(setting_row(
-                        t.guide,
-                        t.intro,
-                        crate::ui::action(t.guide, crate::ui::Kind::Quiet, guide),
-                    ))
-                    .child(line())
-                    .child(crate::updates::version_row(
-                        t,
-                        s.beta_updates,
-                        dispatch.clone(),
-                    )),
-            )
-    })))
+    }))))
+    .child(dynamic(move || {
+        let s = state.get();
+        let t = i18n::strings(i18n::current(s.language));
+        super::backup::confirm_modal(t, s.backup_status, modal_dispatch.clone())
+            .unwrap_or_else(view)
+    }))
 }
 
 #[cfg(test)]

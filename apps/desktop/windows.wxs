@@ -4,6 +4,10 @@
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"/>
     <MajorUpgrade DowngradeErrorMessage="A newer version of Rikka is installed."/>
     <MediaTemplate EmbedCab="yes"/>
+    <?ifdef var.AppIcon ?>
+    <Icon Id="RikkaIcon.ico" SourceFile="Rikka.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="RikkaIcon.ico"/>
+    <?endif?>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramMenuFolder"/>
       <Directory Id="LocalAppDataFolder">

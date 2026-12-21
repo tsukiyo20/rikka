@@ -8,6 +8,25 @@ pub struct Scene {
     pub(super) steps: Vec<Step>,
 }
 impl Scene {
+    /// Each planned source change, expressed as display and destination names.
+    pub fn destinations(&self, snapshot: &Snapshot) -> Vec<(String, String)> {
+        self.steps
+            .iter()
+            .filter_map(|step| {
+                let display = snapshot
+                    .local_displays
+                    .iter()
+                    .find(|d| d.id == step.link.local)?;
+                let destination = if step.link.on_peer {
+                    &snapshot.name
+                } else {
+                    &snapshot.devices.iter().find(|d| d.id == step.peer)?.name
+                };
+                Some((display.name.clone(), destination.clone()))
+            })
+            .collect()
+    }
+
     pub fn count(&self) -> usize {
         self.steps.len()
     }

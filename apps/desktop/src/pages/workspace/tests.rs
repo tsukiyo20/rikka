@@ -31,6 +31,8 @@ fn MultiDisplayFixture() -> impl IntoElement {
     log.lock().unwrap().clear();
     let state = signal(Snapshot {
         presets: vec!["Work".into()],
+        layout_only: ["Work".into()].into(),
+        pinned: vec!["Work".into()],
         name: "StudioMac".into(),
         os: "macos".into(),
         ready: true,
@@ -122,50 +124,62 @@ fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
         config
     })
     .unwrap();
+    app.wait_for("当前布局").unwrap();
+    assert!(!app.screen().texts().contains(&"工作空间名称"));
+    let texts = app.screen().texts();
+    assert!(texts.iter().any(|s| s.starts_with("31.6″")), "{texts:?}");
+    assert!(texts.iter().any(|s| s.starts_with("14.9″")), "{texts:?}");
+    app.press("当前布局").unwrap();
+    app.choose_menu_item("Work").unwrap();
+    app.press("屏幕设置").unwrap();
     app.wait_for("Studio Display").unwrap();
     let texts = app.screen().texts();
     assert!(texts.contains(&"系统连接 2 · 参与本机布局 2"));
-    assert!(texts.contains(&"输入源待确认"));
+    assert!(texts.contains(&"参与本机布局"));
     assert!(texts.contains(&"Built-in Retina"));
-    assert!(texts.iter().any(|s| s.starts_with("31.6″")), "{texts:?}");
-    assert!(texts.iter().any(|s| s.starts_with("14.9″")), "{texts:?}");
     assert!(!texts.contains(&"尺寸对比"));
     assert!(!texts.iter().any(|s| s.contains("(4000, 540)")));
     assert!(texts.contains(&"MacBook"));
     assert!(texts.contains(&"DevBox"));
 
+    app.press("完成").unwrap();
     app.drag(
         "MacBook >> nth=0",
         point(px(-50.), px(20.)),
         Default::default(),
     )
     .unwrap();
+    app.press("屏幕设置").unwrap();
     app.press("隐藏离线设备").unwrap();
     app.press("隐藏此屏 >> nth=1").unwrap();
     app.press("下 >> nth=0").unwrap();
     app.press("重置排列").unwrap();
+    app.press("完成").unwrap();
+    app.press("当前布局").unwrap();
+    app.choose_menu_item("另存为新工作空间…").unwrap();
     app.type_text("text:工作空间名称", "桌面").unwrap();
-    app.press("保存当前布局").unwrap();
-    app.press("应用布局").unwrap();
+    app.press("保存工作空间").unwrap();
+    app.press("当前布局").unwrap();
     app.choose_menu_item("Work").unwrap();
-    app.press("应用布局").unwrap();
+    app.press("当前布局").unwrap();
     app.choose_menu_item(&format!("切源快捷键 > Work > {}", key_label(3)))
         .unwrap();
-    app.press("应用布局").unwrap();
+    app.press("当前布局").unwrap();
     app.choose_menu_item("本机窗口位置 > Work > 记住当前窗口并随布局恢复")
         .unwrap();
+    app.press("屏幕设置").unwrap();
     app.press("添加规则").unwrap();
     app.choose_menu_item("Work > 设备连接 > MacBook").unwrap();
     app.press("添加规则").unwrap();
     app.choose_menu_item("Work > 回到当前屏幕排列").unwrap();
-    app.press("无可见屏时转发至").unwrap();
+    app.press("本机无屏幕时自动切到").unwrap();
     app.choose_menu_item("MacBook").unwrap();
 
     let commands = RECORDED.get().unwrap().lock().unwrap();
     assert!(matches!(
         commands.as_slice(),
         [
-            Command::SetPeerPosition(_,_,_,_),Command::SetHideOffline(true),
+            Command::ActivatePreset(_),Command::SetPeerPosition(_,_,_,_),Command::SetHideOffline(true),
             Command::SetDisplayHidden {
                 peer_id: None,
                 display_id,
@@ -173,7 +187,7 @@ fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
             },
             Command::SetPeerEdge(id, Edge::Bottom),
             Command::ResetLayout,
-            Command::SavePreset(name),Command::ApplyPreset(work),Command::BindPreset(bound,3),Command::Windows(_,rikka_session::WindowAction::Remember),
+            Command::SavePreset(name),Command::ActivatePreset(work),Command::BindPreset(bound,3),Command::Windows(_,rikka_session::WindowAction::Remember),
             Command::Automation(rikka_session::AutomationEdit::Add(_,rikka_session::Trigger::Connected(_))),
             Command::Automation(rikka_session::AutomationEdit::Add(_,rikka_session::Trigger::Desktop(_))),
             Command::SetRelay(Some(target)),

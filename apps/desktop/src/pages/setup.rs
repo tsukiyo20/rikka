@@ -52,7 +52,6 @@ fn open_access_settings() {
 
 #[cfg(target_os = "macos")]
 fn explain_access(t: &'static Strings) {
-    use nsh_core::element::{AlertDialogRequest, DialogButton, DialogButtonStyle, dialog};
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
@@ -62,26 +61,15 @@ fn explain_access(t: &'static Strings) {
         .unwrap_or(&exe);
     let message = format!("{}\n\n{}\ncom.rikka.app", t.access_repair, app.display());
     spawn(async move {
-        let reply = dialog(AlertDialogRequest {
-            id: 0,
-            title: Some(t.access.into()),
-            message: Some(message),
-            buttons: vec![
-                DialogButton {
-                    text: t.settings.into(),
-                    style: DialogButtonStyle::Default,
-                },
-                DialogButton {
-                    text: t.dev_cancel.into(),
-                    style: DialogButtonStyle::Cancel,
-                },
-            ],
-            cancelable: true,
-            sheet: false,
-            input: None,
-        })
-        .await;
-        if reply.index == 0 {
+        if crate::ui::confirm_dialog(
+            t.access.into(),
+            message,
+            t.settings,
+            Some(t.dev_cancel),
+            Kind::Primary,
+        )
+        .await
+        {
             open_access_settings();
         }
     });

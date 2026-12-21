@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 493 58" width="493" height="58">
+  <defs>
+    <linearGradient id="bannerBg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f7f8fa"/>
+      <stop offset="75%" stop-color="#f2f4f8"/>
+      <stop offset="100%" stop-color="#eaf1fb"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="493" height="58" fill="url(#bannerBg)"/>
+  <rect x="0" y="57" width="493" height="1" fill="#e5e5ea"/>
+  <!-- Rikka icon on the right -->
+  <g transform="translate(441, 10)">
+    <rect x="0" y="0" width="38" height="38" rx="9" fill="#080808"/>
+    <g transform="translate(3, 3) scale(0.03125)">
+      <g fill="none" stroke="#ffffff" stroke-width="38" stroke-linejoin="round">
+        <path d="M544 260 735 204 Q802 184 802 256 V577 Q802 625 759 640 L690 663"/>
+        <path d="M355 395 V310 Q355 243 418 264 L594 325 Q646 342 646 393 V705 Q646 756 598 769 L414 820 Q355 836 355 774 V742"/>
+      </g>
+      <path fill="#ffffff" d="M235 394 Q221 345 265 370 L568 546 Q608 570 562 583 L478 606 Q466 609 474 620 L552 721 Q561 733 548 741 L498 772 Q486 779 477 767 L400 658 Q392 646 382 657 L335 711 Q311 739 302 698 Z"/>
+    </g>
+  </g>
+</svg>

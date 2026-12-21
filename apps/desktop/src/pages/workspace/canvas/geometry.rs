@@ -1,6 +1,6 @@
 //! Transform OS display coordinates into a normalized, fitted workspace.
 use super::{
-    CANVAS_H, CANVAS_PAD,
+    CANVAS_PAD,
     sizes::{self, Pair},
 };
 use rikka_core::topology::{self, CanvasTransform, Rect, Side};
@@ -94,6 +94,7 @@ pub(super) fn compute_layout<'a>(
     peers: &[&'a Device],
     positions: &std::collections::BTreeMap<String, (i32, i32)>,
     width: f32,
+    height: f32,
 ) -> (Pair, Vec<Rect>, Vec<PlacedPeer<'a>>, CanvasTransform) {
     let (visual, local_rects) = panels(local_displays);
     let local = Pair {
@@ -129,7 +130,7 @@ pub(super) fn compute_layout<'a>(
     for (p, r) in placed.iter_mut().zip(&all[skip..]) {
         p.bounds.visual = *r;
     }
-    let tf = CanvasTransform::fit(&all, width, CANVAS_H, CANVAS_PAD);
+    let tf = CanvasTransform::fit(&all, width, height, CANVAS_PAD);
     (local, local_rects, placed, tf)
 }
 

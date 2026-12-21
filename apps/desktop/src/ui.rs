@@ -8,14 +8,7 @@ pub fn line() -> View {
 }
 
 pub fn group() -> View {
-    view()
-        .w_full()
-        .rounded(px(12.))
-        .bg(theme::surface())
-        .border_1()
-        .border_color(theme::card_border())
-        .px(px(16.))
-        .flex_col()
+    theme::sheet().w_full().px(px(16.)).flex_col()
 }
 
 pub fn page_shell(content: View) -> impl IntoElement {
@@ -23,8 +16,10 @@ pub fn page_shell(content: View) -> impl IntoElement {
         view().w_full().items_center().child(
             content
                 .w_full()
-                .max_w(px(640.))
-                .p(px(28.))
+                .max_w(px(760.))
+                .px(px(22.))
+                .pt(px(15.))
+                .pb(px(24.))
                 .flex_col()
                 .gap(px(20.)),
         ),
@@ -36,6 +31,25 @@ pub fn page_title(label: &'static str) -> impl IntoElement {
         .text_color(theme::ink())
         .text_size(px(22.))
         .font_weight(FontWeight::BOLD)
+}
+
+pub fn page_header(mark: &'static str, title: &'static str, subtitle: &'static str) -> View {
+    let mut copy = view()
+        .flex_1()
+        .flex_col()
+        .gap(px(2.))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(9.))
+                .child(glyph(mark, 20., theme::accent()))
+                .child(page_title(title)),
+        );
+    if !subtitle.is_empty() {
+        copy = copy.child(caption(subtitle));
+    }
+    copy
 }
 
 pub fn section_label(label: &'static str) -> impl IntoElement {
@@ -297,7 +311,7 @@ pub fn nav(
             if selected() {
                 theme::nav_selected_bg()
             } else {
-                theme::sidebar_bg()
+                theme::sidebar_bg().opacity(0.)
             }
         })
         .hover(|s| s.opacity(0.86))
@@ -338,4 +352,180 @@ pub fn choice_menu<T: Copy + PartialEq + 'static, const N: usize>(
             drop(popup_menu(menu))
         })
         .child(pill(format!("{label}  ⌄")))
+}
+
+pub fn icon_button(
+    label: &'static str,
+    symbol: &'static str,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .accessibility_label(label)
+        .on_press(press)
+        .w(px(30.))
+        .h(px(30.))
+        .rounded(px(15.))
+        .items_center()
+        .justify_center()
+        .bg(theme::quiet_bg())
+        .hover(|s| s.opacity(0.84))
+        .active(|s| s.opacity(0.7))
+        .child(text(symbol).text_size(px(10.)).text_color(theme::ink()))
+}
+
+pub fn text_input(
+    value: impl Fn() -> String + 'static,
+    on_change: impl Fn(&str) + 'static,
+    placeholder: impl Into<String>,
+) -> impl IntoElement {
+    nsh_core::element::input()
+        .value(value)
+        .on_change(on_change)
+        .placeholder(placeholder.into())
+        .w_full()
+        .min_h(px(34.))
+        .px(px(10.))
+        .rounded(px(8.))
+        .bg(theme::pin_bg())
+        .border_1()
+        .border_color(theme::card_border())
+        .text_color(theme::ink())
+        .text_size(px(13.))
+}
+
+pub fn modal(title: impl Into<SharedString>, body: View, actions: View) -> View {
+    view()
+        .absolute()
+        .left(px(0.))
+        .top(px(0.))
+        .w_full()
+        .h_full()
+        .items_center()
+        .justify_center()
+        .bg(rgb(0x000000).alpha(0.32))
+        .child(
+            view()
+                .w(px(360.))
+                .max_w(px(420.))
+                .rounded(px(14.))
+                .bg(theme::surface())
+                .border_1()
+                .border_color(theme::card_border())
+                .shadow_lg()
+                .flex_col()
+                .gap(px(14.))
+                .p(px(20.))
+                .child(
+                    text(title.into())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::ink())
+                        .text_size(px(14.5)),
+                )
+                .child(body)
+                .child(
+                    actions
+                        .w_full()
+                        .flex_row()
+                        .gap(px(8.))
+                        .items_center()
+                        .justify_end(),
+                ),
+        )
+}
+
+#[derive(Default)]
+struct OneshotState {
+    result: Option<bool>,
+    waker: Option<std::task::Waker>,
+}
+
+struct Oneshot(std::rc::Rc<std::cell::RefCell<OneshotState>>);
+
+impl std::future::Future for Oneshot {
+    type Output = bool;
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<bool> {
+        let mut s = self.0.borrow_mut();
+        if let Some(v) = s.result.take() {
+            std::task::Poll::Ready(v)
+        } else {
+            s.waker = Some(cx.waker().clone());
+            std::task::Poll::Pending
+        }
+    }
+}
+
+#[derive(Clone)]
+struct ModalPrompt {
+    title: String,
+    message: String,
+    confirm_label: &'static str,
+    cancel_label: Option<&'static str>,
+    confirm_kind: Kind,
+    answer: std::rc::Rc<std::cell::RefCell<OneshotState>>,
+}
+
+#[derive(Clone, Default)]
+struct ModalSlot(Option<ModalPrompt>);
+
+fn resolve_modal(answer: &std::rc::Rc<std::cell::RefCell<OneshotState>>, value: bool) {
+    nsh_core::element::global::<ModalSlot>().set(ModalSlot(None));
+    let mut s = answer.borrow_mut();
+    if s.result.is_none() {
+        s.result = Some(value);
+        if let Some(w) = s.waker.take() {
+            w.wake();
+        }
+    }
+}
+
+/// Present a centered in-app confirmation modal and await the user's choice.
+pub async fn confirm_dialog(
+    title: String,
+    message: String,
+    confirm_label: &'static str,
+    cancel_label: Option<&'static str>,
+    confirm_kind: Kind,
+) -> bool {
+    let slot = nsh_core::element::global::<ModalSlot>();
+    if let Some(prev) = slot.get_untracked().0 {
+        resolve_modal(&prev.answer, false);
+    }
+    let answer = std::rc::Rc::new(std::cell::RefCell::new(OneshotState::default()));
+    slot.set(ModalSlot(Some(ModalPrompt {
+        title,
+        message,
+        confirm_label,
+        cancel_label,
+        confirm_kind,
+        answer: answer.clone(),
+    })));
+    Oneshot(answer).await
+}
+
+/// Global in-app modal host mounted at the top of the main window.
+pub fn modal_host() -> impl IntoElement {
+    dynamic(|| {
+        let Some(prompt) = nsh_core::element::global::<ModalSlot>().get().0 else {
+            return view();
+        };
+        let mut actions = view();
+        if let Some(cancel) = prompt.cancel_label {
+            let answer = prompt.answer.clone();
+            actions = actions.child(action(cancel, Kind::Quiet, move || {
+                resolve_modal(&answer, false);
+            }));
+        }
+        let answer = prompt.answer.clone();
+        actions = actions.child(action(prompt.confirm_label, prompt.confirm_kind, move || {
+            resolve_modal(&answer, true);
+        }));
+        modal(
+            prompt.title,
+            view().child(caption(prompt.message)),
+            actions,
+        )
+    })
 }

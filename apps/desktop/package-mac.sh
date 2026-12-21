@@ -68,11 +68,7 @@ fi
 codesign --verify --strict "$bundle"
 [[ ! -e "$out/Rikka.app" ]] || { echo "Use a fresh output folder" >&2; exit 1; }
 ditto "$bundle" "$out/Rikka.app"
-mkdir "$tmp/dmg"
-ditto "$bundle" "$tmp/dmg/Rikka.app"
-ln -s /Applications "$tmp/dmg/Applications"
-hdiutil create -quiet -volname Rikka -srcfolder "$tmp/dmg" -fs HFS+ -format UDZO "$out/Rikka-Mac-universal.dmg"
-hdiutil verify -quiet "$out/Rikka-Mac-universal.dmg"
+bash apps/desktop/release/make-dmg.sh "$bundle" "$out/Rikka-Mac-universal.dmg"
 # Keep each signed update small while the initial installer supports both Macs.
 for arch in arm64 x86_64; do
   mkdir "$tmp/$arch"
@@ -89,13 +85,13 @@ cp target/x86_64-pc-windows-gnu/release/nsh-app-rikka.exe "$out/Rikka.exe"
 cp "$out/Rikka.exe" LICENSE apps/desktop/README.md "$tmp/Rikka/"
 mkdir "$tmp/msi"
 cp apps/desktop/windows.wxs "$tmp/msi/"
-cp "$out/Rikka.exe" LICENSE "$tmp/msi/"
+cp "$out/Rikka.exe" "$tmp/Rikka.ico" LICENSE "$tmp/msi/"
 worker=()
 if [[ $# -gt 0 ]]; then
   cargo build "$@" --locked --release --target x86_64-pc-windows-gnu -p nsh-app-rikka --bin msi-worker
   cp target/x86_64-pc-windows-gnu/release/msi-worker.exe "$tmp/msi/RikkaUpdate.exe"
   worker=(-D UpdateWorker=1)
 fi
-(cd "$tmp/msi" && wixl ${worker[@]+"${worker[@]}"} -D "ProductVersion=$msi_version" -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)
+(cd "$tmp/msi" && wixl ${worker[@]+"${worker[@]}"} -D AppIcon=1 -D "ProductVersion=$msi_version" -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)
 python3 apps/desktop/release/msi_ui.py "$out/Rikka-Windows-x64.msi"
 (cd "$tmp" && zip -qr "$out/Rikka-Windows-x64.zip" Rikka)

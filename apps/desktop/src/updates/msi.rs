@@ -32,10 +32,31 @@ struct Offer {
     signature: Vec<u8>,
 }
 
-fn get(url: &str, timeout: u64) -> Result<impl Read> {
+struct Timeouts {
+    connect: u64,
+    read: u64,
+    global: u64,
+}
+
+const METADATA_TIMEOUT: Timeouts = Timeouts {
+    connect: 10,
+    read: 15,
+    global: 20,
+};
+
+const DOWNLOAD_TIMEOUT: Timeouts = Timeouts {
+    connect: 15,
+    read: 30,
+    global: 1800,
+};
+
+fn get(url: &str, timeouts: Timeouts) -> Result<impl Read> {
     let agent = ureq::Agent::config_builder()
         .https_only(true)
-        .timeout_global(Some(Duration::from_secs(timeout)))
+        .timeout_connect(Some(Duration::from_secs(timeouts.connect)))
+        .timeout_recv_response(Some(Duration::from_secs(timeouts.read)))
+        .timeout_per_read(Some(Duration::from_secs(timeouts.read)))
+        .timeout_global(Some(Duration::from_secs(timeouts.global)))
         .build()
         .new_agent();
     Ok(agent.get(url).call()?.into_body().into_reader())
@@ -43,7 +64,9 @@ fn get(url: &str, timeout: u64) -> Result<impl Read> {
 
 fn metadata(url: &str, max: u64) -> Result<Vec<u8>> {
     let mut data = Vec::new();
-    get(url, 30)?.take(max + 1).read_to_end(&mut data)?;
+    get(url, METADATA_TIMEOUT)?
+        .take(max + 1)
+        .read_to_end(&mut data)?;
     if data.len() as u64 > max {
         return Err("Update metadata is too large".into());
     }
@@ -77,9 +100,14 @@ fn download(offer: Offer, progress: Arc<AtomicU64>) -> Result<tempfile::TempDir>
     fs::write(work.path().join("latest.json.sig"), offer.signature)?;
     let file = fs::File::create_new(work.path().join("Rikka.msi"))?;
 
-    installer::copy_verified(&offer.asset, get(&offer.asset.url, 600)?, file, |n| {
-        progress.store(n, Ordering::Relaxed);
-    })?;
+    installer::copy_verified(
+        &offer.asset,
+        get(&offer.asset.url, DOWNLOAD_TIMEOUT)?,
+        file,
+        |n| {
+            progress.store(n, Ordering::Relaxed);
+        },
+    )?;
     Ok(work)
 }
 

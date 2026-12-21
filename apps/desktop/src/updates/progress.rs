@@ -1,9 +1,11 @@
 //! One update task per app. The status strip stays mounted across tab changes.
-use crate::{i18n::Strings, theme, ui::caption};
+use crate::{
+    i18n::Strings,
+    theme,
+    ui::{Kind, caption, confirm_dialog},
+};
 use nsh_core::{
-    element::{
-        AlertDialogRequest, DialogButton, DialogButtonStyle, Owner, desktop, dialog, global,
-    },
+    element::{Owner, desktop, global},
     prelude::*,
     runtime::{UpdatePromptOptions, prompt_for_update, set_update_presenter},
 };
@@ -163,28 +165,14 @@ pub(super) async fn confirm(version: &str, notes: Option<&str>, t: &Strings) -> 
 }
 
 pub(super) async fn prompt(title: String, message: String, t: &Strings, install: bool) -> bool {
-    let mut buttons = vec![DialogButton {
-        text: if install { t.update_confirm } else { "OK" }.into(),
-        style: DialogButtonStyle::Default,
-    }];
-    if install {
-        buttons.push(DialogButton {
-            text: t.dev_cancel.into(),
-            style: DialogButtonStyle::Cancel,
-        });
-    }
-    dialog(AlertDialogRequest {
-        id: 0,
-        title: Some(title),
-        message: Some(message),
-        buttons,
-        cancelable: true,
-        sheet: false,
-        input: None,
-    })
+    confirm_dialog(
+        title,
+        message,
+        if install { t.update_confirm } else { "OK" },
+        install.then_some(t.dev_cancel),
+        Kind::Primary,
+    )
     .await
-    .index
-        == 0
 }
 
 #[cfg(test)]

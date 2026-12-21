@@ -2,7 +2,7 @@ use crate::{
     i18n, theme,
     ui::{
         DEVICES, Kind, RADIO, action, caption, dot, glyph, group, heading, line, page_shell,
-        page_title, pin_code, section_label,
+        pin_code, section_label,
     },
 };
 use nsh_core::prelude::*;
@@ -14,10 +14,11 @@ pub type Dispatcher = Arc<dyn Fn(Command) + Send + Sync>;
 fn device_row(
     d: Device,
     t: &'static i18n::Strings,
-    forget: Signal<String>,
+    forget: Signal<Option<(String, String)>>,
     dispatch: Dispatcher,
 ) -> View {
     let id = d.id;
+    let name = d.name.clone();
     let (status, online) = match d.state {
         State::Offline => (t.dev_status_offline, false),
         State::Connecting => (t.dev_status_connecting, false),
@@ -34,9 +35,7 @@ fn device_row(
         _ => "LAN",
     };
     let mut detail = format!("{status} · {os}");
-    if let Some(ms) = d.rtt_ms {
-        detail.push_str(&format!(" · RTT {ms} ms · Δ {} ms", d.jitter_ms));
-    }
+
     if d.sharing {
         detail.push_str(&format!(" · {} Hz", d.effective_hz));
     }
@@ -115,43 +114,16 @@ fn device_row(
     }
 
     if d.trusted {
-        let trigger_id = id.clone();
-        row = row.child(dynamic(move || {
-            if forget.get() == trigger_id {
-                view().into_element()
-            } else {
-                let target = trigger_id.clone();
-                action("•••", Kind::Quiet, move || {
-                    use nsh_core::element::desktop::{MenuItem, popup_menu};
-                    let id = target.clone();
-                    drop(popup_menu(vec![
-                        MenuItem::new(t.dev_unpair).on_select(move || forget.set(id.clone())),
-                    ]));
-                })
-                .into_element()
-            }
-        }));
-        let confirm_id = id;
-        return view().flex_col().child(row).child(dynamic(move || {
-            if forget.get() != confirm_id {
-                return view().into_element();
-            }
-            let target = confirm_id.clone();
-            let confirm_dispatch = dispatch.clone();
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(8.))
-                .pb(px(14.))
-                .child(view().flex_1().child(caption(t.dev_unpair_hint)))
-                .child(action(t.dev_cancel, Kind::Quiet, move || {
-                    forget.set(String::new())
-                }))
-                .child(action(t.dev_unpair_confirm, Kind::Delete, move || {
-                    forget.set(String::new());
-                    confirm_dispatch(Command::Forget(target.clone()))
-                }))
-                .into_element()
+        let trigger_id = id;
+        let trigger_name = name;
+        row = row.child(action("•••", Kind::Quiet, move || {
+            use nsh_core::element::desktop::{MenuItem, popup_menu};
+            let id = trigger_id.clone();
+            let dev_name = trigger_name.clone();
+            drop(popup_menu(vec![
+                MenuItem::new(t.dev_unpair)
+                    .on_select(move || forget.set(Some((id.clone(), dev_name.clone())))),
+            ]));
         }));
     }
 
@@ -161,7 +133,7 @@ fn device_row(
 fn device_lists(
     s: Snapshot,
     t: &'static i18n::Strings,
-    forget: Signal<String>,
+    forget: Signal<Option<(String, String)>>,
     dispatch: Dispatcher,
 ) -> View {
     let mut content = view().w_full().flex_col().gap(px(18.));
@@ -205,7 +177,7 @@ fn device_lists(
         nearby = nearby.child(
             view()
                 .flex_col()
-                .py(px(36.))
+                .py(px(28.))
                 .items_center()
                 .gap(px(10.))
                 .child(
@@ -236,17 +208,14 @@ fn device_lists(
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     let scanning = signal(false);
-    let forget = signal(String::new());
+    let forget: Signal<Option<(String, String)>> = signal(None);
     let scan_dispatch = dispatch.clone();
+    let list_dispatch = dispatch.clone();
 
     let header = dynamic(move || {
         let s = state.get();
         let t = i18n::strings(i18n::current(s.language));
-        let mut row = view()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .child(page_title(t.nav_devices));
+        let mut row = crate::ui::page_header(DEVICES, t.nav_devices, "");
         if s.ready {
             row = row.child(if scanning.get() {
                 caption(t.dev_scanning).into_element()
@@ -265,11 +234,31 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         row
     });
 
-    page_shell(view().child(header).child(dynamic(move || {
-        let s = state.get();
-        let t = i18n::strings(i18n::current(s.language));
-        device_lists(s, t, forget, dispatch.clone())
-    })))
+    view()
+        .relative()
+        .flex_1()
+        .child(page_shell(view().child(header).child(dynamic(move || {
+            let s = state.get();
+            let t = i18n::strings(i18n::current(s.language));
+            device_lists(s, t, forget, list_dispatch.clone())
+        }))))
+        .child(dynamic(move || {
+            let Some((target, dev_name)) = forget.get() else {
+                return view();
+            };
+            let t = i18n::strings(i18n::current(state.get().language));
+            let confirm_dispatch = dispatch.clone();
+            crate::ui::modal(
+                t.dev_unpair,
+                view().child(caption(format!("{dev_name} · {}", t.dev_unpair_hint))),
+                view()
+                    .child(action(t.dev_cancel, Kind::Quiet, move || forget.set(None)))
+                    .child(action(t.dev_unpair_confirm, Kind::Delete, move || {
+                        forget.set(None);
+                        confirm_dispatch(Command::Forget(target.clone()));
+                    })),
+            )
+        }))
 }
 
 #[cfg(test)]

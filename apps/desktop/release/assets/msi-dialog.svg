@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 493 312" width="493" height="312">
+  <defs>
+    <linearGradient id="sideBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2a2f3a"/>
+      <stop offset="55%" stop-color="#1e222a"/>
+      <stop offset="100%" stop-color="#15181f"/>
+    </linearGradient>
+    <radialGradient id="sideGlow" cx="30%" cy="20%" r="75%">
+      <stop offset="0%" stop-color="#5ac8fa" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#007aff" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#15181f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="seam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5ac8fa" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#5ac8fa" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#007aff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Right clean white content canvas -->
+  <rect x="0" y="0" width="493" height="312" fill="#ffffff"/>
+  <!-- Left branded hardware column (164px wide) -->
+  <rect x="0" y="0" width="164" height="312" fill="url(#sideBg)"/>
+  <rect x="0" y="0" width="164" height="312" fill="url(#sideGlow)"/>
+  <!-- Subtle dual-screen crossing motif -->
+  <rect x="20" y="216" width="56" height="38" rx="6" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.14"/>
+  <rect x="82" y="216" width="62" height="38" rx="6" fill="#007aff" fill-opacity="0.14" stroke="#5ac8fa" stroke-opacity="0.28"/>
+  <rect x="78" y="221" width="2" height="28" rx="1" fill="#5ac8fa"/>
+  <!-- Right edge subtle seam highlight -->
+  <rect x="163" y="0" width="1" height="312" fill="#e5e5ea"/>
+  <rect x="162" y="40" width="1.5" height="232" fill="url(#seam)"/>
+  <!-- Rikka App Icon centered in top half -->
+  <g transform="translate(46, 56)">
+    <rect x="0" y="0" width="72" height="72" rx="16" fill="#080808" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1"/>
+    <g transform="translate(6, 6) scale(0.05859375)">
+      <g fill="none" stroke="#ffffff" stroke-width="38" stroke-linejoin="round">
+        <path d="M544 260 735 204 Q802 184 802 256 V577 Q802 625 759 640 L690 663"/>
+        <path d="M355 395 V310 Q355 243 418 264 L594 325 Q646 342 646 393 V705 Q646 756 598 769 L414 820 Q355 836 355 774 V742"/>
+      </g>
+      <path fill="#ffffff" d="M235 394 Q221 345 265 370 L568 546 Q608 570 562 583 L478 606 Q466 609 474 620 L552 721 Q561 733 548 741 L498 772 Q486 779 477 767 L400 658 Q392 646 382 657 L335 711 Q311 739 302 698 Z"/>
+    </g>
+  </g>
+  <!-- Brand wordmark -->
+  <text x="82" y="152" text-anchor="middle" fill="#f5f5f7" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="0.4">Rikka</text>
+  <text x="82" y="170" text-anchor="middle" fill="#98989d" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10">Cross-Device Control</text>
+</svg>

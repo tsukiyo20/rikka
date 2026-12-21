@@ -10,9 +10,12 @@ use crate::{
     pages::devices::Dispatcher,
     ui::{caption, group, line, page_shell, page_title, section_label, setting_row, toggle_switch},
 };
+use crate::{
+    theme,
+    ui::{Kind, action, dot},
+};
 use devices::relay_row;
 use nsh_core::prelude::*;
-use presets::preset_row;
 pub(crate) use presets::{key_label, scene_items, switch_message, window_items, window_message};
 use rikka_session::{Command, Device, DisplayInfo, ShareState, Snapshot};
 
@@ -68,14 +71,104 @@ pub fn page(
         s
     });
     let canvas = canvas::CanvasState::new();
-    let draft = signal(String::new());
+    let picker = presets::Picker::new();
+    let details = signal(false);
 
-    page_shell(view().child(dynamic(move || {
+    dynamic(move || {
         let s = state.get();
         let lang = i18n::current(s.language);
         let t = i18n::strings(lang);
         let trusted: Vec<&Device> = s.devices.iter().filter(|d| d.trusted).collect();
-        let topology_card = canvas.card(&s, &trusted, lang, dispatch.clone());
+        let mut messages = view().flex_col().items_center().gap(px(3.));
+        if let Some(message) = window_message(&s, t) {
+            messages = messages.child(caption(message));
+        }
+        if let Some(message) = switch_message(&s, t) {
+            messages = messages.child(caption(message));
+        }
+        if !s.notice.is_empty() {
+            messages = messages.child(caption(s.notice.clone()));
+        }
+        if !details.get() {
+            let count = trusted
+                .iter()
+                .filter(|d| matches!(d.state, rikka_session::State::Connected))
+                .count();
+            let send = dispatch.clone();
+            let header = view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .child(picker.header(&s, t, dispatch.clone()))
+                .child(crate::ui::icon_button(t.ws_details, "•••", move || {
+                    details.set(true)
+                }));
+            let mut content = view()
+                .flex_col()
+                .flex_1()
+                .w_full()
+                .px(px(24.))
+                .pt(px(6.))
+                .pb(px(16.))
+                .gap(px(12.))
+                .items_center()
+                .child(header);
+            let open = open_devices.clone();
+            let status = view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .pt(px(10.))
+                .child(
+                    nsh_base::button()
+                        .accessibility_label(t.nav_devices)
+                        .on_press(open)
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .hover(|s| s.opacity(0.8))
+                        .child(dot(count > 0))
+                        .child(
+                            text(if trusted.is_empty() {
+                                t.ws_no_peers_title.to_owned()
+                            } else {
+                                format!("{} {count} / {}", t.dev_status_connected, trusted.len())
+                            })
+                            .text_color(theme::ink())
+                            .text_size(px(13.)),
+                        ),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(text(t.ws_share).text_color(theme::ink()).text_size(px(13.)))
+                        .child(toggle_switch(t.ws_share, s.share_enabled, move |enabled| {
+                            send(Command::SetShareEnabled(enabled))
+                        })),
+                );
+            content = content.child(canvas.card(&s, &trusted, lang, dispatch.clone(), details));
+            if trusted.is_empty() {
+                content = content.child(action(t.ws_go_pair, Kind::Primary, open_devices.clone()));
+            } else {
+                content = content.child(caption(t.ws_subtitle));
+            }
+            content = content.child(view().flex_1()).child(status);
+            if let ShareState::Unavailable(msg) = &s.share_state {
+                content = content.child(caption(msg.clone()));
+            }
+            let mut root = view()
+                .relative()
+                .flex_1()
+                .child(scroll().flex_1().child(content.child(messages)));
+            if let Some(modal) = picker.prompt(&s, t, dispatch.clone()) {
+                root = root.child(modal);
+            }
+            return root.into_element();
+        }
         let placement_section =
             devices::placement(&trusted, lang, dispatch.clone(), open_devices.clone());
         let status_text = match &s.share_state {
@@ -94,28 +187,13 @@ pub fn page(
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .child(page_title(t.nav_workspace))
-                    .child(caption(t.ws_subtitle)),
+                    .child(page_title(t.ws_details))
+                    .child(action(t.ws_done, Kind::Primary, move || details.set(false))),
             )
-            .child(
-                view()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(preset_row(&s, t, draft, dispatch.clone()))
-                    .child(section_label(t.ws_section_topology))
-                    .child(topology_card),
-            );
+            .child(messages)
+            .child(canvas::toolbar(&s, t, dispatch.clone()));
         if !s.presets.is_empty() {
             body = body.child(super::automation::card(&s, t, dispatch.clone()));
-        }
-        if let Some(message) = window_message(&s, t) {
-            body = body.child(caption(message));
-        }
-        if let Some(message) = switch_message(&s, t) {
-            body = body.child(caption(message));
-        }
-        if !s.notice.is_empty() {
-            body = body.child(caption(s.notice.clone()));
         }
         if !s.local_displays.is_empty() {
             body = body.child(displays::section(&s, t, dispatch.clone()));
@@ -129,25 +207,28 @@ pub fn page(
                 .child(placement_section),
         );
 
-        body.child(
-            view()
-                .flex_col()
-                .gap(px(8.))
-                .child(section_label(t.ws_section_quick))
-                .child(
-                    group()
-                        .child(relay_row(&s, t, dispatch.clone()))
-                        .child(line())
-                        .child(setting_row(
-                            t.ws_auto_share,
-                            status_text,
-                            toggle_switch(t.ws_auto_share, s.share_enabled, move |enabled| {
-                                toggle_dispatch(Command::SetShareEnabled(enabled))
-                            }),
-                        )),
-                ),
+        page_shell(
+            body.child(
+                view()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(section_label(t.ws_section_quick))
+                    .child(
+                        group()
+                            .child(relay_row(&s, t, dispatch.clone()))
+                            .child(line())
+                            .child(setting_row(
+                                t.ws_auto_share,
+                                status_text,
+                                toggle_switch(t.ws_auto_share, s.share_enabled, move |enabled| {
+                                    toggle_dispatch(Command::SetShareEnabled(enabled))
+                                }),
+                            )),
+                    ),
+            ),
         )
-    })))
+        .into_element()
+    })
 }
 
 #[cfg(test)]

@@ -1,16 +1,12 @@
 use crate::{
     i18n,
     pages::devices::Dispatcher,
-    ui::{
-        caption, group, line, page_shell, page_title, pill, section_label, segmented, setting_row,
-        toggle_switch,
-    },
+    ui::{group, line, page_shell, section_label, segmented, setting_row, toggle_switch},
 };
 use nsh_core::prelude::*;
 use rikka_session::{Command, Edge, ShareConfig, ShareState, Snapshot};
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
-    let expanded = signal(false);
     page_shell(view().child(dynamic(move || {
         let s = state.get();
         let lang = i18n::current(s.language);
@@ -58,27 +54,16 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             } else {
                 t.game_hint
             };
-            let link = if let Some(d) = diag {
-                format!(
-                    "{} {:.1}% · {} {} μs",
-                    t.loss,
-                    d.loss_permille as f32 / 10.,
-                    t.peak,
-                    d.peak_inject_us
-                )
+            let link = if diag.is_some() {
+                t.dev_status_connected
             } else {
-                t.dev_status_offline.to_owned()
+                t.dev_status_offline
             };
             peers = peers.child(
                 view()
                     .flex_col()
                     .gap(px(8.))
-                    .child(caption(format!(
-                        "{} · {}{}",
-                        peer.name,
-                        &peer.id[..peer.id.len().min(6)],
-                        diag.map(|d| format!("    {}", d.path)).unwrap_or_default()
-                    )))
+                    .child(section_label_owned(peer.name.clone()))
                     .child(
                         group()
                             .child(setting_row(
@@ -180,14 +165,11 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         view()
             .flex_col()
             .gap(px(20.))
-            .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .child(page_title(t.nav_sharing))
-                    .child(caption(t.sharing_subtitle)),
-            )
+            .child(crate::ui::page_header(
+                crate::ui::SHARING,
+                t.nav_sharing,
+                t.sharing_subtitle,
+            ))
             .child(
                 view()
                     .flex_col()
@@ -260,36 +242,14 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                     ),
             )
             .child(peers)
-            .child(
-                view()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(
-                        nsh_base::button()
-                            .on_press(move || expanded.set(!expanded.get_untracked()))
-                            .child(section_label(t.sharing_section_future))
-                            .child(caption(if expanded.get() { "⌃" } else { "⌄" }))
-                            .flex_row()
-                            .gap(px(8.)),
-                    )
-                    .child(if !expanded.get() {
-                        view()
-                    } else {
-                        group()
-                            .child(setting_row(
-                                t.sharing_audio_title,
-                                t.sharing_audio_desc,
-                                pill(t.sharing_soon),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.sharing_ddc_title,
-                                t.sharing_ddc_desc,
-                                pill(t.sharing_soon),
-                            ))
-                    }),
-            )
     })))
+}
+
+fn section_label_owned(label: String) -> impl IntoElement {
+    text(label)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(crate::theme::muted())
+        .text_size(px(12.))
 }
 
 #[cfg(test)]
@@ -390,7 +350,7 @@ mod tests {
         app.press("控制对方电脑").unwrap();
         app.press("允许对方控制本机").unwrap();
         app.press("共享剪贴板").unwrap();
-        app.press("游戏相对输入 · β").unwrap();
+        app.press("游戏模式（Beta）").unwrap();
         app.press("100%  ⌄").unwrap();
         app.choose_menu_item("125%").unwrap();
         let commands = RECORDED.get().unwrap().lock().unwrap();

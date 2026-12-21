@@ -153,60 +153,222 @@ pub(crate) fn switch_message(s: &Snapshot, t: &i18n::Strings) -> Option<String> 
     )
 }
 
-pub(super) fn preset_row(
-    s: &Snapshot,
-    t: &'static i18n::Strings,
+use nsh_core::element::desktop::{MenuItem, popup_menu};
+
+#[derive(Clone, PartialEq)]
+pub(super) enum Dialog {
+    Closed,
+    Edit(Option<String>),
+    Remove(String),
+    Switch(String, rikka_session::Scene),
+    Unavailable,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Picker {
+    dialog: Signal<Dialog>,
     draft: Signal<String>,
-    dispatch: Dispatcher,
-) -> impl IntoElement {
-    use nsh_core::element::desktop::{MenuItem, popup_menu};
-    let names = s.presets.clone();
-    let scenes = scene_items(s, t, dispatch.clone());
-    let keys = shortcut_items(s, t, dispatch.clone());
-    let windows = window_items(s, t, dispatch.clone());
-    let save = dispatch.clone();
-    let mut row = view()
-        .flex_row()
-        .items_center()
-        .gap(px(8.))
-        .child(
-            nsh_core::element::input()
-                .value(move || draft.get())
-                .on_change(move |v: &str| draft.set(v.to_owned()))
-                .placeholder(t.preset_name.to_owned())
-                .flex_1()
-                .min_h(px(30.))
-                .px(px(10.))
-                .rounded(px(7.))
-                .bg(theme::surface())
-                .text_size(px(13.))
-                .text_color(theme::ink()),
-        )
-        .child(action(t.preset_save, Kind::Quiet, move || {
-            save(Command::SavePreset(draft.get_untracked()));
-        }));
-    if !names.is_empty() {
-        row = row.child(action(t.preset_apply, Kind::Quiet, move || {
-            let choice = |name: &String, delete: bool| {
-                let cmd = if delete {
-                    Command::DeletePreset(name.clone())
-                } else {
-                    Command::ApplyPreset(name.clone())
-                };
-                let send = dispatch.clone();
-                MenuItem::new(name.clone()).on_select(move || send(cmd.clone()))
-            };
-            let mut menu: Vec<_> = names.iter().map(|n| choice(n, false)).collect();
-            menu.push(MenuItem::separator());
-            menu.push(MenuItem::submenu(t.scene_apply, scenes.clone()));
-            menu.push(MenuItem::submenu(t.scene_keys, keys.clone()));
-            menu.push(MenuItem::submenu(t.window_positions, windows.clone()));
-            menu.push(MenuItem::submenu(
-                t.preset_delete,
-                names.iter().map(|n| choice(n, true)),
-            ));
-            drop(popup_menu(menu));
-        }));
+    invalid: Signal<bool>,
+}
+
+impl Picker {
+    pub(super) fn new() -> Self {
+        Self {
+            dialog: signal(Dialog::Closed),
+            draft: signal(String::new()),
+            invalid: signal(false),
+        }
     }
-    row
+    fn edit(self, old: Option<String>) {
+        self.invalid.set(false);
+        self.draft.set(old.clone().unwrap_or_default());
+        self.dialog.set(Dialog::Edit(old));
+    }
+
+    fn select(self, name: String, s: &Snapshot, send: Dispatcher) -> impl Fn() + use<> {
+        let scene = s.scenes.get(&name).cloned();
+        let simple = s.layout_only.contains(&name);
+        let busy = s.switch_status == rikka_session::SwitchStatus::Pending;
+        move || {
+            if busy {
+                return;
+            }
+            if let Some(scene) = &scene {
+                self.dialog.set(Dialog::Switch(name.clone(), scene.clone()));
+            } else if simple {
+                send(Command::ActivatePreset(name.clone()));
+            } else {
+                self.dialog.set(Dialog::Unavailable);
+            }
+        }
+    }
+
+    pub(super) fn header(self, s: &Snapshot, t: &'static i18n::Strings, send: Dispatcher) -> View {
+        let title = s.current_preset.as_deref().unwrap_or(t.ws_default);
+        let mut menu = vec![];
+        for name in &s.presets {
+            menu.push(
+                MenuItem::new(name.clone())
+                    .checked(s.current_preset.as_ref() == Some(name))
+                    .on_select(self.select(name.clone(), s, send.clone())),
+            );
+        }
+        if !menu.is_empty() {
+            menu.push(MenuItem::separator());
+        }
+        menu.push(MenuItem::new(t.ws_new).on_select(move || self.edit(None)));
+        if !s.presets.is_empty() {
+            enum Menu {
+                Rename,
+                Manual,
+                Delete,
+            }
+            let entries = |kind: Menu| {
+                s.presets
+                    .iter()
+                    .map(|n| {
+                        let name = n.clone();
+                        let dispatch = send.clone();
+                        let item = MenuItem::new(name.clone());
+                        match kind {
+                            Menu::Rename => item.on_select(move || self.edit(Some(name.clone()))),
+                            Menu::Manual => {
+                                item.on_select(move || dispatch(Command::ApplyPreset(name.clone())))
+                            }
+                            Menu::Delete => item
+                                .on_select(move || self.dialog.set(Dialog::Remove(name.clone()))),
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            };
+            menu.push(MenuItem::submenu(t.ws_rename, entries(Menu::Rename)));
+            menu.push(MenuItem::separator());
+            menu.push(MenuItem::submenu(t.ws_manual, entries(Menu::Manual)));
+            menu.push(MenuItem::submenu(
+                t.scene_keys,
+                shortcut_items(s, t, send.clone()),
+            ));
+            menu.push(MenuItem::submenu(
+                t.window_positions,
+                window_items(s, t, send.clone()),
+            ));
+            menu.push(MenuItem::separator());
+            menu.push(MenuItem::submenu(t.preset_delete, entries(Menu::Delete)));
+        }
+        view().child(
+            nsh_base::button()
+                .accessibility_label(title.to_owned())
+                .on_press(move || drop(popup_menu(menu.clone())))
+                .flex_row()
+                .items_center()
+                .gap(px(7.))
+                .h(px(34.))
+                .px(px(6.))
+                .rounded(px(8.))
+                .hover(|s| s.bg(theme::quiet_bg()))
+                .active(|s| s.opacity(0.75))
+                .child(
+                    text(title.to_owned())
+                        .max_w(px(200.))
+                        .truncate()
+                        .text_size(px(18.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::ink()),
+                )
+                .child(text("⌄").text_size(px(14.)).text_color(theme::muted())),
+        )
+    }
+
+    pub(super) fn prompt(
+        self,
+        s: &Snapshot,
+        t: &'static i18n::Strings,
+        send: Dispatcher,
+    ) -> Option<View> {
+        let cancel = action(t.dev_cancel, Kind::Quiet, move || {
+            self.dialog.set(Dialog::Closed)
+        });
+        match self.dialog.get() {
+            Dialog::Closed => None,
+            Dialog::Edit(old) => {
+                let names = s.presets.clone();
+                let title = if old.is_some() {
+                    t.ws_rename
+                } else {
+                    t.preset_save
+                };
+                let body = view()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(crate::ui::text_input(
+                        move || self.draft.get(),
+                        move |v: &str| {
+                            self.draft.set(v.to_owned());
+                            self.invalid.set(false);
+                        },
+                        t.preset_name,
+                    ))
+                    .child(dynamic(move || {
+                        if self.invalid.get() {
+                            view().child(crate::ui::caption(t.ws_invalid))
+                        } else {
+                            view()
+                        }
+                    }));
+                let actions = view()
+                    .child(cancel)
+                    .child(action(title, Kind::Primary, move || {
+                        let name = self.draft.get_untracked().trim().to_owned();
+                        if name.is_empty()
+                            || name.chars().count() > 48
+                            || name.chars().any(char::is_control)
+                            || names.contains(&name)
+                        {
+                            self.invalid.set(true);
+                            return;
+                        }
+                        send(if let Some(old) = &old {
+                            Command::RenamePreset(old.clone(), name)
+                        } else {
+                            Command::SavePreset(name)
+                        });
+                        self.dialog.set(Dialog::Closed);
+                    }));
+                Some(crate::ui::modal(title, body, actions))
+            }
+            Dialog::Remove(name) => {
+                let body = view().child(crate::ui::caption(format!("{} · {name}", t.ws_remove)));
+                let actions = view().child(cancel).child(action(
+                    t.preset_delete,
+                    Kind::Delete,
+                    move || {
+                        send(Command::DeletePreset(name.clone()));
+                        self.dialog.set(Dialog::Closed);
+                    },
+                ));
+                Some(crate::ui::modal(t.preset_delete, body, actions))
+            }
+            Dialog::Switch(name, scene) => {
+                let title = format!("{name} · {} ({})", t.ws_confirm, scene.count());
+                let mut body = view().flex_col().gap(px(6.));
+                for (display, target) in scene.destinations(s) {
+                    body = body.child(crate::ui::caption(format!("{display}  →  {target}")));
+                }
+                let actions = view().child(cancel).child(action(
+                    t.ws_switch,
+                    Kind::Primary,
+                    move || {
+                        send(Command::SwitchPreset(scene.clone()));
+                        self.dialog.set(Dialog::Closed);
+                    },
+                ));
+                Some(crate::ui::modal(title, body, actions))
+            }
+            Dialog::Unavailable => Some(crate::ui::modal(
+                t.ws_default,
+                view().child(crate::ui::caption(t.scene_wait)),
+                view().child(cancel),
+            )),
+        }
+    }
 }

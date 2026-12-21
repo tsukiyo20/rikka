@@ -19,7 +19,7 @@ use nsh_core::{
     platform::Appearance,
     prelude::*,
 };
-use rikka_session::{Client, Command, DisplayInfo, State, ThemeMode};
+use rikka_session::{Client, Command, DisplayInfo, Snapshot, State, ThemeMode};
 use std::sync::{Arc, OnceLock};
 use ui::*;
 
@@ -35,11 +35,20 @@ pub fn stop_network() {
     }
 }
 
-fn default_dispatch() -> pages::devices::Dispatcher {
-    Arc::new(|command: Command| {
+fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
+    Arc::new(move |command: Command| {
         if let Some(c) = CLIENT.get() {
-            c.send(command)
+            c.send(command);
+            return;
         }
+        state.update(|s| match command {
+            Command::SetThemeMode(mode) => s.theme_mode = mode,
+            Command::SetLanguage(lang) => s.language = lang,
+            Command::ReportLocalDisplays(displays) => s.local_displays = displays,
+            Command::SetShareEnabled(enabled) => s.share_enabled = enabled,
+            Command::SetHideOffline(hide) => s.hide_offline = hide,
+            _ => {}
+        });
     })
 }
 
@@ -48,6 +57,7 @@ fn main_window_attributes() -> WindowAttributes {
     tb.style = TitleBarStyle::Hidden;
     tb.height = Some(px(38.));
     let mut attrs = WindowAttributes::default();
+    attrs.backdrop = Some(nsh_core::desktop::window::Backdrop::Sidebar);
     attrs.title_bar = Some(tb);
     attrs.min_size = Some(Some(size(px(740.), px(520.))));
     attrs
@@ -74,8 +84,11 @@ pub fn App() -> impl IntoElement {
     let onboarding = signal(CLIENT.get().is_some());
     let recovery = signal(false);
     let window_open = signal(true);
-    let state = signal(CLIENT.get().map(Client::snapshot).unwrap_or_default());
-    let dispatch = default_dispatch();
+    let state = signal(CLIENT.get().map(Client::snapshot).unwrap_or_else(|| Snapshot {
+        os: std::env::consts::OS.to_owned(),
+        ..Snapshot::default()
+    }));
+    let dispatch = make_dispatch(state);
     pages::files::install_edges(state, dispatch.clone());
 
     tray::install(state, window_open, dispatch.clone(), move || {
@@ -93,7 +106,7 @@ pub fn App() -> impl IntoElement {
         if recovery.get_untracked() != snapshot.recovery {
             recovery.set(snapshot.recovery);
         }
-        let appearance = match state.get().theme_mode {
+        let appearance = match snapshot.theme_mode {
             ThemeMode::System => Appearance::System,
             ThemeMode::Light => Appearance::Light,
             ThemeMode::Dark => Appearance::Dark,
@@ -198,6 +211,7 @@ pub fn App() -> impl IntoElement {
                 }
             });
             let content = dynamic(move || {
+                let _ = nsh_core::element::dark();
                 let dispatch = dispatch.clone();
                 if onboarding.get() && !recovery.get() {
                     return view()
@@ -213,7 +227,7 @@ pub fn App() -> impl IntoElement {
                         ));
                 }
                 let sidebar = view()
-                    .w(px(196.))
+                    .w(px(192.))
                     .flex_none()
                     .flex_col()
                     .bg(theme::sidebar_bg())
@@ -222,7 +236,7 @@ pub fn App() -> impl IntoElement {
                         view()
                             .flex_1()
                             .flex_col()
-                            .px(px(14.))
+                            .px(px(12.))
                             .pb(px(14.))
                             .gap(px(5.))
                             .child(
@@ -230,12 +244,12 @@ pub fn App() -> impl IntoElement {
                                     .flex_row()
                                     .items_center()
                                     .gap(px(9.))
-                                    .px(px(9.))
-                                    .py(px(10.))
-                                    .child(glyph(BRAND, 21., theme::ink()))
+                                    .px(px(10.))
+                                    .py(px(8.))
+                                    .child(glyph(BRAND, 20., theme::ink()))
                                     .child(
                                         text("Rikka")
-                                            .text_size(px(18.))
+                                            .text_size(px(17.))
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(theme::ink()),
                                     ),
@@ -273,79 +287,29 @@ pub fn App() -> impl IntoElement {
                                         move || active_tab.get() == Tab::Files,
                                         move || active_tab.set(Tab::Files),
                                     ))
-                                    .child(nav(
-                                        t.nav_general,
-                                        SLIDERS,
-                                        move || active_tab.get() == Tab::General,
-                                        move || active_tab.set(Tab::General),
-                                    ))
                             }))
                             .child(view().flex_1())
-                            .child(line())
-                            .child(
-                                view()
-                                    .flex_col()
-                                    .gap(px(4.))
-                                    .p(px(8.))
-                                    .child(
-                                        text(move || {
-                                            i18n::strings(i18n::current(state.get().language))
-                                                .this_device
-                                        })
-                                        .text_size(px(12.))
-                                        .text_color(theme::muted()),
-                                    )
-                                    .child(
-                                        text(move || {
-                                            let name = state.get().name;
-                                            if name.is_empty() {
-                                                "Rikka".to_owned()
-                                            } else {
-                                                name
-                                            }
-                                        })
-                                        .text_color(theme::ink())
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::MEDIUM),
-                                    )
-                                    .child(
-                                        view()
-                                            .flex_row()
-                                            .gap(px(6.))
-                                            .items_center()
-                                            .child(view().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(
-                                                move || {
-                                                    if state.get().ready {
-                                                        theme::status_online()
-                                                    } else {
-                                                        theme::status_offline()
-                                                    }
-                                                },
-                                            ))
-                                            .child(
-                                                text(move || {
-                                                    let s = state.get();
-                                                    let t =
-                                                        i18n::strings(i18n::current(s.language));
-                                                    if s.ready {
-                                                        t.discovery_on
-                                                    } else {
-                                                        t.not_ready
-                                                    }
-                                                })
-                                                .text_size(px(11.5))
-                                                .text_color(theme::muted()),
-                                            ),
-                                    ),
-                            ),
+                            .child(dynamic(move || {
+                                let t = i18n::strings(i18n::current(state.get().language));
+                                nav(
+                                    t.nav_general,
+                                    SLIDERS,
+                                    move || active_tab.get() == Tab::General,
+                                    move || active_tab.set(Tab::General),
+                                )
+                            })),
                     );
 
                 let open_devices = move || active_tab.set(Tab::Devices);
                 let main_pane = view()
                     .flex_1()
                     .flex_col()
-                    .bg(theme::window_bg())
-                    .child(title_bar().h(px(28.)))
+                    .rounded(px(12.))
+                    .overflow_hidden()
+                    .bg(theme::main_pane_bg())
+                    .border_1()
+                    .border_color(theme::main_pane_border())
+                    .child(title_bar().h(px(22.)))
                     .child(dynamic(move || {
                         if recovery.get() {
                             let s = state.get();
@@ -389,13 +353,7 @@ pub fn App() -> impl IntoElement {
                         }
                     }));
 
-                view()
-                    .flex_1()
-                    .flex_row()
-                    .bg(theme::window_bg())
-                    .child(sidebar)
-                    .child(view().w(px(0.5)).bg(theme::sidebar_divider()))
-                    .child(main_pane)
+                view().flex_1().flex_row().child(sidebar).child(main_pane)
             });
             #[cfg(feature = "release-updates")]
             let content = view()
@@ -403,7 +361,11 @@ pub fn App() -> impl IntoElement {
                 .flex_col()
                 .child(content)
                 .child(updates::progress::strip());
-            content
+            view()
+                .relative()
+                .flex_1()
+                .child(content)
+                .child(ui::modal_host())
         })
 }
 

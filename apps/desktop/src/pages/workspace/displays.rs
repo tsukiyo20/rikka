@@ -65,20 +65,21 @@ pub(super) fn section(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatc
                 t.ws_uncertain.into()
             }
             (Some(_), _) => t.panel_here.into(),
-            _ if !matches!(disp.probe.input, InputStatus::Source(1..=255)) => t.ws_uncertain.into(),
             _ => t.ws_routed.into(),
         };
-        sub.push_str(&format!(" · DDC {}", input_label(disp.probe.input, t)));
-        if let Some((dev, link)) = panel {
-            let remote = dev.displays.iter().find(|d| d.id == link.remote);
-            let status = if dev.state == State::Connected {
-                remote
-                    .map(|d| input_label(d.probe.input, t))
-                    .unwrap_or_else(|| t.ddc_unknown.into())
-            } else {
-                t.ddc_unknown.into()
-            };
-            sub.push_str(&format!(" · {} {status}", os_label(&dev.os)));
+        if matches!(disp.probe.input, InputStatus::Source(1..=255)) {
+            sub.push_str(&format!(" · DDC {}", input_label(disp.probe.input, t)));
+        }
+        if let Some((dev, link)) = panel
+            && dev.state == State::Connected
+            && let Some(remote) = dev.displays.iter().find(|d| d.id == link.remote)
+            && matches!(remote.probe.input, InputStatus::Source(1..=255))
+        {
+            sub.push_str(&format!(
+                " · {} {}",
+                os_label(&dev.os),
+                input_label(remote.probe.input, t)
+            ));
         }
         let mut controls = view().flex_row().gap(px(6.)).items_center();
         if let Some(menu) = wiring_menu(s, disp, t, dispatch.clone()) {

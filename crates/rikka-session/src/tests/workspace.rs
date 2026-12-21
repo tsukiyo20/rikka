@@ -61,6 +61,9 @@ async fn named_layout_restores_owners_and_relay_needs_local_opt_in() -> Result<(
     assert!(stop.is_stopped());
     a.command(assign(false));
     a.command(Command::SavePreset("Solo".into()));
+    a.command(Command::ActivatePreset("Studio".into()));
+    assert!(!a.hub.notice.is_empty());
+    assert!(!a.hub.snapshot(&a.local).local_displays[0].hidden);
     a.command(Command::ApplyPreset("Studio".into()));
     assert!(a.hub.snapshot(&a.local).local_displays[0].hidden);
     assert!(a.hub.shares.is_empty() && a.hub.vault.relay.is_none());
@@ -265,5 +268,45 @@ async fn ordinary_peers_share_positions_edges_and_offline_edits() -> Result<()> 
         .await?;
     b.command(Command::ResetLayout);
     a.until(|h| h.vault.trusted[&bid].pos.is_none()).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn selected_workspace_persists_pins_and_local_edits() -> Result<()> {
+    let mut a = Node::new("Desk", Vault::new()?)?;
+    let mut side = a.hub.local_displays[0].clone();
+    side.id = "Side".into();
+    side.primary = false;
+    side.x = 1920;
+    let screens = vec![a.hub.local_displays[0].clone(), side];
+    a.command(Command::ReportLocalDisplays(screens.clone()));
+    for name in ["One", "Two", "Three", "Four"] {
+        a.command(Command::SavePreset(name.into()));
+    }
+    assert_eq!(a.hub.snapshot(&a.local).pinned.len(), 3);
+    a.command(Command::PinPreset("Four".into(), true));
+    assert!(!a.hub.notice.is_empty());
+    a.command(Command::PinPreset("One".into(), false));
+    a.command(Command::PinPreset("Four".into(), true));
+    a.command(Command::RenamePreset("Four".into(), "Office".into()));
+    a.command(Command::SetDisplayHidden {
+        peer_id: None,
+        display_id: "Desk".into(),
+        hidden: true,
+    });
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("workspace.db");
+    store::save_to_path(&path, &a.hub.vault)?;
+    let mut b = Node::new("Desk", store::load_from_path(&path)?)?;
+    b.command(Command::ReportLocalDisplays(screens));
+    let state = b.hub.snapshot(&b.local);
+    assert_eq!(state.current_preset.as_deref(), Some("Office"));
+    assert!(state.pinned.iter().any(|n| n == "Office"));
+    b.command(Command::ActivatePreset("One".into()));
+    assert!(!b.hub.snapshot(&b.local).local_displays[0].hidden);
+    b.command(Command::ActivatePreset("Office".into()));
+    assert!(b.hub.snapshot(&b.local).local_displays[0].hidden);
+    b.command(Command::DeletePreset("Office".into()));
+    assert!(b.hub.snapshot(&b.local).current_preset.is_none());
     Ok(())
 }

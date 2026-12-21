@@ -9,31 +9,35 @@ fn adaptive(light: u32, dark: u32) -> AdaptiveColor {
 }
 
 pub fn window_bg() -> AdaptiveColor {
-    adaptive(0xf5f5f7, 0x1c1c1e)
+    adaptive(0xf5f5f7, 0x1e1e1e)
 }
 
 pub fn sidebar_bg() -> AdaptiveColor {
-    adaptive(0xebeef3, 0x222225)
+    adaptive(0xffffff, 0x1c1c1e).opacity(0.22)
 }
 
-pub fn sidebar_divider() -> AdaptiveColor {
-    adaptive(0xd8d9de, 0x333338)
+pub fn main_pane_bg() -> AdaptiveColor {
+    adaptive(0xffffff, 0x1e1e1e).opacity(0.93)
+}
+
+pub fn main_pane_border() -> AdaptiveColor {
+    adaptive(0x000000, 0xffffff).opacity(0.08)
 }
 
 pub fn surface() -> AdaptiveColor {
-    adaptive(0xffffff, 0x28282c)
+    adaptive(0xffffff, 0x28282a)
 }
 
 pub fn card_border() -> AdaptiveColor {
-    adaptive(0xe3e4e9, 0x38383d)
+    adaptive(0xe5e5ea, 0x3a3a3c)
 }
 
 pub fn divider() -> AdaptiveColor {
-    adaptive(0xe6e7ec, 0x3a3a3f)
+    adaptive(0xe5e5ea, 0x38383a)
 }
 
 pub fn ink() -> AdaptiveColor {
-    adaptive(0x1c1c1e, 0xf5f5f7)
+    adaptive(0x1d1d1f, 0xf5f5f7)
 }
 
 pub fn muted() -> AdaptiveColor {
@@ -57,7 +61,7 @@ pub fn primary_fg() -> AdaptiveColor {
 }
 
 pub fn quiet_bg() -> AdaptiveColor {
-    adaptive(0xebedf2, 0x3a3a3f)
+    adaptive(0xececef, 0x363638)
 }
 
 pub fn delete_bg() -> AdaptiveColor {
@@ -69,7 +73,7 @@ pub fn delete_fg() -> AdaptiveColor {
 }
 
 pub fn nav_selected_bg() -> AdaptiveColor {
-    adaptive(0xdbe8fc, 0x253d5c)
+    adaptive(0x007aff, 0x0a84ff).opacity(0.18)
 }
 
 pub fn status_online() -> AdaptiveColor {
@@ -81,25 +85,34 @@ pub fn status_offline() -> AdaptiveColor {
 }
 
 pub fn switch_on() -> AdaptiveColor {
-    adaptive(0x34c759, 0x30d158)
+    accent()
+}
+
+pub fn seam_glow() -> AdaptiveColor {
+    adaptive(0x007aff, 0x5ac8fa)
 }
 
 pub fn switch_off() -> AdaptiveColor {
-    adaptive(0xd2d3d8, 0x46464c)
+    adaptive(0xd2d3d8, 0x48484a)
 }
 
 pub fn segment_track() -> AdaptiveColor {
-    adaptive(0xe6e7ec, 0x2e2e33)
+    adaptive(0xe5e5ea, 0x2c2c2e)
 }
 
 pub fn segment_thumb() -> AdaptiveColor {
-    adaptive(0xffffff, 0x48484e)
+    adaptive(0xffffff, 0x48484a)
 }
 
 pub fn pin_bg() -> AdaptiveColor {
-    adaptive(0xf3f4f8, 0x202024)
+    adaptive(0xf2f2f7, 0x2c2c2e)
 }
 
-pub fn remote_tint() -> AdaptiveColor {
-    adaptive(0xe1f6ef, 0x193b36)
+/// Quiet solid surface for content cards and grouped settings.
+pub fn sheet() -> View {
+    view()
+        .rounded(px(12.))
+        .bg(surface())
+        .border_1()
+        .border_color(card_border())
 }

@@ -9,6 +9,10 @@ pub(super) struct Preset {
     pub(super) windows: Vec<windows::Saved>,
     #[serde(default)]
     pub(super) slot: u8,
+    #[serde(default)]
+    pub(super) pinned: bool,
+    #[serde(default)]
+    selected: bool,
     screens: BTreeSet<Id>,
     hidden: BTreeSet<Id>,
     pub(super) devices: BTreeMap<Id, Placement>,
@@ -21,7 +25,7 @@ pub(super) struct Placement {
     outputs: BTreeSet<Id>,
     owners: BTreeMap<Id, Owner>,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Owner {
     remote: Id,
     on_peer: bool,
@@ -94,16 +98,45 @@ impl Hub {
                         )
                     })
                     .collect();
+                let pinned = v.presets.values().filter(|p| p.pinned).count() < 3;
+                for p in v.presets.values_mut() {
+                    p.selected = false;
+                }
                 v.presets.insert(
                     name.into(),
                     Preset {
                         windows: vec![],
                         slot: 0,
+                        pinned,
+                        selected: true,
                         screens: ids(&self.local_displays),
                         hidden: v.local_hidden_displays.clone(),
                         devices,
                     },
                 );
+            }
+            Command::PinPreset(name, pin) => {
+                if pin && v.presets.values().filter(|p| p.pinned).count() >= 3 {
+                    return Err("最多固定三个工作空间。".into());
+                }
+                v.presets.get_mut(&name).ok_or("工作空间已删除。")?.pinned = pin;
+            }
+            Command::RenamePreset(old, new) => {
+                let new = new.trim();
+                if new.is_empty()
+                    || new.chars().any(char::is_control)
+                    || new.chars().count() > 48
+                    || v.presets.contains_key(new)
+                {
+                    return Err("请使用不重复的工作空间名称（1–48 个字符）。".into());
+                }
+                let preset = v.presets.remove(&old).ok_or("工作空间已删除。")?;
+                v.presets.insert(new.into(), preset);
+                for rule in &mut v.options.rules {
+                    if rule.preset == old {
+                        rule.preset = new.to_owned();
+                    }
+                }
             }
             Command::BindPreset(name, slot) => {
                 if slot > 9
@@ -116,7 +149,13 @@ impl Hub {
             Command::DeletePreset(name) => {
                 v.presets.remove(&name);
             }
-            Command::ApplyPreset(name) => {
+            Command::ActivatePreset(ref name) if !self.same_inputs(name) => {
+                return Err("请检查屏幕连接、输入源和双方切换授权。".into());
+            }
+            Command::ActivatePreset(name) | Command::ApplyPreset(name) => {
+                for (key, p) in &mut v.presets {
+                    p.selected = key == &name;
+                }
                 let preset = v.presets.get(&name).ok_or("工作空间已删除。")?.clone();
                 let changed = "设备或接线已变化，请核对后重新保存工作空间。";
                 if self
@@ -223,5 +262,62 @@ impl Hub {
                 })
             })
             .collect()
+    }
+}
+
+// Selecting an ordinary layout cannot silently change physical ownership.
+// Check again in the actor because a menu can outlive the discovery snapshot.
+impl Hub {
+    pub(super) fn same_inputs(&self, name: &str) -> bool {
+        let Some(p) = self.vault.presets.get(name) else {
+            return false;
+        };
+        p.screens == ids(&self.local_displays)
+            && p.devices.len() == self.vault.trusted.len()
+            && p.devices.iter().all(|(id, placement)| {
+                let links = self
+                    .vault
+                    .panels
+                    .get(id)
+                    .map_or(&[][..], |plan| plan.links.as_slice());
+                self.vault
+                    .trusted
+                    .get(id)
+                    .is_some_and(|d| placement.outputs == ids(&d.displays))
+                    && placement.owners.len() == links.len()
+                    && links.iter().all(|l| {
+                        placement.owners.get(&l.local).is_some_and(|o| {
+                            o.remote == l.remote
+                                && o.on_peer == l.on_peer
+                                && o.elsewhere == l.elsewhere
+                        })
+                    })
+            })
+    }
+
+    pub(super) fn current_preset(&self) -> Option<String> {
+        let (name, p) = self.vault.presets.iter().find(|(_, p)| p.selected)?;
+        (self.same_inputs(name)
+            && p.hidden == self.vault.local_hidden_displays
+            && p.devices.iter().all(|(id, pos)| {
+                let d = &self.vault.trusted[id];
+                (pos.edge, pos.pos, pos.hidden) == (d.edge, d.pos, d.hidden)
+            }))
+        .then(|| name.clone())
+    }
+
+    // Only deliberate local edits update a named layout. Discovery, remote
+    // sync, and transient changes during DDC recovery must not rewrite it.
+    pub(super) fn save_arrangement(&mut self, mut next: Vault) -> Result<()> {
+        if let Some(name) = self.current_preset()
+            && let Some(p) = next.presets.get_mut(&name)
+        {
+            p.hidden.clone_from(&next.local_hidden_displays);
+            for (id, pos) in &mut p.devices {
+                let d = &next.trusted[id];
+                (pos.edge, pos.pos, pos.hidden) = (d.edge, d.pos, d.hidden);
+            }
+        }
+        self.persist(next)
     }
 }

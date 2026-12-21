@@ -90,7 +90,7 @@ impl CanvasTransform {
         let avail_h = (canvas_h - padding * 2.0).max(40.0);
         let bw = (bounds.width.max(1)) as f32;
         let bh = (bounds.height.max(1)) as f32;
-        let scale = (avail_w / bw).min(avail_h / bh).clamp(0.02, 0.25);
+        let scale = (avail_w / bw).min(avail_h / bh).max(0.0001);
         let drawn_w = bw * scale;
         let drawn_h = bh * scale;
         let offset_x = (canvas_w - drawn_w) * 0.5 - bounds.x as f32 * scale;
@@ -296,6 +296,16 @@ mod tests {
         let placed = third.translated(x, y);
         assert!(!placed.intersects(local));
         assert!(!placed.intersects(right));
+    }
+
+    #[test]
+    fn physical_panels_use_available_canvas_width() {
+        let a = Rect::new(0, 0, 598, 336);
+        let b = Rect::new(598, 0, 598, 336);
+        let tf = CanvasTransform::fit(&[a, b], 776., 264., 22.);
+        let (x, _, w, _) = tf.to_canvas(a);
+        assert!((x - 22.).abs() < 0.01 && (w - 366.).abs() < 0.01);
+        assert_eq!(tf.delta_to_world(w, 0.), (598, 0));
     }
 
     #[test]

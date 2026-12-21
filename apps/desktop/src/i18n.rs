@@ -129,8 +129,6 @@ pub struct Strings {
     pub nav_devices: &'static str,
     pub nav_sharing: &'static str,
     pub nav_general: &'static str,
-    pub this_device: &'static str,
-    pub discovery_on: &'static str,
     pub not_ready: &'static str,
 
     // Edges
@@ -157,7 +155,6 @@ pub struct Strings {
 
     // Workspace page
     pub ws_subtitle: &'static str,
-    pub ws_section_topology: &'static str,
     pub ws_section_devices: &'static str,
     pub ws_section_local_displays: &'static str,
     pub ws_section_quick: &'static str,
@@ -185,6 +182,17 @@ pub struct Strings {
     pub ws_confirm_owner: &'static str,
     pub ws_keep_primary: &'static str,
     pub ports: &'static str,
+    pub ws_default: &'static str,
+    pub ws_details: &'static str,
+    pub ws_done: &'static str,
+    pub ws_new: &'static str,
+    pub ws_rename: &'static str,
+    pub ws_share: &'static str,
+    pub ws_confirm: &'static str,
+    pub ws_switch: &'static str,
+    pub ws_invalid: &'static str,
+    pub ws_remove: &'static str,
+    pub ws_manual: &'static str,
     pub preset_name: &'static str,
     pub preset_save: &'static str,
     pub window_positions: &'static str,
@@ -301,7 +309,6 @@ pub struct Strings {
     pub clip_wait: &'static str,
     pub clip_on: &'static str,
     pub loss: &'static str,
-    pub peak: &'static str,
     pub keyboard_hint: &'static str,
     pub ddc_no_reply: &'static str,
     pub ddc_unknown: &'static str,
@@ -340,7 +347,6 @@ pub struct Strings {
     // Sharing page
     pub sharing_subtitle: &'static str,
     pub sharing_section_input: &'static str,
-    pub sharing_section_future: &'static str,
     pub sharing_mouse_title: &'static str,
     pub sharing_edge_title: &'static str,
     pub sharing_edge_desc: &'static str,
@@ -348,12 +354,7 @@ pub struct Strings {
     pub sharing_rate_desc: &'static str,
     pub mac_shortcuts_title: &'static str,
     pub mac_shortcuts_desc: &'static str,
-    pub sharing_soon: &'static str,
     pub sharing_kb_title: &'static str,
-    pub sharing_audio_title: &'static str,
-    pub sharing_audio_desc: &'static str,
-    pub sharing_ddc_title: &'static str,
-    pub sharing_ddc_desc: &'static str,
 
     // General page
     pub gen_subtitle: &'static str,

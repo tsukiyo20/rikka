@@ -25,6 +25,9 @@ pub enum Command {
     SetRelay(Option<Id>),
     SavePreset(String),
     ApplyPreset(String),
+    ActivatePreset(String),
+    PinPreset(String, bool),
+    RenamePreset(String, String),
     SwitchPreset(Scene),
     Windows(String, WindowAction),
     BindPreset(String, u8),
@@ -87,6 +90,8 @@ impl Hub {
                 Command::Monitor { .. }
                     | Command::SwitchPreset(_)
                     | Command::ApplyPreset(_)
+                    | Command::ActivatePreset(_)
+                    | Command::RenamePreset(..)
                     | Command::DeletePreset(_)
                     | Command::SavePreset(_)
                     | Command::SetPeerPosition(..)
@@ -103,6 +108,7 @@ impl Hub {
         if matches!(
             cmd,
             Command::ApplyPreset(_)
+                | Command::ActivatePreset(_)
                 | Command::SwitchPreset(_)
                 | Command::Windows(..)
                 | Command::Monitor { grant: None, .. }
@@ -241,9 +247,13 @@ impl Hub {
             cmd @ (Command::SetRelay(_)
             | Command::SavePreset(_)
             | Command::BindPreset(..)
+            | Command::PinPreset(..)
+            | Command::RenamePreset(..)
+            | Command::ActivatePreset(_)
             | Command::ApplyPreset(_)
             | Command::DeletePreset(_)) => {
-                let apply = if let Command::ApplyPreset(name) = &cmd {
+                let apply = if let Command::ApplyPreset(name) | Command::ActivatePreset(name) = &cmd
+                {
                     Some(name.clone())
                 } else {
                     None
@@ -331,7 +341,7 @@ impl Hub {
                 let mut next = self.vault.clone();
                 if let Some(dev) = next.trusted.get_mut(&id) {
                     dev.hidden = hidden;
-                    if self.persist(next).is_err() {
+                    if self.save_arrangement(next).is_err() {
                         self.notice = "保存设备可见性失败。".into();
                     }
                 }
@@ -365,7 +375,7 @@ impl Hub {
                         }
                     }
                 }
-                if self.persist(next).is_err() {
+                if self.save_arrangement(next).is_err() {
                     self.notice = "保存显示器可见性失败。".into();
                 }
             }
@@ -424,7 +434,7 @@ impl Hub {
                 for id in self.vault.trusted.keys() {
                     next.sync_placement(&local.id, id);
                 }
-                if self.persist(next).is_err() {
+                if self.save_arrangement(next).is_err() {
                     self.notice = "重置布局失败。".into();
                 }
             }

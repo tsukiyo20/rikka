@@ -4,7 +4,7 @@ use super::devices::Dispatcher;
 use crate::{
     i18n::Strings,
     theme,
-    ui::{Kind, action, caption, group, page_shell, page_title},
+    ui::{Kind, action, caption, group, page_shell},
 };
 pub use edges::install_edges;
 use nsh_core::{
@@ -20,9 +20,9 @@ fn size(n: u64) -> String {
     if n < 1024 {
         format!("{n} B")
     } else if n < 1024 * 1024 {
-        format!("{:.1} KiB", n as f64 / 1024.)
+        format!("{:.1} KB", n as f64 / 1024.)
     } else {
-        format!("{:.1} MiB", n as f64 / 1048576.)
+        format!("{:.1} MB", n as f64 / 1048576.)
     }
 }
 pub fn pending(s: &Snapshot) -> bool {
@@ -33,10 +33,11 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     page_shell(view().child(dynamic(move || {
         let s = state.get();
         let t = crate::i18n::strings(crate::i18n::current(s.language));
-        let mut content = view()
-            .flex_col()
-            .gap(px(16.))
-            .child(page_title(t.file_files));
+        let mut content = view().flex_col().gap(px(16.)).child(crate::ui::page_header(
+            crate::ui::FILES,
+            t.file_files,
+            "",
+        ));
         let mut peers: Vec<_> = s
             .devices
             .iter()
@@ -53,7 +54,17 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                 .is_some_and(|f| f.phase == Phase::Incoming)
         });
         if peers.is_empty() {
-            content = content.child(caption(t.file_empty));
+            content = content.child(
+                group().child(
+                    view()
+                        .flex_col()
+                        .items_center()
+                        .py(px(44.))
+                        .gap(px(14.))
+                        .child(crate::ui::glyph(crate::ui::FILES, 38., theme::accent()))
+                        .child(caption(t.file_empty)),
+                ),
+            );
         }
         for peer in peers {
             let toggle = dispatch.clone();

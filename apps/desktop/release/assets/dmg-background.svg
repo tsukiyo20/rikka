@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 800" width="1320" height="800">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7f9fc"/>
+      <stop offset="55%" stop-color="#eff3f9"/>
+      <stop offset="100%" stop-color="#e5ecf6"/>
+    </linearGradient>
+    <radialGradient id="topGlow" cx="50%" cy="0%" r="70%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arrowGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#007aff" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#007aff" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="slotBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#eef2f8" stop-opacity="0.72"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Clean Apple-native matte backdrop -->
+  <rect x="0" y="0" width="1320" height="800" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1320" height="800" fill="url(#topGlow)"/>
+
+  <!-- Top brand header -->
+  <g transform="translate(596, 68)">
+    <g transform="scale(1.25)">
+      <path fill="none" stroke="#1d1d1f" stroke-width="2.3" stroke-linejoin="round" d="M16 5 26 2 Q29 1 29 4 V19 Q29 21 27 21.6 L24 22.5 M9 11 V7 Q9 4 12 5 L19 7.5 Q21 8 21 10 V24 Q21 26 19 26.6 L11 29 Q9 29.6 9 27 V26"/>
+      <path fill="#1d1d1f" d="M2 10 Q1.6 8.6 3 9.4 L17.5 17.7 Q18.7 18.5 17.3 18.9 L13 20 17 25 13.7 26 10.2 21 6.9 24.5 Q6 25.4 5.7 24 Z"/>
+    </g>
+    <text x="52" y="30" fill="#1d1d1f" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif" font-size="34" font-weight="700" letter-spacing="-0.4">Rikka</text>
+  </g>
+
+  <!-- Left & right soft hardware icon trays aligned with Finder icon positions (180,205) and (480,205) @2x -->
+  <rect x="200" y="248" width="320" height="320" rx="56" fill="url(#slotBg)" stroke="#000000" stroke-opacity="0.06" stroke-width="2"/>
+  <rect x="800" y="248" width="320" height="320" rx="56" fill="url(#slotBg)" stroke="#007aff" stroke-opacity="0.14" stroke-width="2" stroke-dasharray="10 10"/>
+
+  <!-- Center Apple blue drag arrow -->
+  <g transform="translate(574, 384)">
+    <line x1="0" y1="24" x2="148" y2="24" stroke="url(#arrowGrad)" stroke-width="7" stroke-linecap="round"/>
+    <path d="M130 6 L154 24 L130 42" fill="none" stroke="#007aff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Bottom instruction copy -->
+  <text x="660" y="672" text-anchor="middle" fill="#6e6e73" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif" font-size="24" font-weight="500">Drag Rikka into Applications to install</text>
+</svg>

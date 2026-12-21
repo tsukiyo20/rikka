@@ -44,6 +44,9 @@ pub struct Snapshot {
     pub options: Options,
     pub diagnostics: BTreeMap<Id, Diagnostics>,
     pub presets: Vec<String>,
+    pub current_preset: Option<String>,
+    pub pinned: Vec<String>,
+    pub layout_only: std::collections::BTreeSet<String>,
     pub relay: Option<Id>,
     pub panels: BTreeMap<Id, PanelPlan>,
     pub name: String,
@@ -87,6 +90,9 @@ impl Default for Snapshot {
             options: Default::default(),
             diagnostics: Default::default(),
             presets: vec![],
+            current_preset: None,
+            pinned: vec![],
+            layout_only: Default::default(),
             relay: None,
             panels: Default::default(),
             name: String::new(),
@@ -326,6 +332,22 @@ impl Hub {
                         },
                     )
                 })
+                .collect(),
+            current_preset: self.current_preset(),
+            pinned: self
+                .vault
+                .presets
+                .iter()
+                .filter(|(_, p)| p.pinned)
+                .take(3)
+                .map(|(name, _)| name.clone())
+                .collect(),
+            layout_only: self
+                .vault
+                .presets
+                .keys()
+                .filter(|name| self.same_inputs(name))
+                .cloned()
                 .collect(),
             presets: self.vault.presets.keys().cloned().collect(),
             relay: self.vault.relay.clone().filter(|_| {

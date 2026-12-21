@@ -10,21 +10,8 @@ use rikka_session::{BackupStatus as Status, Command};
 pub fn row(t: &'static Strings, status: Status, send: Dispatcher) -> View {
     let buttons = view().flex_row().gap(px(8.));
     let other = send.clone();
-    if status == Status::Confirm {
-        return setting_row(
-            t.apply_backup,
-            t.scope,
-            buttons
-                .child(action(t.dev_cancel, Kind::Quiet, move || {
-                    other(Command::ConfirmImport(false))
-                }))
-                .child(action(t.restore, Kind::Primary, move || {
-                    send(Command::ConfirmImport(true))
-                })),
-        );
-    }
     let hint = match status {
-        Status::Busy => return setting_row(t.backup, t.scope, pill("…")),
+        Status::Busy | Status::Confirm => return setting_row(t.backup, t.scope, pill("…")),
         Status::Failed => t.backup_error,
         Status::Restored => t.restored,
         Status::Saved => t.saved,
@@ -55,4 +42,22 @@ pub fn row(t: &'static Strings, status: Status, send: Dispatcher) -> View {
                 });
             })),
     )
+}
+
+pub fn confirm_modal(t: &'static Strings, status: Status, send: Dispatcher) -> Option<View> {
+    if status != Status::Confirm {
+        return None;
+    }
+    let cancel = send.clone();
+    Some(modal(
+        t.apply_backup,
+        view().child(caption(t.scope)),
+        view()
+            .child(action(t.dev_cancel, Kind::Quiet, move || {
+                cancel(Command::ConfirmImport(false))
+            }))
+            .child(action(t.restore, Kind::Primary, move || {
+                send(Command::ConfirmImport(true))
+            })),
+    ))
 }

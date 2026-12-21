@@ -469,7 +469,7 @@ impl Hub {
             device.edge = edge;
             device.pos = position;
             next.sync_placement(local, peer);
-            self.persist(next)?;
+            self.save_arrangement(next)?;
         }
         Ok(())
     }

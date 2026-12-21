@@ -32,11 +32,13 @@ class InstallerTest(unittest.TestCase):
             self.assertLess(execute["InstallInitialize"], execute["RemoveExistingProducts"])
             self.assertLess(execute["RemoveExistingProducts"], execute["ProcessComponents"])
             sequence = {name: (cond, int(n)) for name, cond, n in rows("InstallUISequence")}
-            self.assertLess(sequence["CostFinalize"][1], sequence["Location"][1])
-            self.assertLess(sequence["Location"][1], sequence["ExecuteAction"][1])
+            self.assertLess(sequence["CostFinalize"][1], sequence["Welcome"][1])
+            self.assertLess(sequence["Welcome"][1], sequence["ExecuteAction"][1])
             self.assertEqual(sequence["Complete"][1], -1)
-            for name in ("Location", "Complete"):
+            for name in ("Welcome", "Complete"):
                 self.assertEqual(sequence[name][0], "NOT Installed AND UILevel = 5")
+            binaries = {r[0] for r in rows("Binary")}
+            self.assertTrue({"DialogBmp", "BannerBmp"}.issubset(binaries))
 
             dialogs = {r[0] for r in rows("Dialog")}
             controls = {(r[0], r[1]): r for r in rows("Control")}

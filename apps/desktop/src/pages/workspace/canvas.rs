@@ -4,18 +4,19 @@ use crate::{
     i18n,
     pages::devices::Dispatcher,
     theme,
-    ui::{BRAND, Kind, action, caption, dot, glyph, group, line},
+    ui::{Kind, action, caption, dot, group},
 };
-use nsh_core::prelude::*;
+use nsh_core::{element::ImageSrc, prelude::*};
 use rikka_session::{Command, Device, DisplayInfo, Snapshot, State};
 
+mod artwork;
 mod drag;
 mod geometry;
 mod sizes;
 use geometry::{compute_layout, visible_displays};
 use rikka_core::topology::{self, CanvasTransform, Rect, Side};
 const CANVAS_W: f32 = 552.0;
-const CANVAS_H: f32 = 264.0;
+
 const CANVAS_PAD: f32 = 22.0;
 
 #[derive(Clone, Copy)]
@@ -38,6 +39,7 @@ impl CanvasState {
         trusted: &[&Device],
         lang: i18n::Lang,
         dispatch: Dispatcher,
+        details: Signal<bool>,
     ) -> View {
         let Self {
             canvas_width,
@@ -52,11 +54,13 @@ impl CanvasState {
             .filter(|d| !d.hidden && (!s.hide_offline || matches!(d.state, State::Connected)))
             .collect();
 
+        let height = (nsh_core::element::window().height.0 - 225.).max(232.);
         let (local_bounds, local_rects, placed_peers, tf) = compute_layout(
             &local_visible,
             &canvas_peers,
             &s.positions(),
             canvas_width.get(),
+            height,
         );
         let mut seams = Vec::new();
         let mut reachable_tiles =
@@ -70,14 +74,19 @@ impl CanvasState {
                     canvas_width.set(w);
                 }
             })
-            .h(px(CANVAS_H))
-            .rounded(px(10.))
-            .bg(theme::pin_bg())
-            .border_1()
-            .border_color(theme::card_border())
+            .h(px(height))
+            .flex_none()
             .overflow_hidden();
 
-        canvas = local_tiles(canvas, s, t, &local_visible, &local_rects, tf);
+        canvas = local_tiles(
+            canvas,
+            s,
+            t,
+            &local_visible,
+            &local_rects,
+            tf,
+            (details, &dispatch),
+        );
         for p in &placed_peers {
             let dev = p.device;
             let is_active = dev.controlling;
@@ -110,42 +119,34 @@ impl CanvasState {
                     }
                 }
                 let subtitle = if dev.displays.is_empty() {
-                    os_label(&dev.os).into()
+                    dev.name.clone()
                 } else {
                     disp.name.clone()
                 };
+                let ink = theme::ink();
                 peer_group = peer_group.child(
-                    view()
+                    screen(&dev.os, Some(is_online), is_active)
                         .absolute()
                         .left(px(dx))
                         .top(px(dy))
                         .w(px(dw))
                         .h(px(dh))
-                        .rounded(px(8.))
-                        .overflow_hidden()
-                        .bg_linear_to_br()
-                        .gradient_from(if is_online {
-                            theme::remote_tint()
-                        } else {
-                            theme::quiet_bg()
-                        })
-                        .gradient_to(theme::surface())
-                        .border_1()
-                        .border_color(if is_active {
-                            theme::accent()
-                        } else {
-                            theme::card_border()
-                        })
                         .child(tile_content(
                             dw,
                             dh,
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .child(caption(i18n::edge_label(lang, dev.edge)))
-                                .child(dot(is_online)),
-                            dev.name.clone(),
+                            ink,
+                            tile_menu(
+                                t,
+                                disp,
+                                &dev.os,
+                                Some(is_online),
+                                details,
+                                Some((
+                                    dispatch.clone(),
+                                    Command::SetPeerHidden(dev.id.clone(), true),
+                                )),
+                            ),
+                            os_label(&dev.os).to_owned(),
                             subtitle,
                             if dev.displays.is_empty() {
                                 String::new()
@@ -175,7 +176,7 @@ impl CanvasState {
                     .w(px(w))
                     .h(px(h))
                     .rounded(px(2.))
-                    .bg(theme::accent()),
+                    .bg(theme::seam_glow()),
             );
         }
         canvas = canvas.child(dynamic(move || {
@@ -193,46 +194,48 @@ impl CanvasState {
                 .border_2()
                 .border_color(theme::accent())
         }));
-        let hide_offline = s.hide_offline;
-        let hide_offline_dispatch = dispatch.clone();
-        let reset_dispatch = dispatch.clone();
-        let local_count = s.local_displays.len();
-        let local_visible_count = s.local_displays.iter().filter(|d| !d.hidden).count();
-        let toolbar = view()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .py(px(10.))
-            .child(caption(format!(
-                "{} {local_count} · {} {local_visible_count}",
-                t.ws_attached, t.ws_routed
-            )))
-            .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(action(
-                        if hide_offline {
-                            t.ws_show_offline
-                        } else {
-                            t.ws_hide_offline
-                        },
-                        if hide_offline {
-                            Kind::Primary
-                        } else {
-                            Kind::Quiet
-                        },
-                        move || hide_offline_dispatch(Command::SetHideOffline(!hide_offline)),
-                    ))
-                    .child(action(t.ws_reset_layout, Kind::Quiet, move || {
-                        reset_dispatch(Command::ResetLayout)
-                    })),
-            );
-
-        let card = group().child(toolbar).child(line());
-        card.child(view().py(px(14.)).items_center().child(canvas))
+        canvas
     }
+}
+pub(super) fn toolbar(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatcher) -> View {
+    let hide_offline = s.hide_offline;
+    let hide_offline_dispatch = dispatch.clone();
+    let reset_dispatch = dispatch.clone();
+    let local_count = s.local_displays.len();
+    let local_visible_count = s.local_displays.iter().filter(|d| !d.hidden).count();
+    let toolbar = view()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .py(px(10.))
+        .child(caption(format!(
+            "{} {local_count} · {} {local_visible_count}",
+            t.ws_attached, t.ws_routed
+        )))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(10.))
+                .child(action(
+                    if hide_offline {
+                        t.ws_show_offline
+                    } else {
+                        t.ws_hide_offline
+                    },
+                    if hide_offline {
+                        Kind::Primary
+                    } else {
+                        Kind::Quiet
+                    },
+                    move || hide_offline_dispatch(Command::SetHideOffline(!hide_offline)),
+                ))
+                .child(action(t.ws_reset_layout, Kind::Quiet, move || {
+                    reset_dispatch(Command::ResetLayout)
+                })),
+        );
+
+    group().child(toolbar)
 }
 fn local_tiles(
     mut canvas: View,
@@ -241,12 +244,9 @@ fn local_tiles(
     local_visible: &[DisplayInfo],
     local_rects: &[Rect],
     tf: CanvasTransform,
+    (details, dispatch): (Signal<bool>, &Dispatcher),
 ) -> View {
-    let local_name = if s.name.is_empty() {
-        t.this_device.to_owned()
-    } else {
-        s.name.clone()
-    };
+    let title = os_label(&s.os).to_owned();
 
     for (disp, rect) in local_visible.iter().zip(local_rects.iter()) {
         let (cx, cy, cw, ch) = tf.to_canvas(*rect);
@@ -255,43 +255,36 @@ fn local_tiles(
         } else {
             sizes::label(disp, &s.os)
         };
-        let title = local_name.clone();
+        let ink = theme::ink();
         canvas = canvas.child(
-            view()
+            screen(&s.os, None, false)
                 .absolute()
                 .left(px(cx))
                 .top(px(cy))
                 .w(px(cw))
                 .h(px(ch))
-                .rounded(px(8.))
-                .overflow_hidden()
-                .bg_linear_to_br()
-                .gradient_from(theme::accent_tint())
-                .gradient_to(theme::surface())
-                .border_1()
-                .border_color(theme::sidebar_divider())
                 .child(tile_content(
                     cw,
                     ch,
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(glyph(BRAND, 13., theme::ink()))
-                        .child(
-                            view()
-                                .flex_1()
-                                .h(px(3.))
-                                .mx(px(10.))
-                                .rounded(px(2.))
-                                .bg(theme::sidebar_divider()),
-                        )
-                        .child(caption(if disp.primary {
-                            t.ws_primary_display
-                        } else {
-                            t.ws_secondary_display
-                        })),
-                    title,
+                    ink,
+                    tile_menu(
+                        t,
+                        disp,
+                        &s.os,
+                        None,
+                        details,
+                        (local_visible.len() > 1 && s.panel(&disp.id).is_none()).then(|| {
+                            (
+                                dispatch.clone(),
+                                Command::SetDisplayHidden {
+                                    peer_id: None,
+                                    display_id: disp.id.clone(),
+                                    hidden: true,
+                                },
+                            )
+                        }),
+                    ),
+                    title.clone(),
                     disp.name.clone(),
                     res,
                 )),
@@ -301,9 +294,98 @@ fn local_tiles(
     canvas
 }
 
-fn tile_line(label: String) -> impl IntoElement {
+fn tile_menu(
+    t: &'static i18n::Strings,
+    disp: &DisplayInfo,
+    os: &str,
+    online: Option<bool>,
+    details: Signal<bool>,
+    hide: Option<(Dispatcher, Command)>,
+) -> View {
+    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    let label = format!("{} · {}", disp.name, t.ws_details);
+    let title = format!("{} · {}", disp.name, super::format_resolution(disp, os));
+    let mut menu = vec![MenuItem::new(title).disabled(true)];
+    if let Some((send, cmd)) = hide {
+        let label = if online.is_some() {
+            // This action operates on the entire computer, including its other panels.
+            format!("{} · {}", t.ws_hide, t.nav_devices)
+        } else {
+            t.ws_hide_display.to_owned()
+        };
+        menu.push(MenuItem::new(label).on_select(move || send(cmd.clone())));
+    }
+    menu.push(MenuItem::new(t.ws_details).on_select(move || details.set(true)));
+    let mut row = view().flex_row().items_center().gap(px(8.));
+    row = if let Some(up) = online {
+        row.child(dot(up))
+    } else {
+        row.child(
+            text(if disp.primary {
+                t.ws_primary_display
+            } else {
+                t.ws_secondary_display
+            })
+            .text_color(theme::muted())
+            .text_size(px(11.)),
+        )
+    };
+    row.child(
+        nsh_base::button()
+            .accessibility_label(label)
+            .on_press(move || drop(popup_menu(menu.clone())))
+            .w(px(24.))
+            .h(px(24.))
+            .rounded(px(12.))
+            .items_center()
+            .justify_center()
+            .bg(theme::quiet_bg())
+            .hover(|s| s.opacity(0.84))
+            .child(text("•••").text_size(px(9.)).text_color(theme::muted())),
+    )
+}
+
+fn screen(os: &str, online: Option<bool>, active: bool) -> View {
+    let p = artwork::palette(os);
+    let mut panel = view()
+        .rounded(px(11.))
+        .overflow_hidden()
+        .bg_linear_to_br()
+        .gradient_from(p.start)
+        .gradient_to(p.end)
+        .border_1()
+        .border_color(p.border)
+        .border_t_color(p.top_border)
+        .shadow_sm()
+        .child(
+            view()
+                .absolute()
+                .left(px(0.))
+                .top(px(0.))
+                .w_full()
+                .h_full()
+                .p(px(18.))
+                .items_center()
+                .justify_center()
+                .child(
+                    svg(ImageSrc::svg_markup(artwork::icon(os)))
+                        .w_full()
+                        .h_full()
+                        .text_color(p.watermark),
+                ),
+        );
+    if online == Some(false) {
+        panel = panel.opacity(0.55);
+    }
+    if active {
+        panel = panel.border_2().border_color(theme::accent());
+    }
+    panel
+}
+
+fn tile_line(label: String, _ink: AdaptiveColor) -> impl IntoElement {
     text(label)
-        .text_size(px(10.5))
+        .text_size(px(12.))
         .text_color(theme::muted())
         .truncate()
 }
@@ -311,6 +393,7 @@ fn tile_line(label: String) -> impl IntoElement {
 fn tile_content(
     width: f32,
     height: f32,
+    ink: AdaptiveColor,
     header: View,
     owner: String,
     model: String,
@@ -321,22 +404,27 @@ fn tile_content(
         .w_full()
         .h_full()
         .p(px(if height < 60. { 3. } else { 7. }))
-        .justify_between();
-    if height >= 84. && width >= 88. {
-        content = content.child(header);
+        .justify_center()
+        .items_center();
+    if height >= 100. && width >= 96. {
+        content = content.child(header.absolute().top(px(10.)).right(px(12.)));
     }
-    let mut lines = view().flex_col().gap(px(1.));
+    let mut lines = view()
+        .max_w(px((width - 16.).max(1.)))
+        .items_center()
+        .flex_col()
+        .gap(px(4.));
     if height >= 40. || measurement.is_empty() {
         lines = lines.child(
             text(owner)
                 .truncate()
-                .text_size(px(11.5))
+                .text_size(px((width.min(height) / 6.5).clamp(13., 24.)))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme::ink()),
+                .text_color(ink),
         );
     }
     if height >= 62. || measurement.is_empty() && height >= 40. {
-        lines = lines.child(tile_line(model));
+        lines = lines.child(tile_line(model, ink));
     }
     if !measurement.is_empty() {
         let label = if width < 126. {
@@ -348,7 +436,7 @@ fn tile_content(
         } else {
             measurement
         };
-        lines = lines.child(tile_line(label));
+        lines = lines.child(tile_line(label, ink));
     }
     content.child(lines)
 }
