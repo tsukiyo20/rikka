@@ -14,6 +14,8 @@ fn sqlite_persists_identity_devices_2d_positions_displays_and_settings() -> Resu
 
     assert!(vault.keyboard);
     vault.keyboard = false;
+    assert!(!vault.options.all_paused);
+    vault.options.all_paused = true;
     assert!(!vault.mac_shortcuts);
     vault.mac_shortcuts = true;
     vault.options.block_send.insert("peer-1".into());

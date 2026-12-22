@@ -56,6 +56,9 @@ pub struct Snapshot {
     pub local_displays: Vec<DisplayInfo>,
     pub devices: Vec<Device>,
     pub notice: String,
+    pub permissions_unsaved: bool,
+    pub review_permissions: bool,
+    pub service_stopped: bool,
     pub ready: bool,
     pub keyboard: bool,
     pub mac_shortcuts: bool,
@@ -101,6 +104,9 @@ impl Default for Snapshot {
             local_displays: Vec::new(),
             devices: Vec::new(),
             notice: String::new(),
+            permissions_unsaved: false,
+            review_permissions: false,
+            service_stopped: false,
             ready: false,
             keyboard: true,
             mac_shortcuts: false,
@@ -143,7 +149,7 @@ pub enum State {
 
 impl Hub {
     fn share_state(&self) -> ShareState {
-        if !self.vault.share_enabled {
+        if self.vault.options.all_paused || !self.vault.share_enabled {
             return ShareState::Paused;
         }
         let active = self
@@ -363,6 +369,9 @@ impl Hub {
             local_displays,
             devices,
             notice: self.notice.clone(),
+            permissions_unsaved: self.protection.dirty,
+            review_permissions: self.protection.review,
+            service_stopped: false,
             ready: true,
             keyboard: self.vault.keyboard,
             mac_shortcuts: self.vault.mac_shortcuts,

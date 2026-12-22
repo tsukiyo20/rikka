@@ -181,3 +181,61 @@ async fn game_mode_requires_both_permissions_on_each_side() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn all_pause_disconnects_without_forgetting_or_overriding_local_choices() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    a.open(&mut b, true).await?;
+    let id = b.local.id.clone();
+    a.command(Command::Allow(id.clone(), a.confirm().0));
+    b.command(Command::Allow(a.local.id.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    let stop = a.hub.shares[&id].stop.clone();
+    a.command(Command::SetClipboard(id.clone(), true));
+    a.command(Command::SetDirectFiles(id.clone(), true));
+    a.command(Command::SetAllPaused(true));
+    assert!(stop.is_stopped() && a.hub.live.is_empty() && a.hub.files.is_empty());
+    assert!(!a.hub.watching());
+    a.command(Command::Pair(id.clone()));
+    assert!(a.hub.dialing.is_empty());
+    assert!(a.hub.vault.trusted.contains_key(&id));
+    let mut restarted = Node::new(
+        "A",
+        serde_json::from_slice(&serde_json::to_vec(&a.hub.vault)?)?,
+    )?;
+    assert!(restarted.hub.vault.options.all_paused);
+    restarted.command(Command::SetShareEnabled(false));
+    restarted.command(Command::SetAllPaused(false));
+    let s = restarted.hub.snapshot(&restarted.local);
+    assert!(!s.options.all_paused && !s.share_enabled);
+    assert!(s.options.clipboard.contains(&id));
+    assert_eq!(s.options.direct_files, Some(id));
+    Ok(())
+}
+
+#[tokio::test]
+async fn pending_revocation_survives_restart_until_explicit_review() -> Result<()> {
+    use std::io::Write;
+    let mut f = tempfile::tempfile()?;
+    f.write_all(b"boot:old")?;
+    let mut a = Node::new("A", Vault::new()?)?;
+    a.hub.protection = safety::Protection::startup(&mut f, &mut a.hub.vault)?;
+    a.hub.save = |_| Err("disk full".into());
+    let stale = a.hub.vault.clone();
+    a.command(Command::SetKeyboard(false));
+    assert!(!a.hub.vault.keyboard && safety::pending(&mut f)?);
+    drop(a);
+    let mut b = Node::new("A", stale)?;
+    b.hub.protection = safety::Protection::startup(&mut f, &mut b.hub.vault)?;
+    let before = b.hub.snapshot(&b.local);
+    assert!(before.review_permissions && before.options.all_paused);
+    b.command(Command::SetKeyboard(false));
+    assert!(safety::pending(&mut f)?);
+    b.command(Command::SetAllPaused(false));
+    assert!(!b.hub.protection.review && !safety::pending(&mut f)?);
+    assert!(!b.hub.vault.keyboard);
+    Ok(())
+}

@@ -249,6 +249,7 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
             Phase::Receiving => t.file_receiving,
             Phase::Verifying => t.file_verifying,
             Phase::Done => t.file_done,
+            Phase::Failed if f.disk_full => t.disk_full,
             Phase::Failed => t.file_failed,
             Phase::Copied => t.file_copied,
         };

@@ -12,11 +12,15 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         let lang = i18n::current(s.language);
         let t = i18n::strings(lang);
         let cfg = s.share_config;
-        let status_text = match &s.share_state {
-            ShareState::Active(_) => t.share_status_active.to_owned(),
-            ShareState::Idle => t.share_status_idle.to_owned(),
-            ShareState::Paused => t.share_status_paused.to_owned(),
-            ShareState::Unavailable(msg) => msg.clone(),
+        let status_text = if s.options.all_paused {
+            t.paused_all.to_owned()
+        } else {
+            match &s.share_state {
+                ShareState::Active(_) => t.share_status_active.to_owned(),
+                ShareState::Idle => t.share_status_idle.to_owned(),
+                ShareState::Paused => t.share_status_paused.to_owned(),
+                ShareState::Unavailable(msg) => msg.clone(),
+            }
         };
 
         let toggle_dispatch = dispatch.clone();
@@ -133,7 +137,18 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                     ),
             );
         }
+        let pause = dispatch.clone();
+        let paused = s.options.all_paused;
+        let label = if paused { t.resume_all } else { t.pause_all };
         let input = group()
+            .child(setting_row(
+                if paused { t.paused_all } else { t.nav_sharing },
+                t.paused_hint,
+                crate::ui::action(label, crate::ui::Kind::Quiet, move || {
+                    pause(Command::SetAllPaused(!paused))
+                }),
+            ))
+            .child(line())
             .child(setting_row(
                 t.sharing_mouse_title,
                 status_text,
@@ -338,6 +353,7 @@ mod tests {
         })
         .unwrap();
         app.wait_for("双向鼠标共享").unwrap();
+        app.press("暂停全部共享").unwrap();
         app.press("双向鼠标共享").unwrap();
         app.press("键盘跟随鼠标").unwrap();
         app.press("Mac 键盘自动映射").unwrap();
@@ -357,6 +373,7 @@ mod tests {
         assert!(matches!(
             commands.as_slice(),
             [
+                Command::SetAllPaused(true),
                 Command::SetShareEnabled(false),
                 Command::SetKeyboard(false),
                 Command::SetMacShortcuts(true),

@@ -158,6 +158,7 @@ impl Vault {
         let guard = File::options()
             .create(true)
             .truncate(false)
+            .read(true)
             .write(true)
             .open(dir.join("session.lock"))?;
         guard.try_lock().map_err(|_| "Rikka is already running")?;

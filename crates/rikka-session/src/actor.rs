@@ -7,10 +7,11 @@ use wire::SERVICE;
 #[derive(Clone)]
 pub struct Client {
     tx: mpsc::Sender<Command>,
+    control: mpsc::UnboundedSender<Command>,
     shutdown: Arc<Notify>,
     rx: watch::Receiver<Snapshot>,
 }
-fn current_boot_id() -> Option<String> {
+pub(super) fn current_boot_id() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
         #[repr(C)]
@@ -103,7 +104,11 @@ impl Client {
         if matches!(cmd, Command::Shutdown) {
             // A full UI queue must never prevent input teardown.
             self.shutdown.notify_one();
-        } else if let Err(mpsc::error::TrySendError::Full(_)) = self.tx.try_send(cmd) {
+        } else if cmd.control() {
+            if self.control.send(cmd).is_err() {
+                eprintln!("Rikka session stopped");
+            }
+        } else if self.tx.try_send(cmd).is_err() {
             eprintln!("Rikka command queue full");
         }
     }
@@ -127,18 +132,26 @@ impl Client {
         load: impl FnOnce() -> Result<(std::fs::File, Vault)> + Send + 'static,
         save: fn(&Vault) -> Result<()>,
     ) -> Self {
-        let (tx, mut commands) = mpsc::channel(32);
+        let (tx, rx_commands) = mpsc::channel(32);
+        let (control, priority) = mpsc::unbounded_channel();
+        let mut commands = Inbox {
+            normal: rx_commands,
+            priority,
+            protection: Default::default(),
+        };
         let (updates, rx) = watch::channel(Snapshot::default());
         let shutdown = Arc::new(Notify::new());
         let exit = shutdown.clone();
         let replay = tx.downgrade();
         std::thread::spawn(move || {
             let run = || -> Result<()> {
-                let (mut guard, vault) = load()?;
+                let (mut guard, mut vault) = load()?;
                 // The exclusive lock spans the entire run. A nonempty lock file from
                 // the same boot indicates that teardown did not finish on the previous run.
                 let boot_id = current_boot_id();
-                let interrupted = was_interrupted(&mut guard, boot_id.as_deref())?;
+                commands.protection = safety::Protection::startup(&mut guard, &mut vault)?;
+                let review = commands.protection.review;
+                let interrupted = !review && was_interrupted(&mut guard, boot_id.as_deref())?;
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?;
@@ -170,7 +183,9 @@ impl Client {
                         },
                         vault.key()?,
                     )?;
-                    write_marker(&mut guard, boot_id.as_deref())?;
+                    if !review {
+                        write_marker(&mut guard, boot_id.as_deref())?;
+                    }
                     if let Some(tx) = replay.upgrade() {
                         if let Some(v) = displays {
                             tx.try_send(Command::ReportLocalDisplays(v))?;
@@ -189,7 +204,9 @@ impl Client {
                         monitor_io,
                     )
                     .await?;
-                    guard.set_len(0)?;
+                    if !safety::pending(&mut guard)? {
+                        guard.set_len(0)?;
+                    }
                     Ok(())
                 })
             };
@@ -208,24 +225,42 @@ impl Client {
                 });
             }
         });
-        Self { tx, rx, shutdown }
+        Self {
+            tx,
+            rx,
+            shutdown,
+            control,
+        }
     }
 }
-async fn next_command(
-    commands: &mut mpsc::Receiver<Command>,
-    shutdown: &Notify,
-) -> Option<Command> {
+pub(super) struct Inbox {
+    normal: mpsc::Receiver<Command>,
+    priority: mpsc::UnboundedReceiver<Command>,
+    protection: safety::Protection,
+}
+#[cfg(test)]
+impl From<mpsc::Receiver<Command>> for Inbox {
+    fn from(normal: mpsc::Receiver<Command>) -> Self {
+        Self {
+            normal,
+            priority: mpsc::unbounded_channel().1,
+            protection: Default::default(),
+        }
+    }
+}
+async fn next_command(commands: &mut Inbox, shutdown: &Notify) -> Option<Command> {
     tokio::select! {
         biased;
         _ = shutdown.notified() => None,
-        cmd = commands.recv() => cmd,
+        Some(cmd) = commands.priority.recv() => Some(cmd),
+        cmd = commands.normal.recv() => cmd,
     }
 }
 
 pub(super) async fn run_actor(
     local: Arc<Local>,
     vault: Vault,
-    mut commands: mpsc::Receiver<Command>,
+    mut commands: Inbox,
     shutdown: Arc<Notify>,
     updates: &watch::Sender<Snapshot>,
     save: fn(&Vault) -> Result<()>,
@@ -238,6 +273,7 @@ pub(super) async fn run_actor(
     daemon.register(ad)?;
     let mut events = daemon.browse(SERVICE)?;
     let mut hub = Hub::new(vault, save);
+    hub.protection = std::mem::take(&mut commands.protection);
     hub.monitor_io = monitor_io;
     hub.lan_available = paths::lan_available();
     let mut tasks = JoinSet::new();
@@ -283,6 +319,7 @@ pub(super) async fn run_actor(
             }
             event = events.recv_async() => discover(&mut hub, &local, event?),
             Some(incoming) = local.ep.accept(), if tasks.len() < 64 => {
+                if hub.vault.options.all_paused {incoming.refuse(); continue;}
                 let node = local.clone();
                 tasks.spawn(async move {
                     let identify = async { node.identify(incoming.await?, None).await };
@@ -295,9 +332,18 @@ pub(super) async fn run_actor(
             _ = tick.tick() => maintain(&mut hub, &local, &daemon, &mut verify, &mut tasks),
         }
     }
-    hub.stop_share();
-    hub.files.clear();
-    hub.live.clear();
+    commands.priority.close();
+    hub.pause_all();
+    // A quit immediately after a revoke must not leave the old grant on disk.
+    while let Ok(cmd) = commands.priority.try_recv() {
+        if cmd.restricts() {
+            hub.command(cmd, &local, &mut tasks);
+        }
+    }
+    hub.retry_permissions();
+    if hub.protection.dirty || hub.protection.review {
+        hub.protection.mark(true)?;
+    }
     local.ep.close(0u32.into(), b"quit");
     if let Ok(done) = daemon.unregister(&fullname) {
         let _ = timeout(Duration::from_millis(350), done.recv_async()).await;
@@ -336,6 +382,7 @@ fn maintain(
     verify: &mut Instant,
     tasks: &mut JoinSet<Event>,
 ) {
+    hub.retry_permissions();
     for (id, a) in &mut hub.live {
         if a.state != State::Connected {
             continue;
@@ -392,21 +439,43 @@ fn maintain(
 #[cfg(test)]
 #[tokio::test]
 async fn shutdown_preempts_full_command_queue() {
-    let (tx, mut commands) = mpsc::channel(1);
+    let (tx, normal) = mpsc::channel(1);
+    let (control, priority) = mpsc::unbounded_channel();
+    let mut commands = Inbox {
+        normal,
+        priority,
+        protection: Default::default(),
+    };
     let (_, rx) = watch::channel(Snapshot::default());
     let client = Client {
         tx,
+        control,
         rx,
         shutdown: Default::default(),
     };
     client.send(Command::Scan);
+    client.send(Command::SetShareEnabled(true));
+    client.send(Command::SetShareEnabled(false));
+    client.send(Command::Forget("peer".into()));
+    for expected in ["on", "off", "forget"] {
+        let cmd = next_command(&mut commands, &client.shutdown).await;
+        assert_eq!(
+            match cmd {
+                Some(Command::SetShareEnabled(true)) => "on",
+                Some(Command::SetShareEnabled(false)) => "off",
+                Some(Command::Forget(_)) => "forget",
+                _ => "lost",
+            },
+            expected
+        );
+    }
     client.clone().send(Command::Shutdown);
     assert!(
         next_command(&mut commands, &client.shutdown)
             .await
             .is_none()
     );
-    assert!(matches!(commands.try_recv(), Ok(Command::Scan)));
+    assert!(matches!(commands.normal.try_recv(), Ok(Command::Scan)));
 }
 
 #[cfg(test)]

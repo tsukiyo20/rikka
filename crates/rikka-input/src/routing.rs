@@ -316,12 +316,9 @@ impl Routes {
         );
         let at = (end.0 + self.offset.0, end.1 + self.offset.1);
         let outward = (delta.0 - (end.0 - p.0), delta.1 - (end.1 - p.1));
-        to.remote
-            .iter()
-            .enumerate()
-            .find_map(|(ri, &tile)| {
-                to.entry_on(usize::MAX, move_by(r, self.offset), ri, tile, at, outward)
-            })
+        to.remote.iter().enumerate().find_map(|(ri, &tile)| {
+            to.entry_on(usize::MAX, move_by(r, self.offset), ri, tile, at, outward)
+        })
     }
     pub(crate) fn step(&self, p: (i32, i32), delta: (i32, i32), held: bool) -> Step {
         let next = (p.0.saturating_add(delta.0), p.1.saturating_add(delta.1));
@@ -607,7 +604,9 @@ fn fast_flick_resting_push_and_overshoot_carry_over() {
     assert_eq!(entry, (1440 - 3 - 10, 300));
 
     // Huge flick is clamped safely inside the remote display so it cannot exit immediately.
-    let (entry, _) = r.enter((-5000, 300), (-5000, 0)).expect("huge flick clamped");
+    let (entry, _) = r
+        .enter((-5000, 300), (-5000, 0))
+        .expect("huge flick clamped");
     assert_eq!(entry, (2, 300));
 
     // Right-edge fast flick works symmetrically.

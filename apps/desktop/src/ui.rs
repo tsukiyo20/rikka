@@ -34,18 +34,14 @@ pub fn page_title(label: &'static str) -> impl IntoElement {
 }
 
 pub fn page_header(mark: &'static str, title: &'static str, subtitle: &'static str) -> View {
-    let mut copy = view()
-        .flex_1()
-        .flex_col()
-        .gap(px(2.))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(9.))
-                .child(glyph(mark, 20., theme::accent()))
-                .child(page_title(title)),
-        );
+    let mut copy = view().flex_1().flex_col().gap(px(2.)).child(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(9.))
+            .child(glyph(mark, 20., theme::accent()))
+            .child(page_title(title)),
+    );
     if !subtitle.is_empty() {
         copy = copy.child(caption(subtitle));
     }
@@ -519,13 +515,13 @@ pub fn modal_host() -> impl IntoElement {
             }));
         }
         let answer = prompt.answer.clone();
-        actions = actions.child(action(prompt.confirm_label, prompt.confirm_kind, move || {
-            resolve_modal(&answer, true);
-        }));
-        modal(
-            prompt.title,
-            view().child(caption(prompt.message)),
-            actions,
-        )
+        actions = actions.child(action(
+            prompt.confirm_label,
+            prompt.confirm_kind,
+            move || {
+                resolve_modal(&answer, true);
+            },
+        ));
+        modal(prompt.title, view().child(caption(prompt.message)), actions)
     })
 }

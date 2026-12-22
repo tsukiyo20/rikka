@@ -69,6 +69,8 @@ impl Work {
         if done > total {
             return Err("bad partial".into());
         }
+        let destination = base.clone();
+        tokio::task::spawn_blocking(move || space::receive(&destination, total, done)).await??;
         let mut tx = timeout(IDLE, self.stream(REPLY)).await??;
         tx.write_all(&done.to_be_bytes()).await?;
         self.status.send_modify(|s| {

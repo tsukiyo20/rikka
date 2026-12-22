@@ -83,7 +83,9 @@ pub struct StopHandle {
     pub(crate) replies: Arc<std::sync::OnceLock<tokio::sync::mpsc::WeakSender<crate::Frame>>>,
     pub routes: Arc<std::sync::RwLock<Option<Routes>>>,
     pub rate: Arc<std::sync::atomic::AtomicU32>,
-    pub fullscreen: Arc<AtomicBool>,
+    pub(crate) fullscreen: Arc<AtomicBool>,
+    pub(crate) fullscreen_changed: Arc<Notify>,
+    pub(crate) wake: Arc<crate::wake::Wake>,
     pub(crate) locked: Arc<AtomicBool>,
     pub inject_us: Arc<std::sync::atomic::AtomicU32>,
     pub ready: Arc<AtomicBool>,
@@ -177,9 +179,15 @@ impl StopHandle {
         let rate = self.rate.load(Ordering::Relaxed);
         std::time::Duration::from_secs_f64(1. / if rate == 0 { default } else { rate } as f64)
     }
+    pub fn set_fullscreen(&self, enabled: bool) {
+        if self.fullscreen.swap(enabled, Ordering::AcqRel) != enabled {
+            self.fullscreen_changed.notify_one();
+        }
+    }
     pub fn stop(&self) {
         if !self.stopped.swap(true, Ordering::SeqCst) {
             self.notify.notify_waiters();
+            self.wake.signal();
         }
     }
 

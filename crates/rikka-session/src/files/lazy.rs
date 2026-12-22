@@ -276,6 +276,7 @@ impl Work {
             s.phase = FilePhase::Receiving;
         });
         let (dir, output) = tokio::task::spawn_blocking(move || -> Result<_> {
+            space::single(&base, size)?;
             let dir = tempfile::Builder::new().prefix("Rikka-").tempdir_in(base)?;
             let output = tempfile::NamedTempFile::new_in(dir.path())?;
             Ok((dir, output))

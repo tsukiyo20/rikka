@@ -100,7 +100,13 @@ pub fn install(
         let lang = i18n::current(s.language);
         let t = i18n::strings(lang);
         let pending = crate::pages::files::pending(&s);
-        let summary = if pending {
+        let summary = if s.service_stopped {
+            t.service_stopped.into()
+        } else if s.permissions_unsaved {
+            t.unsaved_grants.into()
+        } else if s.options.all_paused {
+            t.paused_all.into()
+        } else if pending {
             t.file_incoming.to_owned()
         } else {
             status_line(&s, lang)
@@ -129,9 +135,20 @@ pub fn install(
                 .on_select(move || d(Command::SetShareConfig(ShareConfig { edge: cfg.edge, hz })))
         };
 
+        let pause = dispatch.clone();
+        let paused = s.options.all_paused;
         let mut menu = vec![
             MenuItem::new(summary.clone()).disabled(true),
+            MenuItem::new(if paused { t.resume_all } else { t.pause_all })
+                .disabled(
+                    !s.ready
+                        || s.service_stopped
+                        || s.review_permissions
+                        || s.permissions_unsaved && paused,
+                )
+                .on_select(move || pause(Command::SetAllPaused(!paused))),
             MenuItem::new(toggle_label)
+                .disabled(!s.ready || s.service_stopped || paused)
                 .on_select(move || toggle_dispatch(Command::SetShareEnabled(toggle_next))),
             MenuItem::separator(),
             MenuItem::submenu(

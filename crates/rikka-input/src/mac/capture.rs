@@ -298,6 +298,8 @@ pub fn run_capture(
     let current = CFRunLoop::get_current();
     let mode = unsafe { kCFRunLoopDefaultMode };
     current.add_source(&source, mode);
+    let wake = crate::wake::mac::Source::new(&current)
+        .map(|source| stop.wake.register(move || source.signal()));
     unsafe { CGEventTapEnable(raw, true) };
     // Keep keyboard interception scoped to a negotiated remote focus.
     let mut keyboard = None;
@@ -311,7 +313,7 @@ pub fn run_capture(
             break Ok(());
         }
         // CFRunLoop also wakes immediately on local input.
-        let poll = Duration::from_millis(state.poll_ms().into());
+        let poll = Duration::from_millis(state.poll_ms(wake.is_some()).into());
         check = check.min(now + poll);
         if now >= check {
             if state

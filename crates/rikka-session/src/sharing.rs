@@ -126,10 +126,7 @@ impl Hub {
                 ShareSession { generation, stop }
             });
             permissions(&session.stop);
-            session
-                .stop
-                .fullscreen
-                .store(s.options.fullscreen, std::sync::atomic::Ordering::Relaxed);
+            session.stop.set_fullscreen(s.options.fullscreen);
             session.stop.mac_shortcuts.store(
                 s.mac_shortcuts && s.can_map_mac(d),
                 std::sync::atomic::Ordering::Release,

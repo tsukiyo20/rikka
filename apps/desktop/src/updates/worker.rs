@@ -142,29 +142,41 @@ mod worker {
         io::stdout().write_all(b"READY\n")?;
         io::stdout().flush()?;
         // SAFETY: the handle refers to the original running process, even if its PID is reused.
-        if unsafe { WaitForSingleObject(process.as_raw_handle(), 60_000) } != WAIT_OBJECT_0 {
-            return Err("Rikka did not exit. The update was cancelled.".into());
-        }
+        let exited =
+            unsafe { WaitForSingleObject(process.as_raw_handle(), 60_000) } == WAIT_OBJECT_0;
         std::env::set_current_dir(cache)?;
-        let status = cmd.status();
+        let status = exited.then(|| cmd.status());
         drop(file);
         for name in ["Rikka.msi", "latest.json", "latest.json.sig"] {
             let _ = fs::remove_file(work.join(name));
         }
         let _ = fs::remove_dir(&work);
-        match status.as_ref().ok().and_then(|s| s.code()) {
-            Some(0) => {}
-            Some(3010 | 1641) => {
-                report("Restart Windows to finish updating Rikka.");
-                return Ok(());
-            }
-            code => report(&format!(
-                "Windows Installer could not update Rikka ({code:?}). Please retry or use the MSI from GitHub."
-            )),
+        let Some(status) = status else {
+            return Err("Rikka did not exit. The update was cancelled.".into());
+        };
+        let code = status.ok().and_then(|s| s.code());
+        if super::needs_restart(code) {
+            report("Restart Windows to finish updating Rikka.");
+            return Ok(());
         }
-        Command::new(&app)
-            .current_dir(app.parent().unwrap())
-            .spawn()?;
+        // After MSI rolls back a failed installation, reopen the existing app
+        // before any modal dialog. Its recovery banner offers a new signed check.
+        if !app.is_file() || Command::new(&app).current_dir(directory).spawn().is_err() {
+            return Err(format!("Rikka could not reopen after Windows Installer ({code:?}). Run the MSI from GitHub Releases to repair the installation.").into());
+        }
         Ok(())
     }
+}
+
+#[cfg(any(windows, test))]
+fn needs_restart(code: Option<i32>) -> bool {
+    matches!(code, Some(3010 | 1641))
+}
+#[test]
+fn only_reboot_statuses_defer_relaunch() {
+    for code in [Some(0), Some(1602), Some(1603), None] {
+        assert!(!needs_restart(code));
+    }
+    assert!(needs_restart(Some(3010)));
+    assert!(needs_restart(Some(1641)));
 }

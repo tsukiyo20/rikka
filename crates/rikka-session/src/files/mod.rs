@@ -14,6 +14,7 @@ mod batch;
 mod landing;
 mod receive;
 mod send;
+mod space;
 pub use landing::DropDestination;
 mod direct;
 mod drag;
@@ -59,6 +60,7 @@ pub struct Transfer {
     pub number: u64,
     pub incoming_copy: bool,
     pub phase: FilePhase,
+    pub disk_full: bool,
     pub name: String,
     pub count: usize,
     pub done: u64,
@@ -245,7 +247,14 @@ impl Hub {
                 return;
             }
             if result.is_err() {
-                work.status.send_modify(|s| s.flight = None);
+                work.status.send_modify(|s| {
+                    s.flight = None;
+                    s.disk_full = result
+                        .as_ref()
+                        .err()
+                        .and_then(|e| e.downcast_ref::<std::io::Error>())
+                        .is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull);
+                });
             }
             let saved = work.status.borrow().folder.is_some();
             work.phase(if result.is_ok() || saved {

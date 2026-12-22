@@ -77,7 +77,10 @@ impl Hub {
         manual: bool,
         tasks: &mut JoinSet<Event>,
     ) {
-        if self.live.contains_key(&id) || self.dialing.contains_key(&id) {
+        if self.vault.options.all_paused
+            || self.live.contains_key(&id)
+            || self.dialing.contains_key(&id)
+        {
             return;
         }
         let Some(peer) = self.found.get(&id).cloned() else {
@@ -100,6 +103,9 @@ impl Hub {
         });
     }
     pub(super) fn attach(&mut self, link: Link, tasks: &mut JoinSet<Event>) {
+        if self.vault.options.all_paused {
+            return;
+        }
         let id = link.id.clone();
         if self.live.contains_key(&id) || (!link.manual && !self.vault.trusted.contains_key(&id)) {
             return;

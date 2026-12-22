@@ -1,3 +1,4 @@
+mod diagnostics;
 mod i18n;
 mod monitors;
 mod pages;
@@ -45,6 +46,7 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
             Command::SetThemeMode(mode) => s.theme_mode = mode,
             Command::SetLanguage(lang) => s.language = lang,
             Command::ReportLocalDisplays(displays) => s.local_displays = displays,
+            Command::SetAllPaused(v) => s.options.all_paused = v,
             Command::SetShareEnabled(enabled) => s.share_enabled = enabled,
             Command::SetHideOffline(hide) => s.hide_offline = hide,
             _ => {}
@@ -84,10 +86,15 @@ pub fn App() -> impl IntoElement {
     let onboarding = signal(CLIENT.get().is_some());
     let recovery = signal(false);
     let window_open = signal(true);
-    let state = signal(CLIENT.get().map(Client::snapshot).unwrap_or_else(|| Snapshot {
-        os: std::env::consts::OS.to_owned(),
-        ..Snapshot::default()
-    }));
+    let state = signal(
+        CLIENT
+            .get()
+            .map(Client::snapshot)
+            .unwrap_or_else(|| Snapshot {
+                os: std::env::consts::OS.to_owned(),
+                ..Snapshot::default()
+            }),
+    );
     let dispatch = make_dispatch(state);
     pages::files::install_edges(state, dispatch.clone());
 
@@ -102,6 +109,7 @@ pub fn App() -> impl IntoElement {
 
     effect(move || {
         let snapshot = state.get();
+        diagnostics::observe(&snapshot);
         let show =
             (!snapshot.ready && CLIENT.get().is_some()) || pages::setup::first_run(&snapshot);
         if onboarding.get_untracked() != show {
@@ -192,8 +200,15 @@ pub fn App() -> impl IntoElement {
                     active_tab.set(Tab::Devices);
                     window_open.set(true);
                 }
+                if (value.permissions_unsaved || value.review_permissions)
+                    && state
+                        .with_untracked(|old| !old.permissions_unsaved && !old.review_permissions)
+                {
+                    window_open.set(true);
+                }
                 state.set(value)
             }
+            state.update(|s| s.service_stopped = true);
         });
     }
 
@@ -214,6 +229,7 @@ pub fn App() -> impl IntoElement {
                     monitors::refresh();
                 }
             });
+            let banner = dispatch.clone();
             let content = dynamic(move || {
                 let _ = nsh_core::element::dark();
                 let dispatch = dispatch.clone();
@@ -364,11 +380,47 @@ pub fn App() -> impl IntoElement {
                 .flex_1()
                 .flex_col()
                 .child(content)
-                .child(updates::progress::strip());
+                .child(updates::progress::strip())
+                .child(updates::recovery::banner(state));
             view()
                 .relative()
+                .flex_col()
                 .flex_1()
                 .child(content)
+                .child(dynamic(move || {
+                    let s = state.get();
+                    let t = i18n::strings(i18n::current(s.language));
+                    let dispatch = banner.clone();
+                    let mut bar = view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(12.))
+                        .px(px(18.))
+                        .py(px(8.));
+                    let message = if s.service_stopped {
+                        t.service_stopped
+                    } else if s.permissions_unsaved {
+                        t.unsaved_grants
+                    } else if s.review_permissions {
+                        t.review_grants
+                    } else if s.options.all_paused {
+                        t.paused_all
+                    } else {
+                        return view();
+                    };
+                    bar = bar.child(view().flex_1().child(caption(message)));
+                    if s.service_stopped {
+                        bar
+                    } else if s.permissions_unsaved {
+                        bar.child(action(t.retry_save, Kind::Quiet, move || {
+                            dispatch(Command::RetryPermissions)
+                        }))
+                    } else {
+                        bar.child(action(t.resume_all, Kind::Quiet, move || {
+                            dispatch(Command::SetAllPaused(false))
+                        }))
+                    }
+                }))
                 .child(ui::modal_host())
         })
 }

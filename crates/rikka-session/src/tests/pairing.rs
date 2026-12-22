@@ -148,7 +148,7 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
             actor::run_actor(
                 a.clone(),
                 av,
-                ar,
+                ar.into(),
                 Default::default(),
                 &ax,
                 |_| Ok(()),
@@ -157,7 +157,7 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
             actor::run_actor(
                 b.clone(),
                 bv,
-                br,
+                br.into(),
                 Default::default(),
                 &bx,
                 |_| Ok(()),
@@ -204,6 +204,9 @@ async fn failed_forget_still_revokes_this_session() -> Result<()> {
         tokio::try_join!(a.step(), b.step())?;
     }
     let stop = a.hub.shares[&id].stop.clone();
+    let mut marker = tempfile::tempfile()?;
+    marker.set_len(1)?;
+    a.hub.protection.marker = Some(marker.try_clone()?);
     a.hub.save = |_| Err("disk full".into());
     a.command(Command::SetDirectFiles(id.clone(), true));
     assert!(a.hub.vault.options.direct_files.is_none());
@@ -212,5 +215,17 @@ async fn failed_forget_still_revokes_this_session() -> Result<()> {
     assert!(!a.hub.live.contains_key(&id));
     assert!(!a.hub.vault.trusted.contains_key(&id));
     assert!(!a.hub.notice.is_empty());
+    assert!(safety::pending(&mut marker)?);
+    a.command(Command::Scan);
+    assert!(a.hub.snapshot(&a.local).permissions_unsaved);
+    a.command(Command::RetryPermissions);
+    assert!(a.hub.protection.dirty);
+    a.hub.save = |v| {
+        assert!(v.trusted.is_empty());
+        Ok(())
+    };
+    a.command(Command::RetryPermissions);
+    assert!(!a.hub.snapshot(&a.local).permissions_unsaved);
+    assert!(!safety::pending(&mut marker)?);
     Ok(())
 }

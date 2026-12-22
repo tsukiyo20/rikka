@@ -99,6 +99,17 @@ pub struct Strings {
     pub recover_hint: &'static str,
     pub resume_start: &'static str,
     pub troubleshoot: &'static str,
+    pub diag_export: &'static str,
+    pub diag_log: &'static str,
+    pub diag_hint: &'static str,
+    pub diag_saved: &'static str,
+    pub diag_error: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_interrupted: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_retry: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_later: &'static str,
     pub backup: &'static str,
     pub scope: &'static str,
     pub export: &'static str,
@@ -143,6 +154,16 @@ pub struct Strings {
 
     // Tray
     pub tray_initializing: &'static str,
+    pub pause_all: &'static str,
+    pub resume_all: &'static str,
+    pub paused_all: &'static str,
+    pub paused_hint: &'static str,
+    pub grant_hint: &'static str,
+    pub unsaved_grants: &'static str,
+    pub review_grants: &'static str,
+    pub retry_save: &'static str,
+    pub service_stopped: &'static str,
+    pub disk_full: &'static str,
     pub tray_pause: &'static str,
     pub tray_resume: &'static str,
     pub tray_default_edge: &'static str,

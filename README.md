@@ -2,7 +2,7 @@
 
 Rikka is a desktop coordination prototype for paired computers and shared displays. You can save named layouts using device identities, screen connections and positions. The current native input backends support macOS and Windows. The [native desktop app](apps/desktop/README.md) discovers nearby devices, pairs them and reconnects over QUIC.
 
-**Share a mouse in either direction** from the desktop app. Start at 500 Hz, arrange the screens and cross a blue seam. Pause sharing from the tray or Sharing settings. The [one-way CLI experiment](apps/pointer/README.md) remains available for testing.
+**Share a mouse and keyboard in either direction** from the desktop app. Start at 500 Hz, arrange the screens and cross a blue seam. Pause just input from the tray or choose **Pause All Sharing** to disconnect devices while preserving pairings. The [one-way CLI experiment](apps/pointer/README.md) remains available for testing.
 
 **Share a clipboard** by enabling it for the paired computer on both ends. New text, HTML, RTF and images sync automatically. [Review permissions and limits](apps/desktop/README.md#share-a-clipboard) before enabling it.
 
@@ -39,6 +39,10 @@ cargo run --release --locked -p rikka-link -- loopback
 The [pointer state machine](crates/rikka-core/src/pointer.rs) keeps one pending cumulative position per receiver. Button transitions carry their own coordinates so later movement cannot overtake a click. A reliable final snapshot covers a lost last sample. This preserves net displacement and button positions, but cannot reconstruct a missing drawing path.
 
 Each focus change starts a new epoch. The caller must release keys held by the previous session. The keyboard state machine assumes reliable, ordered transitions.
+
+## Continuous integration
+
+Pull requests and pushes to main run [CI](.github/workflows/ci.yml) with read-only repository access and no release signing keys. The jobs run native tests on macOS and Windows, check the Intel Mac target, and verify formatting, release scripts, installer tables and dependency advisories. Unmaintained dependencies produce warnings. Signing and publication remain separate.
 
 ## Verify the workspace
 

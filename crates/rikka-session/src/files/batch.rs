@@ -170,6 +170,7 @@ impl Source {
             }
         } else if meta.is_file() && meta.len() <= self.limit - self.total {
             let size = meta.len();
+            super::space::single(&std::env::temp_dir(), size)?;
             let mut file = std::fs::File::open(path)?;
             // Send the exact bytes selected, even if the source is edited
             // while the recipient is reading the offer.
@@ -194,6 +195,7 @@ pub(super) fn unpack(
     halt: &AtomicBool,
 ) -> Result<tempfile::TempDir> {
     file.rewind()?;
+    super::space::single(base, items.iter().map(|i| i.size).sum())?;
     let dir = tempfile::Builder::new().prefix("Rikka-").tempdir_in(base)?;
     for item in items {
         if halt.load(Ordering::Acquire) {

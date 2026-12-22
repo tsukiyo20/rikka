@@ -226,6 +226,8 @@ async fn interrupted_input_without_exit_releases_focus() -> Result<()> {
     tx.write_all(&enter.bytes()).await?;
     let rx = b.accept_uni().await?;
     let stop = StopHandle::new();
+    let (wake, observed) = std::sync::mpsc::channel();
+    let _registration = stop.wake.register(move || wake.send(()).unwrap());
     let receiving = Arc::new(AtomicBool::new(false));
     let log = Arc::new(Mutex::new(vec![]));
     let task = tokio::spawn(mock_inject(
@@ -246,12 +248,14 @@ async fn interrupted_input_without_exit_releases_focus() -> Result<()> {
     })
     .await?;
     assert!(stop.receiving_epoch(7));
+    assert_eq!(observed.try_iter().count(), 1);
     assert!(stop.focus.acquire().is_none());
     tx.finish()?;
     timeout(Duration::from_secs(2), task).await???;
     assert!(!receiving.load(Ordering::Acquire));
     assert!(!stop.remote_focus());
     assert!(!stop.receiving_epoch(7));
+    assert_eq!(observed.try_iter().count(), 1);
     assert!(stop.focus.acquire().is_some());
     Ok(())
 }
@@ -489,5 +493,110 @@ async fn bidirectional_crossing_and_stop_preserves_quic_connection() -> Result<(
     // Stopping input sharing must keep the underlying QUIC connection alive.
     assert!(conn_a.close_reason().is_none());
     assert!(conn_b.close_reason().is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn aborting_session_stops_detached_capture() -> Result<()> {
+    let (_server, a, _client, b) = quic_pair().await?;
+    let screen = Screen {
+        width: 1920,
+        height: 1080,
+    };
+    let stop = StopHandle::new();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(run_with_backends(
+        a,
+        true,
+        screen,
+        ShareConfig::default(),
+        stop.clone(),
+        move |_, _sender, _, _, _, token| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(3);
+            while !token.is_stopped() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            let _ = tx.send(token.is_stopped());
+            Ok(())
+        },
+        |_, _, _, _, _| std::future::pending(),
+    ));
+    let _peer = handshake(&b, false, screen).await?;
+    timeout(Duration::from_secs(2), async {
+        while !stop.ready.load(Ordering::Acquire) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    assert!(timeout(Duration::from_secs(1), rx).await??);
+    assert!(!stop.ready.load(Ordering::Acquire));
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[tokio::test]
+async fn idle_keyboard_handoff_uses_slow_watchdog_until_focus_changes() -> Result<()> {
+    let (_s, conn, _c, _peer) = quic_pair().await?;
+    let (out, _rx) = mpsc::channel(1);
+    let mut stop = StopHandle::new();
+    stop.handoff = true;
+    stop.keyboard.store(true, Ordering::Release);
+    let mut state = crate::capture::Capture::new(
+        conn,
+        out,
+        stop.clone(),
+        Default::default(),
+        Default::default(),
+        500,
+    );
+    assert_eq!(state.poll_ms(true), 100);
+    assert_eq!(state.poll_ms(false), 10);
+    stop.engaged.store(true, Ordering::Release);
+    assert_eq!(state.poll_ms(true), 10);
+    stop.engaged.store(false, Ordering::Release);
+    state.dirty = true;
+    assert_eq!(state.poll_ms(true), 10);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[ignore = "times the macOS capture watchdog without installing input hooks"]
+async fn measure_idle_watchdog() -> Result<()> {
+    use core_foundation::runloop::*;
+    use std::time::Instant;
+    let (_s, conn, _c, _peer) = quic_pair().await?;
+    let (out, _rx) = mpsc::channel(1);
+    let mut stop = StopHandle::new();
+    stop.handoff = true;
+    stop.keyboard.store(true, Ordering::Release);
+    let state = crate::capture::Capture::new(
+        conn,
+        out,
+        stop.clone(),
+        Default::default(),
+        Default::default(),
+        500,
+    );
+    let source = crate::wake::mac::Source::new(&CFRunLoop::get_current()).unwrap();
+    let _registration = stop.wake.register(move || source.signal());
+    let mode = unsafe { kCFRunLoopDefaultMode };
+    for wakeable in [false, true] {
+        let interval = Duration::from_millis(state.poll_ms(wakeable).into());
+        let start = Instant::now();
+        let mut timeouts = 0;
+        while start.elapsed() < Duration::from_secs(3) {
+            if CFRunLoop::run_in_mode(mode, interval, true) == CFRunLoopRunResult::TimedOut {
+                timeouts += 1;
+            }
+        }
+        let elapsed = start.elapsed().as_secs_f64();
+        eprintln!(
+            "wakeable={wakeable} interval={interval:?} timeouts={timeouts} elapsed={elapsed:.3}s timeouts/s={:.1}",
+            timeouts as f64 / elapsed
+        );
+    }
     Ok(())
 }

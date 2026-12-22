@@ -44,6 +44,8 @@ pub enum Command {
     SetKeyboard(bool),
     SetMacShortcuts(bool),
     SetShareEnabled(bool),
+    SetAllPaused(bool),
+    RetryPermissions,
     SetShareConfig(ShareConfig),
     SetPeerEdge(Id, Edge),
     SetPeerPosition(Id, i32, i32, Edge),
@@ -123,6 +125,20 @@ impl Hub {
             self.automation.manual();
         }
         match cmd {
+            Command::SetAllPaused(paused) => {
+                if paused {
+                    self.pause_all();
+                }
+                let mut next = self.vault.clone();
+                next.options.all_paused = paused;
+                if self.commit(next, paused).is_ok() && !paused {
+                    self.protection.review = false;
+                    if self.protection.mark(false).is_err() {
+                        self.protection.dirty = true;
+                    }
+                }
+            }
+            Command::RetryPermissions => self.retry_permissions(),
             Command::ResumeStartup => return,
             Command::RetryInput => {
                 self.share_error = None;
@@ -236,6 +252,7 @@ impl Hub {
                 return;
             }
             Command::Forget(id) => {
+                self.shares.remove(&id);
                 self.files.remove(&id);
                 self.live.remove(&id);
                 self.dialing.remove(&id);
@@ -288,20 +305,19 @@ impl Hub {
             Command::SetKeyboard(enabled) => {
                 let mut next = self.vault.clone();
                 next.keyboard = enabled;
-                if self.persist(next).is_err() {
+                if self.commit(next, !enabled).is_err() {
                     self.notice = "保存键盘共享设置失败。".into();
-                    if !enabled {
-                        self.vault.keyboard = false;
-                    }
                 }
             }
             Command::SetShareEnabled(enabled) => {
                 let mut next = self.vault.clone();
+                if !enabled {
+                    self.stop_share();
+                }
                 next.share_enabled = enabled;
-                if self.persist(next).is_err() {
+                if self.commit(next, !enabled).is_err() {
                     self.notice = "保存共享开关失败。".into();
                     if !enabled {
-                        self.vault.share_enabled = false;
                         self.reconcile(local, tasks);
                     }
                     return;
