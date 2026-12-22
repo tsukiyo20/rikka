@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "0.1.6-beta.6",
-  "notes": "## Rikka 0.1.6 Beta 6\n\n- Improved Windows-to-macOS edge crossing responsiveness: widened overshoot detection so fast mouse flicks cross on the first frame, computed outward deltas from the OS-clamped cursor position so pushing from a resting edge crosses smoothly, and carried scaled overshoot momentum into the target display while preventing accidental crossings on multi-monitor local setups.\n- Fixed false recovery prompts after OS reboot or shutdown by hooking OS quit/shutdown requests to cleanly tear down the session lock and tracking the system boot ID.\n- Fixed Windows MSI welcome page text encoding and inline font tag rendering.\n",
+  "version": "0.1.6-beta.7",
+  "notes": "## What's New in 0.1.6 Beta 7\n\n### Critical Fixes\n- **Windows startup lock fix**: Open `session.lock` with read+write permissions so restarting after an update or interrupted session no longer fails with a data directory access error.\n- **macOS memory & idle CPU**: Drain the Objective-C autorelease pool on each `CGEventTap` run-loop iteration (fixing unbounded `CFData` growth), relax wakeable idle polling to 500 ms, and reduce macOS clipboard `changeCount` polling to 250 ms.\n- **Reliable tray reopen**: Deduplicate system tray rebuilds on unrelated snapshot updates, explicitly show and focus the main window on reopen, and support primary-click reopen on Windows.\n\n### Stability, Safety & Polish\n- Added sharing safeguards, exportable diagnostic logs, and interrupted-update recovery.\n- Fixed stuck remote keys when disabling keyboard sharing mid-keypress, macOS remote drag cancellation leaks, Windows `FILEDESCRIPTORW` NUL termination, MSI `INSTALLDIR` trailing backslash escaping, and hidden update confirmation modals.\n- Added LAN pending-pairing flood cap, `Vault` secret debug redaction, actor background task panic isolation, and launch documentation (English & Simplified Chinese README, quick start, privacy, security, contributing, and issue/PR templates).\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.6/Rikka-0.1.6-beta.6-macos-aarch64.tar.gz",
-      "sha256": "753fdb582b0637bf3c9e8c76ac3c3ae40579f5a7c268a7d8aee0f1e63797e46b",
-      "size": 13649512
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.7/Rikka-0.1.6-beta.7-macos-aarch64.tar.gz",
+      "sha256": "ae63634ac0a6a50e71c703e78edba97c43d52edb3b1bb30cf9975d8a30e54f8a",
+      "size": 13524956
     },
     "macos-x86_64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.6/Rikka-0.1.6-beta.6-macos-x86_64.tar.gz",
-      "sha256": "ce07e1eb45f6142f88f93351b31297ec2ac1eb642120b5d34f76713439887f80",
-      "size": 14658890
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.7/Rikka-0.1.6-beta.7-macos-x86_64.tar.gz",
+      "sha256": "edc3729710b23954c8225b0222ea4a77ba98d5d8beedea3d1469fd329752b513",
+      "size": 14733820
     },
     "windows-x86_64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.6/Rikka-0.1.6-beta.6-windows-x86_64.zip",
-      "sha256": "c6cf2715c878f16e9b8bbd6ae8e647c89fba1be0e5c6509a1f3cb7d46ed26a4d",
-      "size": 31216809
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.7/Rikka-0.1.6-beta.7-windows-x86_64.zip",
+      "sha256": "546583fdc2a1f2250977a20b9c2e93d77c74650d9804ccb27ee3331a4e7d1603",
+      "size": 31377356
     },
     "windows-x86_64-msi": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.6/Rikka-0.1.6-beta.6-windows-x86_64.msi",
-      "sha256": "f5d1a40ee18834e36e44258acae85a34029a1a4df71ab1e0f67e0dd727a651f4",
-      "size": 35539968
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.7/Rikka-0.1.6-beta.7-windows-x86_64.msi",
+      "sha256": "fbd10b4233311b24379004beb1cf0a5d1a05ce2aac09d0cde27510887e1c3d4e",
+      "size": 35753984
     }
   }
 }
