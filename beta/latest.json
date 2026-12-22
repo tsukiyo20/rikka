@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "0.1.6-beta.5",
-  "notes": "UI \u4f18\u5316\u4e0e\u5b89\u88c5\u5305\u5b9a\u5236\uff1a\u91c7\u7528 Apple \u539f\u751f HIG \u98ce\u683c\u4e0e\u81ea\u9002\u5e94\u786c\u4ef6\u98ce\u5c4f\u5e55\u5361\u7247\u3001\u7edf\u4e00\u5e94\u7528\u5185\u5c45\u4e2d\u5f39\u7a97\u4e0e\u6587\u6848\u3001\u9690\u85cf\u65e0 DDC \u5931\u8d25\u63d0\u793a\u3001\u4f18\u5316\u5728\u7ebf\u66f4\u65b0\u8d85\u65f6\uff0c\u5e76\u65b0\u589e\u5b9a\u5236\u54c1\u724c Windows MSI \u5b89\u88c5\u6d41\u7a0b\u4e0e macOS DMG \u5b89\u88c5\u80cc\u666f\u3002\n",
+  "version": "0.1.6-beta.6",
+  "notes": "## Rikka 0.1.6 Beta 6\n\n- Improved Windows-to-macOS edge crossing responsiveness: widened overshoot detection so fast mouse flicks cross on the first frame, computed outward deltas from the OS-clamped cursor position so pushing from a resting edge crosses smoothly, and carried scaled overshoot momentum into the target display while preventing accidental crossings on multi-monitor local setups.\n- Fixed false recovery prompts after OS reboot or shutdown by hooking OS quit/shutdown requests to cleanly tear down the session lock and tracking the system boot ID.\n- Fixed Windows MSI welcome page text encoding and inline font tag rendering.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.5/Rikka-0.1.6-beta.5-macos-aarch64.tar.gz",
-      "sha256": "dfe669c103057aa919d1881df0aa506011452ef86b7cfa47a855a98ec814835b",
-      "size": 13618245
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.6/Rikka-0.1.6-beta.6-macos-aarch64.tar.gz",
+      "sha256": "753fdb582b0637bf3c9e8c76ac3c3ae40579f5a7c268a7d8aee0f1e63797e46b",
+      "size": 13649512
     },
     "macos-x86_64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.5/Rikka-0.1.6-beta.5-macos-x86_64.tar.gz",
-      "sha256": "79da67a65e839606200b2df03ac7394aa626b10629eed0251aaacc1c55004120",
-      "size": 14629279
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.6/Rikka-0.1.6-beta.6-macos-x86_64.tar.gz",
+      "sha256": "ce07e1eb45f6142f88f93351b31297ec2ac1eb642120b5d34f76713439887f80",
+      "size": 14658890
     },
     "windows-x86_64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.5/Rikka-0.1.6-beta.5-windows-x86_64.zip",
-      "sha256": "45f8ad25de9a10560b40b713f15fde2c55373802c628e52405b5c087db0f7808",
-      "size": 31239368
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.6/Rikka-0.1.6-beta.6-windows-x86_64.zip",
+      "sha256": "c6cf2715c878f16e9b8bbd6ae8e647c89fba1be0e5c6509a1f3cb7d46ed26a4d",
+      "size": 31216809
     },
     "windows-x86_64-msi": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.5/Rikka-0.1.6-beta.5-windows-x86_64.msi",
-      "sha256": "47b74111ceee0c006402b7e83b61c26cbf0535b849c4510ba6d5c0fe0d86da24",
-      "size": 35565056
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.6/Rikka-0.1.6-beta.6-windows-x86_64.msi",
+      "sha256": "f5d1a40ee18834e36e44258acae85a34029a1a4df71ab1e0f67e0dd727a651f4",
+      "size": 35539968
     }
   }
 }
