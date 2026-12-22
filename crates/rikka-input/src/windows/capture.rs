@@ -267,7 +267,7 @@ pub fn run_capture(
         return Err("SetWindowsHookExW failed".into());
     }
     // enter() posts WM_NULL immediately on a local crossing.
-    let mut interval = state.poll_ms();
+    let mut interval = state.poll_ms(true);
     let mut timer = unsafe { SetTimer(null_mut(), 0, interval, None) };
 
     if timer == 0 {
@@ -276,6 +276,12 @@ pub fn run_capture(
         }
         return Err("capture timer unavailable".into());
     }
+    // SetTimer created the thread message queue. The registration is removed
+    // before this thread exits, so its id cannot be reused while signalling.
+    let thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+    let _wake = stop.wake.register(move || unsafe {
+        PostThreadMessageW(thread, WM_NULL, 0, 0);
+    });
     let mut keyboard: HHOOK = null_mut();
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     let result = loop {
@@ -309,7 +315,7 @@ pub fn run_capture(
             }
             keyboard = null_mut();
         }
-        let next = state.poll_ms();
+        let next = state.poll_ms(true);
         if next != interval {
             // SAFETY: a thread timer with the same id replaces the previous timer.
             let replacement = unsafe { SetTimer(null_mut(), timer, next, None) };

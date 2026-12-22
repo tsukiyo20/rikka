@@ -24,11 +24,17 @@ If the last session ended unexpectedly, Rikka waits for **Resume** before starti
 
 1. Open Rikka on both computers on the same private IPv4 LAN. Allow local network access on macOS and private network access on Windows if prompted.
 2. Open Devices (设备). Select Pair (配对) beside the other computer on either screen.
-3. Compare the six digits on both screens. Only if they match, click Codes match (验证码一致) on both computers within 90 seconds. Choose Cancel (取消) if you do not recognize the request.
+3. Compare the six digits on both screens. Only if they match, click Codes Match (验证码一致) on both computers within 90 seconds. Choose Cancel (取消) if you do not recognize the request.
 4. Check that both devices appear as Connected (已连接). Quit and reopen one app. It should reconnect without a prompt. General offers optional launch at login. Closing the window leaves sharing running. Use the tray to quit.
 5. To revoke access, open the ••• menu, select Unpair (解除配对) and confirm (确认解除). This removes local trust and closes the connection. The remote computer may retain a disconnected record. To pair again, initiate from the computer that removed the pairing.
 
-If a device does not appear, choose Search again (重新搜索). Check that both apps are open, the network allows multicast DNS and direct UDP between devices, and that neither computer is on an isolated guest network. The app publishes its computer name, public identity and temporary certificate through mDNS on enabled interfaces. Use a trusted LAN.
+If a device does not appear, choose Rescan (重新搜索). Check that both apps are open, the network allows multicast DNS and direct UDP between devices, and that neither computer is on an isolated guest network. The app publishes its computer name, public identity and temporary certificate through mDNS on enabled interfaces. Use a trusted LAN.
+
+## Pause sharing
+
+Use **Pause Mouse and Keyboard** in the tray to stop input while keeping paired devices connected. Clipboard and file transfers can continue.
+
+Use **Pause All Sharing** in the tray or Sharing settings to disconnect devices, cancel active transfers and suspend scene automation. Nearby discovery stays available. Pausing preserves pairings and per-device preferences across restarts. **Resume Sharing** allows automatic reconnection with the saved permissions. Monitor input grants for the previous connection expire on disconnect.
 
 ## Use three or more computers
 
@@ -88,13 +94,13 @@ Open **File transfer** on both paired computers running this build. Choose **Fil
 Each accepted batch goes into a fresh `Rikka-…` folder in Downloads. Existing files are preserved. After verification, select **Show in folder** or **Copy files** and paste into a destination in the file manager. Copying replaces the local clipboard. The regular clipboard sync switch is independent.
 
 - One active batch per peer. Up to 512 entries including directories, 8 GiB total, 32 path components and a 512 KiB manifest. Use portable names and avoid duplicate names that differ only by case. A symbolic link, Windows reparse point or special file causes the entire batch to be rejected. Permissions, extended attributes and timestamps are not transferred.
-- The sender snapshots the selection in temporary storage. The receiver buffers the batch in temporary storage and verifies each file while saving, so allow space for two copies on the receiver. Only accept files from trusted sources. Rikka does not scan contents for malware or launch files.
+- The sender snapshots the selection in temporary storage. The receiver buffers the batch in temporary storage and verifies each file while saving, so allow space for two copies on the receiver. Rikka checks free space on the temporary and destination volumes before receiving data and checks the destination again before unpacking. Other apps can still consume that space during a transfer. Only accept files from trusted sources. Rikka does not scan contents for malware or launch files.
 - After an interruption, leave the receiver running and keep the incomplete card. Reconnect, send the same selection again in the same order and accept again. A matching manifest from that paired identity resumes at the last stored byte. Cancelling or dismissing on the receiver, unpairing or quitting discards its temporary copy.
 - File streams use lower QUIC priority than input and a per-peer sending cap of 8 MiB/s. Check pointer latency during large transfers on your actual network.
 
 ## Share a clipboard
 
-Under Sharing, find the other computer and enable **Share clipboard** on both ends. Check the name and identity prefix. This permission is independent of mouse and keyboard sharing and persists across restarts. **Pausing pointer sharing leaves clipboard sync running.** Disable clipboard sharing on either end or unpair to stop it.
+Under Sharing, find the other computer and enable **Share clipboard** on both ends. Check the name and identity prefix. This permission is independent of mouse and keyboard sharing and persists across restarts. **Pause Mouse and Keyboard** leaves clipboard sync running. **Pause All Sharing** stops it. Disable clipboard sharing on either end or unpair to stop it.
 
 Once both ends show **Sync active**, copy new content in either direction. Existing contents are skipped on connect. A new copy automatically offers a revision to the paired computer, which requests it immediately. The latest local copy takes precedence over an older incoming transfer. Imported revisions are excluded from forwarding. Only authorize devices you trust with everything you copy. Rikka skips files and common clipboard exclusion markers, but sensitive content without markers can still sync. A remote copy replaces the system clipboard and other apps may retain it.
 
@@ -104,7 +110,7 @@ For a two-computer check, start with one side disabled. Copy a unique non-sensit
 
 ## Share a keyboard
 
-Turn on **Keyboard follows mouse** under Sharing on both computers. This preference defaults to off. It applies to paired computers with active mouse sharing that also opt in. Move across the seam, click a text field and test typing, Shift, Backspace and arrow keys. Return while holding Shift, then release it and verify normal typing. Repeat in reverse. Press Esc to dismiss a menu on the destination and verify that sharing continues. Update both computers before testing. Earlier receivers reject the Esc scan code.
+Check **Keyboard follows mouse** under Sharing on both computers. It is enabled by default on new installations. It applies to paired computers with active mouse sharing that also opt in. Move across the seam, click a text field and test typing, Shift, Backspace and arrow keys. Return while holding Shift, then release it and verify normal typing. Repeat in reverse. Press Esc to dismiss a menu on the destination and verify that sharing continues. Update both computers before testing. Earlier receivers reject the Esc scan code.
 
 The app sends physical key transitions over the ordered QUIC stream during remote focus. The destination determines keyboard layout and input language. Command maps to Windows, Option maps to Alt and Control maps to Ctrl. Esc follows keyboard focus.
 
@@ -141,16 +147,16 @@ Test fast movement across the seam, a local drag, a non-overlapping edge and Esc
 3. Reopen **Ports** and select **Switch input to** with the intended computer and port. The current owner checks the live source before writing VCP 0x60. The destination polls for up to eight seconds. Only its confirmation allows the owner to save the new assignment. The reading confirms the selected port. Check the actual picture and USB devices separately.
 4. If confirmation fails, the writer attempts to restore the previous port only if it still reads the requested target. A lost DDC link, application exit or unplug can prevent recovery. Use the physical menu, refresh both apps and reconcile the owner manually if needed. Avoid concurrent changes while a switch is pending.
 
-Selecting a preset directly under **Apply layout** changes the logical layout only. Physical switching has a separate submenu.
+Choose **Restore layout only** from the workspace name menu to leave physical inputs unchanged. Selecting a workspace that requires physical input changes opens a confirmation dialog.
 
 ## Named workspaces
 
-Arrange the displays, enter a unique name and choose **Save layout**. Save up to 64 local presets. Choose **Apply layout** to restore assignments, visibility and positions, or open its delete submenu. Presets leave port mappings and input permissions unchanged. The applied display assignments and linked placements synchronize to peers. Preset names stay on this computer. Use the same devices and cable links when restoring a layout. Unpairing a device removes presets that reference it.
+Arrange the displays, open **Current layout** or the workspace name and choose **Save as new workspace…**. Enter a unique name. Save up to 64 local presets. Select a name to restore assignments, visibility and positions. The same menu offers **Rename** and **Delete workspace**. Presets leave port mappings and input permissions unchanged. The applied display assignments and linked placements synchronize to peers. Preset names stay on this computer. Use the same devices and cable links when restoring a layout. Unpairing a device removes presets that reference it.
 
 ### Remember local window positions (beta)
 
 1. Save a workspace and arrange your open windows on its visible displays. On macOS, grant Rikka Accessibility access in System Settings if needed.
-2. Open **Workspace → Apply layout → Local window positions** or the matching tray menu. Choose a preset and select **Remember windows and restore with layout**. Window capture is opt-in for each preset. You can replace the saved positions later.
+2. Open **Workspace → workspace name → Local window positions** or the matching tray menu. Choose a preset and select **Remember windows and restore with layout**. Window capture is opt-in for each preset. You can replace the saved positions later.
 3. Move a window and choose **Restore windows now** to test placement without changing display assignments. Applying that preset also restores its windows. For physical input switching this runs on the initiating computer after the complete switch succeeds.
 4. **Clear window positions** disables automatic restoration and removes the saved positions while keeping the preset. Deleting a preset removes its window records too.
 
@@ -163,11 +169,11 @@ Capture supports up to 256 resizable application windows. Restore targets open w
 Save each layout while its assignments match the picture on each monitor. For example, save a split setup, use the individual **Ports** controls to bring both screens to one computer, then save a second layout. Keep both apps connected. Configure forwarding first if your keyboard and mouse will stay on a computer with no visible screen.
 
 1. Check the current assignments and enable switching on both ends for every panel that will change. Return pointer control to this computer.
-2. Choose **Apply layout → Switch inputs and apply layout** or the matching system tray submenu. Each available preset shows the number of inputs that will change. A preset with no ownership changes needs only the ordinary layout command. Check both grants and the saved display links if an expected entry is disabled. A switch directly between two other owners of the same panel requires manual steps.
+2. Select a name from the workspace menu and review the input changes before confirming. The tray also offers **Switch inputs and apply layout**. A preset with no ownership changes needs only the ordinary layout command. Check both grants and the saved display links if an expected entry is disabled. A switch directly between two other owners of the same panel requires manual steps.
 3. Watch the progress in Workspace or the tray. Rikka acquires local screens first. After each target confirms its port, the apps update that screen's assignment. The final placement applies after all steps succeed. Keep the apps running and avoid other layout edits.
 4. On failure Rikka attempts to reverse confirmed changes in reverse order using the original connections and permissions. A disconnected computer or a monitor that stops responding can leave a partial result. If prompted, verify each input with the monitor controls and correct the assignments in Workspace. The app cannot roll back a power loss or crash automatically.
 
-**Apply layout → Input switching shortcuts** assigns a local shortcut per preset. Choose Control + Option + Shift + 1–9 on macOS or Ctrl + Alt + Shift + 1–9 on Windows. Choose Off to clear it. All slots start unassigned. Bindings persist locally and register only when the preset can switch inputs. Check the tray for registration conflicts. A shortcut triggers the same physical changes as the tray command, including possible USB KVM handoff.
+**Workspace name → Input switching shortcuts** assigns a local shortcut per preset. Choose Control + Option + Shift + 1–9 on macOS or Ctrl + Alt + Shift + 1–9 on Windows. Choose Off to clear it. All slots start unassigned. Bindings persist locally and register only when the preset can switch inputs. Check the tray for registration conflicts. A shortcut triggers the same physical changes as the tray command, including possible USB KVM handoff.
 
 ## Scene automation (beta)
 
@@ -195,7 +201,13 @@ The Rust session worker advertises and browses `_rikka._udp.local.`. Each side s
 
 Existing plaintext SQLite identities migrate on first open. Migration preserves the public key. Missing keys or failed authentication stop startup to prevent silently replacing an existing identity. Restore the matching key and database together.
 
-If Rikka cannot save an unpairing, it still disconnects the device and removes trust for the current run. Resolve the write error and save a settings change before restarting. Otherwise the old pairing can return on restart. Rikka refuses to load a newer database schema or malformed sharing options to avoid silently resetting permissions.
+If Rikka cannot save an unpairing, it still disconnects the device and removes trust for the current run. Rikka shows a persistent warning and retries automatically. Check free space and permissions, then select **Retry Save**. An outstanding revocation marker keeps sharing paused on the next launch. Review paired devices and access before resuming. If the disk cannot store even the marker, old permissions can return after a restart. Unpair on the other computer as well. Rikka refuses to load a newer database schema or malformed sharing options to avoid silently resetting permissions.
+
+## Export diagnostics
+
+In **General → Permissions & Link Diagnostics**, select **Export Log** and save a local .txt file. Rikka keeps up to 128 state changes and update events in memory for this run. The report includes elapsed time, platform, build version, connection counts, sharing state, failures, and aggregate network and input measurements. Peer numbers apply only to the current export.
+
+The report excludes device names and IDs, network addresses, file names and paths, clipboard contents, key events, and raw error messages. Nothing is uploaded. Review the file before sharing it. The live diagnostics panel can show names and addresses, so a screenshot of the panel has different privacy properties.
 
 ## Test the workspace
 
@@ -234,6 +246,18 @@ The packager automatically reuses the certificate and private key in `~/.config/
 A local signature does not provide notarization or Gatekeeper approval. Recheck Accessibility when changing the signing identity or bundle ID. The Windows test binary is unsigned. The separate [pointer experiment](../pointer/README.md) has its own session and permissions.
 
 
+### Idle capture checks
+
+Local input events still wake the native hook directly. Incoming focus changes signal the Mac run loop or Windows message queue. The idle watchdog uses 100 ms, while active input, dragging and pending deadlines retain their fast checks. Disabling full-screen protection stops its periodic foreground probes.
+
+On macOS, compare the two watchdog intervals without installing input hooks:
+
+```sh
+cargo test --locked -p rikka-input measure_idle_watchdog -- --ignored --nocapture
+```
+
+This counts timer expirations in an isolated run loop. For system power measurements, compare the same paired machines and network with identical display brightness, clipboard settings, and foreground apps.
+
 ### Local builds and rollback
 
 Open the DMG and drag Rikka into Applications on Apple Silicon or Intel Macs. The MSI defaults to the current user's local Programs folder. Choose a writable installation folder, confirm the location, then select **Open Rikka** or use the Start menu shortcut. Quit Rikka before changing builds. Keep the previous ZIP for each platform. To roll back a compatible test build, quit both copies, extract the previous ZIP into a fresh folder and run that version on both computers. Uninstall the MSI first if switching to a portable build on Windows. Do not remove the application data folder. A settings export cannot reverse a database migration.
@@ -243,5 +267,9 @@ Open the DMG and drag Rikka into Applications on Apple Silicon or Intel Macs. Th
 In an update-enabled Mac app, Windows MSI installation or complete Windows portable folder, open **General → Update channel**. Stable is the default. Beta includes both pre-releases and stable releases. Rikka remembers the choice on this computer, checks on startup, and offers **Check for Updates**. Returning to Stable waits for a newer stable version. It does not downgrade the app or cancel an update already staged for exit.
 
 Windows MSI installations support online updates starting with 0.1.6 Beta 3. Quit Beta 1 or Beta 2 and run a newer MSI once, selecting your existing installation folder. For later updates, finish active transfers and choose **Download and restart**. Rikka checks the signed manifest, downloads the MSI and verifies its size and SHA-256. A separate worker rechecks the package, waits for Rikka to exit, runs Windows Installer in the existing folder and reopens Rikka. Windows may occasionally require a restart.
+
+After you confirm an update, Rikka records the current version, target version and stage locally. If the same version starts with an unfinished attempt, **Check Again** requests a fresh signed update on the selected channel. **Later** dismisses the reminder. The receipt never authorizes installation. A new version clears the old reminder.
+
+An MSI download retries selected transient network failures up to twice. Each retry starts a fresh download. A verification failure stops the attempt. If the worker fails to acknowledge readiness within 60 seconds, Rikka stays open. If Windows Installer cancels or fails, the worker tries to reopen the existing installation. A requested reboot defers relaunch. If Rikka cannot reopen, use the official MSI to repair it. This mechanism does not downgrade an installed version or revert application data.
 
 Keep the Windows portable app in its own folder. NSH replaces that folder's contents. The standalone EXE and unconfigured development builds have no update feed. See the [release guide](release/README.md) for signing and publishing.

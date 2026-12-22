@@ -82,7 +82,7 @@ impl PanelPlan {
         let mut b = BTreeSet::new();
         let valid =
             |id: &str| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control);
-        self.version.0 < u64::MAX / 2
+        self.version.0 < u64::MAX / 2 - 1
             && (self.version.0 != 0 || self == &Self::default())
             && self.links.len() <= 32
             && self.links.iter().all(|l| {

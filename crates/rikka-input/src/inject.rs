@@ -23,7 +23,9 @@ struct Reset<'a>(&'a AtomicBool, &'a StopHandle);
 impl Drop for Reset<'_> {
     fn drop(&mut self) {
         self.1.focus.forget(self.1);
-        self.0.store(false, Ordering::SeqCst);
+        if self.0.swap(false, Ordering::SeqCst) {
+            self.1.wake.signal();
+        }
         if self.1.incoming.swap(0, Ordering::AcqRel) != 0 {
             self.1.reclaim.store(0, Ordering::Release);
             self.1.in_game.store(false, Ordering::Release);
@@ -140,6 +142,9 @@ pub(crate) async fn run(
             stop.engaged.store(false, Ordering::Release);
             lease = None;
         }
-        receiving.store(lease.is_some(), Ordering::SeqCst);
+        if receiving.load(Ordering::Relaxed) != lease.is_some() {
+            receiving.store(lease.is_some(), Ordering::SeqCst);
+            stop.wake.signal();
+        }
     }
 }

@@ -34,18 +34,14 @@ pub fn page_title(label: &'static str) -> impl IntoElement {
 }
 
 pub fn page_header(mark: &'static str, title: &'static str, subtitle: &'static str) -> View {
-    let mut copy = view()
-        .flex_1()
-        .flex_col()
-        .gap(px(2.))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(9.))
-                .child(glyph(mark, 20., theme::accent()))
-                .child(page_title(title)),
-        );
+    let mut copy = view().flex_1().flex_col().gap(px(2.)).child(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(9.))
+            .child(glyph(mark, 20., theme::accent()))
+            .child(page_title(title)),
+    );
     if !subtitle.is_empty() {
         copy = copy.child(caption(subtitle));
     }
@@ -433,13 +429,31 @@ pub fn modal(title: impl Into<SharedString>, body: View, actions: View) -> View 
         )
 }
 
+#[allow(dead_code)]
 #[derive(Default)]
 struct OneshotState {
     result: Option<bool>,
     waker: Option<std::task::Waker>,
 }
 
+#[allow(dead_code)]
 struct Oneshot(std::rc::Rc<std::cell::RefCell<OneshotState>>);
+
+impl Drop for Oneshot {
+    fn drop(&mut self) {
+        if self.0.borrow().result.is_none() {
+            let slot = nsh_core::element::global::<ModalSlot>();
+            if slot
+                .get_untracked()
+                .0
+                .as_ref()
+                .is_some_and(|p| std::rc::Rc::ptr_eq(&p.answer, &self.0))
+            {
+                slot.set(ModalSlot(None));
+            }
+        }
+    }
+}
 
 impl std::future::Future for Oneshot {
     type Output = bool;
@@ -482,6 +496,7 @@ fn resolve_modal(answer: &std::rc::Rc<std::cell::RefCell<OneshotState>>, value: 
 }
 
 /// Present a centered in-app confirmation modal and await the user's choice.
+#[allow(dead_code)]
 pub async fn confirm_dialog(
     title: String,
     message: String,
@@ -519,13 +534,13 @@ pub fn modal_host() -> impl IntoElement {
             }));
         }
         let answer = prompt.answer.clone();
-        actions = actions.child(action(prompt.confirm_label, prompt.confirm_kind, move || {
-            resolve_modal(&answer, true);
-        }));
-        modal(
-            prompt.title,
-            view().child(caption(prompt.message)),
-            actions,
-        )
+        actions = actions.child(action(
+            prompt.confirm_label,
+            prompt.confirm_kind,
+            move || {
+                resolve_modal(&answer, true);
+            },
+        ));
+        modal(prompt.title, view().child(caption(prompt.message)), actions)
     })
 }

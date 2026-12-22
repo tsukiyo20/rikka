@@ -101,9 +101,11 @@ pub fn page(
                 .justify_between()
                 .w_full()
                 .child(picker.header(&s, t, dispatch.clone()))
-                .child(crate::ui::icon_button(t.ws_details, "•••", move || {
-                    details.set(true)
-                }));
+                .child(crate::ui::icon_button(
+                    t.ws_details,
+                    "•••",
+                    move || details.set(true),
+                ));
             let mut content = view()
                 .flex_col()
                 .flex_1()
@@ -140,7 +142,16 @@ pub fn page(
                             .text_size(px(13.)),
                         ),
                 )
-                .child(
+                .child(if s.options.all_paused {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(caption(t.paused_all))
+                        .child(action(t.resume_all, Kind::Quiet, move || {
+                            send(Command::SetAllPaused(false))
+                        }))
+                } else {
                     view()
                         .flex_row()
                         .items_center()
@@ -148,8 +159,8 @@ pub fn page(
                         .child(text(t.ws_share).text_color(theme::ink()).text_size(px(13.)))
                         .child(toggle_switch(t.ws_share, s.share_enabled, move |enabled| {
                             send(Command::SetShareEnabled(enabled))
-                        })),
-                );
+                        }))
+                });
             content = content.child(canvas.card(&s, &trusted, lang, dispatch.clone(), details));
             if trusted.is_empty() {
                 content = content.child(action(t.ws_go_pair, Kind::Primary, open_devices.clone()));
@@ -157,8 +168,18 @@ pub fn page(
                 content = content.child(caption(t.ws_subtitle));
             }
             content = content.child(view().flex_1()).child(status);
-            if let ShareState::Unavailable(msg) = &s.share_state {
-                content = content.child(caption(msg.clone()));
+            if matches!(s.share_state, ShareState::Unavailable(_)) {
+                let retry = dispatch.clone();
+                content = content.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(caption(t.tray_unavailable))
+                        .child(action(t.retry, Kind::Quiet, move || {
+                            retry(Command::RetryInput)
+                        })),
+                );
             }
             let mut root = view()
                 .relative()
@@ -174,8 +195,9 @@ pub fn page(
         let status_text = match &s.share_state {
             ShareState::Active(_) => t.share_status_active.to_owned(),
             ShareState::Idle => t.share_status_idle.to_owned(),
+            ShareState::Paused if s.options.all_paused => t.paused_all.to_owned(),
             ShareState::Paused => t.share_status_paused.to_owned(),
-            ShareState::Unavailable(msg) => msg.clone(),
+            ShareState::Unavailable(_) => t.tray_unavailable.to_owned(),
         };
         let toggle_dispatch = dispatch.clone();
 

@@ -11,6 +11,7 @@ mod panels;
 mod paths;
 mod presets;
 mod quality;
+mod safety;
 mod scenes;
 mod sharing;
 mod snapshot;
@@ -116,6 +117,7 @@ impl Drop for Active {
     }
 }
 struct Hub {
+    protection: safety::Protection,
     receiving_epoch: fn(&StopHandle, u64) -> bool,
     drag_ready: Arc<tokio::sync::Notify>,
     drop_changed: Arc<tokio::sync::Notify>,
@@ -152,6 +154,7 @@ impl Hub {
     }
     fn with_runner(vault: Vault, save: fn(&Vault) -> Result<()>, run_share: ShareRunner) -> Self {
         Self {
+            protection: Default::default(),
             automation: Default::default(),
             receiving_epoch: StopHandle::receiving_epoch,
             drag_ready: Default::default(),
@@ -191,7 +194,14 @@ impl Hub {
             next.presets.contains_key(&r.preset)
                 && !matches!(&r.trigger,Trigger::Connected(id) if !next.trusted.contains_key(id))
         });
+        if revoke {
+            self.protection.dirty = true;
+            let _ = self.protection.mark(true);
+        }
         let saved = (self.save)(&next);
+        if saved.is_ok() && self.protection.dirty {
+            self.protection.dirty = self.protection.mark(self.protection.review).is_err();
+        }
         if saved.is_err() && !revoke {
             return saved;
         }

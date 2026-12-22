@@ -4,6 +4,7 @@ mod fullscreen;
 mod keys;
 pub mod protocol;
 pub mod session;
+mod wake;
 
 #[cfg(target_os = "macos")]
 pub mod mac;

@@ -99,6 +99,10 @@ pub(super) fn check(quiet: bool, beta: bool, t: &'static Strings) {
     if global::<Busy>().get_untracked().0.is_some() {
         return;
     }
+    if !quiet {
+        super::recovery::dismiss();
+    }
+    crate::diagnostics::update("checking");
     if quiet {
         global::<Busy>().set(Busy(Some(t.update_checking)));
     } else {
@@ -110,6 +114,7 @@ pub(super) fn check(quiet: bool, beta: bool, t: &'static Strings) {
             global::<Status>().set(Status::default());
             global::<Busy>().set(Busy::default());
             if let Err(e) = result {
+                super::recovery::failed();
                 prompt(t.update_error.into(), e, t, false).await;
             }
         })
@@ -145,10 +150,12 @@ async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<(), String>
         return Ok(());
     }
     desktop::main_window().show();
+    super::recovery::mark(&offer.version, false).map_err(|e| e.to_string())?;
     download(t, 0, None);
     offer
         .download(move |n, total| download(t, n, total))
         .await?;
+    super::recovery::mark(&offer.version, true).map_err(|e| e.to_string())?;
     stage(t.update_install);
     nsh_core::element::timer(std::time::Duration::from_millis(100)).await;
     offer.install_and_restart().await
@@ -165,6 +172,8 @@ pub(super) async fn confirm(version: &str, notes: Option<&str>, t: &Strings) -> 
 }
 
 pub(super) async fn prompt(title: String, message: String, t: &Strings, install: bool) -> bool {
+    // Ensure the main window is visible so the in-app modal host is mounted and reachable.
+    desktop::main_window().show();
     confirm_dialog(
         title,
         message,

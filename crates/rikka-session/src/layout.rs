@@ -464,6 +464,11 @@ impl Hub {
         edge: Edge,
         position: Option<(i32, i32)>,
     ) -> Result<()> {
+        if let Some((x, y)) = position
+            && (x.unsigned_abs() > 262144 || y.unsigned_abs() > 262144)
+        {
+            return Err("peer position out of range".into());
+        }
         let mut next = self.vault.clone();
         if let Some(device) = next.trusted.get_mut(peer) {
             device.edge = edge;

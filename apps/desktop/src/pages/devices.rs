@@ -13,6 +13,7 @@ pub type Dispatcher = Arc<dyn Fn(Command) + Send + Sync>;
 
 fn device_row(
     d: Device,
+    paused: bool,
     t: &'static i18n::Strings,
     forget: Signal<Option<(String, String)>>,
     dispatch: Dispatcher,
@@ -25,6 +26,7 @@ fn device_row(
         State::Connected => (t.dev_status_connected, true),
         State::Confirm(..) => (t.dev_status_confirm, false),
         State::Waiting(..) => (t.dev_status_waiting, false),
+        State::Nearby if paused => (t.paused_all, false),
         State::Nearby if d.trusted => (t.dev_status_reconnecting, false),
         State::Nearby => (t.dev_status_nearby, false),
     };
@@ -80,21 +82,25 @@ fn device_row(
             let cancel_id = id.clone();
             let cancel_dispatch = dispatch.clone();
             let allow_dispatch = dispatch;
-            return view().flex_col().child(row).child(
-                view()
-                    .flex_row()
-                    .pb(px(16.))
-                    .gap(px(10.))
-                    .items_center()
-                    .child(pin_code(&code))
-                    .child(view().flex_1())
-                    .child(action(t.dev_cancel, Kind::Quiet, move || {
-                        cancel_dispatch(Command::Cancel(cancel_id.clone(), n))
-                    }))
-                    .child(action(t.dev_codes_match, Kind::Primary, move || {
-                        allow_dispatch(Command::Allow(key.clone(), n))
-                    })),
-            );
+            return view()
+                .flex_col()
+                .child(row)
+                .child(view().pb(px(10.)).child(caption(t.grant_hint)))
+                .child(
+                    view()
+                        .flex_row()
+                        .pb(px(16.))
+                        .gap(px(10.))
+                        .items_center()
+                        .child(pin_code(&code))
+                        .child(view().flex_1())
+                        .child(action(t.dev_cancel, Kind::Quiet, move || {
+                            cancel_dispatch(Command::Cancel(cancel_id.clone(), n))
+                        }))
+                        .child(action(t.dev_codes_match, Kind::Primary, move || {
+                            allow_dispatch(Command::Allow(key.clone(), n))
+                        })),
+                );
         }
         State::Waiting(n) => {
             return view().flex_col().child(row.child(action(
@@ -103,7 +109,7 @@ fn device_row(
                 move || dispatch(Command::Cancel(key.clone(), n)),
             )));
         }
-        State::Nearby if !d.trusted => {
+        State::Nearby if !d.trusted && !paused => {
             return view().flex_col().child(row.child(action(
                 t.dev_pair,
                 Kind::Primary,
@@ -120,10 +126,9 @@ fn device_row(
             use nsh_core::element::desktop::{MenuItem, popup_menu};
             let id = trigger_id.clone();
             let dev_name = trigger_name.clone();
-            drop(popup_menu(vec![
-                MenuItem::new(t.dev_unpair)
-                    .on_select(move || forget.set(Some((id.clone(), dev_name.clone())))),
-            ]));
+            drop(popup_menu(vec![MenuItem::new(t.dev_unpair).on_select(
+                move || forget.set(Some((id.clone(), dev_name.clone()))),
+            )]));
         }));
     }
 
@@ -155,13 +160,25 @@ fn device_lists(
                 paired = paired.child(line())
             }
             known += 1;
-            paired = paired.child(device_row(d, t, forget, dispatch.clone()));
+            paired = paired.child(device_row(
+                d,
+                s.options.all_paused,
+                t,
+                forget,
+                dispatch.clone(),
+            ));
         } else {
             if found > 0 {
                 nearby = nearby.child(line())
             }
             found += 1;
-            nearby = nearby.child(device_row(d, t, forget, dispatch.clone()));
+            nearby = nearby.child(device_row(
+                d,
+                s.options.all_paused,
+                t,
+                forget,
+                dispatch.clone(),
+            ));
         }
     }
     if known > 0 {
@@ -335,6 +352,8 @@ mod tests {
         })
         .unwrap();
         app.wait_for("验证码一致").unwrap();
+        app.wait_for("配对后会自动重连。默认允许双方控制键鼠，可在「共享」中调整。")
+            .unwrap();
         let texts = app.screen().texts();
         for digit in ["1", "5", "6", "3", "8", "2"] {
             assert!(texts.contains(&digit));

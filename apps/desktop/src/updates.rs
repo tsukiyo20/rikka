@@ -4,6 +4,8 @@ mod installer;
 mod msi;
 #[cfg(feature = "release-updates")]
 pub(crate) mod progress;
+#[cfg(feature = "release-updates")]
+pub(crate) mod recovery;
 // Keep the update origin and signing key pinned in the executable.
 #[cfg(feature = "release-updates")]
 fn expected() -> Option<serde_json::Value> {
@@ -45,7 +47,7 @@ fn channels() -> bool {
 
 #[cfg(feature = "release-updates")]
 pub(crate) fn check(quiet: bool, beta: bool, t: &'static crate::i18n::Strings) {
-    if available() {
+    if available() && !(quiet && recovery::interrupted()) {
         progress::check(quiet, beta && channels(), t);
     }
 }

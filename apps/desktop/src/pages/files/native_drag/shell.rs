@@ -50,7 +50,7 @@ impl VirtualFile_Impl {
     }
     fn metadata(&self) -> Result<STGMEDIUM> {
         let mut name = [0u16; 260];
-        for (out, c) in name.iter_mut().zip(self.file.name().encode_utf16()) {
+        for (out, c) in name[..259].iter_mut().zip(self.file.name().encode_utf16()) {
             *out = c;
         }
         let group = FILEGROUPDESCRIPTORW {

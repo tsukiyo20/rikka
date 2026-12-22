@@ -36,8 +36,9 @@ fn ids(list: &[DisplayInfo]) -> BTreeSet<Id> {
 }
 impl Hub {
     pub(super) fn workspace(&mut self, local: &Id, cmd: Command) -> Result<()> {
+        let revoke = cmd.restricts();
         let v = self.prepare_workspace(local, cmd)?;
-        self.persist(v)
+        self.commit(v, revoke)
     }
     pub(super) fn prepare_workspace(&self, local: &Id, cmd: Command) -> Result<Vault> {
         let mut v = self.vault.clone();

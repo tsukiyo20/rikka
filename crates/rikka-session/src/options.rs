@@ -7,6 +7,7 @@ pub struct Options {
     // Earlier builds marked this complete simply by pairing.
     #[serde(rename = "guided_setup_done")]
     pub setup_done: bool,
+    pub all_paused: bool,
     pub drop_destinations: BTreeMap<Id, DropDestination>,
     pub direct_files: Option<Id>,
     pub rules: Vec<Rule>,
@@ -22,6 +23,7 @@ pub struct Options {
 
 impl Hub {
     pub(super) fn update_options(&mut self, cmd: Command) -> bool {
+        let revoke = cmd.restricts();
         let mut next = self.vault.clone();
         match cmd {
             Command::SetupDone(v) => next.options.setup_done = v,
@@ -31,7 +33,6 @@ impl Hub {
                 if enabled {
                     next.options.block_send.remove(&id);
                 } else {
-                    self.vault.options.block_send.insert(id.clone());
                     next.options.block_send.insert(id);
                 }
             }
@@ -39,7 +40,6 @@ impl Hub {
                 if enabled {
                     next.options.block_receive.remove(&id);
                 } else {
-                    self.vault.options.block_receive.insert(id.clone());
                     next.options.block_receive.insert(id);
                 }
             }
@@ -52,7 +52,6 @@ impl Hub {
                 next.options.game.insert(id);
             }
             Command::SetGame(id, false) => {
-                self.vault.options.game.remove(&id);
                 next.options.game.remove(&id);
             }
             Command::SetDropDestination(id, dest) if next.trusted.contains_key(&id) => {
@@ -68,19 +67,17 @@ impl Hub {
             Command::SetDirectFiles(id, false)
                 if next.options.direct_files.as_ref() == Some(&id) =>
             {
-                self.vault.options.direct_files = None;
                 next.options.direct_files = None;
             }
             Command::SetClipboard(id, true) if next.trusted.contains_key(&id) => {
                 next.options.clipboard.insert(id);
             }
             Command::SetClipboard(id, false) => {
-                self.vault.options.clipboard.remove(&id);
                 next.options.clipboard.remove(&id);
             }
             _ => return false,
         }
-        if self.persist(next).is_err() {
+        if self.commit(next, revoke).is_err() {
             self.notice = "无法保存协同设置。".into();
         }
         true

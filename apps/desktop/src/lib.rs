@@ -1,3 +1,4 @@
+mod diagnostics;
 mod i18n;
 mod monitors;
 mod pages;
@@ -45,6 +46,7 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
             Command::SetThemeMode(mode) => s.theme_mode = mode,
             Command::SetLanguage(lang) => s.language = lang,
             Command::ReportLocalDisplays(displays) => s.local_displays = displays,
+            Command::SetAllPaused(v) => s.options.all_paused = v,
             Command::SetShareEnabled(enabled) => s.share_enabled = enabled,
             Command::SetHideOffline(hide) => s.hide_offline = hide,
             _ => {}
@@ -84,17 +86,37 @@ pub fn App() -> impl IntoElement {
     let onboarding = signal(CLIENT.get().is_some());
     let recovery = signal(false);
     let window_open = signal(true);
-    let state = signal(CLIENT.get().map(Client::snapshot).unwrap_or_else(|| Snapshot {
-        os: std::env::consts::OS.to_owned(),
-        ..Snapshot::default()
-    }));
+    let main_window = std::rc::Rc::new(std::cell::RefCell::new(None::<desktop::WindowRef>));
+    let state = signal(
+        CLIENT
+            .get()
+            .map(Client::snapshot)
+            .unwrap_or_else(|| Snapshot {
+                os: std::env::consts::OS.to_owned(),
+                ..Snapshot::default()
+            }),
+    );
     let dispatch = make_dispatch(state);
     pages::files::install_edges(state, dispatch.clone());
 
-    tray::install(state, window_open, dispatch.clone(), move || {
-        active_tab.set(Tab::Files);
-        window_open.set(true);
-    });
+    let reopen_window = {
+        let main_window = main_window.clone();
+        move || {
+            window_open.set(true);
+            if let Some(win) = main_window.borrow().as_ref() {
+                win.show();
+                win.focus();
+            }
+        }
+    };
+    let show_files = {
+        let reopen_window = reopen_window.clone();
+        move || {
+            active_tab.set(Tab::Files);
+            reopen_window();
+        }
+    };
+    tray::install(state, dispatch.clone(), reopen_window.clone(), show_files);
     desktop::on_quit_request(|| {
         stop_network();
         desktop::quit();
@@ -102,6 +124,7 @@ pub fn App() -> impl IntoElement {
 
     effect(move || {
         let snapshot = state.get();
+        diagnostics::observe(&snapshot);
         let show =
             (!snapshot.ready && CLIENT.get().is_some()) || pages::setup::first_run(&snapshot);
         if onboarding.get_untracked() != show {
@@ -190,21 +213,37 @@ pub fn App() -> impl IntoElement {
                     .any(|d| matches!(d.state, State::Confirm(..)))
                 {
                     active_tab.set(Tab::Devices);
-                    window_open.set(true);
+                    reopen_window();
+                }
+                if (value.permissions_unsaved || value.review_permissions)
+                    && state
+                        .with_untracked(|old| !old.permissions_unsaved && !old.review_permissions)
+                {
+                    reopen_window();
                 }
                 state.set(value)
             }
+            state.update(|s| s.service_stopped = true);
         });
     }
 
+    let main_window_close = main_window.clone();
+    let main_window_content = main_window;
     app_window()
         .id("main")
         .attributes(main_window_attributes())
         .open(window_open)
-        .on_open_change(move |ev| window_open.set(ev.open))
+        .on_open_change(move |ev| {
+            if !ev.open {
+                *main_window_close.borrow_mut() = None;
+            }
+            window_open.set(ev.open);
+        })
         .content(move || {
             let dispatch = dispatch.clone();
-            desktop::current_window().on_focus_change(move |focused| {
+            let win = desktop::current_window();
+            *main_window_content.borrow_mut() = Some(win.clone());
+            win.on_focus_change(move |focused| {
                 if focused
                     && state.with_untracked(|s| {
                         s.local_displays.len() > 1
@@ -214,6 +253,7 @@ pub fn App() -> impl IntoElement {
                     monitors::refresh();
                 }
             });
+            let banner = dispatch.clone();
             let content = dynamic(move || {
                 let _ = nsh_core::element::dark();
                 let dispatch = dispatch.clone();
@@ -344,9 +384,13 @@ pub fn App() -> impl IntoElement {
                             Tab::Sharing => {
                                 pages::sharing::page(state, dispatch.clone()).into_element()
                             }
-                            Tab::Files => {
-                                pages::files::page(state, dispatch.clone()).into_element()
-                            }
+                            Tab::Files => pages::files::page(
+                                state,
+                                dispatch.clone(),
+                                open_devices,
+                                move || active_tab.set(Tab::Sharing),
+                            )
+                            .into_element(),
                             Tab::General => {
                                 pages::general::page(state, dispatch.clone(), move || {
                                     guide_open.set(true);
@@ -364,11 +408,47 @@ pub fn App() -> impl IntoElement {
                 .flex_1()
                 .flex_col()
                 .child(content)
-                .child(updates::progress::strip());
+                .child(updates::progress::strip())
+                .child(updates::recovery::banner(state));
             view()
                 .relative()
+                .flex_col()
                 .flex_1()
                 .child(content)
+                .child(dynamic(move || {
+                    let s = state.get();
+                    let t = i18n::strings(i18n::current(s.language));
+                    let dispatch = banner.clone();
+                    let mut bar = view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(12.))
+                        .px(px(18.))
+                        .py(px(8.));
+                    let message = if s.service_stopped {
+                        t.service_stopped
+                    } else if s.permissions_unsaved {
+                        t.unsaved_grants
+                    } else if s.review_permissions {
+                        t.review_grants
+                    } else if s.options.all_paused {
+                        t.paused_all
+                    } else {
+                        return view();
+                    };
+                    bar = bar.child(view().flex_1().child(caption(message)));
+                    if s.service_stopped || s.review_permissions {
+                        bar
+                    } else if s.permissions_unsaved {
+                        bar.child(action(t.retry_save, Kind::Quiet, move || {
+                            dispatch(Command::RetryPermissions)
+                        }))
+                    } else {
+                        bar.child(action(t.resume_all, Kind::Quiet, move || {
+                            dispatch(Command::SetAllPaused(false))
+                        }))
+                    }
+                }))
                 .child(ui::modal_host())
         })
 }

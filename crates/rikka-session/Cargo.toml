@@ -23,11 +23,11 @@ gethostname = "1"
 dirs = "6"
 url = "2"
 tempfile = "3"
+libc = "0.2"
 clipboard-rs = "=0.3.6"
 image = {version="0.25", default-features=false, features=["png"]}
 
 [target.'cfg(target_os = "macos")'.dependencies]
-libc = "0.2"
 objc2 = "0.6"
 core-foundation = "0.10"
 objc2-app-kit = {version="0.3",default-features=false,features=["std","NSPasteboard","NSWorkspace","NSRunningApplication","libc"]}

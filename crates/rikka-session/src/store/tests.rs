@@ -14,6 +14,8 @@ fn sqlite_persists_identity_devices_2d_positions_displays_and_settings() -> Resu
 
     assert!(vault.keyboard);
     vault.keyboard = false;
+    assert!(!vault.options.all_paused);
+    vault.options.all_paused = true;
     assert!(!vault.mac_shortcuts);
     vault.mac_shortcuts = true;
     vault.options.block_send.insert("peer-1".into());
@@ -154,5 +156,22 @@ fn migrations_roll_back_and_reject_newer_versions() -> Result<()> {
     assert!(conn.prepare("SELECT pos_x FROM devices").is_err());
     conn.pragma_update(None, "user_version", SCHEMA_VERSION + 1)?;
     assert!(migrate(&mut conn).is_err());
+    Ok(())
+}
+
+#[test]
+fn vault_debug_redacts_secret_and_panel_version_bounds_prevent_overflow() -> Result<()> {
+    let vault = Vault::new()?;
+    let formatted = format!("{vault:?}");
+    assert!(formatted.contains("[redacted]"));
+    assert!(!formatted.contains(&format!("{:?}", vault.secret)));
+
+    let mut plan = crate::PanelPlan {
+        version: (u64::MAX / 2 - 1, true),
+        ..Default::default()
+    };
+    assert!(!plan.valid());
+    plan.version = (u64::MAX / 2 - 2, true);
+    assert!(plan.valid());
     Ok(())
 }

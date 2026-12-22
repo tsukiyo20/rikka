@@ -29,7 +29,12 @@ pub fn pending(s: &Snapshot) -> bool {
     s.transfers.values().any(|f| f.phase == Phase::Incoming)
 }
 
-pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
+pub fn page(
+    state: Signal<Snapshot>,
+    dispatch: Dispatcher,
+    open_devices: impl Fn() + Clone + 'static,
+    open_sharing: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
     page_shell(view().child(dynamic(move || {
         let s = state.get();
         let t = crate::i18n::strings(crate::i18n::current(s.language));
@@ -54,6 +59,22 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                 .is_some_and(|f| f.phase == Phase::Incoming)
         });
         if peers.is_empty() {
+            let (message, button) = if s.options.all_paused {
+                (
+                    t.paused_all,
+                    action(t.nav_sharing, Kind::Quiet, open_sharing.clone()).into_element(),
+                )
+            } else {
+                let label = if s.devices.iter().any(|d| d.trusted) {
+                    t.nav_devices
+                } else {
+                    t.ws_go_pair
+                };
+                (
+                    t.file_empty,
+                    action(label, Kind::Primary, open_devices.clone()).into_element(),
+                )
+            };
             content = content.child(
                 group().child(
                     view()
@@ -62,7 +83,8 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                         .py(px(44.))
                         .gap(px(14.))
                         .child(crate::ui::glyph(crate::ui::FILES, 38., theme::accent()))
-                        .child(caption(t.file_empty)),
+                        .child(caption(message))
+                        .child(button),
                 ),
             );
         }
@@ -70,7 +92,6 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             let toggle = dispatch.clone();
             let target = peer.id.clone();
             let selected = s.options.direct_files.as_ref() == Some(&target);
-            let active = s.diagnostics.get(&target).is_some_and(|d| d.direct_files);
             let mut card = group()
                 .child(
                     view()
@@ -90,13 +111,15 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                 )
                 .child(crate::ui::setting_row(
                     t.file_direct,
-                    if active {
-                        t.file_active
-                    } else if selected {
-                        t.file_wait_peer
-                    } else {
-                        t.file_permission
-                    },
+                    super::sharing::exchange_hint(
+                        t,
+                        s.options.all_paused,
+                        selected,
+                        s.diagnostics.get(&target).map(|d| d.direct_files),
+                        t.file_permission,
+                        t.file_wait_peer,
+                        t.file_active,
+                    ),
                     crate::ui::toggle_switch(t.file_direct, selected, move |on| {
                         toggle(Command::SetDirectFiles(target.clone(), on))
                     }),
@@ -249,6 +272,7 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
             Phase::Receiving => t.file_receiving,
             Phase::Verifying => t.file_verifying,
             Phase::Done => t.file_done,
+            Phase::Failed if f.disk_full => t.disk_full,
             Phase::Failed => t.file_failed,
             Phase::Copied => t.file_copied,
         };
@@ -399,9 +423,14 @@ mod tests {
         );
         s.options.direct_files = Some("Studio".into());
         let state = signal(s);
-        app_window()
-            .id("main")
-            .content(move || page(state, Arc::new(|c| LOG.lock().unwrap().push(c))))
+        app_window().id("main").content(move || {
+            page(
+                state,
+                Arc::new(|c| LOG.lock().unwrap().push(c)),
+                || {},
+                || {},
+            )
+        })
     }
 
     #[test]

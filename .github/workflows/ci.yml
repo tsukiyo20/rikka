@@ -1,0 +1,59 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_TERM_COLOR: always
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: rustup component add clippy --toolchain stable
+      - run: cargo +stable check --locked --workspace
+      - run: cargo +stable clippy --locked --workspace --all-targets --features release-updates -- -D warnings
+      - run: cargo +stable test --locked --workspace --features release-updates
+      - run: cargo +stable test --locked -p rikka-link -- --ignored local_quic
+      - if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin --toolchain stable
+          cargo +stable check --locked --workspace --features release-updates --target x86_64-apple-darwin
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: rustup component add rustfmt --toolchain stable
+      - run: cargo +stable fmt --all --check
+      - name: Test release metadata and MSI tables
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y msitools wixl
+          cd "$RUNNER_TEMP"
+          python3 -B -m unittest discover -s "$GITHUB_WORKSPACE/apps/desktop/release"
+      - name: Check dependency advisories
+        run: |
+          cargo +stable install cargo-deny --locked --version 0.20.2
+          # Report unmaintained transitive dependencies while still failing vulnerabilities.
+          cargo +stable deny --locked check -W unmaintained advisories

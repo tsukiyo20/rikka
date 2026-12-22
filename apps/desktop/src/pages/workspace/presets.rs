@@ -338,14 +338,13 @@ impl Picker {
             }
             Dialog::Remove(name) => {
                 let body = view().child(crate::ui::caption(format!("{} · {name}", t.ws_remove)));
-                let actions = view().child(cancel).child(action(
-                    t.preset_delete,
-                    Kind::Delete,
-                    move || {
-                        send(Command::DeletePreset(name.clone()));
-                        self.dialog.set(Dialog::Closed);
-                    },
-                ));
+                let actions =
+                    view()
+                        .child(cancel)
+                        .child(action(t.preset_delete, Kind::Delete, move || {
+                            send(Command::DeletePreset(name.clone()));
+                            self.dialog.set(Dialog::Closed);
+                        }));
                 Some(crate::ui::modal(t.preset_delete, body, actions))
             }
             Dialog::Switch(name, scene) => {
@@ -354,14 +353,13 @@ impl Picker {
                 for (display, target) in scene.destinations(s) {
                     body = body.child(crate::ui::caption(format!("{display}  →  {target}")));
                 }
-                let actions = view().child(cancel).child(action(
-                    t.ws_switch,
-                    Kind::Primary,
-                    move || {
-                        send(Command::SwitchPreset(scene.clone()));
-                        self.dialog.set(Dialog::Closed);
-                    },
-                ));
+                let actions =
+                    view()
+                        .child(cancel)
+                        .child(action(t.ws_switch, Kind::Primary, move || {
+                            send(Command::SwitchPreset(scene.clone()));
+                            self.dialog.set(Dialog::Closed);
+                        }));
                 Some(crate::ui::modal(title, body, actions))
             }
             Dialog::Unavailable => Some(crate::ui::modal(

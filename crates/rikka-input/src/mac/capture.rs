@@ -298,6 +298,8 @@ pub fn run_capture(
     let current = CFRunLoop::get_current();
     let mode = unsafe { kCFRunLoopDefaultMode };
     current.add_source(&source, mode);
+    let wake = crate::wake::mac::Source::new(&current)
+        .map(|source| stop.wake.register(move || source.signal()));
     unsafe { CGEventTapEnable(raw, true) };
     // Keep keyboard interception scoped to a negotiated remote focus.
     let mut keyboard = None;
@@ -311,7 +313,7 @@ pub fn run_capture(
             break Ok(());
         }
         // CFRunLoop also wakes immediately on local input.
-        let poll = Duration::from_millis(state.poll_ms().into());
+        let poll = Duration::from_millis(state.poll_ms(wake.is_some()).into());
         check = check.min(now + poll);
         if now >= check {
             if state
@@ -363,7 +365,11 @@ pub fn run_capture(
         } else {
             check
         };
-        CFRunLoop::run_in_mode(mode, deadline.saturating_duration_since(now), true);
+        // Drain CoreFoundation/ObjC autoreleased objects created during CGEventTap dispatch
+        // on this dedicated Rust thread so CFData buffers do not accumulate unboundedly.
+        objc2::rc::autoreleasepool(|_| {
+            CFRunLoop::run_in_mode(mode, deadline.saturating_duration_since(now), true);
+        });
     };
     unsafe {
         if let Some((port, src)) = keyboard.take() {

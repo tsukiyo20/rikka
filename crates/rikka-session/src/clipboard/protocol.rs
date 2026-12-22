@@ -81,7 +81,12 @@ pub(super) async fn run(
     let mut seen = board.current().await?;
     status.store(true, Ordering::Release);
     let (out, mut inbox) = mpsc::channel(1);
-    let mut timer = tokio::time::interval(Duration::from_millis(120));
+    // macOS NSPasteboard::changeCount queries pboard over Mach IPC; poll less aggressively.
+    #[cfg(target_os = "macos")]
+    const POLL_INTERVAL: Duration = Duration::from_millis(250);
+    #[cfg(not(target_os = "macos"))]
+    const POLL_INTERVAL: Duration = Duration::from_millis(120);
+    let mut timer = tokio::time::interval(POLL_INTERVAL);
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut serial = 0;
     let mut offered = None;

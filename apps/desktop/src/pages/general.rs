@@ -19,205 +19,207 @@ pub fn page(
         .relative()
         .flex_1()
         .child(page_shell(view().child(dynamic(move || {
-        let s = state.get();
-        let lang = i18n::current(s.language);
-        let t = i18n::strings(lang);
-        let theme_dispatch = dispatch.clone();
-        let lang_dispatch = dispatch.clone();
+            let s = state.get();
+            let lang = i18n::current(s.language);
+            let t = i18n::strings(lang);
+            let theme_dispatch = dispatch.clone();
+            let lang_dispatch = dispatch.clone();
 
-        let trusted_count = s.devices.iter().filter(|d| d.trusted).count();
-        let online_count = s
-            .devices
-            .iter()
-            .filter(|d| matches!(d.state, State::Connected))
-            .count();
-        let scan = dispatch.clone();
-        let mut details = view().flex_col().gap(px(5.)).py(px(12.));
-        for d in &s.devices {
-            if let (Some(rtt), Some(diag)) = (d.rtt_ms, s.diagnostics.get(&d.id)) {
-                details = details.child(caption(format!(
-                    "{} · {} · RTT {} ms · ±{} ms · {} {:.1}%",
-                    d.name,
-                    diag.path,
-                    rtt,
-                    d.jitter_ms,
-                    t.loss,
-                    diag.loss_permille as f32 / 10.
-                )));
+            let trusted_count = s.devices.iter().filter(|d| d.trusted).count();
+            let online_count = s
+                .devices
+                .iter()
+                .filter(|d| matches!(d.state, State::Connected))
+                .count();
+            let scan = dispatch.clone();
+            let mut details = view().flex_col().gap(px(5.)).py(px(12.));
+            for d in &s.devices {
+                if let (Some(rtt), Some(diag)) = (d.rtt_ms, s.diagnostics.get(&d.id)) {
+                    details = details.child(caption(format!(
+                        "{} · {} · RTT {} ms · ±{} ms · {} {:.1}%",
+                        d.name,
+                        diag.path,
+                        rtt,
+                        d.jitter_ms,
+                        t.loss,
+                        diag.loss_permille as f32 / 10.
+                    )));
+                }
             }
-        }
-        if online_count == 0 {
-            details = details.child(caption(if s.lan_available == Some(false) {
-                t.no_route
+            if online_count == 0 {
+                details = details.child(caption(if s.lan_available == Some(false) {
+                    t.no_route
+                } else {
+                    t.troubleshoot
+                }));
+            }
+            if let ShareState::Unavailable(msg) = &s.share_state {
+                details = details.child(caption(msg.clone()));
+            }
+            if !s.notice.is_empty() {
+                details = details.child(caption(s.notice.clone()));
+            }
+            let local_name = if s.name.is_empty() {
+                "Rikka".to_owned()
             } else {
-                t.troubleshoot
-            }));
-        }
-        if let ShareState::Unavailable(msg) = &s.share_state {
-            details = details.child(caption(msg.clone()));
-        }
-        if !s.notice.is_empty() {
-            details = details.child(caption(s.notice.clone()));
-        }
-        let local_name = if s.name.is_empty() {
-            "Rikka".to_owned()
-        } else {
-            s.name.clone()
-        };
+                s.name.clone()
+            };
 
-        view()
-            .flex_col()
-            .gap(px(20.))
-            .child(crate::ui::page_header(
-                crate::ui::SLIDERS,
-                t.nav_general,
-                t.gen_subtitle,
-            ))
-            .child(
-                view()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(section_label(t.gen_section_appearance))
-                    .child(
-                        group()
-                            .child(setting_row(
-                                t.gen_theme_title,
-                                t.gen_theme_desc,
-                                segmented(
-                                    &[
-                                        (t.gen_theme_system, ThemeMode::System),
-                                        (t.gen_theme_light, ThemeMode::Light),
-                                        (t.gen_theme_dark, ThemeMode::Dark),
-                                    ],
-                                    s.theme_mode,
-                                    move |mode| theme_dispatch(Command::SetThemeMode(mode)),
-                                ),
-                            ))
-                            .child(line())
-                            .child(setting_row(t.gen_lang_title, t.gen_lang_desc, {
-                                let choices = [
-                                    (t.gen_lang_auto, LanguagePref::System),
-                                    ("简体中文", LanguagePref::ZhHans),
-                                    ("繁體中文", LanguagePref::ZhHant),
-                                    ("English", LanguagePref::En),
-                                    ("日本語", LanguagePref::Ja),
-                                    ("한국어", LanguagePref::Ko),
-                                ];
-                                crate::ui::choice_menu(
-                                    t.gen_lang_title,
-                                    choices,
-                                    s.language,
-                                    move |v| lang_dispatch(Command::SetLanguage(v)),
-                                )
-                            })),
-                    ),
-            )
-            .child(
-                view()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(section_label(t.gen_section_startup))
-                    .child(
-                        group()
-                            .child(login.row(t))
-                            .child(line())
-                            .child(setting_row(
-                                t.gen_tray_title,
-                                t.gen_tray_desc,
-                                pill(t.gen_enabled),
-                            ))
-                            .child(line())
-                            .child(super::setup::permission(t, allowed, dispatch.clone())),
-                    ),
-            )
-            .child(
-                group()
-                    .child(super::backup::row(t, s.backup_status, dispatch.clone()))
-                    .child(line())
-                    .child(setting_row(
-                        t.guide,
-                        t.intro,
-                        crate::ui::action(t.guide, crate::ui::Kind::Quiet, guide),
-                    ))
-                    .child(line())
-                    .child(crate::updates::version_row(
-                        t,
-                        s.beta_updates,
-                        dispatch.clone(),
-                    )),
-            )
-            .child(
-                view()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(
-                        nsh_base::button()
-                            .accessibility_label(t.gen_section_diag)
-                            .on_press(move || diag_open.set(!diag_open.get_untracked()))
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.))
-                            .hover(|s| s.opacity(0.8))
-                            .child(section_label(t.gen_section_diag))
-                            .child(caption(if diag_open.get() { "⌃" } else { "⌄" })),
-                    )
-                    .child(if !diag_open.get() {
-                        view()
-                    } else {
-                        group()
-                            .child(setting_row(
-                                t.gen_mdns_title,
-                                format!("{local_name} · _rikka._udp.local."),
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(dot(s.ready))
-                                    .child(caption(if s.ready {
-                                        t.gen_running
-                                    } else {
-                                        t.not_ready
-                                    })),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.gen_devices_title,
-                                format!(
-                                    "{} · {}",
-                                    t.found_count,
-                                    s.devices
-                                        .iter()
-                                        .filter(|d| d.state != rikka_session::State::Offline)
-                                        .count()
-                                ),
-                                pill(format!("{online_count} / {trusted_count}")),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.gen_perm_title,
-                                match &s.share_state {
-                                    ShareState::Active(_) => t.share_status_active,
-                                    ShareState::Paused => t.share_status_paused,
-                                    ShareState::Idle => t.share_status_idle,
-                                    ShareState::Unavailable(_) => t.gen_attention,
-                                },
-                                crate::ui::action(
-                                    t.dev_rescan,
-                                    crate::ui::Kind::Quiet,
-                                    move || scan(Command::Scan),
-                                ),
-                            ))
-                            .child(line())
-                            .child(details)
-                    }),
-            )
-    }))))
-    .child(dynamic(move || {
-        let s = state.get();
-        let t = i18n::strings(i18n::current(s.language));
-        super::backup::confirm_modal(t, s.backup_status, modal_dispatch.clone())
-            .unwrap_or_else(view)
-    }))
+            view()
+                .flex_col()
+                .gap(px(20.))
+                .child(crate::ui::page_header(
+                    crate::ui::SLIDERS,
+                    t.nav_general,
+                    t.gen_subtitle,
+                ))
+                .child(
+                    view()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(section_label(t.gen_section_appearance))
+                        .child(
+                            group()
+                                .child(setting_row(
+                                    t.gen_theme_title,
+                                    t.gen_theme_desc,
+                                    segmented(
+                                        &[
+                                            (t.gen_theme_system, ThemeMode::System),
+                                            (t.gen_theme_light, ThemeMode::Light),
+                                            (t.gen_theme_dark, ThemeMode::Dark),
+                                        ],
+                                        s.theme_mode,
+                                        move |mode| theme_dispatch(Command::SetThemeMode(mode)),
+                                    ),
+                                ))
+                                .child(line())
+                                .child(setting_row(t.gen_lang_title, t.gen_lang_desc, {
+                                    let choices = [
+                                        (t.gen_lang_auto, LanguagePref::System),
+                                        ("简体中文", LanguagePref::ZhHans),
+                                        ("繁體中文", LanguagePref::ZhHant),
+                                        ("English", LanguagePref::En),
+                                        ("日本語", LanguagePref::Ja),
+                                        ("한국어", LanguagePref::Ko),
+                                    ];
+                                    crate::ui::choice_menu(
+                                        t.gen_lang_title,
+                                        choices,
+                                        s.language,
+                                        move |v| lang_dispatch(Command::SetLanguage(v)),
+                                    )
+                                })),
+                        ),
+                )
+                .child(
+                    view()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(section_label(t.gen_section_startup))
+                        .child(
+                            group()
+                                .child(login.row(t))
+                                .child(line())
+                                .child(setting_row(
+                                    t.gen_tray_title,
+                                    t.gen_tray_desc,
+                                    pill(t.gen_enabled),
+                                ))
+                                .child(line())
+                                .child(super::setup::permission(t, allowed, dispatch.clone())),
+                        ),
+                )
+                .child(
+                    group()
+                        .child(super::backup::row(t, s.backup_status, dispatch.clone()))
+                        .child(line())
+                        .child(setting_row(
+                            t.guide,
+                            t.intro,
+                            crate::ui::action(t.guide, crate::ui::Kind::Quiet, guide),
+                        ))
+                        .child(line())
+                        .child(crate::updates::version_row(
+                            t,
+                            s.beta_updates,
+                            dispatch.clone(),
+                        )),
+                )
+                .child(
+                    view()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(
+                            nsh_base::button()
+                                .accessibility_label(t.gen_section_diag)
+                                .on_press(move || diag_open.set(!diag_open.get_untracked()))
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.))
+                                .hover(|s| s.opacity(0.8))
+                                .child(section_label(t.gen_section_diag))
+                                .child(caption(if diag_open.get() { "⌃" } else { "⌄" })),
+                        )
+                        .child(if !diag_open.get() {
+                            view()
+                        } else {
+                            group()
+                                .child(setting_row(
+                                    t.gen_mdns_title,
+                                    format!("{local_name} · _rikka._udp.local."),
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .child(dot(s.ready))
+                                        .child(caption(if s.ready {
+                                            t.gen_running
+                                        } else {
+                                            t.not_ready
+                                        })),
+                                ))
+                                .child(line())
+                                .child(setting_row(
+                                    t.gen_devices_title,
+                                    format!(
+                                        "{} · {}",
+                                        t.found_count,
+                                        s.devices
+                                            .iter()
+                                            .filter(|d| d.state != rikka_session::State::Offline)
+                                            .count()
+                                    ),
+                                    pill(format!("{online_count} / {trusted_count}")),
+                                ))
+                                .child(line())
+                                .child(setting_row(
+                                    t.gen_perm_title,
+                                    match &s.share_state {
+                                        ShareState::Active(_) => t.share_status_active,
+                                        ShareState::Paused => t.share_status_paused,
+                                        ShareState::Idle => t.share_status_idle,
+                                        ShareState::Unavailable(_) => t.gen_attention,
+                                    },
+                                    crate::ui::action(
+                                        t.dev_rescan,
+                                        crate::ui::Kind::Quiet,
+                                        move || scan(Command::Scan),
+                                    ),
+                                ))
+                                .child(line())
+                                .child(details)
+                                .child(line())
+                                .child(crate::diagnostics::row(t, state))
+                        }),
+                )
+        }))))
+        .child(dynamic(move || {
+            let s = state.get();
+            let t = i18n::strings(i18n::current(s.language));
+            super::backup::confirm_modal(t, s.backup_status, modal_dispatch.clone())
+                .unwrap_or_else(view)
+        }))
 }
 
 #[cfg(test)]
@@ -260,6 +262,15 @@ mod tests {
         })
         .unwrap();
         app.wait_for("外观模式").unwrap();
+        app.press("权限与链路诊断").unwrap();
+        app.wait_for("诊断日志").unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let output = folder.path().join("report.txt");
+        app.on_pick_save_path(Some(output.clone())).unwrap();
+        app.press("导出日志").unwrap();
+        app.wait_for("诊断日志已保存").unwrap();
+        let log = std::fs::read_to_string(output).unwrap();
+        assert!(log.contains("peak_rtt_ms="));
         app.press("深色").unwrap();
         app.press("简体中文  ⌄").unwrap();
         app.choose_menu_item("日本語").unwrap();

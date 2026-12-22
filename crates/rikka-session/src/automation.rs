@@ -191,6 +191,7 @@ impl Engine {
 }
 impl Hub {
     pub(super) fn edit_automation(&mut self, edit: AutomationEdit) {
+        let revoke = edit.restricts();
         let mut v = self.vault.clone();
         let rules = &mut v.options.rules;
         let valid = match edit {
@@ -247,12 +248,14 @@ impl Hub {
                 rules.len() != len
             }
         };
-        if !valid || self.persist(v).is_err() {
+        if !valid || self.commit(v, revoke).is_err() {
             self.automation.status = AutomationStatus::Invalid
         }
     }
     pub(super) fn watching(&self) -> bool {
-        !self.vault.options.automation_paused && self.vault.options.rules.iter().any(|r| r.enabled)
+        !self.vault.options.all_paused
+            && !self.vault.options.automation_paused
+            && self.vault.options.rules.iter().any(|r| r.enabled)
     }
     pub(super) fn poll_rules(&mut self, tasks: &mut JoinSet<Event>) {
         if self.automation.sampling || !self.watching() {

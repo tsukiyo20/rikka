@@ -77,7 +77,10 @@ impl Hub {
         manual: bool,
         tasks: &mut JoinSet<Event>,
     ) {
-        if self.live.contains_key(&id) || self.dialing.contains_key(&id) {
+        if self.vault.options.all_paused
+            || self.live.contains_key(&id)
+            || self.dialing.contains_key(&id)
+        {
             return;
         }
         let Some(peer) = self.found.get(&id).cloned() else {
@@ -100,8 +103,25 @@ impl Hub {
         });
     }
     pub(super) fn attach(&mut self, link: Link, tasks: &mut JoinSet<Event>) {
+        const MAX_PENDING_PAIRINGS: usize = 4;
+        if self.vault.options.all_paused {
+            link.conn.close(0u32.into(), b"paused");
+            return;
+        }
         let id = link.id.clone();
         if self.live.contains_key(&id) || (!link.manual && !self.vault.trusted.contains_key(&id)) {
+            link.conn.close(0u32.into(), b"rejected");
+            return;
+        }
+        if link.manual
+            && self
+                .live
+                .values()
+                .filter(|a| matches!(a.state, State::Confirm(..)))
+                .count()
+                >= MAX_PENDING_PAIRINGS
+        {
+            link.conn.close(0u32.into(), b"busy");
             return;
         }
         self.seq += 1;

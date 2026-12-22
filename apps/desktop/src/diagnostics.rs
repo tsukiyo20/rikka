@@ -1,0 +1,260 @@
+//! Session-only, allow-listed telemetry. Never retain a Snapshot or arbitrary error text.
+use crate::{
+    i18n::Strings,
+    ui::{Kind, action, setting_row},
+};
+use nsh_core::{
+    element::{Owner, blocking, global, pick_save_path},
+    file_dialog::SaveDialog,
+    prelude::*,
+};
+use rikka_session::{FilePhase, ShareState, Snapshot, State};
+use std::{
+    collections::VecDeque,
+    fmt::Write as _,
+    io::{self, Write as _},
+    path::Path,
+    sync::{LazyLock, Mutex},
+    time::Instant,
+};
+
+const LIMIT: usize = 128;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Health {
+    ready: bool,
+    lan: Option<bool>,
+    paired: usize,
+    connected: usize,
+    displays: usize,
+    input: &'static str,
+    keyboard: bool,
+    paused: bool,
+    permission_warning: bool,
+    transfers: usize,
+    failures: usize,
+    disk_full: bool,
+    stopped: bool,
+    recovery: bool,
+}
+impl From<&Snapshot> for Health {
+    fn from(s: &Snapshot) -> Self {
+        Self {
+            ready: s.ready,
+            lan: s.lan_available,
+            paired: s.devices.iter().filter(|d| d.trusted).count(),
+            connected: s
+                .devices
+                .iter()
+                .filter(|d| d.state == State::Connected)
+                .count(),
+            displays: s.local_displays.len(),
+            input: match s.share_state {
+                ShareState::Idle => "idle",
+                ShareState::Active(_) => "active",
+                ShareState::Paused => "paused",
+                ShareState::Unavailable(_) => "unavailable",
+            },
+            keyboard: s.keyboard,
+            paused: s.options.all_paused,
+            permission_warning: s.permissions_unsaved || s.review_permissions,
+            transfers: s.transfers.len(),
+            failures: s
+                .transfers
+                .values()
+                .filter(|f| f.phase == FilePhase::Failed)
+                .count(),
+            disk_full: s.transfers.values().any(|f| f.disk_full),
+            stopped: s.service_stopped,
+            recovery: s.recovery,
+        }
+    }
+}
+
+struct History {
+    start: Instant,
+    last: Option<Health>,
+    entries: VecDeque<(u64, String)>,
+    peak_rtt: u32,
+    peak_loss: u32,
+    peak_inject: u32,
+}
+impl History {
+    fn new() -> Self {
+        Self {
+            start: Instant::now(),
+            last: None,
+            entries: VecDeque::new(),
+            peak_rtt: 0,
+            peak_loss: 0,
+            peak_inject: 0,
+        }
+    }
+    fn record(&mut self, event: String) {
+        if self.entries.len() == LIMIT {
+            self.entries.pop_front();
+        }
+        self.entries
+            .push_back((self.start.elapsed().as_secs(), event));
+    }
+    fn observe(&mut self, s: &Snapshot) {
+        for d in &s.devices {
+            self.peak_rtt = self.peak_rtt.max(d.rtt_ms.unwrap_or(0));
+        }
+        for d in s.diagnostics.values() {
+            self.peak_loss = self.peak_loss.max(d.loss_permille);
+            self.peak_inject = self.peak_inject.max(d.peak_inject_us);
+        }
+        let health = Health::from(s);
+        if self.last.replace(health) != Some(health) {
+            self.record(format!("{health:?}"));
+        }
+    }
+    fn report(&self, s: &Snapshot) -> String {
+        let mut text = format!(
+            "Rikka {} {} {}\nuptime_s={} beta={} rate_cap_hz={} peak_rtt_ms={} peak_loss_permille={} peak_inject_us={}\n",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            self.start.elapsed().as_secs(),
+            s.beta_updates,
+            s.share_config.hz,
+            self.peak_rtt,
+            self.peak_loss,
+            self.peak_inject
+        );
+        for (i, d) in s
+            .devices
+            .iter()
+            .filter(|d| d.state == State::Connected)
+            .enumerate()
+        {
+            let _ = writeln!(
+                text,
+                "peer={} rtt_ms={:?} jitter_ms={} effective_hz={} loss_permille={:?}",
+                i + 1,
+                d.rtt_ms,
+                d.jitter_ms,
+                d.effective_hz,
+                s.diagnostics.get(&d.id).map(|v| v.loss_permille)
+            );
+        }
+        for (elapsed, event) in &self.entries {
+            let _ = writeln!(text, "+{elapsed}s {event}");
+        }
+        text
+    }
+}
+static LOG: LazyLock<Mutex<History>> = LazyLock::new(|| Mutex::new(History::new()));
+pub fn observe(s: &Snapshot) {
+    LOG.lock().unwrap().observe(s);
+}
+#[cfg(feature = "release-updates")]
+pub fn update(stage: &'static str) {
+    LOG.lock().unwrap().record(format!("update {stage}"));
+}
+
+fn save(path: &Path, report: &str) -> io::Result<()> {
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut tmp =
+        tempfile::NamedTempFile::new_in(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    tmp.write_all(report.as_bytes())?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}
+#[derive(Clone, Default)]
+enum Export {
+    #[default]
+    Idle,
+    Busy,
+    Saved,
+    Failed,
+}
+pub fn row(t: &'static Strings, state: Signal<Snapshot>) -> View {
+    let status = global::<Export>();
+    let hint = match status.get() {
+        Export::Idle => t.diag_hint,
+        Export::Busy => "…",
+        Export::Saved => t.diag_saved,
+        Export::Failed => t.diag_error,
+    };
+    setting_row(
+        t.diag_log,
+        hint,
+        action(t.diag_export, Kind::Quiet, move || {
+            if matches!(status.get_untracked(), Export::Busy) {
+                return;
+            }
+            status.set(Export::Busy);
+            let report = LOG.lock().unwrap().report(&state.get_untracked());
+            Owner::detached().run(|| {
+                spawn(async move {
+                    let result =
+                        match pick_save_path(SaveDialog::new().file_name("Rikka-diagnostics.txt"))
+                            .await
+                        {
+                            Ok(Some(path)) => {
+                                if matches!(
+                                    blocking(move || save(&path, &report)).await,
+                                    Ok(Ok(()))
+                                ) {
+                                    Export::Saved
+                                } else {
+                                    Export::Failed
+                                }
+                            }
+                            Ok(None) => Export::Idle,
+                            Err(_) => Export::Failed,
+                        };
+                    status.set(result);
+                })
+            });
+        }),
+    )
+}
+
+#[test]
+fn reports_exclude_identifiers_free_text_and_file_names() {
+    let mut s = Snapshot {
+        name: "PRIVATE".into(),
+        notice: "PRIVATE".into(),
+        share_state: ShareState::Unavailable("PRIVATE".into()),
+        ..Default::default()
+    };
+    s.diagnostics.insert(
+        "PRIVATE".into(),
+        rikka_session::Diagnostics {
+            path: "192.168.1.2".into(),
+            ..Default::default()
+        },
+    );
+    s.transfers.insert(
+        "PRIVATE".into(),
+        rikka_session::Transfer {
+            name: "PRIVATE.pdf".into(),
+            ..Default::default()
+        },
+    );
+    let mut log = History::new();
+    for _ in 0..256 {
+        log.observe(&s);
+    }
+    assert_eq!(log.entries.len(), 1);
+    for _ in 0..256 {
+        s.ready = !s.ready;
+        log.observe(&s);
+    }
+    assert_eq!(log.entries.len(), LIMIT);
+    let out = log.report(&s);
+    assert!(!out.contains("PRIVATE") && !out.contains("192.168"));
+    let dir = tempfile::tempdir().unwrap();
+    assert!(save(&dir.path().join("data.sqlite"), &out).is_err());
+    let file = dir.path().join("log.txt");
+    save(&file, &out).unwrap();
+    assert_eq!(std::fs::read_to_string(file).unwrap(), out);
+}

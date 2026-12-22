@@ -147,9 +147,12 @@ pub async fn run_bidirectional(
     // Probe outside the hooks and the network actor, only when opted in.
     let poll = async {
         loop {
-            if monitor.fullscreen.load(Ordering::Relaxed)
-                && !monitor.engaged.load(Ordering::Relaxed)
-            {
+            if !monitor.fullscreen.load(Ordering::Acquire) {
+                monitor.locked.store(false, Ordering::Relaxed);
+                monitor.fullscreen_changed.notified().await;
+                continue;
+            }
+            if !monitor.engaged.load(Ordering::Relaxed) {
                 let active = tokio::task::spawn_blocking(crate::fullscreen::active)
                     .await
                     .unwrap_or(false);
@@ -157,10 +160,23 @@ pub async fn run_bidirectional(
             } else {
                 monitor.locked.store(false, Ordering::Relaxed);
             }
-            tokio::time::sleep(Duration::from_millis(350)).await;
+            tokio::select! {
+                _=tokio::time::sleep(Duration::from_millis(350))=>{},
+                _=monitor.fullscreen_changed.notified()=>{},
+            }
         }
     };
     tokio::select! {r=result=>r,_=poll=>unreachable!()}
+}
+
+// A runtime shutdown or abort drops the session future without executing the
+// normal cleanup branch. The native capture thread must still restore the cursor.
+struct CaptureGuard(StopHandle);
+impl Drop for CaptureGuard {
+    fn drop(&mut self) {
+        self.0.stop();
+        self.0.ready.store(false, Ordering::Release);
+    }
 }
 
 pub(crate) async fn run_with_backends<C, I, IFut>(
@@ -200,6 +216,7 @@ where
         out: out_tx.downgrade(),
     });
     let _ = stop.replies.set(out_tx.downgrade());
+    let capture_guard = CaptureGuard(stop.clone());
     stop.ready.store(true, Ordering::Release);
     let capture_conn = conn.clone();
     let capture_receiving = receiving.clone();
@@ -258,8 +275,7 @@ where
         _=conn.closed()=>Ok(()),
         _=stop.cancelled()=>Ok(()),
     };
-    stop.stop();
-    stop.ready.store(false, Ordering::Release);
+    drop(capture_guard);
     if !finished {
         let capture = match timeout(Duration::from_secs(2), capture_done_rx).await {
             Ok(Ok(result)) => result,

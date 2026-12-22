@@ -51,20 +51,20 @@ pub(crate) struct Capture {
 }
 
 impl Capture {
-    // An inbound keyboard handoff can arrive without a local mouse event.
-    // Keep its hook deadline and all pending movement/drop deadlines unchanged.
-    pub(crate) fn poll_ms(&self) -> u32 {
+    // The hook is event driven. Preserve fast polling for active deadlines
+    // and as a fallback if the OS wake source could not be installed.
+    pub(crate) fn poll_ms(&self, wakeable: bool) -> u32 {
         if self.remote
             || self.dirty
             || self.dragging
             || self.control.remote_focus()
             || self.rest.is_some()
             || self.close_drop.is_some()
-            || (self.control.handoff && self.control.keyboard.load(Ordering::Acquire))
+            || (!wakeable && self.control.handoff && self.control.keyboard.load(Ordering::Acquire))
         {
             10
         } else {
-            100
+            500
         }
     }
 
@@ -220,6 +220,11 @@ impl Capture {
         if self.remote && self.control.is_stopped() {
             self.restore();
             return Ok(());
+        }
+        if self.remote && !self.key_active() {
+            for scan in self.captured.drain_pressed() {
+                let _ = self.ordered(KEY_UP, scan);
+            }
         }
         if self.relative.active()
             && (!self.control.game.load(Ordering::Acquire) || !self.key_active())
