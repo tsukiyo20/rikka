@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     if: github.ref == 'refs/heads/main' && github.repository == 'tsukiyo20/rikka'
-    runs-on: macos-15
+    runs-on: macos-14
     environment: release
     timeout-minutes: 55
     permissions:
