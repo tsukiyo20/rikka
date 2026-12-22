@@ -206,9 +206,18 @@ impl Routes {
         } else {
             p
         };
-        for &l in &self.local {
-            for &r in &self.remote {
-                let Some(entry) = self.entry_on(l, r, p, (dx, dy)) else {
+        for (li, &l) in self.local.iter().enumerate() {
+            // Never hijack motion that landed inside another visible local display.
+            if self
+                .local
+                .iter()
+                .enumerate()
+                .any(|(idx, &other)| idx != li && contains(other, p))
+            {
+                continue;
+            }
+            for (ri, &r) in self.remote.iter().enumerate() {
+                let Some(entry) = self.entry_on(li, l, ri, r, p, (dx, dy)) else {
                     continue;
                 };
                 // Preserve motion past the seam when the OS still drives the
@@ -233,9 +242,31 @@ impl Routes {
         }
         None
     }
+    fn carry_overshoot(&self, li: usize, ri: usize, over: i32) -> i32 {
+        if over <= 0 {
+            return 0;
+        }
+        let local_scale = self
+            .local_scale
+            .get(li)
+            .copied()
+            .unwrap_or(1.)
+            .clamp(1., 4.);
+        let remote_scale = self
+            .remote_scale
+            .get(ri)
+            .copied()
+            .unwrap_or(1.)
+            .clamp(1., 4.);
+        let speed = if self.speed == 0 { 100 } else { self.speed };
+        let gain = (f64::from(speed) / 100.) * remote_scale / local_scale;
+        (f64::from(over) * gain).round() as i32
+    }
     fn entry_on(
         &self,
+        li: usize,
         l: Rect,
+        ri: usize,
         r: Rect,
         p: (i32, i32),
         (dx, dy): (i32, i32),
@@ -256,10 +287,22 @@ impl Routes {
         }
         let (x, y) = (p.0 - self.offset.0, p.1 - self.offset.1);
         let entry = match s.side {
-            Side::Left if (l.x - 1..=l.x).contains(&p.0) && dx < 0 => (r.right() - 3, y),
-            Side::Right if (l.right() - 1..=l.right()).contains(&p.0) && dx > 0 => (r.x + 2, y),
-            Side::Top if (l.y - 1..=l.y).contains(&p.1) && dy < 0 => (x, r.bottom() - 3),
-            Side::Bottom if (l.bottom() - 1..=l.bottom()).contains(&p.1) && dy > 0 => (x, r.y + 2),
+            Side::Left if p.0 <= l.x && dx < 0 => {
+                let carry = self.carry_overshoot(li, ri, l.x - p.0);
+                ((r.right() - 3 - carry).max(r.x + 2), y)
+            }
+            Side::Right if p.0 >= l.right() - 1 && dx > 0 => {
+                let carry = self.carry_overshoot(li, ri, p.0 - (l.right() - 1));
+                ((r.x + 2 + carry).min(r.right() - 3), y)
+            }
+            Side::Top if p.1 <= l.y && dy < 0 => {
+                let carry = self.carry_overshoot(li, ri, l.y - p.1);
+                (x, (r.bottom() - 3 - carry).max(r.y + 2))
+            }
+            Side::Bottom if p.1 >= l.bottom() - 1 && dy > 0 => {
+                let carry = self.carry_overshoot(li, ri, p.1 - (l.bottom() - 1));
+                (x, (r.y + 2 + carry).min(r.bottom() - 3))
+            }
             _ => return None,
         };
 
@@ -275,7 +318,10 @@ impl Routes {
         let outward = (delta.0 - (end.0 - p.0), delta.1 - (end.1 - p.1));
         to.remote
             .iter()
-            .find_map(|&tile| to.entry_on(move_by(r, self.offset), tile, at, outward))
+            .enumerate()
+            .find_map(|(ri, &tile)| {
+                to.entry_on(usize::MAX, move_by(r, self.offset), ri, tile, at, outward)
+            })
     }
     pub(crate) fn step(&self, p: (i32, i32), delta: (i32, i32), held: bool) -> Step {
         let next = (p.0.saturating_add(delta.0), p.1.saturating_add(delta.1));
@@ -496,7 +542,7 @@ impl Routes {
                 .clamp(1., 4.);
             let w = ((172. * scale) as i32).min(l.width);
             let h = ((68. * scale) as i32).min(l.height);
-            for &r in &self.remote {
+            for (ri, &r) in self.remote.iter().enumerate() {
                 let Some(s) = shared_seam(l, move_by(r, self.offset), 0) else {
                     continue;
                 };
@@ -506,7 +552,9 @@ impl Routes {
                     Side::Top => ((p.0, l.y), (0, -1), p.1 - l.y),
                     Side::Bottom => ((p.0, l.bottom() - 1), (0, 1), l.bottom() - 1 - p.1),
                 };
-                if gap > (90. * scale) as i32 || self.entry_on(l, r, edge, delta).is_none() {
+                if gap > (90. * scale) as i32
+                    || self.entry_on(index, l, ri, r, edge, delta).is_none()
+                {
                     continue;
                 }
                 let x = (edge.0 - w / 2).clamp(l.x, l.right() - w);
@@ -532,4 +580,62 @@ fn file_drop_target_tracks_only_adjacent_visible_edges() {
     assert!(contains(zone, (799, 300)));
     r.remote.clear();
     assert!(r.drop_zone((799, 300)).is_none());
+}
+
+#[test]
+fn fast_flick_resting_push_and_overshoot_carry_over() {
+    // Windows 4K at 200% scale on the right, macOS 1440x900 (1x points) on the left.
+    let mut r = Routes {
+        local: vec![Rect::new(0, 0, 3840, 2160)],
+        local_scale: vec![2.0],
+        remote: vec![Rect::new(0, 0, 1440, 900)],
+        remote_scale: vec![1.0],
+        offset: (-1440, 0),
+        ..Default::default()
+    };
+
+    // Resting at the left edge with zero delta must not cross.
+    assert_eq!(r.enter((0, 300), (0, 0)), None);
+
+    // Resting at x = 0 then nudging 1px left (Windows unclipped pt = -1, cur = 0 -> dx = -1).
+    let (entry, back) = r.enter((-1, 300), (-1, 0)).expect("resting push crosses");
+    assert_eq!(entry, (1440 - 3 - 1, 300));
+    assert_eq!(back, (6, 300));
+
+    // Fast flick overshooting 20 physical px past x = 0 carries 10pt (20 / 2.0) into macOS.
+    let (entry, _) = r.enter((-20, 300), (-30, 0)).expect("fast flick crosses");
+    assert_eq!(entry, (1440 - 3 - 10, 300));
+
+    // Huge flick is clamped safely inside the remote display so it cannot exit immediately.
+    let (entry, _) = r.enter((-5000, 300), (-5000, 0)).expect("huge flick clamped");
+    assert_eq!(entry, (2, 300));
+
+    // Right-edge fast flick works symmetrically.
+    r.offset = (3840, 0);
+    let (entry, _) = r
+        .enter((3839 + 20, 300), (30, 0))
+        .expect("right fast flick crosses");
+    assert_eq!(entry, (2 + 10, 300));
+}
+
+#[test]
+fn multi_monitor_local_crossing_does_not_hijack_to_remote() {
+    // Two side-by-side local monitors: L1 [0..1920) and L2 [1920..3840).
+    // Remote sits on the right of L1 only in the upper overhang above L2 (y: 0..400),
+    // while L2 starts at y = 400. Moving from L1 into L2 must stay local.
+    let r = Routes {
+        local: vec![
+            Rect::new(0, 0, 1920, 1080),
+            Rect::new(1920, 400, 1920, 1080),
+        ],
+        remote: vec![Rect::new(0, 0, 1440, 400)],
+        offset: (1920, 0),
+        ..Default::default()
+    };
+
+    // Crossing from L1 into L2 at y = 500 stays local.
+    assert_eq!(r.enter((1930, 500), (20, 0)), None);
+    // Crossing the exposed upper seam above L2 at y = 200 enters the remote display.
+    let (entry, _) = r.enter((1930, 200), (20, 0)).expect("exposed seam crosses");
+    assert_eq!(entry, (2 + 11, 200));
 }

@@ -118,11 +118,21 @@ impl WinCapture {
             }
             if msg == WM_MOUSEMOVE {
                 let at = (info.pt.x, info.pt.y);
+                // Compare the unclipped WH_MOUSE_LL candidate against the OS-clamped
+                // current cursor so pushing outward from a resting edge still yields
+                // a non-zero outward delta.
+                let mut cur = windows_sys::Win32::Foundation::POINT::default();
+                let origin = if unsafe { GetCursorPos(&mut cur) } != 0 {
+                    (cur.x, cur.y)
+                } else {
+                    self.last_local.unwrap_or(at)
+                };
+                self.last_local = Some(at);
+                let delta = (at.0 - origin.0, at.1 - origin.1);
                 if unsafe { GetAsyncKeyState(VK_LBUTTON.into()) } < 0 {
-                    let prev = self.last_local.replace(at).unwrap_or(at);
                     if self.drag_at(at) {
                         self.dragging = true;
-                        let captured = self.enter(at, (at.0 - prev.0, at.1 - prev.1))?;
+                        let captured = self.enter(at, delta)?;
                         self.dragging = self.remote;
                         return Ok(captured);
                     }
@@ -134,11 +144,9 @@ impl WinCapture {
                     .any(|&key| unsafe { GetAsyncKeyState(key.into()) } < 0)
                 {
                     self.last_local = None;
-                    return self.enter((info.pt.x, info.pt.y), (0, 0));
+                    return self.enter(at, (0, 0));
                 }
-                let (px, py) = (info.pt.x, info.pt.y);
-                let (prev_x, prev_y) = self.last_local.replace((px, py)).unwrap_or((px, py));
-                return self.enter((px, py), (px - prev_x, py - prev_y));
+                return self.enter(at, delta);
             }
             return Ok(false);
         }
