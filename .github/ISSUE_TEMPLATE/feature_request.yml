@@ -1,0 +1,34 @@
+name: Feature Request
+description: Suggest a new capability or workflow improvement for Rikka.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check the [Roadmap](https://github.com/tsukiyo20/rikka#roadmap) and existing issues before opening a new request.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What desk setup or workflow problem are you trying to solve?
+      placeholder: When working across a Linux workstation and a MacBook...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you would expect this feature to behave.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or extra context
+      description: Mention any workarounds, screenshots, or platform constraints (optional).
+    validations:
+      required: false

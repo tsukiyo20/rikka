@@ -429,13 +429,31 @@ pub fn modal(title: impl Into<SharedString>, body: View, actions: View) -> View 
         )
 }
 
+#[allow(dead_code)]
 #[derive(Default)]
 struct OneshotState {
     result: Option<bool>,
     waker: Option<std::task::Waker>,
 }
 
+#[allow(dead_code)]
 struct Oneshot(std::rc::Rc<std::cell::RefCell<OneshotState>>);
+
+impl Drop for Oneshot {
+    fn drop(&mut self) {
+        if self.0.borrow().result.is_none() {
+            let slot = nsh_core::element::global::<ModalSlot>();
+            if slot
+                .get_untracked()
+                .0
+                .as_ref()
+                .is_some_and(|p| std::rc::Rc::ptr_eq(&p.answer, &self.0))
+            {
+                slot.set(ModalSlot(None));
+            }
+        }
+    }
+}
 
 impl std::future::Future for Oneshot {
     type Output = bool;
@@ -478,6 +496,7 @@ fn resolve_modal(answer: &std::rc::Rc<std::cell::RefCell<OneshotState>>, value: 
 }
 
 /// Present a centered in-app confirmation modal and await the user's choice.
+#[allow(dead_code)]
 pub async fn confirm_dialog(
     title: String,
     message: String,

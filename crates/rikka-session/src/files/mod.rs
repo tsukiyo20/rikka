@@ -172,6 +172,15 @@ impl Hub {
         if mode == LAZY && !a.direct.lazy_files {
             return;
         }
+        if mode == DROP
+            && !sending
+            && self
+                .shares
+                .get(&id)
+                .is_some_and(|s| s.stop.block_receive.load(Ordering::Acquire))
+        {
+            return;
+        }
         if mode != OFFER && !a.direct.enabled {
             return;
         }

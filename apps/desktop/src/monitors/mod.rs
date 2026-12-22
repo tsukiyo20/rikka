@@ -108,7 +108,8 @@ fn fingerprint(edid: &[u8]) -> Option<String> {
         .0
         .iter()
         .find(|d| d[..5] == [0, 0, 0, 255, 0])
-        .and_then(|d| std::str::from_utf8(&d[5..]).ok())
+        .and_then(|d| d[5..].split(|b| matches!(b, 0 | 10 | 13)).next())
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
         .map(|s| s.trim_matches(|c: char| c.is_whitespace() || c == '\0'))
         .filter(|s| {
             s.len() >= 4
@@ -252,4 +253,24 @@ fn source_change_requires_exact_display_and_live_port() {
     assert!(job.permits("panel", InputStatus::Source(18)));
     job.attempted = true;
     assert!(!job.permits("panel", InputStatus::Source(18)));
+}
+
+#[test]
+fn edid_fingerprint_stops_at_newline_and_rejects_bad_checksum() {
+    let mut edid = [0u8; 128];
+    edid[..8].copy_from_slice(&[0, 255, 255, 255, 255, 255, 255, 0]);
+    edid[8..12].copy_from_slice(&[0x10, 0xac, 0x34, 0x12]);
+    // Descriptor 0: 0xFF serial with '\n' followed by invalid UTF-8 padding bytes.
+    edid[54..59].copy_from_slice(&[0, 0, 0, 255, 0]);
+    edid[59..68].copy_from_slice(b"SN987654\n");
+    edid[68..72].copy_from_slice(&[0xff, 0xfe, 0x80, 0x81]);
+    let sum = edid[..127].iter().fold(0u8, |a, b| a.wrapping_add(*b));
+    edid[127] = 0u8.wrapping_sub(sum);
+
+    assert!(fingerprint(&edid).is_some());
+    // Corrupt checksum must be rejected.
+    edid[127] ^= 1;
+    assert!(fingerprint(&edid).is_none());
+    // Truncated EDID must be rejected without panicking.
+    assert!(fingerprint(&edid[..64]).is_none());
 }

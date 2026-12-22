@@ -93,7 +93,7 @@ pub struct TrustedDevice {
     pub displays: Vec<DisplayInfo>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Vault {
     secret: Vec<u8>,
     pub trusted: BTreeMap<Id, TrustedDevice>,
@@ -122,6 +122,18 @@ pub struct Vault {
     pub theme_mode: ThemeMode,
     #[serde(default)]
     pub language: LanguagePref,
+}
+
+impl std::fmt::Debug for Vault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Vault")
+            .field("secret", &"[redacted]")
+            .field("trusted_count", &self.trusted.len())
+            .field("keyboard", &self.keyboard)
+            .field("share_enabled", &self.share_enabled)
+            .field("share_config", &self.share_config)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Vault {
@@ -154,14 +166,7 @@ impl Vault {
 
     pub fn load() -> Result<(File, Self)> {
         let dir = directory()?;
-        ensure_private_dir(&dir)?;
-        let guard = File::options()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(dir.join("session.lock"))?;
-        guard.try_lock().map_err(|_| "Rikka is already running")?;
+        let guard = open_lock(&dir)?;
         let vault = load_from_path(&dir.join(DB_NAME))?;
         Ok((guard, vault))
     }
@@ -171,6 +176,18 @@ impl Vault {
         ensure_private_dir(&dir)?;
         save_to_path(&dir.join(DB_NAME), self)
     }
+}
+
+pub(crate) fn open_lock(dir: &Path) -> Result<File> {
+    ensure_private_dir(dir)?;
+    let guard = File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(dir.join("session.lock"))?;
+    guard.try_lock().map_err(|_| "Rikka is already running")?;
+    Ok(guard)
 }
 
 fn directory() -> Result<PathBuf> {

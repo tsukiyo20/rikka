@@ -124,15 +124,16 @@ mod worker {
         // msiexec parses PROPERTY="value with spaces" itself. Command::arg
         // would quote the entire assignment and open the installer help window.
         let directory = app.parent().ok_or("No install directory")?;
-        if directory
-            .as_os_str()
-            .encode_wide()
-            .any(|c| matches!(c, 0..=31 | 34))
-        {
+        let wide: Vec<u16> = directory.as_os_str().encode_wide().collect();
+        if wide.is_empty() || wide.iter().any(|c| matches!(c, 0..=31 | 34)) {
             return Err("Invalid installation path".into());
         }
         let mut location = OsString::from("INSTALLDIR=\"");
         location.push(directory);
+        // Double trailing backslashes so they do not escape the closing quote in msiexec.
+        for _ in wide.iter().rev().take_while(|&&c| c == b'\\' as u16) {
+            location.push("\\");
+        }
         location.push("\"");
         let mut cmd = Command::new(msiexec()?);
         cmd.arg("/i")

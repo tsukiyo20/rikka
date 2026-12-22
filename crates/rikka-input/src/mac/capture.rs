@@ -365,7 +365,11 @@ pub fn run_capture(
         } else {
             check
         };
-        CFRunLoop::run_in_mode(mode, deadline.saturating_duration_since(now), true);
+        // Drain CoreFoundation/ObjC autoreleased objects created during CGEventTap dispatch
+        // on this dedicated Rust thread so CFData buffers do not accumulate unboundedly.
+        objc2::rc::autoreleasepool(|_| {
+            CFRunLoop::run_in_mode(mode, deadline.saturating_duration_since(now), true);
+        });
     };
     unsafe {
         if let Some((port, src)) = keyboard.take() {

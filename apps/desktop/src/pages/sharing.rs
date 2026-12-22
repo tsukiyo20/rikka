@@ -6,6 +6,24 @@ use crate::{
 use nsh_core::prelude::*;
 use rikka_session::{Command, Edge, ShareConfig, ShareState, Snapshot};
 
+pub(super) fn exchange_hint<'a>(
+    t: &'a i18n::Strings,
+    paused: bool,
+    enabled: bool,
+    negotiated: Option<bool>,
+    off: &'a str,
+    waiting: &'a str,
+    active: &'a str,
+) -> &'a str {
+    match (enabled, paused, negotiated) {
+        (false, _, _) => off,
+        (_, true, _) => t.paused_all,
+        (_, _, None) => t.wait_reconnect,
+        (_, _, Some(false)) => waiting,
+        (_, _, Some(true)) => active,
+    }
+}
+
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     page_shell(view().child(dynamic(move || {
         let s = state.get();
@@ -19,7 +37,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                 ShareState::Active(_) => t.share_status_active.to_owned(),
                 ShareState::Idle => t.share_status_idle.to_owned(),
                 ShareState::Paused => t.share_status_paused.to_owned(),
-                ShareState::Unavailable(msg) => msg.clone(),
+                ShareState::Unavailable(_) => t.tray_unavailable.to_owned(),
             }
         };
 
@@ -44,13 +62,15 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             let clip_id = peer.id.clone();
             let enabled = s.options.clipboard.contains(&peer.id);
             let diag = s.diagnostics.get(&peer.id);
-            let hint = if !enabled {
-                t.clip_hint
-            } else if diag.is_some_and(|d| d.clipboard) {
-                t.clip_on
-            } else {
-                t.clip_wait
-            };
+            let hint = exchange_hint(
+                t,
+                s.options.all_paused,
+                enabled,
+                diag.map(|d| d.clipboard),
+                t.clip_hint,
+                t.clip_wait,
+                t.clip_on,
+            );
             let game_hint = if diag.is_some_and(|d| d.playing) {
                 t.playing
             } else if diag.is_some_and(|d| d.game_ready) {
@@ -311,6 +331,31 @@ mod tests {
     }
 
     #[test]
+    fn exchange_hints_distinguish_pause_offline_and_peer_consent() {
+        use i18n::Lang::*;
+        for lang in [En, ZhHans, ZhHant, Ja, Ko] {
+            let t = i18n::strings(lang);
+            let hint = |paused, local, remote| {
+                exchange_hint(
+                    t,
+                    paused,
+                    local,
+                    remote,
+                    t.clip_hint,
+                    t.clip_wait,
+                    t.clip_on,
+                )
+            };
+            assert_eq!(hint(false, false, Some(true)), t.clip_hint);
+            assert_eq!(hint(true, true, Some(true)), t.paused_all);
+            assert_eq!(hint(false, true, None), t.wait_reconnect);
+            assert_eq!(hint(false, true, Some(false)), t.clip_wait);
+            assert_ne!(t.wait_reconnect, t.clip_wait);
+            assert_eq!(hint(false, true, Some(true)), t.clip_on);
+        }
+    }
+
+    #[test]
     fn mapping_requires_a_connected_trusted_mac_destination() {
         let mut s = connected_snapshot();
         let mut d = s.devices.remove(0);
@@ -352,9 +397,9 @@ mod tests {
             config
         })
         .unwrap();
-        app.wait_for("双向鼠标共享").unwrap();
+        app.wait_for("共享鼠标").unwrap();
         app.press("暂停全部共享").unwrap();
-        app.press("双向鼠标共享").unwrap();
+        app.press("共享鼠标").unwrap();
         app.press("键盘跟随鼠标").unwrap();
         app.press("Mac 键盘自动映射").unwrap();
         app.press("左侧").unwrap();

@@ -307,7 +307,40 @@ fn shortcuts_follow_the_entire_chord() {
         assert_eq!(c.windows_key(pc, false, true), Some(pc));
     }
 }
+
+#[test]
+fn drain_pressed_releases_held_keys_and_resets_state() {
+    let mut c = Captured::default();
+    assert!(c.forward(30, true, false));
+    assert!(c.forward(31, true, false));
+    let mut drained = c.drain_pressed();
+    drained.sort_unstable();
+    assert_eq!(drained, vec![30, 31]);
+    assert!(c.drain_pressed().is_empty());
+    // Releasing previously drained keys must not be treated as still captured.
+    assert!(!c.forward(30, false, false));
+}
 impl Captured {
+    pub fn drain_pressed(&mut self) -> Vec<i32> {
+        let mut keys = Vec::new();
+        for (word_idx, word) in self.pressed.iter_mut().enumerate() {
+            let mut bits = *word;
+            *word = 0;
+            while bits != 0 {
+                let bit = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                keys.push((word_idx * 64 + bit) as i32);
+            }
+        }
+        self.game_chord = false;
+        self.forwarded_g = false;
+        #[cfg(any(target_os = "macos", test))]
+        {
+            self.navigation = [None; 5];
+        }
+        keys
+    }
+
     #[cfg(any(target_os = "macos", test))]
     pub fn navigation(&mut self, scan: i32, down: bool, function: bool) -> i32 {
         const NAV: [(i32, i32); 5] = [

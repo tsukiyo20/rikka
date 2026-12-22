@@ -551,7 +551,7 @@ async fn idle_keyboard_handoff_uses_slow_watchdog_until_focus_changes() -> Resul
         Default::default(),
         500,
     );
-    assert_eq!(state.poll_ms(true), 100);
+    assert_eq!(state.poll_ms(true), 500);
     assert_eq!(state.poll_ms(false), 10);
     stop.engaged.store(true, Ordering::Release);
     assert_eq!(state.poll_ms(true), 10);

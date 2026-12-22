@@ -143,7 +143,14 @@ pub fn page(
                         ),
                 )
                 .child(if s.options.all_paused {
-                    view().child(caption(t.paused_all))
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(caption(t.paused_all))
+                        .child(action(t.resume_all, Kind::Quiet, move || {
+                            send(Command::SetAllPaused(false))
+                        }))
                 } else {
                     view()
                         .flex_row()
@@ -161,8 +168,18 @@ pub fn page(
                 content = content.child(caption(t.ws_subtitle));
             }
             content = content.child(view().flex_1()).child(status);
-            if let ShareState::Unavailable(msg) = &s.share_state {
-                content = content.child(caption(msg.clone()));
+            if matches!(s.share_state, ShareState::Unavailable(_)) {
+                let retry = dispatch.clone();
+                content = content.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(caption(t.tray_unavailable))
+                        .child(action(t.retry, Kind::Quiet, move || {
+                            retry(Command::RetryInput)
+                        })),
+                );
             }
             let mut root = view()
                 .relative()
@@ -180,7 +197,7 @@ pub fn page(
             ShareState::Idle => t.share_status_idle.to_owned(),
             ShareState::Paused if s.options.all_paused => t.paused_all.to_owned(),
             ShareState::Paused => t.share_status_paused.to_owned(),
-            ShareState::Unavailable(msg) => msg.clone(),
+            ShareState::Unavailable(_) => t.tray_unavailable.to_owned(),
         };
         let toggle_dispatch = dispatch.clone();
 

@@ -34,7 +34,7 @@ fn status_line(s: &Snapshot, lang: i18n::Lang) -> String {
                 .iter()
                 .find(|d| matches!(d.state, State::Connected))
             {
-                format!("{} · {}", t.dev_status_connected, peer.name)
+                format!("{} · {}", t.input_paused, peer.name)
             } else {
                 t.tray_paused_waiting.into()
             }
@@ -54,14 +54,90 @@ fn status_line(s: &Snapshot, lang: i18n::Lang) -> String {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TrayKey {
+    lang: i18n::Lang,
+    summary: String,
+    ready: bool,
+    service_stopped: bool,
+    review_permissions: bool,
+    permissions_unsaved: bool,
+    all_paused: bool,
+    share_enabled: bool,
+    share_edge: Edge,
+    share_hz: u32,
+    pending_files: bool,
+    presets: Vec<(String, bool, Option<u8>, usize)>,
+    switch_pending: bool,
+    window_busy: bool,
+    has_rules: bool,
+    automation_paused: bool,
+    automation_message: Option<String>,
+    window_message: Option<String>,
+    switch_message: Option<String>,
+    conflicts: Vec<u8>,
+}
+
+impl TrayKey {
+    fn from_snapshot(s: &Snapshot, lang: i18n::Lang, conflicts: Vec<u8>) -> Self {
+        let t = i18n::strings(lang);
+        let pending_files = crate::pages::files::pending(s);
+        let summary = if s.service_stopped {
+            t.service_stopped.into()
+        } else if s.permissions_unsaved {
+            t.unsaved_grants.into()
+        } else if s.options.all_paused {
+            t.paused_all.into()
+        } else if pending_files {
+            t.file_incoming.to_owned()
+        } else {
+            status_line(s, lang)
+        };
+        let presets = s
+            .presets
+            .iter()
+            .map(|name| {
+                (
+                    name.clone(),
+                    s.scenes.contains_key(name),
+                    s.shortcuts.get(name).copied(),
+                    s.remembered.get(name).copied().unwrap_or_default(),
+                )
+            })
+            .collect();
+        Self {
+            lang,
+            summary,
+            ready: s.ready,
+            service_stopped: s.service_stopped,
+            review_permissions: s.review_permissions,
+            permissions_unsaved: s.permissions_unsaved,
+            all_paused: s.options.all_paused,
+            share_enabled: s.share_enabled,
+            share_edge: s.share_config.edge,
+            share_hz: s.share_config.hz,
+            pending_files,
+            presets,
+            switch_pending: s.switch_status == rikka_session::SwitchStatus::Pending,
+            window_busy: s.window_status == rikka_session::WindowStatus::Busy,
+            has_rules: !s.options.rules.is_empty(),
+            automation_paused: s.options.automation_paused,
+            automation_message: crate::pages::automation::message(s, t),
+            window_message: window_message(s, t),
+            switch_message: switch_message(s, t),
+            conflicts,
+        }
+    }
+}
+
 pub fn install(
     state: Signal<Snapshot>,
-    window_open: Signal<bool>,
     dispatch: Dispatcher,
-    show_files: impl Fn() + Copy + 'static,
+    open_window: impl Fn() + Clone + 'static,
+    show_files: impl Fn() + Clone + 'static,
 ) {
     desktop::set_quit_mode(QuitMode::Explicit);
-    desktop::on_reopen(move || window_open.set(true));
+    desktop::on_reopen(open_window.clone());
 
     // NSH unregisters shortcuts with their reactive owner. Only rerun
     // registration when the set of usable bindings actually changes.
@@ -95,22 +171,21 @@ pub fn install(
         }
     });
 
-    effect(move || {
+    // Only rebuild the native system tray when visible tray fields actually change.
+    // Rebuilding on unrelated snapshot updates (e.g. RTT metrics or transfer bytes)
+    // dismisses open tray menus and invalidates menu item callbacks on macOS/Windows.
+    let tray_key = computed(move || {
         let s = state.get();
-        let lang = i18n::current(s.language);
+        TrayKey::from_snapshot(&s, i18n::current(s.language), conflicts.get())
+    });
+
+    effect(move || {
+        let key = tray_key.get();
+        let s = state.get_untracked();
+        let lang = key.lang;
         let t = i18n::strings(lang);
-        let pending = crate::pages::files::pending(&s);
-        let summary = if s.service_stopped {
-            t.service_stopped.into()
-        } else if s.permissions_unsaved {
-            t.unsaved_grants.into()
-        } else if s.options.all_paused {
-            t.paused_all.into()
-        } else if pending {
-            t.file_incoming.to_owned()
-        } else {
-            status_line(&s, lang)
-        };
+        let pending = key.pending_files;
+        let summary = key.summary.clone();
         let cfg = s.share_config;
 
         let toggle_label = if s.share_enabled {
@@ -137,6 +212,8 @@ pub fn install(
 
         let pause = dispatch.clone();
         let paused = s.options.all_paused;
+        let show_files = show_files.clone();
+        let open_item = open_window.clone();
         let mut menu = vec![
             MenuItem::new(summary.clone()).disabled(true),
             MenuItem::new(if paused { t.resume_all } else { t.pause_all })
@@ -180,7 +257,7 @@ pub fn install(
                 t.file_files
             })
             .on_select(show_files),
-            MenuItem::new(t.tray_open).on_select(move || window_open.set(true)),
+            MenuItem::new(t.tray_open).on_select(open_item),
             MenuItem::new(t.tray_quit).on_select(|| {
                 crate::stop_network();
                 desktop::quit();
@@ -209,17 +286,74 @@ pub fn install(
         if let Some(message) = switch_message(&s, t) {
             menu.insert(1, MenuItem::new(message).disabled(true));
         }
-        for slot in conflicts.get() {
+        for slot in &key.conflicts {
             menu.insert(
                 1,
-                MenuItem::new(format!("{} · {}", t.scene_conflict, key_label(slot))).disabled(true),
+                MenuItem::new(format!("{} · {}", t.scene_conflict, key_label(*slot)))
+                    .disabled(true),
             );
         }
-        desktop::set_tray(
-            tray()
-                .icon(ImageSrc::svg_markup(BRAND))
-                .tooltip(format!("Rikka — {summary}"))
-                .menu(menu),
-        );
+        let icon = tray()
+            .icon(ImageSrc::svg_markup(BRAND))
+            .tooltip(format!("Rikka — {summary}"))
+            .menu(menu);
+        #[cfg(windows)]
+        let icon = {
+            let open_click = open_window.clone();
+            icon.on_click(move |_| open_click())
+        };
+        desktop::set_tray(icon);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rikka_session::{Diagnostics, FilePhase, Transfer};
+
+    #[test]
+    fn tray_key_ignores_diagnostics_and_transfer_progress_updates() {
+        let mut s = Snapshot {
+            ready: true,
+            language: rikka_session::LanguagePref::En,
+            ..Snapshot::default()
+        };
+        let initial = TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]);
+
+        // High-frequency diagnostic updates should not rebuild the tray menu.
+        s.diagnostics.insert(
+            "peer-1".into(),
+            Diagnostics {
+                generation: 2,
+                files: true,
+                ..Diagnostics::default()
+            },
+        );
+        assert_eq!(TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]), initial);
+
+        // Ongoing file transfer progress should not rebuild the tray menu.
+        s.transfers.insert(
+            "peer-1".into(),
+            Transfer {
+                number: 1,
+                name: "archive.zip".into(),
+                count: 1,
+                total: 1000,
+                done: 200,
+                phase: FilePhase::Sending,
+                ..Transfer::default()
+            },
+        );
+        let active = TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]);
+        assert_eq!(active, initial);
+        s.transfers.get_mut("peer-1").unwrap().done = 800;
+        assert_eq!(TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]), active);
+
+        // Visible tray state changes (e.g. pause or incoming offer) must update the key.
+        s.transfers.get_mut("peer-1").unwrap().phase = FilePhase::Incoming;
+        assert_ne!(TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]), initial);
+        s.transfers.clear();
+        s.options.all_paused = true;
+        assert_ne!(TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]), initial);
+    }
 }

@@ -172,6 +172,8 @@ pub(super) async fn confirm(version: &str, notes: Option<&str>, t: &Strings) -> 
 }
 
 pub(super) async fn prompt(title: String, message: String, t: &Strings, install: bool) -> bool {
+    // Ensure the main window is visible so the in-app modal host is mounted and reachable.
+    desktop::main_window().show();
     confirm_dialog(
         title,
         message,

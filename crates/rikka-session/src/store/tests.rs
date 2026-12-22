@@ -158,3 +158,20 @@ fn migrations_roll_back_and_reject_newer_versions() -> Result<()> {
     assert!(migrate(&mut conn).is_err());
     Ok(())
 }
+
+#[test]
+fn vault_debug_redacts_secret_and_panel_version_bounds_prevent_overflow() -> Result<()> {
+    let vault = Vault::new()?;
+    let formatted = format!("{vault:?}");
+    assert!(formatted.contains("[redacted]"));
+    assert!(!formatted.contains(&format!("{:?}", vault.secret)));
+
+    let mut plan = crate::PanelPlan {
+        version: (u64::MAX / 2 - 1, true),
+        ..Default::default()
+    };
+    assert!(!plan.valid());
+    plan.version = (u64::MAX / 2 - 2, true);
+    assert!(plan.valid());
+    Ok(())
+}

@@ -127,7 +127,17 @@ mod mac {
             kind,window.mouseLocationOutsideOfEventStream(),NSEventModifierFlags::empty(),
             NSProcessInfo::processInfo().systemUptime(),window.windowNumber(),None,0,1,0.)
     }
+    struct CancelOnDrop(Option<DragTicket>);
+    impl Drop for CancelOnDrop {
+        fn drop(&mut self) {
+            if let Some(ticket) = self.0.take() {
+                ticket.cancel();
+            }
+        }
+    }
+
     pub(super) fn remote(mtm: MainThreadMarker, ticket: DragTicket, paths: &[PathBuf]) {
+        let mut guard = CancelOnDrop(Some(ticket));
         if ACTIVE.with_borrow(Option::is_some) || NSEvent::pressedMouseButtons() != 0 {
             return;
         }
@@ -142,7 +152,7 @@ mod mac {
         let Some(event) = mouse(&window, NSEventType::LeftMouseDragged) else {
             return;
         };
-        launch(mtm, paths, event, Some(ticket));
+        launch(mtm, paths, event, guard.0.take());
     }
     // Drive only Rikka's own tracking loop. Never send a click or key to
     // another app. Common modes keep ticking during AppKit event tracking.
@@ -189,6 +199,7 @@ mod mac {
         event: Retained<NSEvent>,
         ticket: Option<DragTicket>,
     ) {
+        let mut guard = CancelOnDrop(ticket);
         let Some(view) = event.window(mtm).and_then(|w| w.contentView()) else {
             return;
         };
@@ -196,7 +207,7 @@ mod mac {
         point.x -= 16.;
         point.y -= 16.;
         let mut items = Vec::new();
-        if let Some(file) = ticket.as_ref().and_then(DragTicket::promise) {
+        if let Some(file) = guard.0.as_ref().and_then(DragTicket::promise) {
             let item = super::apple::item(file);
             #[allow(deprecated)]
             let icon =
@@ -227,10 +238,13 @@ mod mac {
             }
             items.push(item);
         }
+        if items.is_empty() {
+            return;
+        }
         thread_local! {static SOURCE: std::cell::OnceCell<Retained<Source>> = const { std::cell::OnceCell::new() };}
         SOURCE.with(|cell| {
             let source = cell.get_or_init(|| unsafe { msg_send![Source::alloc(mtm), init] });
-            if let Some(t) = &ticket
+            if let Some(t) = &guard.0
                 && !t.claim()
             {
                 return;
@@ -240,8 +254,8 @@ mod mac {
                 &event,
                 ProtocolObject::from_ref(&**source),
             );
-            if let Some(ticket) = ticket
-                && let Some(window) = view.window()
+            if let Some(window) = view.window()
+                && let Some(ticket) = guard.0.take()
             {
                 track_remote(mtm, window, ticket, session.draggingSequenceNumber());
             }

@@ -171,6 +171,7 @@ pub struct Strings {
     pub tray_open: &'static str,
     pub tray_quit: &'static str,
     pub tray_waiting: &'static str,
+    pub input_paused: &'static str,
     pub tray_paused_waiting: &'static str,
     pub tray_unavailable: &'static str,
 
@@ -327,6 +328,7 @@ pub struct Strings {
     pub speed: &'static str,
     pub clip: &'static str,
     pub clip_hint: &'static str,
+    pub wait_reconnect: &'static str,
     pub clip_wait: &'static str,
     pub clip_on: &'static str,
     pub loss: &'static str,

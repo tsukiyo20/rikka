@@ -64,7 +64,7 @@ impl Capture {
         {
             10
         } else {
-            100
+            500
         }
     }
 
@@ -220,6 +220,11 @@ impl Capture {
         if self.remote && self.control.is_stopped() {
             self.restore();
             return Ok(());
+        }
+        if self.remote && !self.key_active() {
+            for scan in self.captured.drain_pressed() {
+                let _ = self.ordered(KEY_UP, scan);
+            }
         }
         if self.relative.active()
             && (!self.control.game.load(Ordering::Acquire) || !self.key_active())

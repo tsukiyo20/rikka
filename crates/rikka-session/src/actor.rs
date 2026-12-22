@@ -327,7 +327,10 @@ pub(super) async fn run_actor(
                     Event::Inbound(link)
                 });
             }
-            Some(event) = tasks.join_next() => hub.handle(event?, &local, &mut tasks),
+            Some(event) = tasks.join_next() => match event {
+                Ok(event) => hub.handle(event, &local, &mut tasks),
+                Err(err) => eprintln!("session background task failed: {err}"),
+            },
             _ = rules.tick(), if hub.watching() => hub.poll_rules(&mut tasks),
             _ = tick.tick() => maintain(&mut hub, &local, &daemon, &mut verify, &mut tasks),
         }
@@ -500,6 +503,31 @@ fn reboot_marker_skips_recovery_while_same_boot_triggers_it() -> Result<()> {
     assert!(!was_interrupted(&mut file, Some("boot:2000"))?);
     file.set_len(0)?;
     assert!(!was_interrupted(&mut file, Some("boot:2000"))?);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn session_lock_file_supports_nonempty_read_and_recovery_check() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    // Simulate a non-empty lock file left behind by an interrupted update or crash.
+    std::fs::write(dir.path().join("session.lock"), [0u8])?;
+
+    let mut guard = store::open_lock(dir.path())?;
+    // A second instance must see the lock as busy.
+    assert!(store::open_lock(dir.path()).is_err());
+
+    let mut vault = Vault::new()?;
+    let protection = safety::Protection::startup(&mut guard, &mut vault)?;
+    assert!(!protection.review);
+    assert!(was_interrupted(&mut guard, Some("boot:1000"))?);
+
+    // Writing a new boot marker and clearing it must succeed on the same handle.
+    write_marker(&mut guard, Some("boot:1000"))?;
+    assert!(was_interrupted(&mut guard, Some("boot:1000"))?);
+    assert!(!was_interrupted(&mut guard, Some("boot:2000"))?);
+    guard.set_len(0)?;
+    assert!(!was_interrupted(&mut guard, Some("boot:1000"))?);
     Ok(())
 }
 
