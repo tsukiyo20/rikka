@@ -16,8 +16,8 @@
     <a href="https://github.com/tsukiyo20/rikka/releases">Download</a> ·
     <a href="docs/start.md">Quick Start</a> ·
     <a href="docs/privacy.md">Privacy</a> ·
-    <a href="docs/media/rikka.mp4">30-second Tour</a>
   </p>
+  https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 </div>
 
 <a href="docs/media/rikka.mp4">
