@@ -28,10 +28,8 @@ jobs:
           persist-credentials: false
       - run: rustup update stable --no-self-update
       - run: rustup component add clippy --toolchain stable
-      - run: cargo +stable check --locked --workspace
       - run: cargo +stable clippy --locked --workspace --all-targets --features release-updates -- -D warnings
       - run: cargo +stable test --locked --workspace --features release-updates
-      - run: cargo +stable test --locked -p rikka-link -- --ignored local_quic
       - if: runner.os == 'macOS'
         run: |
           rustup target add x86_64-apple-darwin --toolchain stable
@@ -46,6 +44,8 @@ jobs:
       - run: rustup update stable --no-self-update
       - run: rustup component add rustfmt --toolchain stable
       - run: cargo +stable fmt --all --check
+      - run: cargo +stable test --locked -p rikka-core
+      - run: cargo +stable test --locked -p rikka-link -- --ignored local_quic
       - name: Test release metadata and MSI tables
         run: |
           sudo apt-get update
