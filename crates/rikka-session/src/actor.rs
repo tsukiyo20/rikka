@@ -10,6 +10,87 @@ pub struct Client {
     shutdown: Arc<Notify>,
     rx: watch::Receiver<Snapshot>,
 }
+fn current_boot_id() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        #[repr(C)]
+        struct Timeval {
+            tv_sec: i64,
+            tv_usec: i32,
+            _pad: i32,
+        }
+        unsafe extern "C" {
+            fn sysctlbyname(
+                name: *const std::ffi::c_char,
+                oldp: *mut std::ffi::c_void,
+                oldlenp: *mut usize,
+                newp: *mut std::ffi::c_void,
+                newlen: usize,
+            ) -> i32;
+        }
+        let mut tv = Timeval {
+            tv_sec: 0,
+            tv_usec: 0,
+            _pad: 0,
+        };
+        let mut len = std::mem::size_of::<Timeval>();
+        // SAFETY: `kern.boottime` is NUL-terminated and writes into `tv` of size `len`.
+        let rc = unsafe {
+            sysctlbyname(
+                c"kern.boottime".as_ptr(),
+                (&raw mut tv).cast(),
+                &raw mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc == 0 && tv.tv_sec > 0 {
+            return Some(format!("boot:{}", tv.tv_sec));
+        }
+        None
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+        let id = id.trim();
+        (!id.is_empty()).then(|| format!("boot:{id}"))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        None
+    }
+}
+
+fn was_interrupted(guard: &mut std::fs::File, boot_id: Option<&str>) -> Result<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+    if guard.metadata()?.len() == 0 {
+        return Ok(false);
+    }
+    guard.seek(SeekFrom::Start(0))?;
+    let mut raw = Vec::new();
+    guard.take(128).read_to_end(&mut raw)?;
+    if let (Some(current), Ok(saved)) = (boot_id, std::str::from_utf8(&raw)) {
+        let saved = saved.trim();
+        if saved.starts_with("boot:") && saved != current {
+            // The previous session ended during an OS shutdown/reboot rather than a same-boot crash.
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn write_marker(guard: &mut std::fs::File, boot_id: Option<&str>) -> Result<()> {
+    use std::io::{Seek, SeekFrom, Write};
+    guard.set_len(0)?;
+    guard.seek(SeekFrom::Start(0))?;
+    if let Some(id) = boot_id {
+        guard.write_all(id.as_bytes())?;
+    } else {
+        guard.set_len(1)?;
+    }
+    Ok(())
+}
+
 impl Client {
     pub async fn changed(&mut self) -> Option<Snapshot> {
         self.rx.changed().await.ok()?;
@@ -53,10 +134,11 @@ impl Client {
         let replay = tx.downgrade();
         std::thread::spawn(move || {
             let run = || -> Result<()> {
-                let (guard, vault) = load()?;
-                // The exclusive lock spans the entire run. A nonempty lock file
-                // indicates that teardown did not finish on the previous run.
-                let interrupted = guard.metadata()?.len() != 0;
+                let (mut guard, vault) = load()?;
+                // The exclusive lock spans the entire run. A nonempty lock file from
+                // the same boot indicates that teardown did not finish on the previous run.
+                let boot_id = current_boot_id();
+                let interrupted = was_interrupted(&mut guard, boot_id.as_deref())?;
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?;
@@ -88,7 +170,7 @@ impl Client {
                         },
                         vault.key()?,
                     )?;
-                    guard.set_len(1)?;
+                    write_marker(&mut guard, boot_id.as_deref())?;
                     if let Some(tx) = replay.upgrade() {
                         if let Some(v) = displays {
                             tx.try_send(Command::ReportLocalDisplays(v))?;
@@ -338,6 +420,18 @@ fn interrupted_client() -> Result<(Client, std::fs::File)> {
         |_| Ok(()),
     );
     Ok((c, file))
+}
+
+#[cfg(test)]
+#[test]
+fn reboot_marker_skips_recovery_while_same_boot_triggers_it() -> Result<()> {
+    let mut file = tempfile::tempfile()?;
+    write_marker(&mut file, Some("boot:1000"))?;
+    assert!(was_interrupted(&mut file, Some("boot:1000"))?);
+    assert!(!was_interrupted(&mut file, Some("boot:2000"))?);
+    file.set_len(0)?;
+    assert!(!was_interrupted(&mut file, Some("boot:2000"))?);
+    Ok(())
 }
 
 #[cfg(test)]

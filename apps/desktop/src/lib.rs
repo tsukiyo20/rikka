@@ -95,6 +95,10 @@ pub fn App() -> impl IntoElement {
         active_tab.set(Tab::Files);
         window_open.set(true);
     });
+    desktop::on_quit_request(|| {
+        stop_network();
+        desktop::quit();
+    });
 
     effect(move || {
         let snapshot = state.get();

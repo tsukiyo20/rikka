@@ -164,7 +164,10 @@ pub fn install(
             })
             .on_select(show_files),
             MenuItem::new(t.tray_open).on_select(move || window_open.set(true)),
-            MenuItem::new(t.tray_quit).on_select(desktop::quit),
+            MenuItem::new(t.tray_quit).on_select(|| {
+                crate::stop_network();
+                desktop::quit();
+            }),
         ];
         if !s.presets.is_empty() {
             menu.insert(
