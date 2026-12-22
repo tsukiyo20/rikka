@@ -15,8 +15,7 @@
     &nbsp;|&nbsp;
     <a href="https://github.com/tsukiyo20/rikka/releases">Download</a> ·
     <a href="docs/start.md">Quick Start</a> ·
-    <a href="docs/privacy.md">Privacy</a> ·
-    <a href="#30-second-tour">30-second Tour</a>
+    <a href="docs/privacy.md">Privacy</a>
   </p>
 </div>
 

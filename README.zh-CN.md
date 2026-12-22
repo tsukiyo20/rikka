@@ -15,8 +15,7 @@
     &nbsp;|&nbsp;
     <a href="https://github.com/tsukiyo20/rikka/releases">下载版本</a> ·
     <a href="docs/start.md">快速上手</a> ·
-    <a href="docs/privacy.md">隐私与权限</a> ·
-    <a href="#30-秒演示视频">30 秒演示视频</a>
+    <a href="docs/privacy.md">隐私与权限</a>
   </p>
 </div>
 
