@@ -16,16 +16,18 @@
     <a href="https://github.com/tsukiyo20/rikka/releases">Download</a> ·
     <a href="docs/start.md">Quick Start</a> ·
     <a href="docs/privacy.md">Privacy</a> ·
-    <a href="docs/media/rikka.mp4">30-second Tour</a>
+    <a href="#30-second-tour">30-second Tour</a>
   </p>
 </div>
 
-<a href="docs/media/rikka.mp4">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace-dark.png">
-    <img src="docs/media/workspace.png" alt="Rikka Workspace with a Mac and Windows PC side by side. The blue edge shows where the pointer can cross. Open the 30-second tour.">
-  </picture>
-</a>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace-dark.png">
+  <img src="docs/media/workspace.png" alt="Rikka Workspace with a Mac and Windows PC side by side. The blue edge shows where the pointer can cross.">
+</picture>
+
+## 30-second tour
+
+https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 
 *The 30-second tour uses the native app with sample devices and animated examples of input and file sharing.*
 

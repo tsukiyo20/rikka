@@ -16,16 +16,18 @@
     <a href="https://github.com/tsukiyo20/rikka/releases">下载版本</a> ·
     <a href="docs/start.md">快速上手</a> ·
     <a href="docs/privacy.md">隐私与权限</a> ·
-    <a href="docs/media/rikka.mp4">30 秒演示视频</a>
+    <a href="#30-秒演示视频">30 秒演示视频</a>
   </p>
 </div>
 
-<a href="docs/media/rikka.mp4">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace-dark.png">
-    <img src="docs/media/workspace.png" alt="Rikka 工作区界面，Mac 与 Windows 并排排列，蓝色边缘代表鼠标可穿越的共享边界。点击观看 30 秒演示。">
-  </picture>
-</a>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace-dark.png">
+  <img src="docs/media/workspace.png" alt="Rikka 工作区界面，Mac 与 Windows 并排排列，蓝色边缘代表鼠标可穿越的共享边界。">
+</picture>
+
+## 30 秒演示视频
+
+https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 
 *30 秒演示视频使用原生应用录制，包含示例设备及键鼠/文件共享动画示意。*
 

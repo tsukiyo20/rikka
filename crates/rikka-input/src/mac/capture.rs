@@ -1,19 +1,36 @@
 //! CoreGraphics event tap and cursor ownership.
 use super::*;
 
+// Choose a parking point where the macOS arrow cursor body falls off-screen
+// (rightmost pixel of the rightmost visible display, centered vertically away from hot corners).
+fn park_point(routes: &Routes) -> Option<(i32, i32)> {
+    if let Some(tile) = routes.excluded.first() {
+        let point = (tile.x + tile.width / 2, tile.y + tile.height / 2);
+        if routes.blocked(point) {
+            return Some(point);
+        }
+    }
+    routes
+        .local
+        .iter()
+        .max_by_key(|r| r.right())
+        .map(|r| (r.right().saturating_sub(1), r.y + r.height / 2))
+}
+
 impl Capture {
     pub(crate) fn idle_cursor(&mut self, parked: bool) {
         if parked == self.hidden {
             return;
         }
         allow_background_cursor();
+        // SAFETY: passing kCGNullDirectDisplay (0) applies cursor visibility across all displays.
         if parked {
-            self.hidden = CGDisplay::main().hide_cursor().is_ok();
-        } else if CGDisplay::main().show_cursor().is_ok() {
+            self.hidden = unsafe { CGDisplayHideCursor(0) } == 0;
+        } else if unsafe { CGDisplayShowCursor(0) } == 0 {
             self.hidden = false;
+            // Reset WindowServer's association when restoring local visibility.
+            let _ = CGDisplay::associate_mouse_and_mouse_cursor_position(true);
         }
-        // Reset WindowServer's association before switching to raw deltas.
-        let _ = CGDisplay::associate_mouse_and_mouse_cursor_position(true);
     }
     fn enter(&mut self, p: (i32, i32), delta: (i32, i32)) -> Result<bool> {
         if !self.control.can_send() {
@@ -48,20 +65,16 @@ impl Capture {
             return Ok(false);
         }
         self.native = true;
-        self.idle_cursor(true);
+        // Detach and park off the visible area first, then hide across all displays so
+        // WindowServer does not re-show the cursor during association/warp changes.
         self.detached = CGDisplay::associate_mouse_and_mouse_cursor_position(false).is_ok();
         if !self.dragging
-            && let Some(tile) = self.routes.excluded.first()
+            && let Some(point) = park_point(&self.routes)
         {
-            // On a shared physical panel park the cursor outside visible outputs.
-            let point = (tile.x + tile.width / 2, tile.y + tile.height / 2);
-            if self.routes.blocked(point) {
-                let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(
-                    point.0.into(),
-                    point.1.into(),
-                ));
-            }
+            let _ =
+                CGDisplay::warp_mouse_cursor_position(CGPoint::new(point.0.into(), point.1.into()));
         }
+        self.idle_cursor(true);
         Ok(true)
     }
     pub(crate) fn restore(&mut self) {
@@ -395,7 +408,10 @@ fn allow_background_cursor() {
     // SAFETY: Darwin RTLD_DEFAULT, checked pointers and the CGS C ABI.
     unsafe {
         let handle = (-2isize) as *mut c_void;
-        let get = dlsym(handle, c"_CGSDefaultConnection".as_ptr());
+        let mut get = dlsym(handle, c"CGSMainConnectionID".as_ptr());
+        if get.is_null() {
+            get = dlsym(handle, c"_CGSDefaultConnection".as_ptr());
+        }
         let set = dlsym(handle, c"CGSSetConnectionProperty".as_ptr());
         if get.is_null() || set.is_null() {
             return;
@@ -409,5 +425,21 @@ fn allow_background_cursor() {
             property.as_CFTypeRef(),
             value.as_CFTypeRef(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rikka_core::topology::Rect;
+
+    #[test]
+    fn park_point_avoids_hot_corners_and_uses_rightmost_edge() {
+        let routes = Routes {
+            local: vec![Rect::new(0, 0, 1920, 1080), Rect::new(1920, 0, 1440, 2560)],
+            ..Routes::default()
+        };
+        // Parks on the rightmost visible display's right edge, centered vertically (away from corners).
+        assert_eq!(park_point(&routes), Some((3359, 1280)));
     }
 }
