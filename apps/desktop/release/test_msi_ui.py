@@ -49,6 +49,9 @@ class InstallerTest(unittest.TestCase):
                 self.assertIn(row[0], dialogs)
                 if row[10]:
                     self.assertIn((row[0], row[10]), controls)
+                label = row[9]
+                self.assertTrue(label.isascii(), f"non-ASCII MSI text: {label!r}")
+                self.assertNotIn("{\\", label[1:], f"mid-string MSI style tag: {label!r}")
             self.assertEqual(controls["Location", "Path"][8], "INSTALLDIR")
             self.assertEqual(controls["Folders", "List"][2], "DirectoryList")
             events = rows("ControlEvent")

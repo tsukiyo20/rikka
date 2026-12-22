@@ -45,7 +45,7 @@ def install_ui(msi):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, table + ".idt")
             lines = [columns.split(), types.split(), [table, *keys.split()], *rows]
-            path.write_bytes("".join("\t".join(map(str, row)) + "\r\n" for row in lines).encode())
+            path.write_bytes("".join("\t".join(map(str, row)) + "\r\n" for row in lines).encode("ascii"))
             subprocess.run(["msibuild", msi, "-i", path], check=True)
 
     def append(table, rows):
@@ -100,9 +100,12 @@ def install_ui(msi):
     # 1. Branded Welcome page
     hero_dialog("Welcome", "Next", "Next", "Cancel", "Welcome to Rikka",
                 "Control your Mac, Windows, and Linux computers seamlessly with one mouse and keyboard.")
-    control("Feature1", "Text", 135, 110, 220, 20, "{\\AccentFont}•{\\BodyFont}  Low-latency LAN mouse & keyboard sharing", flags=0x10003)
-    control("Feature2", "Text", 135, 132, 220, 20, "{\\AccentFont}•{\\BodyFont}  2D drag-and-drop multi-display layout", flags=0x10003)
-    control("Feature3", "Text", 135, 154, 220, 20, "{\\AccentFont}•{\\BodyFont}  Instant clipboard & file transfer", flags=0x10003)
+    control("Bullet1", "Text", 135, 110, 10, 20, "{\\AccentFont}>", flags=0x10003)
+    control("Feature1", "Text", 147, 110, 208, 20, "{\\BodyFont}Low-latency LAN mouse & keyboard sharing", flags=0x10003)
+    control("Bullet2", "Text", 135, 132, 10, 20, "{\\AccentFont}>", flags=0x10003)
+    control("Feature2", "Text", 147, 132, 208, 20, "{\\BodyFont}2D drag-and-drop multi-display layout", flags=0x10003)
+    control("Bullet3", "Text", 135, 154, 10, 20, "{\\AccentFont}>", flags=0x10003)
+    control("Feature3", "Text", 147, 154, 208, 20, "{\\BodyFont}Instant clipboard & file transfer", flags=0x10003)
     control("ScopeNote", "Text", 135, 196, 220, 26, "{\\MutedFont}Installs for your current Windows account without administrator privileges.", flags=0x10003)
     button("Next", 220, "Next >", "Cancel", ("NewDialog", "Location"))
     button("Cancel", 292, "Cancel", "Next", ("EndDialog", "Exit"))
