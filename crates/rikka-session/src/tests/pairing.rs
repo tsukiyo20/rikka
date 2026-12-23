@@ -125,6 +125,12 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
             .await?;
         by.wait_for(|s| state(s, &a.id) == Some(State::Connected))
             .await?;
+        eprintln!("refreshing both browsers during an authenticated session");
+        at.send(Command::Scan).await?;
+        bt.send(Command::Scan).await?;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(state(&ay.borrow(), &b.id), Some(State::Connected));
+        assert_eq!(state(&by.borrow(), &a.id), Some(State::Connected));
         eprintln!("waiting for disconnect");
         at.send(Command::Disconnect).await?;
         ay.wait_for(|s| state(s, &b.id) != Some(State::Connected))
@@ -148,7 +154,7 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
             actor::run_actor(
                 a.clone(),
                 av,
-                ar.into(),
+                actor::Inbox::after_update(ar),
                 Default::default(),
                 &ax,
                 |_| Ok(()),

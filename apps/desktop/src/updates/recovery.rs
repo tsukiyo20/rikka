@@ -1,4 +1,4 @@
-//! A receipt is only a hint for the UI. It never selects an asset, channel or command.
+//! A receipt guides the UI and bounded discovery retries after installation. It never selects an asset, channel or command.
 use crate::{
     diagnostics, i18n,
     ui::{Kind, action, caption},
@@ -28,7 +28,8 @@ fn path() -> Option<PathBuf> {
     let id = u64::from_le_bytes(hash.as_ref()[..8].try_into().ok()?);
     Some(
         dirs::data_local_dir()?
-            .join("com.rikka.app/updates")
+            .join(rikka_session::application_id())
+            .join("updates")
             .join(format!("attempt-{id:016x}.json")),
     )
 }
@@ -43,13 +44,35 @@ fn write(file: &Path, target: &str, install: bool) -> io::Result<()> {
     tmp.persist(file)?;
     Ok(())
 }
-fn inspect(file: &Path, current: &str) -> io::Result<Recovery> {
+#[cfg(target_os = "macos")]
+pub(crate) fn just_installed() -> bool {
+    path().is_some_and(|p| installed(&p, VERSION))
+}
+#[cfg(any(target_os = "macos", test))]
+fn installed(file: &Path, current: &str) -> bool {
+    read_receipt(file).is_ok_and(|v| {
+        v["install"] == true
+            && v["to"] == current
+            && v["from"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && s != current)
+    })
+}
+
+fn read_receipt(file: &Path) -> io::Result<serde_json::Value> {
     use std::io::Read;
     let mut bytes = Vec::new();
     fs::File::open(file)?.take(4097).read_to_end(&mut bytes)?;
-    if bytes.len() <= 4096
-        && let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes)
-        && v["from"] == current
+    Ok(if bytes.len() <= 4096 {
+        serde_json::from_slice(&bytes).unwrap_or_default()
+    } else {
+        serde_json::Value::Null
+    })
+}
+
+fn inspect(file: &Path, current: &str) -> io::Result<Recovery> {
+    let v = read_receipt(file)?;
+    if v["from"] == current
         && let Some(target) = v["to"].as_str()
         && !target.is_empty()
         && target != current
@@ -128,6 +151,8 @@ fn incomplete_update_is_advisory_and_a_new_version_clears_it() {
     let f = root.path().join("attempt.json");
     for (install, status) in [(false, Recovery::Download), (true, Recovery::Install)] {
         write(&f, "9.0.0", install).unwrap();
+        assert_eq!(installed(&f, "9.0.0"), install);
+        assert!(!installed(&f, VERSION));
         assert_eq!(inspect(&f, VERSION).unwrap(), status);
     }
     assert_eq!(inspect(&f, "9.0.0").unwrap(), Recovery::None);

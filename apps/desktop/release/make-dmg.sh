@@ -6,7 +6,12 @@ bundle="${1:?Pass path to Rikka.app}"
 out_dmg="${2:?Pass output DMG path}"
 repo_root="$(cd "$(dirname "$0")/../../.." && pwd)"
 bg_svg="$repo_root/apps/desktop/release/assets/dmg-background.svg"
-volname="Rikka"
+case "$(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")" in
+  com.rikka.app) volname=Rikka ;;
+  com.rikka.dev) volname="Rikka (dev)" ;;
+  com.rikka.test) volname="Rikka (test)" ;;
+  *) echo "Unexpected bundle identifier" >&2; exit 1 ;;
+esac
 
 tmp="$(mktemp -d)"
 mount_dir=""
@@ -20,7 +25,7 @@ trap cleanup EXIT
 
 stage="$tmp/dmg"
 mkdir -p "$stage/.background"
-ditto "$bundle" "$stage/Rikka.app"
+ditto "$bundle" "$stage/$volname.app"
 ln -s /Applications "$stage/Applications"
 
 if [[ -f "$bg_svg" ]]; then
@@ -54,7 +59,7 @@ tell application "Finder"
     set arrangement of opts to not arranged
     set icon size of opts to 112
     set background picture of opts to file ".background:background.png"
-    set position of item "Rikka.app" of container window to {180, 205}
+    set position of item "$volname.app" of container window to {180, 205}
     set position of item "Applications" of container window to {480, 205}
     update without registering applications
     delay 1

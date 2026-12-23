@@ -63,6 +63,8 @@ unsafe extern "C" {
     fn CGEventSetType(event: Event, kind: u32);
     fn CGEventSetFlags(event: Event, flags: u64);
     fn CGEventPost(tap: u32, event: Event);
+    fn CGDisplayHideCursor(display: u32) -> i32;
+    fn CGDisplayShowCursor(display: u32) -> i32;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]

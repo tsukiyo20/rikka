@@ -6,7 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.6-beta.8] - 2026-12-23
+
+### Fixed
+- Refresh LAN discovery and advertising after an update or rescan while preserving active connections.
+- Show a localized settings shortcut when macOS denies Bonjour access.
+- Improve cursor hiding on macOS and avoid false Windows recovery prompts after reboot.
+
+### Changed
+- Isolate Mac development and test installations from distribution builds.
+
+## [0.1.6-beta.7] - 2026-12-22
+
 ### Added
+- Sharing safeguards, exportable diagnostic logs, and interrupted-update recovery flow.
+- Protected release branch workflow and expanded CI checks across macOS and Windows.
 - Launch documentation suite: quick start & troubleshooting (`docs/start.md`), privacy & permissions (`docs/privacy.md`), development guide (`DEVELOPMENT.md`), Chinese README (`README.zh-CN.md`), security policy (`SECURITY.md`), contributing guide (`CONTRIBUTING.md`), and GitHub Issue/PR templates.
 - 30-second product tour video and adaptive light/dark workspace previews.
 - Quick action buttons in empty/paused/unavailable states across Workspace and File Transfer pages.
@@ -19,12 +33,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Fixed tray menu reopen reliability on macOS and Windows by deduplicating tray rebuilds on unrelated snapshot updates, focusing/showing the main window on reopen, and enabling primary-click reopen on Windows.
 - Fixed unbounded `CFData` memory growth on macOS by draining the Objective-C autorelease pool on each `CGEventTap` run-loop iteration.
 - Reduced idle macOS CPU usage by relaxing wakeable input watchdog polling to 500 ms and macOS clipboard `changeCount` polling to 250 ms.
-
-## [0.1.6-beta.7] - 2026-12-22
-
-### Added
-- Sharing safeguards, exportable diagnostic logs, and interrupted-update recovery flow.
-- Protected release branch workflow and expanded CI checks across macOS and Windows.
 
 ## [0.1.6-beta.6] - 2026-12-22
 

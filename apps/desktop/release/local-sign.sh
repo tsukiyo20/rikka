@@ -17,7 +17,11 @@ if [[ "${1:-}" == --init ]]; then
 fi
 
 bundle="${1:?Pass a Rikka.app path or --init}"
-[[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$bundle/Contents/Info.plist")" == com.rikka.app ]]
+bundle_id="$(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")"
+case "$bundle_id" in
+  com.rikka.app|com.rikka.dev|com.rikka.test) ;;
+  *) echo "Unexpected bundle identifier" >&2; exit 1 ;;
+esac
 cert="$dir/certificate.pem"
 openssl x509 -in "$cert" -noout -checkend 0
 id=$(openssl x509 -in "$cert" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)
@@ -46,4 +50,4 @@ if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hoste
 fi
 codesign --force --keychain "$kc" --sign "$id" --timestamp=none "$bundle"
 codesign --verify --strict --all-architectures \
-  -R="identifier \"com.rikka.app\" and certificate leaf = H\"$id\"" "$bundle"
+  -R="identifier \"$bundle_id\" and certificate leaf = H\"$id\"" "$bundle"

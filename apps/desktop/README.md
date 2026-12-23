@@ -233,6 +233,8 @@ To build the universal macOS DMG, Windows x64 portable ZIP and per-user MSI on A
 apps/desktop/package-mac.sh "$PWD/target/packages"
 ```
 
+Local builds use **Rikka (dev)** and `com.rikka.dev`. Set `RIKKA_MAC_PROFILE=test` to package **Rikka (test)** with `com.rikka.test`. These Mac builds have separate permission identities, data directories and pairing keys. They do not install production updates. Only [distribution builds](release/README.md) with an update feed use `com.rikka.app` for both Beta and Stable. The packaging script keeps the DMG and archives and removes the unpacked bundle when it exits.
+
 The default app icon is a white pointer on a black tile. Set `RIKKA_ICON=light` when packaging to reverse the colors on both platforms.
 
 By default a Mac with no configured signing identity produces an ad hoc test build. For a consistent local signing identity across rebuilds, run the following once with OpenSSL 3 or newer on your PATH.

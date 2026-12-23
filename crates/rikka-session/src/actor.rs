@@ -1,8 +1,8 @@
 //! Desktop client and the background actor's event loop. Only the actor mutates Hub.
 use super::*;
-use mdns_sd::{ServiceDaemon, ServiceEvent};
+use discovery::Discovery;
+use mdns_sd::ServiceEvent;
 use tokio::sync::Notify;
-use wire::SERVICE;
 
 #[derive(Clone)]
 pub struct Client {
@@ -201,10 +201,14 @@ impl Client {
         Self::with_monitor(|_, _, _| false)
     }
     pub fn with_monitor(monitor_io: MonitorIo) -> Self {
-        Self::launch(monitor_io, Vault::load, Vault::save)
+        Self::with_startup(monitor_io, false)
+    }
+    pub fn with_startup(monitor_io: MonitorIo, after_update: bool) -> Self {
+        Self::launch(monitor_io, after_update, Vault::load, Vault::save)
     }
     fn launch(
         monitor_io: MonitorIo,
+        after_update: bool,
         load: impl FnOnce() -> Result<(std::fs::File, Vault)> + Send + 'static,
         save: fn(&Vault) -> Result<()>,
     ) -> Self {
@@ -214,6 +218,7 @@ impl Client {
             normal: rx_commands,
             priority,
             protection: Default::default(),
+            after_update,
         };
         let (updates, rx) = watch::channel(Snapshot::default());
         let shutdown = Arc::new(Notify::new());
@@ -313,6 +318,16 @@ pub(super) struct Inbox {
     normal: mpsc::Receiver<Command>,
     priority: mpsc::UnboundedReceiver<Command>,
     protection: safety::Protection,
+    after_update: bool,
+}
+#[cfg(test)]
+impl Inbox {
+    pub(super) fn after_update(normal: mpsc::Receiver<Command>) -> Self {
+        Self {
+            after_update: true,
+            ..normal.into()
+        }
+    }
 }
 #[cfg(test)]
 impl From<mpsc::Receiver<Command>> for Inbox {
@@ -321,6 +336,7 @@ impl From<mpsc::Receiver<Command>> for Inbox {
             normal,
             priority: mpsc::unbounded_channel().1,
             protection: Default::default(),
+            after_update: false,
         }
     }
 }
@@ -342,16 +358,10 @@ pub(super) async fn run_actor(
     save: fn(&Vault) -> Result<()>,
     monitor_io: MonitorIo,
 ) -> Result<()> {
-    let daemon = ServiceDaemon::new()?;
-    daemon.disable_interface(vec![mdns_sd::IfKind::IPv6, mdns_sd::IfKind::LoopbackV4])?;
-    let ad = local.advertisement()?;
-    let fullname = ad.get_fullname().to_owned();
-    daemon.register(ad)?;
-    let mut events = daemon.browse(SERVICE)?;
     let mut hub = Hub::new(vault, save);
     hub.protection = std::mem::take(&mut commands.protection);
     hub.monitor_io = monitor_io;
-    hub.lan_available = paths::lan_available();
+    let mut discovery = Discovery::start(&local, &mut hub, commands.after_update);
     let mut tasks = JoinSet::new();
     let mut progress = tokio::time::interval(Duration::from_millis(200));
     progress.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -386,14 +396,15 @@ pub(super) async fn run_actor(
                 let Some(cmd) = cmd else { break };
                 if matches!(cmd, Command::Shutdown) { break }
                 if matches!(cmd, Command::Scan) {
-                    hub.lan_available=paths::lan_available();
-                    daemon.stop_browse(SERVICE)?;
-                    events = daemon.browse(SERVICE)?;
+                    discovery.refresh(&local, &mut hub);
                     verify = Instant::now();
                 }
                 hub.command(cmd, &local, &mut tasks)
             }
-            event = events.recv_async() => discover(&mut hub, &local, event?),
+            event = discovery.event() => match event {
+                Some(event) => discover(&mut hub, &local, event),
+                None => discovery.disconnected(&mut hub),
+            },
             Some(incoming) = local.ep.accept(), if tasks.len() < 64 => {
                 if hub.vault.options.all_paused {incoming.refuse(); continue;}
                 let node = local.clone();
@@ -408,7 +419,10 @@ pub(super) async fn run_actor(
                 Err(err) => eprintln!("session background task failed: {err}"),
             },
             _ = rules.tick(), if hub.watching() => hub.poll_rules(&mut tasks),
-            _ = tick.tick() => maintain(&mut hub, &local, &daemon, &mut verify, &mut tasks),
+            _ = tick.tick() => {
+                discovery.tick(&local,&mut hub).await;
+                maintain(&mut hub, &local, &discovery, &mut verify, &mut tasks)
+            },
         }
     }
     commands.priority.close();
@@ -424,10 +438,7 @@ pub(super) async fn run_actor(
         hub.protection.mark(true)?;
     }
     local.ep.close(0u32.into(), b"quit");
-    if let Ok(done) = daemon.unregister(&fullname) {
-        let _ = timeout(Duration::from_millis(350), done.recv_async()).await;
-    }
-    let _ = daemon.shutdown();
+    discovery.stop().await;
     Ok(())
 }
 
@@ -457,7 +468,7 @@ fn discover(hub: &mut Hub, local: &Local, event: ServiceEvent) {
 fn maintain(
     hub: &mut Hub,
     local: &Arc<Local>,
-    daemon: &ServiceDaemon,
+    discovery: &Discovery,
     verify: &mut Instant,
     tasks: &mut JoinSet<Event>,
 ) {
@@ -499,7 +510,7 @@ fn maintain(
     let now = Instant::now();
     if now >= *verify {
         for p in hub.found.values() {
-            let _ = daemon.verify(p.service.clone(), Duration::from_secs(4));
+            discovery.verify(&p.service);
         }
         *verify = now + Duration::from_secs(20);
     }
@@ -524,6 +535,7 @@ async fn shutdown_preempts_full_command_queue() {
         normal,
         priority,
         protection: Default::default(),
+        after_update: false,
     };
     let (_, rx) = watch::channel(Snapshot::default());
     let client = Client {
@@ -564,6 +576,7 @@ fn interrupted_client() -> Result<(Client, std::fs::File)> {
     let guard = file.try_clone()?;
     let c = Client::launch(
         |_, _, _| false,
+        false,
         move || Ok((guard, Vault::new()?)),
         |_| Ok(()),
     );

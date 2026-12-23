@@ -98,6 +98,7 @@ pub struct Strings {
     pub recover: &'static str,
     pub recover_hint: &'static str,
     pub resume_start: &'static str,
+    pub network_denied: &'static str,
     pub troubleshoot: &'static str,
     pub diag_export: &'static str,
     pub diag_log: &'static str,

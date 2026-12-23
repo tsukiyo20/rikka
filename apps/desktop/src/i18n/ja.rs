@@ -27,6 +27,7 @@ pub(super) const STRINGS: Strings = Strings {
     recover: "前回の終了が不完全です",
     recover_hint: "接続は停止中です。再開すると再接続し、自動化も再開します。",
     resume_start: "再開",
+    network_denied: "macOS がローカルネットワークへのアクセスを制限しています。「プライバシーとセキュリティ」→「ローカルネットワーク」で Rikka を許可すると、自動的に再試行します。",
     troubleshoot: "見つからない場合はファイアウォール、VPN、ゲスト Wi-Fi の分離設定を確認してください。",
     diag_export: "ログを書き出す",
     diag_log: "診断ログ",

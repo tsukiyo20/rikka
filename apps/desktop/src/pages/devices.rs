@@ -151,6 +151,18 @@ fn device_lists(
     if !s.ready {
         return content.child(caption(t.dev_preparing));
     }
+    #[cfg(target_os = "macos")]
+    if s.network_denied {
+        content = content.child(group().child(crate::ui::setting_row(
+            t.lan,
+            t.network_denied,
+            action(
+                t.settings,
+                Kind::Primary,
+                super::setup::open_network_settings,
+            ),
+        )));
+    }
     let mut paired = group();
     let mut nearby = group();
     let (mut known, mut found) = (0, 0);
@@ -190,7 +202,7 @@ fn device_lists(
                 .child(paired),
         );
     }
-    if found == 0 {
+    if found == 0 && !s.network_denied {
         nearby = nearby.child(
             view()
                 .flex_col()
@@ -211,6 +223,9 @@ fn device_lists(
                 .child(caption(t.dev_searching_line1))
                 .child(caption(t.dev_searching_line2)),
         );
+    }
+    if found == 0 && s.network_denied {
+        return content;
     }
     content
         .child(
@@ -341,6 +356,38 @@ mod tests {
         app_window()
             .id("main")
             .content(move || page(state, dispatch.clone()))
+    }
+
+    #[cfg(target_os = "macos")]
+    #[component]
+    fn DeniedFixture() -> impl IntoElement {
+        let state = signal(Snapshot {
+            ready: true,
+            network_denied: true,
+            language: LanguagePref::ZhHans,
+            ..Default::default()
+        });
+        app_window().id("main").content(move || {
+            page(
+                state,
+                Arc::new(move |cmd| {
+                    if matches!(cmd, Command::Scan) {
+                        state.update(|s| s.network_denied = false);
+                    }
+                }),
+            )
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn denied_lan_offers_settings_and_rescan_restores_search() {
+        let mut app = Headless::start(EngineConfig::new(windowed_root::<DeniedFixture>())).unwrap();
+        app.wait_for("打开系统设置").unwrap();
+        app.press("重新搜索").unwrap();
+        app.wait_for(crate::i18n::strings(crate::i18n::Lang::ZhHans).dev_searching_title)
+            .unwrap();
+        assert!(!app.screen().texts().contains(&"打开系统设置"));
     }
 
     #[test]

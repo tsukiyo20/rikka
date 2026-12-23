@@ -27,6 +27,7 @@ pub(super) const STRINGS: Strings = Strings {
     recover: "Rikka closed unexpectedly",
     recover_hint: "Connections are paused. Resume to reconnect and run saved automations.",
     resume_start: "Resume",
+    network_denied: "macOS blocked local network access. Allow Rikka in Privacy & Security → Local Network. Rikka will retry automatically.",
     troubleshoot: "If discovery fails, check the firewall, VPN and guest Wi-Fi isolation.",
     diag_export: "Export Log",
     diag_log: "Diagnostic log",
