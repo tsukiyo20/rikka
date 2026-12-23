@@ -11,7 +11,7 @@ use nsh_platform_windows as platform;
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn main() -> impl std::process::Termination {
-    env_logger::init();
+    nsh_app_rikka::logging::init();
     nsh_app_rikka::start_network();
     let result = platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<nsh_app_rikka::App>()),

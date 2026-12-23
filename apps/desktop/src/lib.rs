@@ -1,5 +1,6 @@
 mod diagnostics;
 mod i18n;
+pub mod logging;
 mod monitors;
 mod pages;
 mod theme;

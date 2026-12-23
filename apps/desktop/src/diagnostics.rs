@@ -162,6 +162,7 @@ pub fn observe(s: &Snapshot) {
 }
 #[cfg(feature = "release-updates")]
 pub fn update(stage: &'static str) {
+    tracing::info!(stage, "updater stage");
     LOG.lock().unwrap().record(format!("update {stage}"));
 }
 
@@ -203,7 +204,12 @@ pub fn row(t: &'static Strings, state: Signal<Snapshot>) -> View {
                 return;
             }
             status.set(Export::Busy);
-            let report = LOG.lock().unwrap().report(&state.get_untracked());
+            let mut report = LOG.lock().unwrap().report(&state.get_untracked());
+            let recent = crate::logging::recent_tail(16 * 1024);
+            if !recent.is_empty() {
+                report.push_str("\n--- recent log ---\n");
+                report.push_str(&recent);
+            }
             Owner::detached().run(|| {
                 spawn(async move {
                     let result =
