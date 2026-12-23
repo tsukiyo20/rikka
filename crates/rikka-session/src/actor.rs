@@ -370,7 +370,9 @@ pub(super) async fn run_actor(
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut verify = Instant::now() + Duration::from_secs(15);
+    let mut hotplug = hotplug::Hotplug::default();
     loop {
+        hub.observe_ready();
         let next = hub.snapshot(&local);
         updates.send_if_modified(|old| {
             if *old != next {
@@ -391,7 +393,9 @@ pub(super) async fn run_actor(
                 hub.reconcile(&local, &mut tasks);
             }
             _ = hub.drag_ready.notified() => {},
+            _ = hub.input_ready.notified() => {},
             _ = progress.tick(), if hub.files.values().any(files::Job::running) => {},
+            cmd = hotplug.settled() => hub.command(cmd,&local,&mut tasks),
             cmd = next_command(&mut commands, &shutdown) => {
                 let Some(cmd) = cmd else { break };
                 if matches!(cmd, Command::Shutdown) { break }
@@ -399,7 +403,7 @@ pub(super) async fn run_actor(
                     discovery.refresh(&local, &mut hub);
                     verify = Instant::now();
                 }
-                hub.command(cmd, &local, &mut tasks)
+                if let Some(cmd)=hotplug.filter(cmd){hub.command(cmd, &local, &mut tasks)}
             }
             event = discovery.event() => match event {
                 Some(event) => discover(&mut hub, &local, event),
@@ -416,7 +420,13 @@ pub(super) async fn run_actor(
             }
             Some(event) = tasks.join_next() => match event {
                 Ok(event) => hub.handle(event, &local, &mut tasks),
-                Err(err) => eprintln!("session background task failed: {err}"),
+                Err(err) => {
+                    if let Some(event) = hub.failed_worker(err.id()) {
+                        hub.handle(event,&local,&mut tasks);
+                    } else {
+                        eprintln!("session background task failed: {err}");
+                    }
+                }
             },
             _ = rules.tick(), if hub.watching() => hub.poll_rules(&mut tasks),
             _ = tick.tick() => {
@@ -473,6 +483,7 @@ fn maintain(
     tasks: &mut JoinSet<Event>,
 ) {
     hub.retry_permissions();
+    hub.retry_layouts(local, tasks);
     for (id, a) in &mut hub.live {
         if a.state != State::Connected {
             continue;

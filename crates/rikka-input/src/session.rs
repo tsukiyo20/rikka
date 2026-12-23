@@ -1,4 +1,5 @@
 //! Full-duplex bidirectional input sharing over an existing QUIC connection.
+use crate::InputFailure;
 use crate::{
     Result,
     config::{ShareConfig, StopHandle},
@@ -101,8 +102,8 @@ pub async fn run_bidirectional(
     config: ShareConfig,
     stop: StopHandle,
 ) -> Result<()> {
-    preflight()?;
-    let local = local_screen()?;
+    preflight().map_err(InputFailure::Permission.wrap())?;
+    let local = local_screen().map_err(InputFailure::Display.wrap())?;
     let monitor = stop.clone();
     let result = async {
         run_with_backends(
@@ -175,7 +176,6 @@ struct CaptureGuard(StopHandle);
 impl Drop for CaptureGuard {
     fn drop(&mut self) {
         self.0.stop();
-        self.0.ready.store(false, Ordering::Release);
     }
 }
 
@@ -204,7 +204,7 @@ where
 {
     let (mut tx, rx, remote) = tokio::select! {
         _ = stop.cancelled() => return Ok(()),
-        res = handshake(&conn, initiator, local) => res?,
+        res = handshake(&conn, initiator, local) => res.map_err(InputFailure::Handshake.wrap())?,
     };
 
     let receiving = Arc::new(AtomicBool::new(false));
@@ -217,22 +217,24 @@ where
     });
     let _ = stop.replies.set(out_tx.downgrade());
     let capture_guard = CaptureGuard(stop.clone());
-    stop.ready.store(true, Ordering::Release);
+
     let capture_conn = conn.clone();
     let capture_receiving = receiving.clone();
     let capture_stop = stop.clone();
     let (capture_done_tx, capture_done_rx) = tokio::sync::oneshot::channel();
-    std::thread::spawn(move || {
-        let res = capture_fn(
-            capture_conn,
-            out_tx,
-            remote,
-            config,
-            capture_receiving,
-            capture_stop,
-        );
-        let _ = capture_done_tx.send(res);
-    });
+    std::thread::Builder::new()
+        .spawn(move || {
+            let res = capture_fn(
+                capture_conn,
+                out_tx,
+                remote,
+                config,
+                capture_receiving,
+                capture_stop,
+            );
+            let _ = capture_done_tx.send(res);
+        })
+        .map_err(|err| InputFailure::Capture.wrap()(err.into()))?;
 
     let writer_stop = stop.clone();
     let writer = async move {
@@ -266,11 +268,11 @@ where
     tokio::pin!(capture_done_rx);
     let mut finished = false;
     let mut outcome = tokio::select! {
-        r=injector=>r,
-        r=writer=>r,
+        r=injector=>r.map_err(InputFailure::Injection.wrap()),
+        r=writer=>r.map_err(InputFailure::Transport.wrap()),
         r=&mut capture_done_rx=>{
             finished=true;
-            r.unwrap_or_else(|_|Err("capture thread stopped unexpectedly".into()))
+            r.unwrap_or_else(|_|Err("capture thread stopped unexpectedly".into())).map_err(InputFailure::Capture.wrap())
         }
         _=conn.closed()=>Ok(()),
         _=stop.cancelled()=>Ok(()),
@@ -282,7 +284,7 @@ where
             Ok(Err(_)) => Err("capture thread stopped unexpectedly".into()),
             Err(_) => Err("capture cleanup timed out".into()),
         };
-        outcome = outcome.and(capture);
+        outcome = outcome.and(capture.map_err(InputFailure::Capture.wrap()));
     }
     receiving.store(false, Ordering::SeqCst);
     outcome

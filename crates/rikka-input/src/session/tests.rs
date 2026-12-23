@@ -273,12 +273,17 @@ async fn early_capture_error_is_reported_once() -> Result<()> {
         screen,
         ShareConfig::default(),
         StopHandle::new(),
-        |_, _, _, _, _, _| Err("capture unavailable".into()),
+        |_, _, _, _, _, token| {
+            assert!(!token.ready.load(Ordering::Acquire));
+            Err("capture unavailable".into())
+        },
         |_, _, _, _, _| std::future::pending(),
     );
     let (out, peer) = tokio::join!(task, handshake(&b, false, screen));
     let _ = peer?;
-    assert_eq!(out.unwrap_err().to_string(), "capture unavailable");
+    let err = out.unwrap_err();
+    assert_eq!(InputFailure::classify(&err), InputFailure::Capture);
+    assert_eq!(err.to_string(), "capture unavailable");
     Ok(())
 }
 
@@ -493,6 +498,16 @@ async fn bidirectional_crossing_and_stop_preserves_quic_connection() -> Result<(
     // Stopping input sharing must keep the underlying QUIC connection alive.
     assert!(conn_a.close_reason().is_none());
     assert!(conn_b.close_reason().is_none());
+    let wider = Screen {
+        width: 3360,
+        height: 1080,
+    };
+    let (left, right) = tokio::try_join!(
+        handshake(&conn_a, true, wider),
+        handshake(&conn_b, false, screen_b)
+    )?;
+    assert_eq!(left.2, screen_b);
+    assert_eq!(right.2, wider);
     Ok(())
 }
 
@@ -512,6 +527,7 @@ async fn aborting_session_stops_detached_capture() -> Result<()> {
         ShareConfig::default(),
         stop.clone(),
         move |_, _sender, _, _, _, token| {
+            token.mark_ready();
             let deadline = std::time::Instant::now() + Duration::from_secs(3);
             while !token.is_stopped() && std::time::Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(2));

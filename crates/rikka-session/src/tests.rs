@@ -5,6 +5,7 @@ mod clipboard_sync;
 mod displays;
 mod input;
 mod pairing;
+mod resilience;
 mod switching;
 mod transfers;
 mod workspace;

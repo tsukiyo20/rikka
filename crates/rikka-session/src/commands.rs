@@ -141,10 +141,7 @@ impl Hub {
             Command::RetryPermissions => self.retry_permissions(),
             Command::ResumeStartup => return,
             Command::RetryInput => {
-                self.share_error = None;
-                for active in self.live.values_mut() {
-                    active.failed = false;
-                }
+                self.retry_inputs();
             }
             Command::ExportSettings(path) => {
                 if matches!(
@@ -186,7 +183,7 @@ impl Hub {
                     return;
                 }
                 self.backup_status = BackupStatus::Restored;
-                self.share_error = None;
+                self.retry_inputs();
             }
             Command::Automation(edit) => self.edit_automation(edit),
             Command::Windows(name, action) => self.window_command(local, name, action, tasks),
@@ -322,10 +319,7 @@ impl Hub {
                     }
                     return;
                 }
-                self.share_error = None;
-                for a in self.live.values_mut() {
-                    a.failed = false;
-                }
+                self.retry_inputs();
             }
             Command::SetShareConfig(config) => {
                 if config.hz != 0 && ShareConfig::new(config.edge, config.hz).is_err() {
@@ -338,7 +332,7 @@ impl Hub {
                         self.notice = "保存共享配置失败。".into();
                         return;
                     }
-                    self.share_error = None;
+                    self.retry_inputs();
                 }
             }
             Command::SetPeerEdge(id, edge) => {

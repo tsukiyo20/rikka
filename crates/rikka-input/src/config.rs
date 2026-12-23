@@ -89,6 +89,7 @@ pub struct StopHandle {
     pub(crate) locked: Arc<AtomicBool>,
     pub inject_us: Arc<std::sync::atomic::AtomicU32>,
     pub ready: Arc<AtomicBool>,
+    pub input_ready: Arc<Notify>,
     pub mac_shortcuts: Arc<AtomicBool>,
     pub keyboard: Arc<AtomicBool>,
     pub game: Arc<AtomicBool>,
@@ -184,8 +185,17 @@ impl StopHandle {
             self.fullscreen_changed.notify_one();
         }
     }
+    pub(crate) fn mark_ready(&self) {
+        self.ready.store(true, Ordering::Release);
+        if self.is_stopped() {
+            self.ready.store(false, Ordering::Release);
+        } else {
+            self.input_ready.notify_one();
+        }
+    }
     pub fn stop(&self) {
         if !self.stopped.swap(true, Ordering::SeqCst) {
+            self.ready.store(false, Ordering::Release);
             self.notify.notify_waiters();
             self.wake.signal();
         }

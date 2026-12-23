@@ -79,6 +79,10 @@ async fn ddc_round_trip_and_rollback_over_quic() -> Result<()> {
         })
         .await?
     }
+    let links = (
+        a.hub.live[&bid].conn.stable_id(),
+        b.hub.live[&aid].conn.stable_id(),
+    );
     // Destination requests the input from the owner.
     click(&mut b, &aid, None);
     complete(&mut a, &mut b).await?;
@@ -88,6 +92,13 @@ async fn ddc_round_trip_and_rollback_over_quic() -> Result<()> {
     click(&mut b, &aid, None);
     complete(&mut a, &mut b).await?;
     assert_eq!(PORT.load(SeqCst), 18);
+    assert_eq!(
+        links,
+        (
+            a.hub.live[&bid].conn.stable_id(),
+            b.hub.live[&aid].conn.stable_id()
+        )
+    );
     // Simulate a lost acknowledgement and a user selecting a third input.
     click(&mut a, &bid, None);
     a.until(|_| PORT.load(SeqCst) == 15).await?;

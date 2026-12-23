@@ -105,7 +105,15 @@ pub(super) const STRINGS: Strings = Strings {
     tray_waiting: "페어링된 기기 대기 중…",
     input_paused: "입력 일시 중지됨",
     tray_paused_waiting: "공유 일시정지됨 · 기기 대기 중",
-    tray_unavailable: "공유 불가 · 시스템 권한을 확인하세요",
+    input_issues: [
+        "입력 권한 확인 필요 · 재시도 중",
+        "화면 확인 실패 · 재시도 중",
+        "입력 연결 실패 · 재시도 중",
+        "입력 감지 실패 · 재시도 중",
+        "입력 적용 실패 · 재시도 중",
+        "입력 전송 중단 · 재시도 중",
+        "입력 공유 중단 · 재시도 중",
+    ],
 
     ws_subtitle: "디스플레이 단위 2D 자유 배치 · 드래그하여 가장자리 스냅",
     ws_section_devices: "기기 배치 및 표시",
