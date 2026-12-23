@@ -182,10 +182,10 @@ impl Client {
             self.shutdown.notify_one();
         } else if cmd.control() {
             if self.control.send(cmd).is_err() {
-                eprintln!("Rikka session stopped");
+                tracing::warn!("Rikka session stopped; control command dropped");
             }
         } else if self.tx.try_send(cmd).is_err() {
-            eprintln!("Rikka command queue full");
+            tracing::warn!("Rikka command queue full; UI command dropped");
         }
     }
     pub fn stop(&self) {
@@ -292,7 +292,7 @@ impl Client {
                 })
             };
             if let Err(err) = run() {
-                eprintln!("Rikka: {err}");
+                tracing::error!(error = %err, "Rikka session stopped with error");
                 updates.send_modify(|s| {
                     s.ready = false;
                     s.recovery = false;
@@ -424,7 +424,7 @@ pub(super) async fn run_actor(
                     if let Some(event) = hub.failed_worker(err.id()) {
                         hub.handle(event,&local,&mut tasks);
                     } else {
-                        eprintln!("session background task failed: {err}");
+                        tracing::error!(error = %err, "session background task failed");
                     }
                 }
             },

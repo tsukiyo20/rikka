@@ -25,6 +25,7 @@ url = "2"
 tempfile = "3"
 libc = "0.2"
 clipboard-rs = "=0.3.6"
+tracing = "0.1"
 image = {version="0.25", default-features=false, features=["png"]}
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -80,7 +80,7 @@ impl Discovery {
                 self.retry = self.next_warmup(Instant::now());
             }
             Err(e) => {
-                eprintln!("LAN discovery could not start: {e}");
+                tracing::warn!(error = %e, "LAN discovery could not start");
                 self.retry = Some(Instant::now() + Duration::from_secs(15));
             }
         }

@@ -13,7 +13,8 @@ rikka-core = { workspace = true }
 nsh-core = { version = "=0.8.0", features = ["svg"] }
 nsh-base = "=0.8.0"
 ring = "0.17"
-env_logger = "0.11"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 dirs = "6"
 tempfile = "3"
 serde_json = { workspace = true, optional = true }
