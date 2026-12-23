@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-24
+
+### Fixed
+- Use opaque surfaces (`theme::modal_bg` / `theme::banner_bg`) for in-app modals, floating file overlays, and status banners so underlying text never bleeds through in light or dark mode.
+- Fix top clipping of the Workspace header (`当前布局`) when the shared-monitor quick bar is visible, and extend modal backdrops over the 38pt macOS title bar.
+- Add headless layout-clipping (`!layout.clipped`) and modal opacity regression tests.
+
+### Added
+- Add end-to-end privacy-safe `tracing` instrumentation across DDC/CI switching (`switching.rs`, `monitors/mod.rs`, `monitors/mac.rs`, `monitors/windows.rs`) so switch stages, live probe values, and OS return codes are captured in `rikka.log` and exported diagnostics.
+
 ## [1.0.1] - 2026-12-24
 
 ### Added
