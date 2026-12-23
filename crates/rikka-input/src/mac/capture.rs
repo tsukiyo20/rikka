@@ -314,8 +314,12 @@ pub fn run_capture(
     let wake = crate::wake::mac::Source::new(&current)
         .map(|source| stop.wake.register(move || source.signal()));
     unsafe { CGEventTapEnable(raw, true) };
+    state.failed = !unsafe { CGEventTapIsEnabled(raw) };
+    if !state.failed {
+        stop.mark_ready();
+    }
     // Keep keyboard interception scoped to a negotiated remote focus.
-    let mut keyboard = None;
+    let mut keyboard: Option<(CFMachPort, _)> = None;
     let mut check = Instant::now();
     let result = loop {
         let now = Instant::now();
@@ -340,6 +344,11 @@ pub fn run_capture(
             }
             if !unsafe { CGEventTapIsEnabled(raw) } {
                 break Err("mouse tap disabled".into());
+            }
+            if let Some((port, _)) = &keyboard
+                && !unsafe { CGEventTapIsEnabled(port.as_concrete_TypeRef()) }
+            {
+                break Err("keyboard tap disabled".into());
             }
             check = now + poll;
         }

@@ -168,14 +168,14 @@ pub fn page(
                 content = content.child(caption(t.ws_subtitle));
             }
             content = content.child(view().flex_1()).child(status);
-            if matches!(s.share_state, ShareState::Unavailable(_)) {
+            if let ShareState::Unavailable(stage) = &s.share_state {
                 let retry = dispatch.clone();
                 content = content.child(
                     view()
                         .flex_row()
                         .items_center()
                         .gap(px(10.))
-                        .child(caption(t.tray_unavailable))
+                        .child(caption(t.input_issue(stage)))
                         .child(action(t.retry, Kind::Quiet, move || {
                             retry(Command::RetryInput)
                         })),
@@ -197,7 +197,7 @@ pub fn page(
             ShareState::Idle => t.share_status_idle.to_owned(),
             ShareState::Paused if s.options.all_paused => t.paused_all.to_owned(),
             ShareState::Paused => t.share_status_paused.to_owned(),
-            ShareState::Unavailable(_) => t.tray_unavailable.to_owned(),
+            ShareState::Unavailable(stage) => t.input_issue(stage).to_owned(),
         };
         let toggle_dispatch = dispatch.clone();
 

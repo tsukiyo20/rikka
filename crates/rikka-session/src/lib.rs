@@ -5,6 +5,7 @@ mod clipboard;
 mod commands;
 mod discovery;
 mod files;
+mod hotplug;
 mod identity;
 #[cfg(target_os = "macos")]
 mod network_policy;
@@ -16,9 +17,12 @@ mod panels;
 mod paths;
 mod presets;
 mod quality;
+mod recovery;
 mod safety;
 mod scenes;
 mod sharing;
+pub use recovery::{Disconnect, SessionIncident};
+pub use rikka_input::InputFailure;
 mod snapshot;
 mod store;
 mod switching;
@@ -84,6 +88,10 @@ fn platform_share(
 }
 
 struct ShareSession {
+    task: tokio::task::Id,
+    geometry: recovery::Geometry,
+    restarting: bool,
+    started: Instant,
     generation: u64,
     stop: StopHandle,
 }
@@ -95,6 +103,8 @@ impl Drop for ShareSession {
 
 struct Active {
     received_displays: bool,
+    pending_layout: Option<Layout>,
+    announce_pending: bool,
     direct: files::Direct,
     files: bool,
     ddc: switching::Channel,
@@ -109,7 +119,7 @@ struct Active {
     extended_keys: bool,
     relay: bool,
     willing: bool,
-    failed: bool,
+    recovery: recovery::Recovery,
     generation: u64,
     name: String,
     conn: quinn::Connection,
@@ -124,6 +134,7 @@ impl Drop for Active {
 struct Hub {
     protection: safety::Protection,
     receiving_epoch: fn(&StopHandle, u64) -> bool,
+    input_ready: Arc<tokio::sync::Notify>,
     drag_ready: Arc<tokio::sync::Notify>,
     drop_changed: Arc<tokio::sync::Notify>,
     staged: files::Staged,
@@ -151,7 +162,7 @@ struct Hub {
     discovery_running: bool,
     backup_status: BackupStatus,
     pending_import: Option<backup::Preferences>,
-    share_error: Option<String>,
+    incidents: recovery::Incidents,
     save: fn(&Vault) -> Result<()>,
     run_share: ShareRunner,
 }
@@ -164,6 +175,7 @@ impl Hub {
             protection: Default::default(),
             automation: Default::default(),
             receiving_epoch: StopHandle::receiving_epoch,
+            input_ready: Default::default(),
             drag_ready: Default::default(),
             drop_changed: Default::default(),
             staged: Default::default(),
@@ -190,7 +202,7 @@ impl Hub {
             discovery_running: false,
             backup_status: BackupStatus::Idle,
             pending_import: None,
-            share_error: None,
+            incidents: Default::default(),
             save,
             run_share,
         }
@@ -299,6 +311,10 @@ impl Hub {
                 self.notice.clear();
             }
             Event::Closed(id, n) if self.live.get(&id).is_some_and(|a| a.generation == n) => {
+                self.incidents
+                    .push(SessionIncident::Disconnected(Disconnect::reason(
+                        &self.live[&id].conn,
+                    )));
                 self.live.remove(&id);
                 self.retry.remove(&id);
             }
@@ -310,15 +326,14 @@ impl Hub {
             Event::ShareEnded(id, n, err)
                 if self.shares.get(&id).is_some_and(|s| s.generation == n) =>
             {
-                self.shares.remove(&id);
-                if let Some(msg) = err
-                    && let Some(a) = self.live.get_mut(&id)
-                    && a.conn.close_reason().is_none()
+                self.share_ended(id, n, err, tasks);
+            }
+            Event::RetryShare(id, n) => {
+                if let Some(a) = self.live.get_mut(&id)
+                    && a.recovery.waiting == Some(n)
                 {
-                    a.failed = true;
-                    self.share_error = Some(msg);
-                } else if let Some(a) = self.live.get_mut(&id) {
-                    a.willing = false;
+                    a.recovery.waiting = None;
+                    self.incidents.push(SessionIncident::Retrying);
                 }
             }
             _ => {}
@@ -339,7 +354,8 @@ enum Event {
     Dialed(Id, u64, bool, Option<Link>),
     Approved(Id, u64, bool),
     Closed(Id, u64),
-    ShareEnded(Id, u64, Option<String>),
+    ShareEnded(Id, u64, InputFailure),
+    RetryShare(Id, u64),
 }
 #[cfg(test)]
 mod tests;

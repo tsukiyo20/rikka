@@ -101,7 +101,15 @@ pub(super) const STRINGS: Strings = Strings {
     tray_waiting: "等待配对设备连接…",
     input_paused: "键鼠已暂停",
     tray_paused_waiting: "共享已暂停 · 等待设备连接",
-    tray_unavailable: "共享不可用 · 请检查系统权限",
+    input_issues: [
+        "请检查键鼠权限 · 自动重试中",
+        "显示器暂不可用 · 自动重试中",
+        "键鼠握手失败 · 自动重试中",
+        "键鼠捕获失败 · 自动重试中",
+        "键鼠注入失败 · 自动重试中",
+        "键鼠传输中断 · 自动重试中",
+        "键鼠共享中断 · 自动重试中",
+    ],
 
     ws_subtitle: "拖动设备排列屏幕，蓝线表示可穿越区域",
     ws_section_devices: "电脑位置与显示",

@@ -101,7 +101,15 @@ pub(super) const STRINGS: Strings = Strings {
     tray_waiting: "等待已配對裝置連線…",
     input_paused: "鍵鼠已暫停",
     tray_paused_waiting: "共享已暫停 · 等待裝置連線",
-    tray_unavailable: "共享不可用 · 請檢查系統權限",
+    input_issues: [
+        "請檢查鍵鼠權限 · 自動重試中",
+        "顯示器暫不可用 · 自動重試中",
+        "鍵鼠交握失敗 · 自動重試中",
+        "鍵鼠擷取失敗 · 自動重試中",
+        "鍵鼠注入失敗 · 自動重試中",
+        "鍵鼠傳輸中斷 · 自動重試中",
+        "鍵鼠共享中斷 · 自動重試中",
+    ],
 
     ws_subtitle: "顯示器級 2D 自由排布 · 支援拖曳貼邊對齊",
     ws_section_devices: "裝置排布與可見性",

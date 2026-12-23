@@ -101,7 +101,15 @@ pub(super) const STRINGS: Strings = Strings {
     tray_waiting: "Waiting for paired devices…",
     input_paused: "Input paused",
     tray_paused_waiting: "Sharing paused · Waiting for device",
-    tray_unavailable: "Sharing unavailable · Check permissions",
+    input_issues: [
+        "Check input permissions · Retrying",
+        "Display unavailable · Retrying",
+        "Input handshake failed · Retrying",
+        "Input capture failed · Retrying",
+        "Input injection failed · Retrying",
+        "Input stream interrupted · Retrying",
+        "Input sharing stopped · Retrying",
+    ],
 
     ws_subtitle: "Drag to arrange · Cross at blue edges",
     ws_section_devices: "Devices & Visibility",

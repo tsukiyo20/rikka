@@ -52,7 +52,8 @@ impl Hub {
                 plan: self.vault.panels.get(id).cloned().unwrap_or_default(),
                 enabled: s.share_enabled
                     && !d.hidden
-                    && !a.failed
+                    && a.recovery.waiting.is_none()
+                    && a.pending_layout.is_none()
                     && (relay || s.local_displays.iter().any(|d| !d.hidden)),
                 displays: s.local_displays.clone(),
             };
@@ -66,12 +67,22 @@ impl Hub {
                 let _ = tx.try_send(layout.clone());
                 (tx, layout.clone())
             });
+            a.announce_pending = false;
             if *previous != layout {
-                if tx.try_send(layout.clone()).is_err() {
-                    a.conn.close(1u32.into(), b"layout updates stalled");
-                    continue;
+                match tx.try_send(layout.clone()) {
+                    Ok(()) => *previous = layout,
+                    Err(mpsc::error::TrySendError::Full(_))
+                        if layout.only_displays_changed(previous) =>
+                    {
+                        // A later maintenance pass publishes the newest bounds.
+                        // Never coalesce a pause, revocation or DDC request.
+                        a.announce_pending = true;
+                    }
+                    Err(_) => {
+                        a.conn.close(1u32.into(), b"layout updates stalled");
+                        continue;
+                    }
                 }
-                *previous = layout;
             }
             if !enabled
                 || !a.willing
@@ -86,6 +97,21 @@ impl Hub {
                 continue;
             };
             keep.insert(id.clone());
+            let geometry = (
+                recovery::extent(&s.local_displays),
+                recovery::extent(&d.displays),
+            );
+            if let Some(old) = self.shares.get_mut(id)
+                && (old.restarting || old.geometry != geometry)
+            {
+                if !old.restarting {
+                    self.incidents.push(SessionIncident::GeometryChanged);
+                    old.restarting = true;
+                    old.stop.stop();
+                }
+                // Wait for native hooks to unwind before opening the next stream.
+                continue;
+            }
             let cfg = ShareConfig {
                 edge: d.edge,
                 hz: a.quality.rate(s.share_config.hz),
@@ -105,6 +131,7 @@ impl Hub {
                 let generation = self.seq;
                 let mut stop = StopHandle::new();
                 stop.drop_changed = self.drop_changed.clone();
+                stop.input_ready = self.input_ready.clone();
                 permissions(&stop);
                 stop.focus = self.focus.clone();
                 stop.handoff = a.handoff;
@@ -116,14 +143,21 @@ impl Hub {
                 let initiator = local.id < *id;
                 let token = stop.clone();
                 let peer = id.clone();
-                tasks.spawn(async move {
+                let task = tasks.spawn(async move {
                     let err = runner(conn, initiator, cfg, token)
                         .await
                         .err()
-                        .map(|e| e.to_string());
+                        .map_or(InputFailure::Ended, |e| InputFailure::classify(&e));
                     Event::ShareEnded(peer, generation, err)
                 });
-                ShareSession { generation, stop }
+                ShareSession {
+                    task: task.id(),
+                    generation,
+                    stop,
+                    geometry,
+                    restarting: false,
+                    started: Instant::now(),
+                }
             });
             permissions(&session.stop);
             session.stop.set_fullscreen(s.options.fullscreen);

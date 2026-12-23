@@ -174,7 +174,7 @@ pub struct Strings {
     pub tray_waiting: &'static str,
     pub input_paused: &'static str,
     pub tray_paused_waiting: &'static str,
-    pub tray_unavailable: &'static str,
+    pub input_issues: [&'static str; 7],
 
     // Workspace page
     pub ws_subtitle: &'static str,
@@ -413,6 +413,21 @@ pub fn strings(lang: Lang) -> &'static Strings {
         Lang::ZhHant => &zh_hant::STRINGS,
         Lang::Ja => &ja::STRINGS,
         Lang::Ko => &ko::STRINGS,
+    }
+}
+
+impl Strings {
+    pub fn input_issue(&self, stage: &rikka_session::InputFailure) -> &'static str {
+        use rikka_session::InputFailure::*;
+        self.input_issues[match stage {
+            Permission => 0,
+            Display => 1,
+            Handshake => 2,
+            Capture => 3,
+            Injection => 4,
+            Transport => 5,
+            Ended | Worker => 6,
+        }]
     }
 }
 

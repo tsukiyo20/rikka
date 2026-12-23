@@ -77,6 +77,7 @@ impl From<&Snapshot> for Health {
 struct History {
     start: Instant,
     last: Option<Health>,
+    last_incident: u64,
     entries: VecDeque<(u64, String)>,
     peak_rtt: u32,
     peak_loss: u32,
@@ -87,6 +88,7 @@ impl History {
         Self {
             start: Instant::now(),
             last: None,
+            last_incident: 0,
             entries: VecDeque::new(),
             peak_rtt: 0,
             peak_loss: 0,
@@ -107,6 +109,12 @@ impl History {
         for d in s.diagnostics.values() {
             self.peak_loss = self.peak_loss.max(d.loss_permille);
             self.peak_inject = self.peak_inject.max(d.peak_inject_us);
+        }
+        for &(seq, event) in &s.incidents {
+            if seq > self.last_incident {
+                self.record(format!("{event:?}"));
+                self.last_incident = seq;
+            }
         }
         let health = Health::from(s);
         if self.last.replace(health) != Some(health) {
@@ -227,7 +235,8 @@ fn reports_exclude_identifiers_free_text_and_file_names() {
     let mut s = Snapshot {
         name: "PRIVATE".into(),
         notice: "PRIVATE".into(),
-        share_state: ShareState::Unavailable("PRIVATE".into()),
+        share_state: ShareState::Unavailable(rikka_session::InputFailure::Capture),
+        incidents: vec![(1, rikka_session::SessionIncident::Retrying)],
         ..Default::default()
     };
     s.diagnostics.insert(
@@ -248,7 +257,8 @@ fn reports_exclude_identifiers_free_text_and_file_names() {
     for _ in 0..256 {
         log.observe(&s);
     }
-    assert_eq!(log.entries.len(), 1);
+    assert_eq!(log.entries.len(), 2);
+    assert!(log.report(&s).contains("Retrying"));
     for _ in 0..256 {
         s.ready = !s.ready;
         log.observe(&s);

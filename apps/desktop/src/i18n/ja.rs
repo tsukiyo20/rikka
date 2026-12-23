@@ -101,7 +101,15 @@ pub(super) const STRINGS: Strings = Strings {
     tray_waiting: "ペアリング済みデバイスを待機中…",
     input_paused: "入力を一時停止中",
     tray_paused_waiting: "共有を一時停止中 · 接続待機中",
-    tray_unavailable: "共有不可 · システム権限を確認してください",
+    input_issues: [
+        "入力権限を確認してください · 再試行中",
+        "画面を取得できません · 再試行中",
+        "入力の接続に失敗 · 再試行中",
+        "入力の取得に失敗 · 再試行中",
+        "入力の反映に失敗 · 再試行中",
+        "入力の通信が中断 · 再試行中",
+        "入力共有が停止 · 再試行中",
+    ],
 
     ws_subtitle: "ディスプレイ単位の 2D 配置 · ドラッグでエッジ吸着",
     ws_section_devices: "デバイス配置と表示",

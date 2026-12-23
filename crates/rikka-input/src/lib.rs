@@ -1,8 +1,10 @@
 //! Shared pointer wire protocol, edge-crossing state, and platform capture/injection.
 pub mod config;
+mod failure;
 mod fullscreen;
 mod keys;
 pub mod protocol;
+pub use failure::InputFailure;
 pub mod session;
 mod wake;
 

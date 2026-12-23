@@ -39,7 +39,7 @@ fn status_line(s: &Snapshot, lang: i18n::Lang) -> String {
                 t.tray_paused_waiting.into()
             }
         }
-        ShareState::Unavailable(_) => t.tray_unavailable.into(),
+        ShareState::Unavailable(stage) => t.input_issue(stage).into(),
         ShareState::Idle => {
             if let Some(peer) = s
                 .devices

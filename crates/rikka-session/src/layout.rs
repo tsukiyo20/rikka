@@ -38,6 +38,14 @@ pub(super) struct Layout {
     pub enabled: bool,
 }
 
+impl Layout {
+    pub(super) fn only_displays_changed(&self, previous: &Self) -> bool {
+        let mut copy = self.clone();
+        copy.displays.clone_from(&previous.displays);
+        copy == *previous
+    }
+}
+
 impl DisplayInfo {
     pub fn oriented_mm(&self) -> Option<(u16, u16)> {
         let (w, h) = self.probe.mm?;
@@ -51,7 +59,7 @@ impl DisplayInfo {
         })
     }
 
-    fn resolve_name(&mut self) {
+    pub(super) fn resolve_name(&mut self) {
         if let Some(model) = &self.probe.model {
             self.name = model.clone();
         }
@@ -81,7 +89,7 @@ impl Layout {
     }
 }
 
-fn valid_displays(displays: &[DisplayInfo]) -> bool {
+pub(super) fn valid_displays(displays: &[DisplayInfo]) -> bool {
     let mut ids = BTreeSet::new();
     displays.len() <= 32
         && displays.iter().all(|d| {
@@ -358,7 +366,7 @@ impl Hub {
         local: &Local,
         tasks: &mut JoinSet<Event>,
     ) {
-        self.receive_signal(&id, layout.ddc, &layout.plan);
+        self.receive_signal(&id, layout.ddc.clone(), &layout.plan);
         let a = self.live.get_mut(&id).unwrap();
         layout::listen(tasks, a.conn.clone(), id.clone(), n);
         a.received_displays = false;
@@ -374,7 +382,30 @@ impl Hub {
         a.handoff = layout.handoff;
         a.extended_keys = layout.extended_keys;
         a.relay = layout.relay && layout.handoff;
-        a.willing = layout.enabled;
+        self.apply_layout(id, layout, local);
+    }
+
+    // Retry the newest layout against current settings. Never replay DDC
+    // signals, start another stream reader, or retain an old Vault.
+    pub(super) fn retry_layouts(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
+        let pending: Vec<_> = self
+            .live
+            .iter_mut()
+            .filter_map(|(id, a)| a.pending_layout.take().map(|layout| (id.clone(), layout)))
+            .collect();
+        if pending.is_empty() && !self.live.values().any(|a| a.announce_pending) {
+            return;
+        }
+        for (id, layout) in pending {
+            self.apply_layout(id, layout, local);
+        }
+        self.reconcile(local, tasks);
+    }
+
+    fn apply_layout(&mut self, id: Id, layout: Layout, local: &Local) {
+        let a = self.live.get_mut(&id).unwrap();
+        a.pending_layout = None;
+        a.willing = false;
         let newer =
             layout.plan.version > self.vault.panels.get(&id).map_or((0, false), |p| p.version);
         if self
@@ -385,9 +416,9 @@ impl Hub {
         {
             let mut next = self.vault.clone();
             let device = next.trusted.get_mut(&id).unwrap();
-            device.displays = layout.displays;
+            device.displays.clone_from(&layout.displays);
             if newer {
-                let plan = layout.plan.reverse();
+                let plan = layout.plan.clone().reverse();
                 if let Some((edge, pos)) = plan.placement {
                     device.edge = edge;
                     device.pos = pos;
@@ -413,12 +444,22 @@ impl Hub {
                 }
             }
             if self.persist(next).is_err() {
-                self.live.remove(&id);
+                if let Some(a) = self.live.get_mut(&id) {
+                    a.pending_layout = Some(layout);
+                }
+                self.incidents.push(SessionIncident::LayoutSaveFailed);
                 self.notice = "无法保存显示器布局".into();
+                return;
             }
         }
         if let Some(a) = self.live.get_mut(&id) {
+            a.willing = layout.enabled;
             a.received_displays = true;
+            if self.notice == "无法保存显示器布局"
+                && !self.live.values().any(|peer| peer.pending_layout.is_some())
+            {
+                self.notice.clear();
+            }
         }
     }
 }
@@ -444,11 +485,6 @@ impl Hub {
             }
         }
         if valid_displays(&displays) {
-            if !self.local_displays.is_empty() && self.local_displays != displays {
-                // Re-negotiate virtual desktop size and origin on hotplug.
-                self.live.retain(|_, a| a.state != State::Connected);
-                self.retry.clear();
-            }
             self.local_displays = displays;
         }
     }

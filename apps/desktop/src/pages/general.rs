@@ -58,7 +58,7 @@ pub fn page(
                 }));
             }
             if let ShareState::Unavailable(msg) = &s.share_state {
-                details = details.child(caption(msg.clone()));
+                details = details.child(caption(t.input_issue(msg)));
             }
             if !s.notice.is_empty() {
                 details = details.child(caption(s.notice.clone()));

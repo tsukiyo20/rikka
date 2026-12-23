@@ -37,7 +37,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                 ShareState::Active(_) => t.share_status_active.to_owned(),
                 ShareState::Idle => t.share_status_idle.to_owned(),
                 ShareState::Paused => t.share_status_paused.to_owned(),
-                ShareState::Unavailable(_) => t.tray_unavailable.to_owned(),
+                ShareState::Unavailable(stage) => t.input_issue(stage).to_owned(),
             }
         };
 

@@ -24,7 +24,7 @@ pub enum ShareState {
     Idle,
     Active(Id),
     Paused,
-    Unavailable(String),
+    Unavailable(InputFailure),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +67,7 @@ pub struct Snapshot {
     pub share_enabled: bool,
     pub share_config: ShareConfig,
     pub share_state: ShareState,
+    pub incidents: Vec<(u64, SessionIncident)>,
     pub hide_offline: bool,
     pub beta_updates: bool,
     pub theme_mode: ThemeMode,
@@ -117,6 +118,7 @@ impl Default for Snapshot {
             share_enabled: true,
             share_config: ShareConfig::default(),
             share_state: ShareState::Idle,
+            incidents: vec![],
             hide_offline: false,
             beta_updates: false,
             theme_mode: ThemeMode::System,
@@ -163,8 +165,13 @@ impl Hub {
             .max_by_key(|(_, s)| s.stop.engaged.load(std::sync::atomic::Ordering::Acquire));
         if let Some((id, _)) = active {
             ShareState::Active(id.clone())
-        } else if let Some(err) = &self.share_error {
-            ShareState::Unavailable(err.clone())
+        } else if let Some(err) = self
+            .live
+            .iter()
+            .filter(|(id, a)| a.recovery.waiting.is_some() || self.shares.contains_key(*id))
+            .find_map(|(_, a)| a.recovery.failure)
+        {
+            ShareState::Unavailable(err)
         } else {
             ShareState::Idle
         }
@@ -384,6 +391,7 @@ impl Hub {
             share_enabled: self.vault.share_enabled,
             share_config: self.vault.share_config,
             share_state: self.share_state(),
+            incidents: self.incidents.recent.iter().copied().collect(),
             hide_offline: self.vault.hide_offline,
             beta_updates: self.vault.beta_updates,
             theme_mode: self.vault.theme_mode,

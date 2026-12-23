@@ -282,6 +282,7 @@ pub fn run_capture(
     let _wake = stop.wake.register(move || unsafe {
         PostThreadMessageW(thread, WM_NULL, 0, 0);
     });
+    stop.mark_ready();
     let mut keyboard: HHOOK = null_mut();
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     let result = loop {
