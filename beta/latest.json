@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "0.1.6-beta.7",
-  "notes": "## What's New in 0.1.6 Beta 7\n\n### Critical Fixes\n- **Windows startup lock fix**: Open `session.lock` with read+write permissions so restarting after an update or interrupted session no longer fails with a data directory access error.\n- **macOS memory & idle CPU**: Drain the Objective-C autorelease pool on each `CGEventTap` run-loop iteration (fixing unbounded `CFData` growth), relax wakeable idle polling to 500 ms, and reduce macOS clipboard `changeCount` polling to 250 ms.\n- **Reliable tray reopen**: Deduplicate system tray rebuilds on unrelated snapshot updates, explicitly show and focus the main window on reopen, and support primary-click reopen on Windows.\n\n### Stability, Safety & Polish\n- Added sharing safeguards, exportable diagnostic logs, and interrupted-update recovery.\n- Fixed stuck remote keys when disabling keyboard sharing mid-keypress, macOS remote drag cancellation leaks, Windows `FILEDESCRIPTORW` NUL termination, MSI `INSTALLDIR` trailing backslash escaping, and hidden update confirmation modals.\n- Added LAN pending-pairing flood cap, `Vault` secret debug redaction, actor background task panic isolation, and launch documentation (English & Simplified Chinese README, quick start, privacy, security, contributing, and issue/PR templates).\n",
+  "version": "0.1.6-beta.8",
+  "notes": "### What's changed\n\n- On Mac, Rikka now waits for the network after an online update and retries discovery automatically. If macOS explicitly blocks Bonjour, Devices offers a shortcut to System Settings.\n- Rescan now refreshes both advertising and browsing while keeping active connections open.\n- The Mac pointer parks out of view when you cross to another computer.\n- Windows uses the current logon session to avoid showing crash recovery after a normal restart.\n- Local Mac development and test builds now use separate identities and data directories.\n\n### Testing this beta\n\nSelect **General \u2192 Beta** and check for updates on both computers. Check that your existing pairing reconnects and that only one pointer is visible as you cross. If macOS blocks access, allow Rikka in **Privacy & Security \u2192 Local Network** and rescan. Automatic permission inheritance across updates is still under test.\n\nThe universal DMG supports Apple silicon and Intel. Windows x64 users can choose the MSI or portable ZIP. The Mac build uses a local signing identity and is not notarized. Windows packages are unsigned.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.7/Rikka-0.1.6-beta.7-macos-aarch64.tar.gz",
-      "sha256": "ae63634ac0a6a50e71c703e78edba97c43d52edb3b1bb30cf9975d8a30e54f8a",
-      "size": 13524956
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.8/Rikka-0.1.6-beta.8-macos-aarch64.tar.gz",
+      "sha256": "de8f7566c2e794fe463bcc96d5eaf2b83ca5d547fd081e4c7559e377f8c54f6d",
+      "size": 13511763
     },
     "macos-x86_64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.7/Rikka-0.1.6-beta.7-macos-x86_64.tar.gz",
-      "sha256": "edc3729710b23954c8225b0222ea4a77ba98d5d8beedea3d1469fd329752b513",
-      "size": 14733820
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.8/Rikka-0.1.6-beta.8-macos-x86_64.tar.gz",
+      "sha256": "5e2b7980520a7572ce56f2627466262ee217155206b6e64bdcc8e867c584a937",
+      "size": 14718532
     },
     "windows-x86_64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.7/Rikka-0.1.6-beta.7-windows-x86_64.zip",
-      "sha256": "546583fdc2a1f2250977a20b9c2e93d77c74650d9804ccb27ee3331a4e7d1603",
-      "size": 31377356
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.8/Rikka-0.1.6-beta.8-windows-x86_64.zip",
+      "sha256": "bf1ea56890d72faf2d8e38b5156b38e3667ec076facdecb4517ed329645568e8",
+      "size": 31377024
     },
     "windows-x86_64-msi": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.7/Rikka-0.1.6-beta.7-windows-x86_64.msi",
-      "sha256": "fbd10b4233311b24379004beb1cf0a5d1a05ce2aac09d0cde27510887e1c3d4e",
-      "size": 35753984
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v0.1.6-beta.8/Rikka-0.1.6-beta.8-windows-x86_64.msi",
+      "sha256": "938a961c23a9a2aeaff9a13dfeda8b19ed8b76d29478c242cfd404e87d4f8644",
+      "size": 35758592
     }
   }
 }
