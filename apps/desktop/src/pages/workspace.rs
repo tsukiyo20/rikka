@@ -109,7 +109,6 @@ pub fn page(
                 ));
             let mut content = view()
                 .flex_col()
-                .flex_1()
                 .w_full()
                 .px(px(24.))
                 .pt(px(6.))
@@ -164,16 +163,28 @@ pub fn page(
                             send(Command::SetShareEnabled(enabled))
                         }))
                 });
-            content = content.child(canvas.card(&s, &trusted, lang, dispatch.clone(), details));
+            let quick_bar = if trusted.is_empty() {
+                None
+            } else {
+                panels::quick_bar(&s, t, dispatch.clone(), panel_editor)
+            };
+            content = content.child(canvas.card(
+                &s,
+                &trusted,
+                lang,
+                dispatch.clone(),
+                details,
+                quick_bar.is_some(),
+            ));
             if trusted.is_empty() {
                 content = content.child(action(t.ws_go_pair, Kind::Primary, open_devices.clone()));
             } else {
                 content = content.child(caption(t.ws_subtitle));
-                if let Some(bar) = panels::quick_bar(&s, t, dispatch.clone(), panel_editor) {
+                if let Some(bar) = quick_bar {
                     content = content.child(bar);
                 }
             }
-            content = content.child(view().flex_1()).child(status);
+            content = content.child(status);
             if let ShareState::Unavailable(stage) = &s.share_state {
                 let retry = dispatch.clone();
                 content = content.child(

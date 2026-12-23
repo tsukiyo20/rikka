@@ -40,6 +40,7 @@ impl CanvasState {
         lang: i18n::Lang,
         dispatch: Dispatcher,
         details: Signal<bool>,
+        has_quick_bar: bool,
     ) -> View {
         let Self {
             canvas_width,
@@ -54,7 +55,8 @@ impl CanvasState {
             .filter(|d| !d.hidden && (!s.hide_offline || matches!(d.state, State::Connected)))
             .collect();
 
-        let height = (nsh_core::element::window().height.0 - 225.).max(232.);
+        let reserve = if has_quick_bar { 316. } else { 242. };
+        let height = (nsh_core::element::window().height.0 - reserve).max(196.);
         let (local_bounds, local_rects, placed_peers, tf) = compute_layout(
             &local_visible,
             &canvas_peers,

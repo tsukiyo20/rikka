@@ -38,6 +38,16 @@ pub fn surface() -> AdaptiveColor {
     adaptive_alpha(0xffffff, 0.72, 0xffffff, 0.055)
 }
 
+/// Opaque surface for modals and floating overlays so underlying text never bleeds through.
+pub fn modal_bg() -> AdaptiveColor {
+    adaptive(0xffffff, 0x26262a)
+}
+
+/// High-opacity surface for bottom status and updater banners.
+pub fn banner_bg() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.96, 0x26262a, 0.96)
+}
+
 pub fn card_border() -> AdaptiveColor {
     adaptive_alpha(0x000000, 0.075, 0xffffff, 0.085)
 }
@@ -130,4 +140,23 @@ pub fn sheet() -> View {
         .bg(surface())
         .border_1()
         .border_color(card_border())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modal_and_banner_surfaces_stay_opaque_in_light_and_dark_modes() {
+        let modal = modal_bg();
+        assert!(
+            modal.light.a >= 0.99 && modal.dark.a >= 0.99,
+            "modal_bg must be opaque so underlying text never bleeds through"
+        );
+        let banner = banner_bg();
+        assert!(
+            banner.light.a >= 0.95 && banner.dark.a >= 0.95,
+            "banner_bg must remain high-opacity for legibility"
+        );
+    }
 }

@@ -138,7 +138,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                 .items_center()
                 .justify_center()
                 .rounded(px(12.))
-                .bg(theme::surface())
+                .bg(theme::modal_bg())
                 .border_1()
                 .border_color(theme::accent())
                 .child(
@@ -240,7 +240,7 @@ fn install_card(state: Signal<Snapshot>) {
                     .gap(px(6.))
                     .px(px(12.))
                     .rounded(px(14.))
-                    .bg(theme::surface())
+                    .bg(theme::modal_bg())
                     .border_1()
                     .border_color(theme::accent())
                     .child(

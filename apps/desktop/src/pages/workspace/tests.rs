@@ -369,10 +369,22 @@ fn unlinked_shared_monitor_banner_opens_modal_and_links_recommended_peer() {
     let mut app = Headless::start({
         let mut config = EngineConfig::new(windowed_root::<SharedMonitorUnlinkedFixture>());
         config.environment.os = nsh_core::platform::Os::MacOs;
+        config.environment.window = size(px(820.), px(580.));
         config
     })
     .unwrap();
     app.wait_for("去配置").unwrap();
+    for selector in ["当前布局", "去配置", "键鼠共享"] {
+        let layout = app
+            .screen()
+            .layout(selector)
+            .unwrap()
+            .unwrap_or_else(|| panic!("missing layout for {selector}"));
+        assert!(
+            !layout.hidden && !layout.clipped,
+            "element `{selector}` is clipped or hidden at 820×580: {layout:?}"
+        );
+    }
     let texts = app.screen().texts();
     assert!(
         texts.iter().any(|s| s.contains("检测到共享显示器")),
@@ -380,6 +392,11 @@ fn unlinked_shared_monitor_banner_opens_modal_and_links_recommended_peer() {
     );
     app.press("去配置").unwrap();
     app.wait_for("共享显示器设置").unwrap();
+    let modal_title = app.screen().layout("共享显示器设置").unwrap().unwrap();
+    assert!(
+        !modal_title.hidden && !modal_title.clipped,
+        "modal title clipped: {modal_title:?}"
+    );
     app.press("对应的对端屏幕").unwrap();
     app.choose_menu_item("推荐匹配 · Tsuki · TCL R32U81 (3840×2160)")
         .unwrap();

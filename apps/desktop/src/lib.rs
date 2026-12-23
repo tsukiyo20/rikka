@@ -424,7 +424,7 @@ pub fn App() -> impl IntoElement {
                     .bg(theme::main_pane_bg())
                     .border_l_1()
                     .border_color(theme::main_pane_border())
-                    .child(title_bar().h(px(22.)))
+                    .child(title_bar().h(px(38.)).flex_none())
                     .child(dynamic(move || {
                         if recovery.get() {
                             let s = state.get();
@@ -502,7 +502,7 @@ pub fn App() -> impl IntoElement {
                         .gap(px(12.))
                         .px(px(18.))
                         .py(px(8.))
-                        .bg(theme::surface())
+                        .bg(theme::banner_bg())
                         .border_t_1()
                         .border_color(theme::divider());
                     let message = if service_stopped {
