@@ -483,6 +483,7 @@ fn maintain(
     tasks: &mut JoinSet<Event>,
 ) {
     hub.retry_permissions();
+    hub.prune_stale_partials(Instant::now());
     hub.retry_layouts(local, tasks);
     for (id, a) in &mut hub.live {
         if a.state != State::Connected {
