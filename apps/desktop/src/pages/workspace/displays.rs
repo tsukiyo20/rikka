@@ -9,8 +9,13 @@ use crate::{
 use nsh_core::prelude::*;
 use rikka_session::{Command, InputStatus, Snapshot, State};
 
-use super::panels::{input_label, panel_menu, wiring_menu};
-pub(super) fn section(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatcher) -> View {
+use super::panels::{PanelEditor, input_label, trigger};
+pub(super) fn section(
+    s: &Snapshot,
+    t: &'static i18n::Strings,
+    dispatch: Dispatcher,
+    editor: PanelEditor,
+) -> View {
     let visible_count = s.local_displays.iter().filter(|d| !d.hidden).count();
     let mut disp_group = group();
     for (idx, disp) in s.local_displays.iter().enumerate() {
@@ -82,11 +87,8 @@ pub(super) fn section(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatc
             ));
         }
         let mut controls = view().flex_row().gap(px(6.)).items_center();
-        if let Some(menu) = wiring_menu(s, disp, t, dispatch.clone()) {
-            controls = controls.child(menu);
-        }
-        if let Some(menu) = panel_menu(s, disp, t, dispatch.clone()) {
-            controls = controls.child(menu)
+        if let Some(btn) = trigger(s, disp, t, editor) {
+            controls = controls.child(btn);
         }
         disp_group = disp_group.child(
             view()
