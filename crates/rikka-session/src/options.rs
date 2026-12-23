@@ -1,7 +1,11 @@
 //! Per-peer grants and sharing preferences. Revocations take effect even on write failure.
 use super::*;
 
-#[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Options {
     // Earlier builds marked this complete simply by pairing.
@@ -12,13 +16,37 @@ pub struct Options {
     pub direct_files: Option<Id>,
     pub rules: Vec<Rule>,
     pub automation_paused: bool,
+    #[serde(default = "default_true")]
     pub corners: bool,
     pub fullscreen: bool,
+    #[serde(default = "default_true")]
+    pub auto_clipboard: bool,
     pub speed: BTreeMap<Id, u16>,
     pub game: BTreeSet<Id>,
     pub block_send: BTreeSet<Id>,
     pub block_receive: BTreeSet<Id>,
     pub clipboard: BTreeSet<Id>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            setup_done: false,
+            all_paused: false,
+            drop_destinations: BTreeMap::new(),
+            direct_files: None,
+            rules: Vec::new(),
+            automation_paused: false,
+            corners: true,
+            fullscreen: false,
+            auto_clipboard: true,
+            speed: BTreeMap::new(),
+            game: BTreeSet::new(),
+            block_send: BTreeSet::new(),
+            block_receive: BTreeSet::new(),
+            clipboard: BTreeSet::new(),
+        }
+    }
 }
 
 impl Hub {
@@ -29,6 +57,7 @@ impl Hub {
             Command::SetupDone(v) => next.options.setup_done = v,
             Command::SetCorners(v) => next.options.corners = v,
             Command::SetFullscreen(v) => next.options.fullscreen = v,
+            Command::SetAutoClipboard(v) => next.options.auto_clipboard = v,
             Command::SetSendInput(id, enabled) if next.trusted.contains_key(&id) => {
                 if enabled {
                     next.options.block_send.remove(&id);

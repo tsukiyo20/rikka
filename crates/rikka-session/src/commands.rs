@@ -34,6 +34,7 @@ pub enum Command {
     DeletePreset(String),
     SetCorners(bool),
     SetFullscreen(bool),
+    SetAutoClipboard(bool),
     SetSendInput(Id, bool),
     SetReceiveInput(Id, bool),
     SetSpeed(Id, u16),
@@ -281,6 +282,7 @@ impl Hub {
             cmd @ (Command::SetupDone(_)
             | Command::SetCorners(_)
             | Command::SetFullscreen(_)
+            | Command::SetAutoClipboard(_)
             | Command::SetSendInput(..)
             | Command::SetReceiveInput(..)
             | Command::SetSpeed(..)

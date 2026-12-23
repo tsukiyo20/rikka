@@ -1,10 +1,11 @@
 use super::Strings;
 
 pub(super) const STRINGS: Strings = Strings {
-    setup_preferences: "Startup and input",
+    setup_preferences: "Default features",
     setup_motion: "Move past the screen edge to control a paired computer.",
+    setup_clipboard_hint: "Enabled by default for newly paired devices. Only new text and image copies are synced.",
     setup_next: "Next",
-    setup_finish: "Finish setup",
+    setup_finish: "Pair later",
     access_allowed: "Access granted",
     #[cfg(feature = "release-updates")]
     update_verify: "Verifying update…",
@@ -22,7 +23,7 @@ pub(super) const STRINGS: Strings = Strings {
     retry: "Check again",
     connect: "Pair a computer",
     pair_hint: "Select a device and confirm the matching code on both screens. You can pair later in Devices.",
-    skip: "Skip setup",
+    skip: "Start with defaults",
     guide: "Setup guide",
     recover: "Rikka closed unexpectedly",
     recover_hint: "Connections are paused. Resume to reconnect and run saved automations.",
