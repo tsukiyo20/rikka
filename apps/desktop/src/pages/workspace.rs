@@ -146,11 +146,8 @@ pub fn page(
                     view()
                         .flex_row()
                         .items_center()
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .child(caption(t.paused_all))
-                        .child(action(t.resume_all, Kind::Quiet, move || {
-                            send(Command::SetAllPaused(false))
-                        }))
                 } else {
                     view()
                         .flex_row()

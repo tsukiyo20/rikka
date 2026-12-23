@@ -348,13 +348,10 @@ pub fn App() -> impl IntoElement {
                                         move || active_tab.get() == Tab::Sharing,
                                         move || active_tab.set(Tab::Sharing),
                                     ))
-                                    .child(nav(
-                                        if pending_files {
-                                            t.file_incoming
-                                        } else {
-                                            t.file_files
-                                        },
+                                    .child(nav_badged(
+                                        t.file_files,
                                         FILES,
+                                        pending_files,
                                         move || active_tab.get() == Tab::Files,
                                         move || active_tab.set(Tab::Files),
                                     ))
@@ -457,7 +454,10 @@ pub fn App() -> impl IntoElement {
                         .items_center()
                         .gap(px(12.))
                         .px(px(18.))
-                        .py(px(8.));
+                        .py(px(8.))
+                        .bg(theme::surface())
+                        .border_t_1()
+                        .border_color(theme::divider());
                     let message = if service_stopped {
                         t.service_stopped
                     } else if permissions_unsaved {

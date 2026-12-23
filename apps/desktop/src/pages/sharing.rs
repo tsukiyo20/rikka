@@ -78,16 +78,25 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             } else {
                 t.game_hint
             };
-            let link = if diag.is_some() {
-                t.dev_status_connected
-            } else {
-                t.dev_status_offline
-            };
+            let online = diag.is_some();
+            let current_speed = s.options.speed.get(&peer.id).copied().unwrap_or(100);
             peers = peers.child(
                 view()
                     .flex_col()
                     .gap(px(8.))
-                    .child(section_label_owned(peer.name.clone()))
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(crate::ui::dot(online))
+                            .child(section_label_owned(peer.name.clone()))
+                            .child(crate::ui::caption(if online {
+                                t.dev_status_connected
+                            } else {
+                                t.dev_status_offline
+                            })),
+                    )
                     .child(
                         group()
                             .child(setting_row(
@@ -136,7 +145,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                             .child(line())
                             .child(setting_row(
                                 t.speed,
-                                link,
+                                format!("{current_speed}%"),
                                 crate::ui::choice_menu(
                                     t.speed,
                                     [
@@ -150,7 +159,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                         ("175%", 175),
                                         ("200%", 200),
                                     ],
-                                    s.options.speed.get(&peer.id).copied().unwrap_or(100),
+                                    current_speed,
                                     move |v| speed(Command::SetSpeed(peer_id.clone(), v)),
                                 ),
                             )),

@@ -122,14 +122,18 @@ fn device_row(
     if d.trusted {
         let trigger_id = id;
         let trigger_name = name;
-        row = row.child(action("•••", Kind::Quiet, move || {
-            use nsh_core::element::desktop::{MenuItem, popup_menu};
-            let id = trigger_id.clone();
-            let dev_name = trigger_name.clone();
-            drop(popup_menu(vec![MenuItem::new(t.dev_unpair).on_select(
-                move || forget.set(Some((id.clone(), dev_name.clone()))),
-            )]));
-        }));
+        row = row.child(crate::ui::icon_button(
+            t.dev_unpair,
+            "•••",
+            move || {
+                use nsh_core::element::desktop::{MenuItem, popup_menu};
+                let id = trigger_id.clone();
+                let dev_name = trigger_name.clone();
+                drop(popup_menu(vec![MenuItem::new(t.dev_unpair).on_select(
+                    move || forget.set(Some((id.clone(), dev_name.clone()))),
+                )]));
+            },
+        ));
     }
 
     view().flex_col().child(row)
@@ -247,7 +251,13 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     let header = dynamic(move || {
         let s = state.get();
         let t = i18n::strings(i18n::current(s.language));
-        let mut row = crate::ui::page_header(DEVICES, t.nav_devices, "");
+        let mut row = view()
+            .w_full()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .child(crate::ui::page_header(DEVICES, t.nav_devices, ""));
         if s.ready {
             row = row.child(if scanning.get() {
                 caption(t.dev_scanning).into_element()

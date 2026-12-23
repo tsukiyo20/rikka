@@ -92,6 +92,7 @@ pub fn page(
             let toggle = dispatch.clone();
             let target = peer.id.clone();
             let selected = s.options.direct_files.as_ref() == Some(&target);
+            let online = matches!(peer.state, rikka_session::State::Connected);
             let mut card = group()
                 .child(
                     view()
@@ -107,7 +108,7 @@ pub fn page(
                                 .text_size(px(14.))
                                 .truncate(),
                         )
-                        .child(caption(peer.id.chars().take(6).collect::<String>())),
+                        .child(crate::ui::dot(online)),
                 )
                 .child(crate::ui::setting_row(
                     t.file_direct,
@@ -179,6 +180,7 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
         .child(
             view()
                 .flex_row()
+                .flex_wrap()
                 .gap(px(6.))
                 .child(choice(t.file_downloads, Dest::Downloads))
                 .child(choice(t.file_desktop, Dest::Desktop))

@@ -292,7 +292,17 @@ pub fn nav(
     selected: impl Fn() -> bool + 'static,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    button()
+    nav_badged(label, mark, false, selected, press)
+}
+
+pub fn nav_badged(
+    label: &'static str,
+    mark: &'static str,
+    badge: bool,
+    selected: impl Fn() -> bool + 'static,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let mut btn = button()
         .accessibility_label(label)
         .on_press(press)
         .flex_row()
@@ -314,11 +324,23 @@ pub fn nav(
         .active(|s| s.opacity(0.72))
         .child(glyph(mark, 17., theme::accent()))
         .child(
-            text(label)
-                .text_size(px(13.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme::ink()),
-        )
+            view().flex_1().child(
+                text(label)
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::ink()),
+            ),
+        );
+    if badge {
+        btn = btn.child(
+            view()
+                .w(px(7.))
+                .h(px(7.))
+                .rounded(px(4.))
+                .bg(theme::accent()),
+        );
+    }
+    btn
 }
 
 pub fn choice_menu<T: Copy + PartialEq + 'static, const N: usize>(
@@ -401,8 +423,8 @@ pub fn modal(title: impl Into<SharedString>, body: View, actions: View) -> View 
         .bg(rgb(0x000000).alpha(0.32))
         .child(
             view()
-                .w(px(360.))
-                .max_w(px(420.))
+                .w(px(400.))
+                .max_w(px(440.))
                 .rounded(px(14.))
                 .bg(theme::surface())
                 .border_1()
@@ -417,7 +439,7 @@ pub fn modal(title: impl Into<SharedString>, body: View, actions: View) -> View 
                         .text_color(theme::ink())
                         .text_size(px(14.5)),
                 )
-                .child(body)
+                .child(scroll().max_h(px(380.)).child(body))
                 .child(
                     actions
                         .w_full()

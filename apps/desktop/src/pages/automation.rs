@@ -154,9 +154,11 @@ fn rule_row(s: &Snapshot, t: &'static Strings, rule: &Rule, send: Dispatcher) ->
                 )
                 .child(caption(subtitle)),
         )
-        .child(action("•••", Kind::Quiet, move || {
-            drop(popup_menu(menu.clone()))
-        }))
+        .child(crate::ui::icon_button(
+            t.auto_title,
+            "•••",
+            move || drop(popup_menu(menu.clone())),
+        ))
         .child(toggle_switch(t.auto_enabled, rule.enabled, move |on| {
             send(Command::Automation(Edit::Enable(rule.clone(), on)))
         }))

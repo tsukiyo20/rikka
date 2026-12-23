@@ -125,14 +125,12 @@ pub fn page(
                             group()
                                 .child(login.row(t))
                                 .child(line())
-                                .child(setting_row(
-                                    t.gen_tray_title,
-                                    t.gen_tray_desc,
-                                    pill(t.gen_enabled),
-                                ))
-                                .child(line())
                                 .child(super::setup::permission(t, allowed, dispatch.clone())),
-                        ),
+                        )
+                        .child(caption(format!(
+                            "{} · {}",
+                            t.gen_tray_title, t.gen_tray_desc
+                        ))),
                 )
                 .child(
                     group()

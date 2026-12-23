@@ -397,7 +397,6 @@ pub struct Strings {
     pub gen_login_unavail: &'static str,
     pub gen_tray_title: &'static str,
     pub gen_tray_desc: &'static str,
-    pub gen_enabled: &'static str,
     pub gen_section_diag: &'static str,
     pub gen_mdns_title: &'static str,
     pub gen_running: &'static str,
