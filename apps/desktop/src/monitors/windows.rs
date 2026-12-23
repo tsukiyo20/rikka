@@ -121,7 +121,16 @@ fn probe(m: HMONITOR, names: &Names, change: Option<&mut Change>) -> Option<(Str
             };
             if let Some(job) = change.filter(|j| j.permits(&id, probe.input)) {
                 job.attempted = true;
-                SetVCPFeature(monitor.hPhysicalMonitor, 0x60, job.target.into());
+                let ok = SetVCPFeature(monitor.hPhysicalMonitor, 0x60, job.target.into()) != 0;
+                let win32_err = if ok { 0 } else { GetLastError() };
+                tracing::info!(
+                    stage = "win_vcp_write",
+                    expected = job.expected,
+                    target = job.target,
+                    result = ok,
+                    win32_err,
+                    "Windows DDC SetVCPFeature issued"
+                );
             }
             DestroyPhysicalMonitors(1, &monitor);
         }

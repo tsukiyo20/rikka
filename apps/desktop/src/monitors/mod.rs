@@ -208,7 +208,16 @@ pub fn ddc(screen: &str, expected: u16, target: u16) -> bool {
             {
                 std::thread::sleep(std::time::Duration::from_millis(20))
             }
-            Err(_) => return false,
+            Err(_) => {
+                tracing::warn!(
+                    stage = "bus_lock",
+                    expected,
+                    target,
+                    result = false,
+                    "DDC bus busy; aborted"
+                );
+                return false;
+            }
         }
     };
 
@@ -226,13 +235,61 @@ pub fn ddc(screen: &str, expected: u16, target: u16) -> bool {
             attempted: false,
         };
         let results = scan(Some(&mut job));
+        let matched_count = results.iter().filter(|(id, _)| id == screen).count();
+        let live_status = results
+            .iter()
+            .find(|(id, _)| id == screen)
+            .map(|(_, p)| p.input);
         if expected != target {
+            if job.attempted {
+                tracing::info!(
+                    stage = "write",
+                    expected,
+                    target,
+                    ?live_status,
+                    matched_count,
+                    result = true,
+                    "DDC input switch command sent"
+                );
+            } else {
+                tracing::warn!(
+                    stage = "write",
+                    expected,
+                    target,
+                    ?live_status,
+                    matched_count,
+                    result = false,
+                    "DDC input switch skipped by preflight check"
+                );
+            }
             return job.attempted;
         }
-        results.iter().filter(|(id, _)| id == screen).count() == 1
+        let verified = matched_count == 1
             && results
                 .iter()
-                .any(|(id, p)| id == screen && p.input == InputStatus::Source(target))
+                .any(|(id, p)| id == screen && p.input == InputStatus::Source(target));
+        if verified {
+            tracing::info!(
+                stage = "verify",
+                expected,
+                target,
+                ?live_status,
+                matched_count,
+                result = true,
+                "DDC verify read matched"
+            );
+        } else {
+            tracing::debug!(
+                stage = "verify",
+                expected,
+                target,
+                ?live_status,
+                matched_count,
+                result = false,
+                "DDC verify read pending"
+            );
+        }
+        verified
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     false

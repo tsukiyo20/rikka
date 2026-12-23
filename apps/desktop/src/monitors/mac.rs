@@ -157,7 +157,15 @@ fn probe(obj: u32, ids: &[u32], change: Option<&mut Change>) -> Option<(String, 
             sleep(Duration::from_millis(50));
             job.attempted = true;
             // A monitor can drop the link before acknowledging. Verify separately.
-            IOAVServiceWriteI2C(service.0, addr, 0x51, packet.as_ptr(), 6);
+            let i2c_ret = IOAVServiceWriteI2C(service.0, addr, 0x51, packet.as_ptr(), 6);
+            tracing::info!(
+                stage = "mac_i2c_write",
+                addr = format_args!("0x{addr:02x}"),
+                expected = job.expected,
+                target = job.target,
+                i2c_ret,
+                "macOS DDC I2C write issued"
+            );
         }
         Some((
             id,
