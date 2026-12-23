@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/desktop", "crates/rikka-session", "apps/pointer", "crates/rikka-core", "crates/rikka-input", "tools/rikka-lab", "tools/rikka-link"]
+members = ["apps/desktop", "crates/rikka-session", "crates/rikka-core", "crates/rikka-input", "tools/rikka-lab", "tools/rikka-link"]
 
 [workspace.package]
 license = "GPL-3.0-only"
