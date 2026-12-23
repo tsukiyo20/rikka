@@ -3,7 +3,12 @@ mod actor;
 mod automation;
 mod clipboard;
 mod commands;
+mod discovery;
 mod files;
+mod identity;
+#[cfg(target_os = "macos")]
+mod network_policy;
+pub use identity::application_id;
 mod layout;
 mod options;
 mod pairing;
@@ -142,6 +147,8 @@ struct Hub {
     shares: BTreeMap<Id, ShareSession>,
     focus: rikka_input::routing::Focus,
     lan_available: Option<bool>,
+    network_denied: bool,
+    discovery_running: bool,
     backup_status: BackupStatus,
     pending_import: Option<backup::Preferences>,
     share_error: Option<String>,
@@ -179,6 +186,8 @@ impl Hub {
             shares: BTreeMap::new(),
             focus: Default::default(),
             lan_available: None,
+            network_denied: false,
+            discovery_running: false,
             backup_status: BackupStatus::Idle,
             pending_import: None,
             share_error: None,

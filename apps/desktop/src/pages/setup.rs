@@ -51,6 +51,16 @@ fn open_access_settings() {
 }
 
 #[cfg(target_os = "macos")]
+pub(super) fn open_network_settings() {
+    std::thread::spawn(|| {
+        const NETWORK: &str = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocalNetwork";
+        let _ = std::process::Command::new("/usr/bin/open")
+            .arg(NETWORK)
+            .status();
+    });
+}
+
+#[cfg(target_os = "macos")]
 fn explain_access(t: &'static Strings) {
     let Ok(exe) = std::env::current_exe() else {
         return;
@@ -59,7 +69,12 @@ fn explain_access(t: &'static Strings) {
         .ancestors()
         .find(|p| p.extension().is_some_and(|ext| ext == "app"))
         .unwrap_or(&exe);
-    let message = format!("{}\n\n{}\ncom.rikka.app", t.access_repair, app.display());
+    let message = format!(
+        "{}\n\n{}\n{}",
+        t.access_repair,
+        app.display(),
+        rikka_session::application_id()
+    );
     spawn(async move {
         if crate::ui::confirm_dialog(
             t.access.into(),
@@ -291,17 +306,15 @@ pub fn guide(
                     .flex_row()
                     .items_center()
                     .gap(px(16.))
-                    .child(
-                        view()
-                            .flex_1()
-                            .child(caption(if s.lan_available == Some(false) {
-                                t.no_route.to_owned()
-                            } else if s.notice.is_empty() {
-                                t.troubleshoot.to_owned()
-                            } else {
-                                s.notice
-                            })),
-                    )
+                    .child(view().flex_1().child(caption(if s.network_denied {
+                        t.network_denied.to_owned()
+                    } else if s.lan_available == Some(false) {
+                        t.no_route.to_owned()
+                    } else if s.notice.is_empty() {
+                        t.troubleshoot.to_owned()
+                    } else {
+                        s.notice
+                    })))
                     .child(action(t.setup_back, Kind::Quiet, move || {
                         pairing.set(false)
                     }))

@@ -23,6 +23,8 @@ const LIMIT: usize = 128;
 struct Health {
     ready: bool,
     lan: Option<bool>,
+    mdns: bool,
+    network_denied: bool,
     paired: usize,
     connected: usize,
     displays: usize,
@@ -41,6 +43,8 @@ impl From<&Snapshot> for Health {
         Self {
             ready: s.ready,
             lan: s.lan_available,
+            mdns: s.discovery_running,
+            network_denied: s.network_denied,
             paired: s.devices.iter().filter(|d| d.trusted).count(),
             connected: s
                 .devices

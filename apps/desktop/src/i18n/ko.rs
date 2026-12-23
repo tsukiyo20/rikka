@@ -27,6 +27,7 @@ pub(super) const STRINGS: Strings = Strings {
     recover: "비정상 종료 감지",
     recover_hint: "연결이 중지되었습니다. 계속하면 다시 연결하고 자동화를 재개합니다.",
     resume_start: "계속",
+    network_denied: "macOS에서 로컬 네트워크 접근을 차단했습니다. 개인정보 보호 및 보안 → 로컬 네트워크에서 Rikka를 허용하면 자동으로 다시 시도합니다.",
     troubleshoot: "기기가 없으면 방화벽, VPN 및 게스트 Wi-Fi 격리를 확인하세요.",
     diag_export: "로그 내보내기",
     diag_log: "진단 로그",

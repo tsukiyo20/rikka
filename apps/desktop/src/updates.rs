@@ -30,6 +30,10 @@ pub fn assets() -> Option<std::path::PathBuf> {
     if msi::installed() {
         return None;
     }
+    #[cfg(target_os = "macos")]
+    if rikka_session::application_id() != "com.rikka.app" {
+        return None;
+    }
     let exe = std::env::current_exe().ok()?;
     let root = exe.parent()?;
     #[cfg(target_os = "macos")]

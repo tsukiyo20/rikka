@@ -27,6 +27,7 @@ pub(super) const STRINGS: Strings = Strings {
     recover: "上次未正常結束",
     recover_hint: "尚未連線。繼續後將重新連接已配對的裝置，並恢復自動化規則。",
     resume_start: "繼續啟動",
+    network_denied: "macOS 已阻止本機網路存取。請在「隱私權與安全性 → 本機網路」中允許 Rikka，稍後會自動重試。",
     troubleshoot: "找不到裝置時，請檢查防火牆、VPN 和訪客網路隔離設定。",
     diag_export: "匯出記錄",
     diag_log: "診斷記錄",

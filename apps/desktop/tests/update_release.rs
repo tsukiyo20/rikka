@@ -7,7 +7,19 @@ use std::{fs, path::PathBuf};
 #[ignore = "requires RIKKA_BUILD pointing to prepared release artifacts"]
 fn signed_release() {
     let root = PathBuf::from(std::env::var_os("RIKKA_BUILD").unwrap());
-    let mac = root.join("Rikka.app/Contents");
+    // Keep the reference installation out of the permanent release output.
+    let scratch = tempfile::tempdir().unwrap();
+    assert!(
+        std::process::Command::new("/usr/bin/tar")
+            .arg("-xzf")
+            .arg(root.join("Rikka-Mac-arm64.tar.gz"))
+            .arg("-C")
+            .arg(scratch.path())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mac = scratch.path().join("Rikka.app/Contents");
     let config = fs::read(mac.join("Resources/nsh/assets/nsh-updater.json")).unwrap();
     let installation =
         Installation::of(&mac.join("MacOS/Rikka"), "com.rikka.app", &config).unwrap();

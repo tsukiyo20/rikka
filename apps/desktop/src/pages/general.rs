@@ -32,6 +32,8 @@ pub fn page(
                 .filter(|d| matches!(d.state, State::Connected))
                 .count();
             let scan = dispatch.clone();
+            let discovering =
+                s.discovery_running && !s.network_denied && s.lan_available != Some(false);
             let mut details = view().flex_col().gap(px(5.)).py(px(12.));
             for d in &s.devices {
                 if let (Some(rtt), Some(diag)) = (d.rtt_ms, s.diagnostics.get(&d.id)) {
@@ -47,7 +49,9 @@ pub fn page(
                 }
             }
             if online_count == 0 {
-                details = details.child(caption(if s.lan_available == Some(false) {
+                details = details.child(caption(if s.network_denied {
+                    t.network_denied
+                } else if s.lan_available == Some(false) {
                     t.no_route
                 } else {
                     t.troubleshoot
@@ -172,8 +176,8 @@ pub fn page(
                                         .flex_row()
                                         .items_center()
                                         .gap(px(6.))
-                                        .child(dot(s.ready))
-                                        .child(caption(if s.ready {
+                                        .child(dot(discovering))
+                                        .child(caption(if discovering {
                                             t.gen_running
                                         } else {
                                             t.not_ready

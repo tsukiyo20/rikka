@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import plistlib
 import shutil
 import subprocess
 import tarfile
@@ -13,10 +14,21 @@ from pathlib import Path
 from channels import archives, rank, validate
 
 
+def distribution_info():
+    desktop = Path(__file__).resolve().parents[1]
+    # nsh.json is the developer launch target. Distributed updates use the
+    # identity of the installer, including when preparing Windows assets.
+    info = json.loads((desktop / "nsh.json").read_text())
+    plist = plistlib.loads((desktop / "Info.plist").read_bytes())
+    if plist["CFBundleIdentifier"] != "com.rikka.app":
+        raise ValueError("Unexpected distribution ID")
+    return dict(id=plist["CFBundleIdentifier"], name=plist["CFBundleName"], version=info["version"])
+
+
 def prepare(build, key, notes):
     repo = os.environ["RIKKA_UPDATE_REPO"]
     public = os.environ["RIKKA_UPDATE_PUBLIC_KEY"]
-    info = json.loads(Path(__file__).resolve().parents[1].joinpath("nsh.json").read_text())
+    info = distribution_info()
     version = info["version"]
     tag = "v" + version
     if not rank(tag):
@@ -32,6 +44,9 @@ def prepare(build, key, notes):
     path = "nsh/assets/nsh-updater.json"
     for archive in mac.values():
         with tarfile.open(archive) as bundle:
+            plist = plistlib.loads(bundle.extractfile("Rikka.app/Contents/Info.plist").read())
+            if plist["CFBundleIdentifier"] != expected["id"]:
+                raise ValueError(f"Unexpected bundle ID in {archive}")
             if json.load(bundle.extractfile(f"Rikka.app/Contents/Resources/{path}")) != expected:
                 raise ValueError(f"Unexpected updater config in {archive}")
     with zipfile.ZipFile(win) as portable:

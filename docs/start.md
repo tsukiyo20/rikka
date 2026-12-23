@@ -27,7 +27,8 @@ Arrange monitors attached to the same computer in its system display settings. R
 
 | Symptom | First things to check |
 | --- | --- |
-| No nearby computer | Choose **Devices → Rescan**. Both apps need a private IPv4 network with multicast DNS and direct UDP. Check guest isolation, VPN routing and per-app firewall rules. |
+| Local network blocked on Mac | Allow Rikka in **System Settings → Privacy & Security → Local Network**. Rikka checks again automatically. If the switch is already on after an upgrade, toggle it off and on, then rescan. |
+| No nearby computer | Choose **Devices → Rescan** to restart both discovery and advertising without disconnecting an active session. Both apps need a private IPv4 network with multicast DNS and direct UDP. Check guest isolation, VPN routing and per-app firewall rules. |
 | Connected but stuck at the edge | Check pause status and per-device permissions on both sides. Align the screens without a gap. Avoid protected corners and leave full-screen or relative game mode. |
 | macOS already lists Rikka as allowed | Quit Rikka. Remove the stale Accessibility entry, add the copy in Applications, enable it and reopen it. |
 | Pointer moves but typing fails | Enable **Keyboard follows mouse** on both sides. Click a normal text field. Windows can block elevated windows. |

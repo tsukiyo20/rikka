@@ -26,6 +26,9 @@ done
 iconutil -c icns "$icons" -o "$bundle/Contents/Resources/Rikka.icns"
 cp LICENSE "$bundle/Contents/Resources/"
 cp apps/desktop/Info.plist "$bundle/Contents/"
+plist="$bundle/Contents/Info.plist"
+bash apps/desktop/release/mac-profile.sh "$plist"
+app_name="$(plutil -extract CFBundleName raw "$plist").app"
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/Cargo.toml)"
 [[ "$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$bundle/Contents/Info.plist")" == "${version%%-*}" ]]
 build="$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$bundle/Contents/Info.plist")"
@@ -67,14 +70,13 @@ else
 fi
 codesign --verify --strict "$bundle"
 [[ ! -e "$out/Rikka.app" ]] || { echo "Use a fresh output folder" >&2; exit 1; }
-ditto "$bundle" "$out/Rikka.app"
 bash apps/desktop/release/make-dmg.sh "$bundle" "$out/Rikka-Mac-universal.dmg"
 # Keep each signed update small while the initial installer supports both Macs.
 for arch in arm64 x86_64; do
   mkdir "$tmp/$arch"
-  ditto --arch "$arch" "$bundle" "$tmp/$arch/Rikka.app"
-  codesign --verify --strict "$tmp/$arch/Rikka.app"
-  (cd "$tmp/$arch" && COPYFILE_DISABLE=1 tar -czf "$out/Rikka-Mac-$arch.tar.gz" Rikka.app)
+  ditto --arch "$arch" "$bundle" "$tmp/$arch/$app_name"
+  codesign --verify --strict "$tmp/$arch/$app_name"
+  (cd "$tmp/$arch" && COPYFILE_DISABLE=1 tar -czf "$out/Rikka-Mac-$arch.tar.gz" "$app_name")
 done
 sips -s format ico -Z 256 "$tmp/logo.png" --out "$tmp/Rikka.ico" >/dev/null
 printf '1 ICON "%s/Rikka.ico"\n' "$tmp" > "$tmp/icon.rc"
