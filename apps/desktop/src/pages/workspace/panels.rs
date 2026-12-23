@@ -1,11 +1,44 @@
-//! Physical cable associations, input ports and DDC permissions.
+//! Shared monitor pairing, input port wiring, and DDC/CI switching UI.
 use super::format_resolution;
-use crate::{i18n, pages::devices::Dispatcher, ui::pill};
-use nsh_core::prelude::*;
-use rikka_session::{Command, DisplayInfo, Snapshot, State};
+use crate::{
+    i18n,
+    pages::devices::Dispatcher,
+    theme,
+    ui::{Kind, action, caption, group, line, modal, pill, section_label, toggle_switch},
+};
+use nsh_base::button;
+use nsh_core::{
+    element::desktop::{MenuItem, popup_menu},
+    prelude::*,
+};
+use rikka_session::{
+    Command, Device, DisplayInfo, InputStatus, PanelEdit, PanelLink, PanelPlan, Snapshot, State,
+    SwitchStatus,
+};
 
-pub(super) fn input_label(status: rikka_session::InputStatus, t: &i18n::Strings) -> String {
-    use rikka_session::InputStatus::*;
+#[derive(Clone, Copy)]
+pub(super) struct PanelEditor(Signal<Option<String>>);
+
+impl PanelEditor {
+    pub(super) fn new() -> Self {
+        Self(signal(None))
+    }
+
+    pub(super) fn open(self, screen_id: String) {
+        self.0.set(Some(screen_id));
+    }
+
+    pub(super) fn close(self) {
+        self.0.set(None);
+    }
+
+    fn current(self) -> Option<String> {
+        self.0.get()
+    }
+}
+
+pub(super) fn input_label(status: InputStatus, t: &i18n::Strings) -> String {
+    use InputStatus::*;
     match status {
         Source(n @ 15..=16) => format!("DP {}", n - 14),
         Source(n @ 17..=18) => format!("HDMI {}", n - 16),
@@ -17,205 +50,329 @@ pub(super) fn input_label(status: rikka_session::InputStatus, t: &i18n::Strings)
     }
 }
 
-pub(super) fn wiring_menu(
-    s: &Snapshot,
-    screen: &DisplayInfo,
-    t: &'static i18n::Strings,
-    dispatch: Dispatcher,
-) -> Option<impl IntoElement> {
-    use nsh_core::element::desktop::{MenuItem, popup_menu};
-    use rikka_session::{InputStatus, PanelEdit};
-    let mut groups = vec![];
-    let mut conflict = false;
-    for dev in &s.devices {
-        let Some(plan) = s.panels.get(&dev.id) else {
+struct LinkedPanel<'a> {
+    peer: &'a Device,
+    plan: &'a PanelPlan,
+    link: &'a PanelLink,
+    readings: [InputStatus; 2],
+    conflict: bool,
+    swap: bool,
+    generation: Option<u64>,
+    permission: Option<bool>,
+}
+
+fn find_linked<'a>(s: &'a Snapshot, screen: &'a DisplayInfo) -> Option<LinkedPanel<'a>> {
+    for peer in s.devices.iter().filter(|d| d.trusted) {
+        let Some(plan) = s.panels.get(&peer.id) else {
             continue;
         };
         let Some(link) = plan.links.iter().find(|l| l.local == screen.id) else {
             continue;
         };
-        let remote = dev
+        let remote = peer
             .displays
             .iter()
-            .find(|d| d.id == link.remote && dev.state == State::Connected);
+            .find(|d| d.id == link.remote && peer.state == State::Connected);
         let readings = [
             screen.probe.input,
             remote.map_or(InputStatus::Unknown, |d| d.probe.input),
         ];
-        conflict |= !link.elsewhere
+        let conflict = !link.elsewhere
             && readings
                 .iter()
                 .any(|&r| link.wiring.conflicts(r, link.on_peer));
-        let swap = dev.state == State::Connected
+        let swap = peer.state == State::Connected
             && !s.devices.iter().any(|d| d.controlling)
-            && plan.can_swap(&s.local_displays, &dev.displays);
+            && plan.can_swap(&s.local_displays, &peer.displays);
         let mismatch = matches!(
-            (&screen.probe.fingerprint,remote.and_then(|d|d.probe.fingerprint.as_ref())),
-            (Some(a),Some(b)) if a!=b
+            (&screen.probe.fingerprint, remote.and_then(|d| d.probe.fingerprint.as_ref())),
+            (Some(a), Some(b)) if a != b
         );
-        let connection = s
+        let generation = s
             .diagnostics
-            .get(&dev.id)
+            .get(&peer.id)
             .filter(|_| remote.is_some() && !link.elsewhere && !mismatch)
             .map(|d| d.generation);
-        let permission = s.grants.get(&(dev.id.clone(), link.local.clone())).copied();
-        groups.push((
-            dev.id.clone(),
-            dev.name.clone(),
-            plan.clone(),
-            link.clone(),
+        let permission = s
+            .grants
+            .get(&(peer.id.clone(), link.local.clone()))
+            .copied();
+        return Some(LinkedPanel {
+            peer,
+            plan,
+            link,
             readings,
-            (swap, connection, permission),
-        ));
+            conflict,
+            swap,
+            generation,
+            permission,
+        });
     }
-    if groups.is_empty() {
-        return None;
-    }
-    let busy = s.switch_status == rikka_session::SwitchStatus::Pending;
-    let label = if conflict { t.check_input } else { t.ports };
-    Some(
-        nsh_base::button()
-            .accessibility_label(t.ports)
-            .on_press(move || {
-                let mut menu = vec![];
-                for (peer, name, plan, link, readings, (swap, online, permission)) in &groups {
-                    let item = |label: String, edit: PanelEdit| {
-                        let cmd = Command::EditPanel {
-                            peer: peer.clone(),
-                            expected: plan.clone(),
-                            edit,
-                        };
-                        let send = dispatch.clone();
-                        MenuItem::new(label).on_select(move || send(cmd.clone()))
-                    };
-                    let mut ports = vec![];
-                    for (i, port) in [link.wiring.here, link.wiring.there]
-                        .into_iter()
-                        .enumerate()
-                    {
-                        let mut values = vec![15, 16, 17, 18, 27];
-                        let mut detected = None;
-                        for reading in readings {
-                            if let InputStatus::Source(n) = *reading
-                                && n != 0
-                            {
-                                if !values.contains(&n) {
-                                    values.push(n);
-                                }
-                                if !link.elsewhere
-                                    && (i == 1) == link.on_peer
-                                    && readings
-                                        .iter()
-                                        .all(|r| !matches!(r,InputStatus::Source(v) if *v!=n))
-                                {
-                                    detected = Some(n);
-                                }
-                            }
-                        }
-                        if let Some(n) = port
-                            && !values.contains(&n)
-                        {
-                            values.push(n);
-                        }
-                        let port_name = |p: Option<u16>| {
-                            p.map_or_else(
-                                || t.unassigned.to_owned(),
-                                |n| input_label(InputStatus::Source(n), t),
-                            )
-                        };
-                        let choices = std::iter::once(None)
-                            .chain(values.into_iter().map(Some))
-                            .map(|value| {
-                                let mut w = link.wiring;
-                                if i == 0 {
-                                    w.here = value
-                                } else {
-                                    w.there = value
-                                }
-                                let mut text = port_name(value);
-                                if value.is_some() && value == detected {
-                                    text = format!("{} · {text}", t.detected)
-                                }
-                                item(text, PanelEdit::Wiring(link.local.clone(), w))
-                                    .checked(value == port)
-                                    .disabled(!w.valid())
-                            });
-                        let device = if i == 0 { t.panel_here } else { name.as_str() };
-                        ports.push(MenuItem::submenu(
-                            format!("{} · {}", device, port_name(port)),
-                            choices,
-                        ));
-                    }
-                    if let Some(generation) = online
-                        && let (Some(here), Some(there)) = (link.wiring.here, link.wiring.there)
-                    {
-                        let control = |label: String, grant: Option<bool>| {
-                            let cmd = Command::Monitor {
-                                generation: *generation,
-                                peer: peer.clone(),
-                                expected: plan.clone(),
-                                screen: link.local.clone(),
-                                grant,
-                            };
-                            let send = dispatch.clone();
-                            MenuItem::new(label).on_select(move || send(cmd.clone()))
-                        };
-                        ports.push(MenuItem::separator());
-                        ports.push(
-                            control(t.allow_ddc.into(), Some(permission.is_none()))
-                                .checked(permission.is_some())
-                                .disabled(busy),
-                        );
-                        if let Some(ready) = permission {
-                            let (device, port) = if link.on_peer {
-                                (t.panel_here, here)
-                            } else {
-                                (name.as_str(), there)
-                            };
-                            let label = if *ready {
-                                format!(
-                                    "{} {} · {}",
-                                    t.switch_ddc,
-                                    device,
-                                    input_label(InputStatus::Source(port), t)
-                                )
-                            } else {
-                                t.wait_ddc.into()
-                            };
-                            ports.push(control(label, None).disabled(busy || !*ready));
-                        }
-                    }
-                    if *swap {
-                        ports.push(MenuItem::separator());
-                        ports.push(item(t.swap_split.into(), PanelEdit::Swap));
-                    }
-                    if groups.len() == 1 {
-                        menu.extend(ports)
-                    } else {
-                        menu.push(MenuItem::submenu(name.clone(), ports))
-                    }
-                }
-                drop(popup_menu(menu));
-            })
-            .child(pill(format!("{label}  ⌄"))),
-    )
+    None
 }
 
-pub(super) fn panel_menu(
+fn has_peer_displays(s: &Snapshot) -> bool {
+    s.devices
+        .iter()
+        .any(|d| d.trusted && !d.displays.is_empty())
+}
+
+fn has_matching_peer<'a>(s: &'a Snapshot, screen: &DisplayInfo) -> Option<&'a Device> {
+    s.devices
+        .iter()
+        .find(|d| d.trusted && s.matching_display(screen, d).is_some())
+}
+
+fn dynamic_action(
+    label: String,
+    kind: Kind,
+    disabled: bool,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let (fill, fg) = match kind {
+        Kind::Primary => (theme::primary_bg(), theme::primary_fg()),
+        Kind::Quiet => (theme::quiet_bg(), theme::ink()),
+        Kind::Delete => (theme::delete_bg(), theme::delete_fg()),
+    };
+    let mut btn = button()
+        .accessibility_label(label.clone())
+        .on_press(move || {
+            if !disabled {
+                press();
+            }
+        })
+        .flex_none()
+        .min_h(px(28.))
+        .px(px(13.))
+        .rounded(px(7.))
+        .items_center()
+        .justify_center()
+        .transition_colors()
+        .duration(120.)
+        .bg(fill)
+        .child(
+            text(label)
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(12.5))
+                .text_color(fg),
+        );
+    if disabled {
+        btn = btn.opacity(0.45);
+    } else {
+        btn = btn.hover(|s| s.opacity(0.86)).active(|s| s.opacity(0.7));
+    }
+    btn
+}
+
+fn switch_button(
+    linked: &LinkedPanel<'_>,
+    t: &'static i18n::Strings,
+    busy: bool,
+    dispatch: Dispatcher,
+) -> Option<impl IntoElement> {
+    let generation = linked.generation?;
+    let (Some(here), Some(there)) = (linked.link.wiring.here, linked.link.wiring.there) else {
+        return None;
+    };
+    if linked.permission != Some(true) {
+        return None;
+    }
+    let (device, port) = if linked.link.on_peer {
+        (t.panel_here, here)
+    } else {
+        (linked.peer.name.as_str(), there)
+    };
+    let label = format!(
+        "{} {} · {}",
+        t.switch_ddc,
+        device,
+        input_label(InputStatus::Source(port), t)
+    );
+    let cmd = Command::Monitor {
+        generation,
+        peer: linked.peer.id.clone(),
+        expected: linked.plan.clone(),
+        screen: linked.link.local.clone(),
+        grant: None,
+    };
+    Some(dynamic_action(label, Kind::Primary, busy, move || {
+        dispatch(cmd.clone());
+    }))
+}
+
+/// Compact quick-action bar shown on the main Workspace canvas view when a shared monitor
+/// is linked or automatically detected.
+pub(super) fn quick_bar(
+    s: &Snapshot,
+    t: &'static i18n::Strings,
+    dispatch: Dispatcher,
+    editor: PanelEditor,
+) -> Option<View> {
+    let busy = s.switch_status == SwitchStatus::Pending;
+
+    // Priority 1: already linked shared monitor -> surface one-click DDC switch or setup shortcut.
+    for screen in &s.local_displays {
+        let Some(linked) = find_linked(s, screen) else {
+            continue;
+        };
+        let active_owner = if linked.link.elsewhere {
+            t.other_device
+        } else if linked.link.on_peer {
+            linked.peer.name.as_str()
+        } else {
+            t.panel_here
+        };
+        let sub = format!("{} · {}", t.shared_monitor_active, active_owner);
+        let screen_id = screen.id.clone();
+        let config_label = if linked.conflict {
+            t.check_input
+        } else {
+            t.ports
+        };
+        let mut right = view().flex_row().items_center().gap(px(8.));
+        if let Some(btn) = switch_button(&linked, t, busy, dispatch.clone()) {
+            right = right.child(btn);
+        } else if linked.permission == Some(false) {
+            right = right.child(caption(t.wait_ddc));
+        }
+        right = right.child(action(config_label, Kind::Quiet, move || {
+            editor.open(screen_id.clone());
+        }));
+        return Some(
+            theme::sheet()
+                .w_full()
+                .px(px(14.))
+                .py(px(10.))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(120.))
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            text(screen.name.clone())
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::ink()),
+                        )
+                        .child(caption(sub)),
+                )
+                .child(right),
+        );
+    }
+
+    // Priority 2: unlinked monitor that matches a peer display -> prompt one-step setup.
+    for screen in &s.local_displays {
+        let Some(peer) = has_matching_peer(s, screen) else {
+            continue;
+        };
+        let screen_id = screen.id.clone();
+        return Some(
+            theme::sheet()
+                .w_full()
+                .px(px(14.))
+                .py(px(10.))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(120.))
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            text(format!(
+                                "{} · {}",
+                                t.shared_monitor_banner_setup, screen.name
+                            ))
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::ink()),
+                        )
+                        .child(caption(format!("{} ↔ {}", t.panel_here, peer.name))),
+                )
+                .child(action(t.shared_monitor_configure, Kind::Quiet, move || {
+                    editor.open(screen_id.clone());
+                })),
+        );
+    }
+
+    None
+}
+
+/// Single entry button per local display row in the Display Settings view.
+pub(super) fn trigger(
     s: &Snapshot,
     screen: &DisplayInfo,
     t: &'static i18n::Strings,
-    dispatch: Dispatcher,
+    editor: PanelEditor,
 ) -> Option<impl IntoElement> {
-    use nsh_core::element::desktop::{MenuItem, popup_menu};
-    let mut choices = vec![];
-    let current = s.panel(&screen.id);
-    let mut label = t.panel_link.to_owned();
+    let linked = find_linked(s, screen);
+    if linked.is_none() && !has_peer_displays(s) {
+        return None;
+    }
+    let label = if let Some(info) = linked {
+        if info.conflict {
+            t.check_input
+        } else {
+            t.ports
+        }
+    } else if has_matching_peer(s, screen).is_some() {
+        t.panel_match
+    } else {
+        t.panel_link
+    };
+    let screen_id = screen.id.clone();
+    Some(action(label, Kind::Quiet, move || {
+        editor.open(screen_id.clone());
+    }))
+}
+
+fn peer_display_picker(
+    s: &Snapshot,
+    screen: &DisplayInfo,
+    linked: Option<&LinkedPanel<'_>>,
+    t: &'static i18n::Strings,
+    dispatch: Dispatcher,
+) -> impl IntoElement {
+    let current_label = match linked {
+        Some(info) => {
+            let remote_name = info
+                .peer
+                .displays
+                .iter()
+                .find(|d| d.id == info.link.remote)
+                .map_or(info.link.remote.as_str(), |d| d.name.as_str());
+            format!("{} · {}", info.peer.name, remote_name)
+        }
+        None => t.shared_monitor_none.to_owned(),
+    };
+    let mut items: Vec<(String, bool, Vec<Command>)> = Vec::new();
+    let unlink_cmds = linked
+        .map(|info| {
+            vec![Command::ConfigurePanel {
+                peer: info.peer.id.clone(),
+                screen: screen.id.clone(),
+                target: None,
+            }]
+        })
+        .unwrap_or_default();
+    items.push((
+        t.shared_monitor_none.to_owned(),
+        linked.is_none(),
+        unlink_cmds,
+    ));
+
     for device in s.devices.iter().filter(|d| d.trusted) {
         let matched = s.matching_display(screen, device);
         let plan = s.panels.get(&device.id);
-        let linked = plan.and_then(|p| p.links.iter().find(|l| l.local == screen.id));
-        for (index, remote) in device.displays.iter().enumerate() {
+        for remote in &device.displays {
             if plan.is_some_and(|p| {
                 p.links
                     .iter()
@@ -223,82 +380,406 @@ pub(super) fn panel_menu(
             }) {
                 continue;
             }
-            let suggested = matched.is_some_and(|d| d.id == remote.id);
-
-            if suggested && current.is_none() {
-                label = t.panel_match.to_owned()
+            let selected = linked
+                .is_some_and(|info| info.peer.id == device.id && info.link.remote == remote.id);
+            let on_peer = linked
+                .filter(|info| info.peer.id == device.id)
+                .is_some_and(|info| info.link.on_peer);
+            let mut label = format!(
+                "{} · {} ({})",
+                device.name,
+                remote.name,
+                format_resolution(remote, &device.os)
+            );
+            if matched.is_some_and(|d| d.id == remote.id) {
+                label = format!("{} · {label}", t.shared_monitor_recommended);
             }
-            for on_peer in [false, true] {
-                let selected = linked
-                    .is_some_and(|l| !l.elsewhere && l.remote == remote.id && l.on_peer == on_peer);
-                let owner = if on_peer {
-                    device.name.as_str()
-                } else {
-                    t.panel_here
-                };
-                let name = format!(
-                    "{} · {} {} ({})  →  {}",
-                    device.name,
-                    index + 1,
-                    remote.name,
-                    format_resolution(remote, &device.os),
-                    owner
-                );
-                choices.push((
-                    if suggested {
-                        format!("{} · {name}", t.panel_match)
-                    } else {
-                        name
-                    },
-                    selected,
-                    Command::ConfigurePanel {
-                        peer: device.id.clone(),
-                        screen: screen.id.clone(),
-                        target: Some((remote.id.clone(), on_peer)),
-                    },
-                ));
-            }
-        }
-        if linked.is_some() {
-            choices.push((
-                format!("{} · {}", t.panel_unlink, device.name),
-                false,
-                Command::ConfigurePanel {
-                    peer: device.id.clone(),
+            let mut cmds = Vec::new();
+            if let Some(prev) = linked
+                && prev.peer.id != device.id
+            {
+                cmds.push(Command::ConfigurePanel {
+                    peer: prev.peer.id.clone(),
                     screen: screen.id.clone(),
                     target: None,
-                },
-            ));
+                });
+            }
+            cmds.push(Command::ConfigurePanel {
+                peer: device.id.clone(),
+                screen: screen.id.clone(),
+                target: Some((remote.id.clone(), on_peer)),
+            });
+            items.push((label, selected, cmds));
         }
     }
-    if let Some((d, l)) = current {
-        label = if l.elsewhere {
-            t.other_device.into()
-        } else if l.on_peer {
-            d.name.clone()
+
+    button()
+        .accessibility_label(t.shared_monitor_peer)
+        .on_press(move || {
+            let menu = items
+                .iter()
+                .map(|(name, checked, cmds)| {
+                    let dispatch = dispatch.clone();
+                    let cmds = cmds.clone();
+                    MenuItem::new(name.clone())
+                        .checked(*checked)
+                        .on_select(move || {
+                            for cmd in &cmds {
+                                dispatch(cmd.clone());
+                            }
+                        })
+                })
+                .collect();
+            drop(popup_menu(menu));
+        })
+        .child(pill(format!("{current_label}  ⌄")))
+}
+
+fn owner_segmented(
+    local_label: &'static str,
+    peer_label: String,
+    on_peer: bool,
+    on_select: impl Fn(bool) + Clone + 'static,
+) -> View {
+    let mut track = view()
+        .flex_row()
+        .items_center()
+        .p(px(2.))
+        .gap(px(2.))
+        .rounded(px(8.))
+        .bg(theme::segment_track());
+    for (label, value) in [(local_label.to_owned(), false), (peer_label, true)] {
+        let is_active = value == on_peer;
+        let on_select = on_select.clone();
+        let mut item = button()
+            .accessibility_label(label.clone())
+            .on_press(move || on_select(value))
+            .h(px(26.))
+            .px(px(10.))
+            .rounded(px(6.))
+            .items_center()
+            .justify_center()
+            .transition_colors()
+            .duration(120.)
+            .active(|s| s.opacity(0.75));
+        if is_active {
+            item = item
+                .bg(theme::segment_thumb())
+                .border_1()
+                .border_color(theme::card_border());
         } else {
-            t.panel_here.into()
-        };
-    }
-    if choices.is_empty() {
-        return None;
-    }
-    Some(
-        nsh_base::button()
-            .accessibility_label(t.panel_link)
-            .on_press(move || {
-                let menu = choices
-                    .iter()
-                    .map(|(name, checked, cmd)| {
-                        let dispatch = dispatch.clone();
-                        let cmd = cmd.clone();
-                        MenuItem::new(name.clone())
-                            .checked(*checked)
-                            .on_select(move || dispatch(cmd.clone()))
+            item = item.hover(|s| s.opacity(0.8));
+        }
+        track = track.child(
+            item.child(
+                text(label)
+                    .text_size(px(12.))
+                    .font_weight(if is_active {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
                     })
-                    .collect();
-                drop(popup_menu(menu));
-            })
-            .child(pill(format!("{label}  ⌄"))),
-    )
+                    .text_color(if is_active {
+                        theme::ink()
+                    } else {
+                        theme::muted()
+                    }),
+            ),
+        );
+    }
+    track
+}
+
+fn port_picker(
+    linked: &LinkedPanel<'_>,
+    is_remote: bool,
+    t: &'static i18n::Strings,
+    dispatch: Dispatcher,
+) -> impl IntoElement {
+    let current = if is_remote {
+        linked.link.wiring.there
+    } else {
+        linked.link.wiring.here
+    };
+    let mut values = vec![15, 16, 17, 18, 27];
+    let mut detected = None;
+    for reading in linked.readings {
+        if let InputStatus::Source(n) = reading
+            && n != 0
+        {
+            if !values.contains(&n) {
+                values.push(n);
+            }
+            if !linked.link.elsewhere
+                && is_remote == linked.link.on_peer
+                && linked
+                    .readings
+                    .iter()
+                    .all(|r| !matches!(r, InputStatus::Source(v) if *v != n))
+            {
+                detected = Some(n);
+            }
+        }
+    }
+    if let Some(n) = current
+        && !values.contains(&n)
+    {
+        values.push(n);
+    }
+    let port_name = |p: Option<u16>| {
+        p.map_or_else(
+            || t.unassigned.to_owned(),
+            |n| input_label(InputStatus::Source(n), t),
+        )
+    };
+    let current_label = port_name(current);
+    let peer = linked.peer.id.clone();
+    let plan = linked.plan.clone();
+    let local_id = linked.link.local.clone();
+    let base_wiring = linked.link.wiring;
+    let accessibility = if is_remote {
+        linked.peer.name.clone()
+    } else {
+        t.panel_here.to_owned()
+    };
+
+    let choices: Vec<(String, bool, bool, Command)> = std::iter::once(None)
+        .chain(values.into_iter().map(Some))
+        .map(|value| {
+            let mut w = base_wiring;
+            if is_remote {
+                w.there = value;
+            } else {
+                w.here = value;
+            }
+            let mut label = port_name(value);
+            if value.is_some() && value == detected {
+                label = format!("{} · {label}", t.detected);
+            }
+            let cmd = Command::EditPanel {
+                peer: peer.clone(),
+                expected: plan.clone(),
+                edit: PanelEdit::Wiring(local_id.clone(), w),
+            };
+            (label, value == current, !w.valid(), cmd)
+        })
+        .collect();
+
+    button()
+        .accessibility_label(accessibility)
+        .on_press(move || {
+            let menu = choices
+                .iter()
+                .map(|(name, checked, disabled, cmd)| {
+                    let dispatch = dispatch.clone();
+                    let cmd = cmd.clone();
+                    MenuItem::new(name.clone())
+                        .checked(*checked)
+                        .disabled(*disabled)
+                        .on_select(move || dispatch(cmd.clone()))
+                })
+                .collect();
+            drop(popup_menu(menu));
+        })
+        .child(pill(format!("{current_label}  ⌄")))
+}
+
+fn compact_row(
+    title: impl Into<SharedString>,
+    subtitle: Option<String>,
+    control: impl IntoElement,
+) -> View {
+    let mut left = view()
+        .flex_1()
+        .min_w(px(100.))
+        .flex_col()
+        .gap(px(2.))
+        .child(
+            text(title.into())
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::ink()),
+        );
+    if let Some(sub) = subtitle
+        && !sub.is_empty()
+    {
+        left = left.child(caption(sub));
+    }
+    view()
+        .w_full()
+        .min_h(px(42.))
+        .py(px(8.))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(10.))
+        .child(left)
+        .child(control)
+}
+
+/// Centered in-app modal for configuring a shared physical monitor and DDC/CI input switching.
+pub(super) fn modal_overlay(
+    s: &Snapshot,
+    t: &'static i18n::Strings,
+    dispatch: Dispatcher,
+    editor: PanelEditor,
+) -> Option<View> {
+    let screen_id = editor.current()?;
+    let Some(screen) = s.local_displays.iter().find(|d| d.id == screen_id) else {
+        editor.close();
+        return None;
+    };
+    let linked = find_linked(s, screen);
+    let busy = s.switch_status == SwitchStatus::Pending;
+
+    let mut body = view()
+        .flex_col()
+        .gap(px(12.))
+        .child(caption(format!(
+            "{} ({})",
+            screen.name,
+            format_resolution(screen, &s.os)
+        )))
+        .child(caption(t.shared_monitor_desc));
+
+    // Section 1: Peer display pairing & active owner
+    let mut link_card = group().child(compact_row(
+        t.shared_monitor_peer,
+        None,
+        peer_display_picker(s, screen, linked.as_ref(), t, dispatch.clone()),
+    ));
+    if let Some(info) = &linked {
+        let peer_id = info.peer.id.clone();
+        let screen_id_copy = screen.id.clone();
+        let remote_id = info.link.remote.clone();
+        let send = dispatch.clone();
+        link_card = link_card.child(line()).child(compact_row(
+            t.shared_monitor_active,
+            None,
+            owner_segmented(
+                t.panel_here,
+                info.peer.name.clone(),
+                info.link.on_peer,
+                move |on_peer| {
+                    send(Command::ConfigurePanel {
+                        peer: peer_id.clone(),
+                        screen: screen_id_copy.clone(),
+                        target: Some((remote_id.clone(), on_peer)),
+                    });
+                },
+            ),
+        ));
+    }
+    body = body.child(link_card);
+
+    // Section 2: Signal input ports & DDC probe status
+    if let Some(info) = &linked {
+        let ports_header = view()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(section_label(t.shared_monitor_ports))
+            .child(action(t.ddc_refresh, Kind::Quiet, crate::monitors::refresh));
+        let local_probe = format!("DDC: {}", input_label(info.readings[0], t));
+        let remote_probe = format!("DDC: {}", input_label(info.readings[1], t));
+        let ports_card = group()
+            .child(compact_row(
+                t.panel_here,
+                Some(local_probe),
+                port_picker(info, false, t, dispatch.clone()),
+            ))
+            .child(line())
+            .child(compact_row(
+                info.peer.name.clone(),
+                Some(remote_probe),
+                port_picker(info, true, t, dispatch.clone()),
+            ));
+        body = body.child(
+            view()
+                .flex_col()
+                .gap(px(6.))
+                .child(ports_header)
+                .child(ports_card),
+        );
+        if info
+            .readings
+            .iter()
+            .any(|r| matches!(r, InputStatus::NoReply | InputStatus::Unknown))
+        {
+            body = body.child(caption(t.shared_monitor_noreply_hint));
+        }
+
+        // Section 3: DDC permission toggle & one-click switch
+        if let Some(generation) = info.generation
+            && info.link.wiring.here.is_some()
+            && info.link.wiring.there.is_some()
+        {
+            let grant_cmd_peer = info.peer.id.clone();
+            let grant_cmd_plan = info.plan.clone();
+            let grant_cmd_screen = info.link.local.clone();
+            let grant_send = dispatch.clone();
+            let grant_sub = match info.permission {
+                Some(false) => Some(t.wait_ddc.to_owned()),
+                _ => None,
+            };
+            let mut ddc_card = group().child(compact_row(
+                t.allow_ddc,
+                grant_sub,
+                toggle_switch(t.allow_ddc, info.permission.is_some(), move |enabled| {
+                    if !busy {
+                        grant_send(Command::Monitor {
+                            generation,
+                            peer: grant_cmd_peer.clone(),
+                            expected: grant_cmd_plan.clone(),
+                            screen: grant_cmd_screen.clone(),
+                            grant: Some(enabled),
+                        });
+                    }
+                }),
+            ));
+            if let Some(btn) = switch_button(info, t, busy, dispatch.clone()) {
+                ddc_card = ddc_card.child(line()).child(
+                    view()
+                        .w_full()
+                        .py(px(10.))
+                        .flex_row()
+                        .justify_end()
+                        .child(btn),
+                );
+            }
+            body = body.child(ddc_card);
+        }
+
+        if info.swap {
+            let swap_cmd = Command::EditPanel {
+                peer: info.peer.id.clone(),
+                expected: info.plan.clone(),
+                edit: PanelEdit::Swap,
+            };
+            let send = dispatch.clone();
+            body = body.child(view().w_full().flex_row().justify_start().child(action(
+                t.swap_split,
+                Kind::Quiet,
+                move || {
+                    send(swap_cmd.clone());
+                },
+            )));
+        }
+    }
+
+    let mut actions = view();
+    if let Some(info) = &linked {
+        let unlink_cmd = Command::ConfigurePanel {
+            peer: info.peer.id.clone(),
+            screen: screen.id.clone(),
+            target: None,
+        };
+        let send = dispatch.clone();
+        actions = actions.child(action(t.panel_unlink, Kind::Delete, move || {
+            send(unlink_cmd.clone());
+        }));
+    }
+    actions = actions.child(action(t.ws_done, Kind::Primary, move || editor.close()));
+
+    Some(modal(t.shared_monitor_title, body, actions))
 }
