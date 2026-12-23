@@ -230,6 +230,9 @@ pub(super) async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<
     .await??;
     progress::stage(t.update_install);
     timer(Duration::from_millis(100)).await;
+    // Flush shutdown and clear session.lock before quitting for the MSI worker,
+    // since desktop::quit() bypasses on_quit_request on Windows.
+    let _ = blocking(crate::stop_network).await;
     desktop::quit();
     Ok(())
 }
