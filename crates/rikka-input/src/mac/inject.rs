@@ -62,72 +62,80 @@ impl MacMouse {
 }
 impl MouseSink for MacMouse {
     fn inject(&mut self, f: Frame) -> Result<()> {
-        if f.kind == ENTER {
-            self.game = false;
-        }
-        if f.kind == GAME {
-            self.game = f.value == 1;
-        }
-        let pos = CGPoint::new(
-            f.at.motion.x as f64 + self.origin.0 as f64,
-            f.at.motion.y as f64 + self.origin.1 as f64,
-        );
-        let pos = if self.game { self.last } else { pos };
-        self.last = pos;
-        if !self.game || f.kind == REL_MOVE {
-            let mv = self.motion_event(pos, f);
-            post_tagged(mv)?;
-        }
+        // Drain CoreGraphics/SkyLight autoreleased objects (such as CGEvent CFData buffers)
+        // on tokio worker threads, which do not have a Cocoa run-loop autorelease pool.
+        objc2::rc::autoreleasepool(|_| {
+            if f.kind == ENTER {
+                self.game = false;
+            }
+            if f.kind == GAME {
+                self.game = f.value == 1;
+            }
+            let pos = CGPoint::new(
+                f.at.motion.x as f64 + self.origin.0 as f64,
+                f.at.motion.y as f64 + self.origin.1 as f64,
+            );
+            let pos = if self.game { self.last } else { pos };
+            self.last = pos;
+            if !self.game || f.kind == REL_MOVE {
+                let mv = self.motion_event(pos, f);
+                post_tagged(mv)?;
+            }
 
-        match f.kind {
-            DOWN | UP => {
-                let i = f.value as usize;
-                let down = f.kind == DOWN;
-                if self.held[i] == down {
-                    return Err("unexpected button state".into());
-                }
-                let kind = match (i, down) {
-                    (0, true) => E::LeftMouseDown as u32,
-                    (0, false) => E::LeftMouseUp as u32,
-                    (1, true) => E::RightMouseDown as u32,
-                    (1, false) => E::RightMouseUp as u32,
-                    (_, true) => E::OtherMouseDown as u32,
-                    (_, false) => E::OtherMouseUp as u32,
-                };
-                // SAFETY: creating a standalone CoreGraphics button event.
-                let ev = unsafe { CGEventCreateMouseEvent(null_mut(), kind, pos, i as u32) };
-                post_tagged(ev)?;
-                self.held[i] = down;
-            }
-            WHEEL => {
-                let (unit, delta) = if f.value.abs() >= 120 {
-                    (K_CG_SCROLL_UNIT_LINE, f.value / 120)
-                } else {
-                    (K_CG_SCROLL_UNIT_PIXEL, f.value / 4)
-                };
-                if delta != 0 {
-                    // SAFETY: creating a single-axis vertical scroll wheel event.
-                    let ev = unsafe { CGEventCreateScrollWheelEvent(null_mut(), unit, 1, delta) };
+            match f.kind {
+                DOWN | UP => {
+                    let i = f.value as usize;
+                    let down = f.kind == DOWN;
+                    if self.held[i] == down {
+                        return Err("unexpected button state".into());
+                    }
+                    let kind = match (i, down) {
+                        (0, true) => E::LeftMouseDown as u32,
+                        (0, false) => E::LeftMouseUp as u32,
+                        (1, true) => E::RightMouseDown as u32,
+                        (1, false) => E::RightMouseUp as u32,
+                        (_, true) => E::OtherMouseDown as u32,
+                        (_, false) => E::OtherMouseUp as u32,
+                    };
+                    // SAFETY: creating a standalone CoreGraphics button event.
+                    let ev = unsafe { CGEventCreateMouseEvent(null_mut(), kind, pos, i as u32) };
                     post_tagged(ev)?;
+                    self.held[i] = down;
                 }
+                WHEEL => {
+                    let (unit, delta) = if f.value.abs() >= 120 {
+                        (K_CG_SCROLL_UNIT_LINE, f.value / 120)
+                    } else {
+                        (K_CG_SCROLL_UNIT_PIXEL, f.value / 4)
+                    };
+                    if delta != 0 {
+                        // SAFETY: creating a single-axis vertical scroll wheel event.
+                        let ev =
+                            unsafe { CGEventCreateScrollWheelEvent(null_mut(), unit, 1, delta) };
+                        post_tagged(ev)?;
+                    }
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        Ok(())
+            Ok(())
+        })
     }
     fn release_buttons(&mut self) {
-        for (i, held) in self.held.iter().enumerate() {
-            if *held {
-                let kind = match i {
-                    0 => E::LeftMouseUp as u32,
-                    1 => E::RightMouseUp as u32,
-                    _ => E::OtherMouseUp as u32,
-                };
-                // SAFETY: releasing a held mouse button during cleanup.
-                let ev = unsafe { CGEventCreateMouseEvent(null_mut(), kind, self.last, i as u32) };
-                let _ = post_tagged(ev);
+        objc2::rc::autoreleasepool(|_| {
+            for (i, held) in self.held.iter().enumerate() {
+                if *held {
+                    let kind = match i {
+                        0 => E::LeftMouseUp as u32,
+                        1 => E::RightMouseUp as u32,
+                        _ => E::OtherMouseUp as u32,
+                    };
+                    // SAFETY: releasing a held mouse button during cleanup.
+                    let ev =
+                        unsafe { CGEventCreateMouseEvent(null_mut(), kind, self.last, i as u32) };
+                    let _ = post_tagged(ev);
+                }
             }
-        }
+        });
         self.held = [false; 3];
     }
 }
@@ -196,17 +204,19 @@ impl Keyboard {
         let Some(next) = Self::next_flags(*flags, key, down, repeat) else {
             return Ok(());
         };
-        // SAFETY: own the created event until post_tagged consumes it.
-        unsafe {
-            let e = CGEventCreateKeyboardEvent(null_mut(), key, down);
-            if !e.is_null() {
-                if matches!(scan, crate::keys::CAPS | crate::keys::FN) {
-                    CGEventSetType(e, 12);
+        objc2::rc::autoreleasepool(|_| {
+            // SAFETY: own the created event until post_tagged consumes it.
+            unsafe {
+                let e = CGEventCreateKeyboardEvent(null_mut(), key, down);
+                if !e.is_null() {
+                    if matches!(scan, crate::keys::CAPS | crate::keys::FN) {
+                        CGEventSetType(e, 12);
+                    }
+                    CGEventSetFlags(e, next);
                 }
-                CGEventSetFlags(e, next);
+                post_tagged(e)
             }
-            post_tagged(e)?;
-        }
+        })?;
         *flags = next;
         Ok(())
     }
