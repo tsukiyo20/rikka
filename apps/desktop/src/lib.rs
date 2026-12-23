@@ -128,37 +128,42 @@ pub fn App() -> impl IntoElement {
         desktop::quit();
     });
 
+    let last_appearance = std::cell::Cell::new(None);
     effect(move || {
-        let snapshot = state.get();
-        diagnostics::observe(&snapshot);
-        let show =
-            (!snapshot.ready && CLIENT.get().is_some()) || pages::setup::first_run(&snapshot);
+        let (show, rec, appearance) = state.with(|snapshot| {
+            diagnostics::observe(snapshot);
+            let show =
+                (!snapshot.ready && CLIENT.get().is_some()) || pages::setup::first_run(snapshot);
+            let appearance = match snapshot.theme_mode {
+                ThemeMode::System => Appearance::System,
+                ThemeMode::Light => Appearance::Light,
+                ThemeMode::Dark => Appearance::Dark,
+            };
+            (show, snapshot.recovery, appearance)
+        });
         if onboarding.get_untracked() != show {
             onboarding.set(show);
         }
-        if recovery.get_untracked() != snapshot.recovery {
-            recovery.set(snapshot.recovery);
+        if recovery.get_untracked() != rec {
+            recovery.set(rec);
         }
-        let appearance = match snapshot.theme_mode {
-            ThemeMode::System => Appearance::System,
-            ThemeMode::Light => Appearance::Light,
-            ThemeMode::Dark => Appearance::Dark,
-        };
-        set_color_scheme(appearance);
+        if last_appearance.get() != Some(appearance) {
+            last_appearance.set(Some(appearance));
+            set_color_scheme(appearance);
+        }
     });
 
     #[cfg(feature = "release-updates")]
     {
         let checked = signal(false);
         effect(move || {
-            if state.get().ready && !checked.get_untracked() {
+            if checked.get_untracked() {
+                return;
+            }
+            let check_info = state.with(|s| s.ready.then_some((s.beta_updates, s.language)));
+            if let Some((beta, language)) = check_info {
                 checked.set(true);
-                let s = state.get_untracked();
-                updates::check(
-                    true,
-                    s.beta_updates,
-                    i18n::strings(i18n::current(s.language)),
-                );
+                updates::check(true, beta, i18n::strings(i18n::current(language)));
             }
         });
     }
@@ -259,6 +264,21 @@ pub fn App() -> impl IntoElement {
                     monitors::refresh();
                 }
             });
+            let nav_key = computed(move || {
+                state.with(|s| (i18n::current(s.language), pages::files::pending(s)))
+            });
+            let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
+            let banner_key = computed(move || {
+                state.with(|s| {
+                    (
+                        i18n::current(s.language),
+                        s.service_stopped,
+                        s.permissions_unsaved,
+                        s.review_permissions,
+                        s.options.all_paused,
+                    )
+                })
+            });
             let banner = dispatch.clone();
             let content = dynamic(move || {
                 let _ = nsh_core::element::dark();
@@ -305,7 +325,8 @@ pub fn App() -> impl IntoElement {
                                     ),
                             )
                             .child(dynamic(move || {
-                                let t = i18n::strings(i18n::current(state.get().language));
+                                let (lang, pending_files) = nav_key.get();
+                                let t = i18n::strings(lang);
                                 view()
                                     .flex_col()
                                     .gap(px(3.))
@@ -328,7 +349,7 @@ pub fn App() -> impl IntoElement {
                                         move || active_tab.set(Tab::Sharing),
                                     ))
                                     .child(nav(
-                                        if pages::files::pending(&state.get()) {
+                                        if pending_files {
                                             t.file_incoming
                                         } else {
                                             t.file_files
@@ -340,7 +361,7 @@ pub fn App() -> impl IntoElement {
                             }))
                             .child(view().flex_1())
                             .child(dynamic(move || {
-                                let t = i18n::strings(i18n::current(state.get().language));
+                                let t = i18n::strings(lang_key.get());
                                 nav(
                                     t.nav_general,
                                     SLIDERS,
@@ -422,8 +443,14 @@ pub fn App() -> impl IntoElement {
                 .flex_1()
                 .child(content)
                 .child(dynamic(move || {
-                    let s = state.get();
-                    let t = i18n::strings(i18n::current(s.language));
+                    let (
+                        lang,
+                        service_stopped,
+                        permissions_unsaved,
+                        review_permissions,
+                        all_paused,
+                    ) = banner_key.get();
+                    let t = i18n::strings(lang);
                     let dispatch = banner.clone();
                     let mut bar = view()
                         .flex_row()
@@ -431,21 +458,21 @@ pub fn App() -> impl IntoElement {
                         .gap(px(12.))
                         .px(px(18.))
                         .py(px(8.));
-                    let message = if s.service_stopped {
+                    let message = if service_stopped {
                         t.service_stopped
-                    } else if s.permissions_unsaved {
+                    } else if permissions_unsaved {
                         t.unsaved_grants
-                    } else if s.review_permissions {
+                    } else if review_permissions {
                         t.review_grants
-                    } else if s.options.all_paused {
+                    } else if all_paused {
                         t.paused_all
                     } else {
                         return view();
                     };
                     bar = bar.child(view().flex_1().child(caption(message)));
-                    if s.service_stopped || s.review_permissions {
+                    if service_stopped || review_permissions {
                         bar
-                    } else if s.permissions_unsaved {
+                    } else if permissions_unsaved {
                         bar.child(action(t.retry_save, Kind::Quiet, move || {
                             dispatch(Command::RetryPermissions)
                         }))

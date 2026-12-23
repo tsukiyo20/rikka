@@ -38,6 +38,7 @@ const CHUNK: usize = 64 * 1024;
 const MANIFEST: usize = 512 * 1024;
 const WAIT: Duration = Duration::from_secs(120);
 const IDLE: Duration = Duration::from_secs(30);
+const PARTIAL_TTL: Duration = Duration::from_secs(600);
 pub(super) const OFFER: u8 = 0xf1;
 pub(super) const REPLY: u8 = 0xf2;
 
@@ -96,10 +97,26 @@ pub(super) struct Job {
     reply: Option<oneshot::Sender<RecvStream>>,
     accept: Option<oneshot::Sender<()>>,
     partial: Partial,
+    finished_at: Option<Instant>,
 }
 impl Job {
     pub fn running(&self) -> bool {
         !self.task.is_finished()
+    }
+    pub(super) fn prune_partial(&mut self, now: Instant, ttl: Duration) -> bool {
+        if self.running() {
+            self.finished_at = None;
+            return false;
+        }
+        let since = *self.finished_at.get_or_insert(now);
+        if now.saturating_duration_since(since) < ttl {
+            return false;
+        }
+        self.partial
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .is_some()
     }
 }
 impl Drop for Job {
@@ -284,6 +301,7 @@ impl Hub {
                 token,
                 halt,
                 partial,
+                finished_at: None,
                 release,
                 reply: sending.then_some(reply),
                 accept: (!sending).then_some(accept),
@@ -350,4 +368,56 @@ impl Hub {
             _ => {}
         }
     }
+    pub(super) fn prune_stale_partials(&mut self, now: Instant) {
+        for job in self.files.values_mut() {
+            job.prune_partial(now, PARTIAL_TTL);
+        }
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn stale_partial_file_is_pruned_after_ttl_while_active_job_is_kept() -> Result<()> {
+    let make_job = |task: tokio::task::JoinHandle<()>| -> Result<Job> {
+        let partial = Arc::new(Mutex::new(Some(([7u8; 32], tempfile::tempfile()?))));
+        Ok(Job {
+            rejected: Arc::default(),
+            generation: 1,
+            sending: false,
+            mode: OFFER,
+            status: watch::channel(Transfer::default()).0,
+            task,
+            halt: Arc::default(),
+            token: 1,
+            release: None,
+            reply: None,
+            accept: None,
+            partial,
+            finished_at: None,
+        })
+    };
+
+    let now = Instant::now();
+    let ttl = Duration::from_secs(60);
+
+    // Active job retains its partial file even if polled repeatedly.
+    let mut active = make_job(tokio::spawn(std::future::pending::<()>()))?;
+    assert!(!active.prune_partial(now, ttl));
+    assert!(!active.prune_partial(now + Duration::from_secs(120), ttl));
+    assert!(active.partial.lock().unwrap().is_some());
+
+    // Finished/failed job keeps its partial within TTL for resume, then releases it after TTL.
+    let done_task = tokio::spawn(async {});
+    let _ = done_task.await;
+    let finished_task = tokio::spawn(async {});
+    while !finished_task.is_finished() {
+        tokio::task::yield_now().await;
+    }
+    let mut finished = make_job(finished_task)?;
+    assert!(!finished.prune_partial(now, ttl));
+    assert!(!finished.prune_partial(now + Duration::from_secs(30), ttl));
+    assert!(finished.partial.lock().unwrap().is_some());
+    assert!(finished.prune_partial(now + ttl, ttl));
+    assert!(finished.partial.lock().unwrap().is_none());
+    Ok(())
 }
