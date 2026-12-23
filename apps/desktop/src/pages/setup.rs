@@ -344,13 +344,32 @@ pub fn guide(
 
 pub fn recovery(t: &'static Strings, send: Dispatcher) -> impl IntoElement {
     page_shell(
-        view()
-            .child(glyph(BRAND, 48., theme::ink()))
-            .child(page_title(t.recover))
-            .child(caption(t.recover_hint))
-            .child(action(t.resume_start, Kind::Primary, move || {
-                send(Command::ResumeStartup)
-            })),
+        view().w_full().items_center().pt(px(40.)).child(
+            group()
+                .max_w(px(440.))
+                .p(px(28.))
+                .items_center()
+                .gap(px(14.))
+                .child(
+                    view()
+                        .w(px(56.))
+                        .h(px(56.))
+                        .rounded(px(16.))
+                        .bg(theme::accent_tint())
+                        .items_center()
+                        .justify_center()
+                        .child(glyph(BRAND, 30., theme::accent())),
+                )
+                .child(page_title(t.recover))
+                .child(caption(t.recover_hint))
+                .child(
+                    view()
+                        .pt(px(6.))
+                        .child(action(t.resume_start, Kind::Primary, move || {
+                            send(Command::ResumeStartup)
+                        })),
+                ),
+        ),
     )
 }
 

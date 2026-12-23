@@ -29,17 +29,27 @@ pub fn page_shell(content: View) -> impl IntoElement {
 pub fn page_title(label: &'static str) -> impl IntoElement {
     text(label)
         .text_color(theme::ink())
-        .text_size(px(22.))
+        .text_size(px(20.))
         .font_weight(FontWeight::BOLD)
 }
 
 pub fn page_header(mark: &'static str, title: &'static str, subtitle: &'static str) -> View {
-    let mut copy = view().flex_1().flex_col().gap(px(2.)).child(
+    let mut copy = view().flex_1().flex_col().gap(px(3.)).child(
         view()
             .flex_row()
             .items_center()
-            .gap(px(9.))
-            .child(glyph(mark, 20., theme::accent()))
+            .gap(px(10.))
+            .child(
+                view()
+                    .w(px(32.))
+                    .h(px(32.))
+                    .rounded(px(9.))
+                    .bg(theme::accent_tint())
+                    .items_center()
+                    .justify_center()
+                    .flex_none()
+                    .child(glyph(mark, 17., theme::accent())),
+            )
             .child(page_title(title)),
     );
     if !subtitle.is_empty() {
@@ -127,7 +137,8 @@ pub fn toggle_switch(
                 .w(px(20.))
                 .h(px(20.))
                 .rounded(px(10.))
-                .bg(theme::primary_fg()),
+                .bg(theme::primary_fg())
+                .shadow_sm(),
         )
 }
 
@@ -225,26 +236,31 @@ pub fn action(label: &'static str, kind: Kind, press: impl Fn() + 'static) -> im
         Kind::Quiet => (theme::quiet_bg(), theme::ink()),
         Kind::Delete => (theme::delete_bg(), theme::delete_fg()),
     };
-    button()
+    let mut btn = button()
         .accessibility_label(label)
         .on_press(press)
         .flex_none()
-        .min_h(px(28.))
+        .min_h(px(30.))
         .px(px(13.))
-        .rounded(px(7.))
+        .rounded(px(8.))
         .items_center()
         .justify_center()
         .transition_colors()
-        .duration(120.)
+        .duration(130.)
         .bg(fill)
-        .hover(|s| s.opacity(0.86))
-        .active(|s| s.opacity(0.7))
+        .active(|s| s.opacity(0.76))
         .child(
             text(label)
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(px(12.5))
                 .text_color(fg),
-        )
+        );
+    btn = match kind {
+        Kind::Quiet => btn.hover(|s| s.bg(theme::quiet_hover_bg())),
+        Kind::Primary => btn.shadow_sm().hover(|s| s.opacity(0.9)),
+        Kind::Delete => btn.hover(|s| s.opacity(0.86)),
+    };
+    btn
 }
 
 pub const BRAND: &str = include_str!("../Rikka-mark.svg");
@@ -286,49 +302,126 @@ pub fn dot(online: bool) -> View {
     })
 }
 
+/// Smoothly glides an `AnimatedValue` to `target` with a critically-damped spring
+/// on the GPU compositor thread, exiting cleanly once settled (0% idle CPU).
+pub fn spring_to(val: AnimatedValue, token: Signal<u64>, current: Signal<f32>, target: f32) {
+    let run = token.get_untracked().wrapping_add(1);
+    token.set(run);
+    spawn(async move {
+        let mut pos = current.get_untracked();
+        let mut vel = 0.0_f32;
+        let mut last = std::time::Instant::now();
+        let omega = 22.0_f32;
+        while token.get_untracked() == run {
+            next_frame().await;
+            if token.get_untracked() != run {
+                break;
+            }
+            let now = std::time::Instant::now();
+            let dt = (now - last).as_secs_f32().clamp(0.001, 0.033);
+            last = now;
+            let disp = pos - target;
+            let acc = -omega * omega * disp - 2.0 * omega * vel;
+            vel += acc * dt;
+            pos += vel * dt;
+            if (pos - target).abs() < 0.2 && vel.abs() < 0.5 {
+                pos = target;
+                current.set(pos);
+                val.set(pos);
+                break;
+            }
+            current.set(pos);
+            val.set(pos);
+        }
+    });
+}
+
+/// Frosted matte capsule used behind the active sidebar navigation item.
+pub fn nav_frosted_pill() -> View {
+    view()
+        .w_full()
+        .h(px(36.))
+        .rounded(px(9.))
+        .bg(theme::nav_pill_bg())
+        .border_1()
+        .border_color(theme::nav_pill_border())
+        .shadow_sm()
+}
+
 pub fn nav(
     label: &'static str,
     mark: &'static str,
-    selected: impl Fn() -> bool + 'static,
+    selected: impl Fn() -> bool + Copy + 'static,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    nav_badged(label, mark, false, selected, press)
+    nav_item(label, mark, false, true, selected, press)
 }
 
 pub fn nav_badged(
     label: &'static str,
     mark: &'static str,
     badge: bool,
-    selected: impl Fn() -> bool + 'static,
+    selected: impl Fn() -> bool + Copy + 'static,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    nav_item(label, mark, badge, false, selected, press)
+}
+
+fn nav_item(
+    label: &'static str,
+    mark: &'static str,
+    badge: bool,
+    own_pill: bool,
+    selected: impl Fn() -> bool + Copy + 'static,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
     let mut btn = button()
         .accessibility_label(label)
         .on_press(press)
         .flex_row()
-        .h(px(34.))
+        .w_full()
+        .h(px(36.))
         .px(px(10.))
         .gap(px(9.))
         .items_center()
-        .rounded(px(8.))
+        .rounded(px(9.))
         .transition_colors()
-        .duration(120.)
+        .duration(130.)
         .bg(move || {
-            if selected() {
-                theme::nav_selected_bg()
+            if own_pill && selected() {
+                theme::nav_pill_bg()
             } else {
                 theme::sidebar_bg().opacity(0.)
             }
         })
-        .hover(|s| s.opacity(0.86))
-        .active(|s| s.opacity(0.72))
-        .child(glyph(mark, 17., theme::accent()))
+        .hover(move |s| {
+            if selected() {
+                s
+            } else {
+                s.bg(theme::quiet_bg())
+            }
+        })
+        .active(|s| s.opacity(0.78))
+        .child(dynamic(move || {
+            let fg = if selected() {
+                theme::accent()
+            } else {
+                theme::muted()
+            };
+            glyph(mark, 17., fg)
+        }))
         .child(
             view().flex_1().child(
                 text(label)
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme::ink()),
+                    .text_color(move || {
+                        if selected() {
+                            theme::ink()
+                        } else {
+                            theme::muted()
+                        }
+                    }),
             ),
         );
     if badge {
@@ -385,9 +478,11 @@ pub fn icon_button(
         .rounded(px(15.))
         .items_center()
         .justify_center()
+        .transition_colors()
+        .duration(120.)
         .bg(theme::quiet_bg())
-        .hover(|s| s.opacity(0.84))
-        .active(|s| s.opacity(0.7))
+        .hover(|s| s.bg(theme::quiet_hover_bg()))
+        .active(|s| s.opacity(0.74))
         .child(text(symbol).text_size(px(10.)).text_color(theme::ink()))
 }
 

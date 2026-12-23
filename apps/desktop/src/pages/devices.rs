@@ -37,8 +37,15 @@ fn device_row(
         _ => "LAN",
     };
     let mut detail = format!("{status} · {os}");
-
-    if d.sharing {
+    let metric = match (d.rtt_ms, d.sharing) {
+        (Some(rtt), true) if d.effective_hz > 0 => {
+            Some(format!("{rtt} ms · {} Hz", d.effective_hz))
+        }
+        (Some(rtt), _) => Some(format!("{rtt} ms")),
+        (None, true) if d.effective_hz > 0 => Some(format!("{} Hz", d.effective_hz)),
+        _ => None,
+    };
+    if metric.is_none() && d.sharing {
         detail.push_str(&format!(" · {} Hz", d.effective_hz));
     }
     let summary = view()
@@ -65,16 +72,33 @@ fn device_row(
         .items_center()
         .gap(px(12.))
         .py(px(14.))
-        .child(glyph(
-            DEVICES,
-            26.,
-            if online {
-                theme::accent()
-            } else {
-                theme::muted()
-            },
-        ))
+        .child(
+            view()
+                .w(px(36.))
+                .h(px(36.))
+                .rounded(px(10.))
+                .items_center()
+                .justify_center()
+                .flex_none()
+                .bg(if online {
+                    theme::accent_tint()
+                } else {
+                    theme::quiet_bg()
+                })
+                .child(glyph(
+                    DEVICES,
+                    19.,
+                    if online {
+                        theme::accent()
+                    } else {
+                        theme::muted()
+                    },
+                )),
+        )
         .child(summary);
+    if let Some(badge) = metric {
+        row = row.child(crate::ui::pill(badge));
+    }
 
     let key = id.clone();
     match d.state {

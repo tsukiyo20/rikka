@@ -344,9 +344,9 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
             return box_view;
         }
     }
-    let pick = |label, folder| {
+    let pick = |label, folder, kind| {
         let choose = send.clone();
-        action(label, Kind::Quiet, move || {
+        action(label, kind, move || {
             let choose = choose.clone();
             let dialog = if folder {
                 OpenDialog::folders()
@@ -365,11 +365,26 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
     let paste = send.clone();
     let buttons = view()
         .flex_row()
-        .gap(px(6.))
-        .child(pick(t.file_pick, false))
-        .child(pick(t.file_folder, true))
+        .flex_wrap()
+        .justify_center()
+        .gap(px(8.))
+        .child(pick(t.file_pick, false, Kind::Primary))
+        .child(pick(t.file_folder, true, Kind::Quiet))
         .child(action(t.file_paste, Kind::Quiet, move || paste(Act::Paste)));
-    box_view.child(caption(t.file_drop)).child(buttons)
+    box_view.child(
+        view()
+            .w_full()
+            .flex_col()
+            .items_center()
+            .gap(px(10.))
+            .p(px(16.))
+            .rounded(px(11.))
+            .bg(theme::dropzone_bg())
+            .border_1()
+            .border_color(theme::dropzone_border())
+            .child(caption(t.file_drop))
+            .child(buttons),
+    )
 }
 
 #[cfg(test)]

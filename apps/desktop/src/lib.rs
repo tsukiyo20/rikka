@@ -80,6 +80,18 @@ enum Tab {
     General,
 }
 
+impl Tab {
+    fn top_index(self) -> Option<usize> {
+        match self {
+            Self::Workspace => Some(0),
+            Self::Devices => Some(1),
+            Self::Sharing => Some(2),
+            Self::Files => Some(3),
+            Self::General => None,
+        }
+    }
+}
+
 #[native_module("rikka/native")]
 fn native(registry: &mut Registry) {
     registry.register::<App>();
@@ -296,6 +308,17 @@ pub fn App() -> impl IntoElement {
                             || {},
                         ));
                 }
+                let pill_y = animated_value(
+                    active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 40.,
+                );
+                let pill_pos =
+                    signal(active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 40.);
+                let pill_token = signal(0_u64);
+                effect(move || {
+                    if let Some(idx) = active_tab.get().top_index() {
+                        ui::spring_to(pill_y, pill_token, pill_pos, idx as f32 * 40.);
+                    }
+                });
                 let sidebar = view()
                     .w(px(192.))
                     .flex_none()
@@ -324,38 +347,62 @@ pub fn App() -> impl IntoElement {
                                             .text_color(theme::ink()),
                                     ),
                             )
-                            .child(dynamic(move || {
-                                let (lang, pending_files) = nav_key.get();
-                                let t = i18n::strings(lang);
+                            .child(
                                 view()
+                                    .relative()
                                     .flex_col()
-                                    .gap(px(3.))
-                                    .child(nav(
-                                        t.nav_workspace,
-                                        LAYOUT,
-                                        move || active_tab.get() == Tab::Workspace,
-                                        move || active_tab.set(Tab::Workspace),
-                                    ))
-                                    .child(nav(
-                                        t.nav_devices,
-                                        DEVICES,
-                                        move || active_tab.get() == Tab::Devices,
-                                        move || active_tab.set(Tab::Devices),
-                                    ))
-                                    .child(nav(
-                                        t.nav_sharing,
-                                        SHARING,
-                                        move || active_tab.get() == Tab::Sharing,
-                                        move || active_tab.set(Tab::Sharing),
-                                    ))
-                                    .child(nav_badged(
-                                        t.file_files,
-                                        FILES,
-                                        pending_files,
-                                        move || active_tab.get() == Tab::Files,
-                                        move || active_tab.set(Tab::Files),
-                                    ))
-                            }))
+                                    .child(
+                                        ui::nav_frosted_pill()
+                                            .absolute()
+                                            .left(px(0.))
+                                            .top(px(0.))
+                                            .bind_translate_y(&pill_y)
+                                            .transition_opacity()
+                                            .duration(140.)
+                                            .opacity(move || {
+                                                if active_tab.get().top_index().is_some() {
+                                                    1.0_f32
+                                                } else {
+                                                    0.0_f32
+                                                }
+                                            }),
+                                    )
+                                    .child(dynamic(move || {
+                                        let (lang, pending_files) = nav_key.get();
+                                        let t = i18n::strings(lang);
+                                        view()
+                                            .flex_col()
+                                            .gap(px(4.))
+                                            .child(nav_badged(
+                                                t.nav_workspace,
+                                                LAYOUT,
+                                                false,
+                                                move || active_tab.get() == Tab::Workspace,
+                                                move || active_tab.set(Tab::Workspace),
+                                            ))
+                                            .child(nav_badged(
+                                                t.nav_devices,
+                                                DEVICES,
+                                                false,
+                                                move || active_tab.get() == Tab::Devices,
+                                                move || active_tab.set(Tab::Devices),
+                                            ))
+                                            .child(nav_badged(
+                                                t.nav_sharing,
+                                                SHARING,
+                                                false,
+                                                move || active_tab.get() == Tab::Sharing,
+                                                move || active_tab.set(Tab::Sharing),
+                                            ))
+                                            .child(nav_badged(
+                                                t.file_files,
+                                                FILES,
+                                                pending_files,
+                                                move || active_tab.get() == Tab::Files,
+                                                move || active_tab.set(Tab::Files),
+                                            ))
+                                    })),
+                            )
                             .child(view().flex_1())
                             .child(dynamic(move || {
                                 let t = i18n::strings(lang_key.get());
@@ -372,12 +419,14 @@ pub fn App() -> impl IntoElement {
                 let main_pane = view()
                     .flex_1()
                     .flex_col()
-                    .rounded(px(12.))
+                    .my(px(6.))
+                    .mr(px(6.))
+                    .rounded(px(13.))
                     .overflow_hidden()
                     .bg(theme::main_pane_bg())
                     .border_1()
                     .border_color(theme::main_pane_border())
-                    .child(title_bar().h(px(22.)))
+                    .child(title_bar().h(px(18.)))
                     .child(dynamic(move || {
                         if recovery.get() {
                             let s = state.get();
