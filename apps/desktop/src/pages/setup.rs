@@ -197,6 +197,8 @@ pub fn guide(
         let access = send.clone();
         let keys = send.clone();
         let mouse = send.clone();
+        let clip = send.clone();
+        let corners = send.clone();
         let finish = send.clone();
         let header = view().flex_col().gap(px(20.)).child(
             view()
@@ -247,6 +249,22 @@ pub fn guide(
                             toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
                                 keys(Command::SetKeyboard(v))
                             }),
+                        ))
+                        .child(line())
+                        .child(setting_row(
+                            t.clip,
+                            t.setup_clipboard_hint,
+                            toggle_switch(t.clip, s.options.auto_clipboard, move |v| {
+                                clip(Command::SetAutoClipboard(v))
+                            }),
+                        ))
+                        .child(line())
+                        .child(setting_row(
+                            t.corners,
+                            t.corners_hint,
+                            toggle_switch(t.corners, s.options.corners, move |v| {
+                                corners(Command::SetCorners(v))
+                            }),
                         )),
                 )
                 .child(
@@ -274,6 +292,8 @@ pub fn guide(
             .child(heading_step(2, t.connect))
             .child(
                 group()
+                    .child(permission(t, allowed, send.clone()))
+                    .child(line())
                     .child(setting_row(
                         t.lan,
                         format!(
@@ -286,26 +306,14 @@ pub fn guide(
                                 .count()
                         ),
                         action(t.dev_rescan, Kind::Quiet, move || scan(Command::Scan)),
-                    ))
-                    .child(line())
-                    .child(permission(t, allowed, send.clone()))
-                    .child(line())
-                    .child(setting_row(
-                        t.connect,
-                        t.pair_hint,
-                        action(t.dev_pair, Kind::Quiet, move || {
-                            if first {
-                                finish(Command::SetupDone(true));
-                            }
-                            devices()
-                        }),
                     )),
             )
+            .child(caption(t.pair_hint))
             .child(
                 view()
                     .flex_row()
                     .items_center()
-                    .gap(px(16.))
+                    .gap(px(10.))
                     .child(view().flex_1().child(caption(if s.network_denied {
                         t.network_denied.to_owned()
                     } else if s.lan_available == Some(false) {
@@ -318,11 +326,17 @@ pub fn guide(
                     .child(action(t.setup_back, Kind::Quiet, move || {
                         pairing.set(false)
                     }))
-                    .child(action(t.setup_finish, Kind::Primary, move || {
+                    .child(action(t.setup_finish, Kind::Quiet, move || {
                         if first {
                             dismiss(Command::SetupDone(true));
                         }
                         close();
+                    }))
+                    .child(action(t.ws_go_pair, Kind::Primary, move || {
+                        if first {
+                            finish(Command::SetupDone(true));
+                        }
+                        devices()
                     })),
             )
     })))
@@ -417,15 +431,19 @@ mod tests {
         app.wait_for("欢迎使用 Rikka").unwrap();
         app.wait_for("登录时自动启动").unwrap();
         app.press("键盘跟随鼠标").unwrap();
+        app.press("共享剪贴板").unwrap();
+        app.press("保护屏幕四角").unwrap();
         app.press("下一步").unwrap();
         app.press("重新搜索").unwrap();
-        app.press("完成引导").unwrap();
+        app.press("稍后配对").unwrap();
         app.press("上一步").unwrap();
-        app.press("跳过引导").unwrap();
+        app.press("使用默认设置开始").unwrap();
         assert!(matches!(
             ACTIONS.lock().unwrap().as_slice(),
             [
                 Command::SetKeyboard(false),
+                Command::SetAutoClipboard(false),
+                Command::SetCorners(false),
                 Command::Scan,
                 Command::SetupDone(true),
                 Command::SetupDone(true)

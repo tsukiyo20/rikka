@@ -12,6 +12,7 @@ impl Hub {
             .or_else(|| next.trusted.get(id).map(|t| t.os.clone()))
             .unwrap_or_default();
         let existing = next.trusted.get(id).cloned();
+        let is_new = existing.is_none();
         let edge = existing.as_ref().map(|t| t.edge).unwrap_or_else(|| {
             // Default placement follows the pairing direction regardless
             // of platform. Existing user placements survive reconnection.
@@ -39,6 +40,9 @@ impl Hub {
                 displays,
             },
         );
+        if is_new && next.options.auto_clipboard {
+            next.options.clipboard.insert(id.clone());
+        }
         self.persist(next)
     }
     pub(super) fn remove_trusted(&mut self, local: &Id, id: &Id) -> Result<()> {

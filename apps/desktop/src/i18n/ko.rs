@@ -1,10 +1,11 @@
 use super::Strings;
 
 pub(super) const STRINGS: Strings = Strings {
-    setup_preferences: "시작 및 입력",
+    setup_preferences: "기본 기능 확인",
     setup_motion: "화면 가장자리를 넘어 이동하면 페어링한 컴퓨터를 제어합니다.",
+    setup_clipboard_hint: "새로 페어링된 기기에서 기본 활성화됩니다. 페어링 후 새로 복사한 텍스트와 이미지만 동기화합니다.",
     setup_next: "다음",
-    setup_finish: "설정 완료",
+    setup_finish: "나중에 페어링",
     access_allowed: "권한 허용됨",
     #[cfg(feature = "release-updates")]
     update_verify: "업데이트 확인 중…",
@@ -22,7 +23,7 @@ pub(super) const STRINGS: Strings = Strings {
     retry: "다시 확인",
     connect: "컴퓨터 페어링",
     pair_hint: "기기를 선택하고 두 화면의 코드가 일치하면 확인하세요. 나중에 기기에서 페어링할 수 있습니다.",
-    skip: "건너뛰기",
+    skip: "기본 설정으로 시작",
     guide: "설정 가이드",
     recover: "비정상 종료 감지",
     recover_hint: "연결이 중지되었습니다. 계속하면 다시 연결하고 자동화를 재개합니다.",

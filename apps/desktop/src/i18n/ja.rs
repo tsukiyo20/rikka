@@ -1,10 +1,11 @@
 use super::Strings;
 
 pub(super) const STRINGS: Strings = Strings {
-    setup_preferences: "起動と入力",
+    setup_preferences: "デフォルト機能",
     setup_motion: "画面の端を越えると、ペアリングしたコンピュータを操作できます。",
+    setup_clipboard_hint: "新しくペアリングしたデバイスで自動的に有効になります。新しくコピーしたテキストと画像のみ同期します。",
     setup_next: "次へ",
-    setup_finish: "設定を完了",
+    setup_finish: "後でペアリング",
     access_allowed: "許可済み",
     #[cfg(feature = "release-updates")]
     update_verify: "アップデートを検証中…",
@@ -22,7 +23,7 @@ pub(super) const STRINGS: Strings = Strings {
     retry: "再確認",
     connect: "パソコンをペアリング",
     pair_hint: "端末を選び、両方の画面で同じコードを確認します。後から「デバイス」でペアリングできます。",
-    skip: "スキップ",
+    skip: "デフォルト設定で開始",
     guide: "セットアップ",
     recover: "前回の終了が不完全です",
     recover_hint: "接続は停止中です。再開すると再接続し、自動化も再開します。",

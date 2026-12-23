@@ -1,10 +1,11 @@
 use super::Strings;
 
 pub(super) const STRINGS: Strings = Strings {
-    setup_preferences: "啟動與鍵鼠",
+    setup_preferences: "確認預設功能",
     setup_motion: "將滑鼠移過螢幕邊緣，即可控制已配對的電腦。",
+    setup_clipboard_hint: "新配對的裝置預設開啟，僅同步配對後新複製的文字與圖片。",
     setup_next: "下一步",
-    setup_finish: "完成引導",
+    setup_finish: "稍後配對",
     access_allowed: "已授權",
     #[cfg(feature = "release-updates")]
     update_verify: "正在驗證更新…",
@@ -22,7 +23,7 @@ pub(super) const STRINGS: Strings = Strings {
     retry: "重新檢查",
     connect: "配對電腦",
     pair_hint: "選取附近的電腦，核對兩邊的配對碼後分別確認。稍後可在「裝置」中配對。",
-    skip: "略過引導",
+    skip: "以預設設定開始",
     guide: "使用指南",
     recover: "上次未正常結束",
     recover_hint: "尚未連線。繼續後將重新連接已配對的裝置，並恢復自動化規則。",

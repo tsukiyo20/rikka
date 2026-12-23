@@ -74,6 +74,7 @@ pub struct Strings {
     // Navigation & sidebar
     pub setup_preferences: &'static str,
     pub setup_motion: &'static str,
+    pub setup_clipboard_hint: &'static str,
     pub setup_next: &'static str,
     pub setup_finish: &'static str,
     pub access_allowed: &'static str,

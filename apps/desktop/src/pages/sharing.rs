@@ -439,7 +439,7 @@ mod tests {
                     edge: Edge::Right,
                     hz: 1000
                 }),
-                Command::SetCorners(true),
+                Command::SetCorners(false),
                 Command::SetFullscreen(true),
                 Command::SetSendInput(_, false),
                 Command::SetReceiveInput(_, false),
