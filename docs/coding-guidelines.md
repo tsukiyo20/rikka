@@ -18,10 +18,10 @@ This document captures Rikka’s engineering standards for Rust, platform FFI, a
   - `unsafe_op_in_unsafe_fn = "warn"`
   - `clippy::dbg_macro = "warn"`, `clippy::todo = "warn"`, `clippy::unimplemented = "warn"`
   - CI enforces `cargo clippy --locked --workspace --all-targets --features release-updates -- -D warnings` and `cargo fmt --all --check`.
-- **Module Boundaries & File Size:**
+- **Module Boundaries & Cohesion:**
   - Keep platform-independent policy and state machines in `crates/rikka-core` and `crates/rikka-session`.
   - Isolate OS capture, injection, monitor I/O, and drag providers in platform-gated modules (`mac` / `windows`).
-  - Keep hand-written source files under **1,500 lines**; split earlier when responsibilities diverge.
+  - Split modules by responsibility and rate of change rather than arbitrary line counts; keep individual functions focused and low-complexity, prefer narrow visibility (`pub(super)` / `pub(crate)`), and move large `#[cfg(test)]` suites into sibling `tests.rs` modules.
 - **Secrets & Privacy:**
   - Never derive `Debug` on structs holding private keys or secret material (e.g., `Vault`); implement a manual `Debug` that redacts secrets.
   - Never log device names, IP addresses, pairing codes, file paths, keystrokes, or clipboard contents.
