@@ -72,6 +72,7 @@ pub fn page(
     });
     let canvas = canvas::CanvasState::new();
     let picker = presets::Picker::new();
+    let panel_editor = panels::PanelEditor::new();
     let details = signal(false);
 
     dynamic(move || {
@@ -163,6 +164,9 @@ pub fn page(
                 content = content.child(action(t.ws_go_pair, Kind::Primary, open_devices.clone()));
             } else {
                 content = content.child(caption(t.ws_subtitle));
+                if let Some(bar) = panels::quick_bar(&s, t, dispatch.clone(), panel_editor) {
+                    content = content.child(bar);
+                }
             }
             content = content.child(view().flex_1()).child(status);
             if let ShareState::Unavailable(stage) = &s.share_state {
@@ -183,6 +187,9 @@ pub fn page(
                 .flex_1()
                 .child(scroll().flex_1().child(content.child(messages)));
             if let Some(modal) = picker.prompt(&s, t, dispatch.clone()) {
+                root = root.child(modal);
+            }
+            if let Some(modal) = panels::modal_overlay(&s, t, dispatch.clone(), panel_editor) {
                 root = root.child(modal);
             }
             return root.into_element();
@@ -215,7 +222,7 @@ pub fn page(
             body = body.child(super::automation::card(&s, t, dispatch.clone()));
         }
         if !s.local_displays.is_empty() {
-            body = body.child(displays::section(&s, t, dispatch.clone()));
+            body = body.child(displays::section(&s, t, dispatch.clone(), panel_editor));
         }
 
         body = body.child(
@@ -226,7 +233,7 @@ pub fn page(
                 .child(placement_section),
         );
 
-        page_shell(
+        let mut root = view().relative().flex_1().child(page_shell(
             body.child(
                 view()
                     .flex_col()
@@ -245,8 +252,11 @@ pub fn page(
                             )),
                     ),
             ),
-        )
-        .into_element()
+        ));
+        if let Some(modal) = panels::modal_overlay(&s, t, dispatch.clone(), panel_editor) {
+            root = root.child(modal);
+        }
+        root.into_element()
     })
 }
 
