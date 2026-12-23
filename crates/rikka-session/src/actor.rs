@@ -56,7 +56,83 @@ pub(super) fn current_boot_id() -> Option<String> {
         let id = id.trim();
         (!id.is_empty()).then(|| format!("boot:{id}"))
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        const TOKEN_QUERY: u32 = 0x0008;
+        const TOKEN_STATISTICS_CLASS: u32 = 10;
+
+        #[repr(C)]
+        struct Luid {
+            low_part: u32,
+            high_part: i32,
+        }
+        #[repr(C)]
+        struct TokenStatistics {
+            token_id: Luid,
+            authentication_id: Luid,
+            expiration_time: i64,
+            token_type: u32,
+            impersonation_level: u32,
+            dynamic_charged: u32,
+            dynamic_available: u32,
+            group_count: u32,
+            privilege_count: u32,
+            modified_id: Luid,
+        }
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> *mut c_void;
+            fn CloseHandle(handle: *mut c_void) -> i32;
+        }
+        #[link(name = "advapi32")]
+        unsafe extern "system" {
+            fn OpenProcessToken(
+                process_handle: *mut c_void,
+                desired_access: u32,
+                token_handle: *mut *mut c_void,
+            ) -> i32;
+            fn GetTokenInformation(
+                token_handle: *mut c_void,
+                token_information_class: u32,
+                token_information: *mut c_void,
+                token_information_length: u32,
+                return_length: *mut u32,
+            ) -> i32;
+        }
+
+        let mut token = std::ptr::null_mut();
+        // SAFETY: `GetCurrentProcess()` returns a pseudo-handle; `token` is closed before returning.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0
+            || token.is_null()
+        {
+            return None;
+        }
+        // SAFETY: `TokenStatistics` is a plain C struct matching Win32 `TOKEN_STATISTICS` (56 bytes).
+        let mut stats: TokenStatistics = unsafe { std::mem::zeroed() };
+        let mut returned = 0u32;
+        let ok = unsafe {
+            GetTokenInformation(
+                token,
+                TOKEN_STATISTICS_CLASS,
+                (&raw mut stats).cast(),
+                std::mem::size_of::<TokenStatistics>() as u32,
+                &raw mut returned,
+            )
+        };
+        unsafe { CloseHandle(token) };
+        if ok != 0
+            && (stats.authentication_id.low_part != 0 || stats.authentication_id.high_part != 0)
+        {
+            return Some(format!(
+                "boot:{:08x}{:08x}",
+                stats.authentication_id.high_part as u32, stats.authentication_id.low_part
+            ));
+        }
+        None
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         None
     }
@@ -542,6 +618,15 @@ fn session_lock_file_supports_nonempty_read_and_recovery_check() -> Result<()> {
     guard.set_len(0)?;
     assert!(!was_interrupted(&mut guard, Some("boot:1000"))?);
     Ok(())
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_boot_id_returns_stable_logon_session_marker() {
+    let first = current_boot_id().expect("Windows logon session LUID should be available");
+    let second = current_boot_id().expect("Windows logon session LUID should remain stable");
+    assert!(first.starts_with("boot:"));
+    assert_eq!(first, second);
 }
 
 #[cfg(test)]
