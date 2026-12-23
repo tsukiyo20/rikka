@@ -309,14 +309,14 @@ pub fn App() -> impl IntoElement {
                         ));
                 }
                 let pill_y = animated_value(
-                    active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 40.,
+                    active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 37.,
                 );
                 let pill_pos =
-                    signal(active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 40.);
+                    signal(active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 37.);
                 let pill_token = signal(0_u64);
                 effect(move || {
                     if let Some(idx) = active_tab.get().top_index() {
-                        ui::spring_to(pill_y, pill_token, pill_pos, idx as f32 * 40.);
+                        ui::spring_to(pill_y, pill_token, pill_pos, idx as f32 * 37.);
                     }
                 });
                 let sidebar = view()
@@ -372,7 +372,7 @@ pub fn App() -> impl IntoElement {
                                         let t = i18n::strings(lang);
                                         view()
                                             .flex_col()
-                                            .gap(px(4.))
+                                            .gap(px(3.))
                                             .child(nav_badged(
                                                 t.nav_workspace,
                                                 LAYOUT,
@@ -419,14 +419,11 @@ pub fn App() -> impl IntoElement {
                 let main_pane = view()
                     .flex_1()
                     .flex_col()
-                    .my(px(6.))
-                    .mr(px(6.))
-                    .rounded(px(13.))
                     .overflow_hidden()
                     .bg(theme::main_pane_bg())
-                    .border_1()
+                    .border_l_1()
                     .border_color(theme::main_pane_border())
-                    .child(title_bar().h(px(18.)))
+                    .child(title_bar().h(px(22.)))
                     .child(dynamic(move || {
                         if recovery.get() {
                             let s = state.get();

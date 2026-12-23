@@ -30,28 +30,15 @@ pub fn page_title(label: &'static str) -> impl IntoElement {
     text(label)
         .text_color(theme::ink())
         .text_size(px(20.))
-        .font_weight(FontWeight::BOLD)
+        .font_weight(FontWeight::SEMIBOLD)
 }
 
-pub fn page_header(mark: &'static str, title: &'static str, subtitle: &'static str) -> View {
-    let mut copy = view().flex_1().flex_col().gap(px(3.)).child(
-        view()
-            .flex_row()
-            .items_center()
-            .gap(px(10.))
-            .child(
-                view()
-                    .w(px(32.))
-                    .h(px(32.))
-                    .rounded(px(9.))
-                    .bg(theme::accent_tint())
-                    .items_center()
-                    .justify_center()
-                    .flex_none()
-                    .child(glyph(mark, 17., theme::accent())),
-            )
-            .child(page_title(title)),
-    );
+pub fn page_header(_mark: &'static str, title: &'static str, subtitle: &'static str) -> View {
+    let mut copy = view()
+        .flex_1()
+        .flex_col()
+        .gap(px(2.))
+        .child(page_title(title));
     if !subtitle.is_empty() {
         copy = copy.child(caption(subtitle));
     }
@@ -257,7 +244,7 @@ pub fn action(label: &'static str, kind: Kind, press: impl Fn() + 'static) -> im
         );
     btn = match kind {
         Kind::Quiet => btn.hover(|s| s.bg(theme::quiet_hover_bg())),
-        Kind::Primary => btn.shadow_sm().hover(|s| s.opacity(0.9)),
+        Kind::Primary => btn.hover(|s| s.opacity(0.88)),
         Kind::Delete => btn.hover(|s| s.opacity(0.86)),
     };
     btn
@@ -336,16 +323,13 @@ pub fn spring_to(val: AnimatedValue, token: Signal<u64>, current: Signal<f32>, t
     });
 }
 
-/// Frosted matte capsule used behind the active sidebar navigation item.
+/// Borderless, shadowless native macOS vibrancy sidebar selection pill.
 pub fn nav_frosted_pill() -> View {
     view()
         .w_full()
-        .h(px(36.))
-        .rounded(px(9.))
+        .h(px(34.))
+        .rounded(px(8.))
         .bg(theme::nav_pill_bg())
-        .border_1()
-        .border_color(theme::nav_pill_border())
-        .shadow_sm()
 }
 
 pub fn nav(
@@ -380,11 +364,11 @@ fn nav_item(
         .on_press(press)
         .flex_row()
         .w_full()
-        .h(px(36.))
+        .h(px(34.))
         .px(px(10.))
         .gap(px(9.))
         .items_center()
-        .rounded(px(9.))
+        .rounded(px(8.))
         .transition_colors()
         .duration(130.)
         .bg(move || {

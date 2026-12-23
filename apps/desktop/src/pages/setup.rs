@@ -350,16 +350,7 @@ pub fn recovery(t: &'static Strings, send: Dispatcher) -> impl IntoElement {
                 .p(px(28.))
                 .items_center()
                 .gap(px(14.))
-                .child(
-                    view()
-                        .w(px(56.))
-                        .h(px(56.))
-                        .rounded(px(16.))
-                        .bg(theme::accent_tint())
-                        .items_center()
-                        .justify_center()
-                        .child(glyph(BRAND, 30., theme::accent())),
-                )
+                .child(glyph(BRAND, 40., theme::ink()))
                 .child(page_title(t.recover))
                 .child(caption(t.recover_hint))
                 .child(

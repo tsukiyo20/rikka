@@ -1,4 +1,4 @@
-//! Centralized semantic color tokens for the macOS frosted matte glass desktop UI.
+//! Centralized semantic color tokens for authentic native macOS frosted desktop UI.
 use nsh_core::prelude::*;
 
 fn adaptive(light: u32, dark: u32) -> AdaptiveColor {
@@ -16,42 +16,42 @@ fn adaptive_alpha(light: u32, light_a: f32, dark: u32, dark_a: f32) -> AdaptiveC
 }
 
 pub fn window_bg() -> AdaptiveColor {
-    adaptive(0xecedf0, 0x161618)
+    adaptive(0xf5f5f7, 0x1e1e1e)
 }
 
-/// High-translucency veil over the native window vibrancy (`Backdrop::Sidebar`).
+/// Let macOS native `Backdrop::Sidebar` vibrancy shine through unobstructed.
 pub fn sidebar_bg() -> AdaptiveColor {
-    adaptive_alpha(0xf7f8fa, 0.14, 0x1a1a1d, 0.18)
+    adaptive_alpha(0xffffff, 0.0, 0x000000, 0.0)
 }
 
-/// Subtle frosted neutral canvas behind floating cards.
+/// Clean native SplitView content surface with subtle translucency.
 pub fn main_pane_bg() -> AdaptiveColor {
-    adaptive_alpha(0xf5f6f8, 0.86, 0x17171a, 0.88)
+    adaptive_alpha(0xf6f6f8, 0.90, 0x1e1e20, 0.90)
 }
 
 pub fn main_pane_border() -> AdaptiveColor {
-    adaptive_alpha(0x0f172a, 0.07, 0xffffff, 0.07)
+    adaptive_alpha(0x000000, 0.08, 0xffffff, 0.08)
 }
 
-/// Matte frosted surface for content cards and grouped settings.
+/// Native macOS System Settings grouped inset surface (flat, crisp, no web drop-shadows).
 pub fn surface() -> AdaptiveColor {
-    adaptive_alpha(0xffffff, 0.88, 0x242428, 0.88)
+    adaptive_alpha(0xffffff, 0.72, 0xffffff, 0.055)
 }
 
 pub fn card_border() -> AdaptiveColor {
-    adaptive_alpha(0x0f172a, 0.07, 0xffffff, 0.075)
+    adaptive_alpha(0x000000, 0.075, 0xffffff, 0.085)
 }
 
 pub fn divider() -> AdaptiveColor {
-    adaptive_alpha(0x0f172a, 0.06, 0xffffff, 0.065)
+    adaptive_alpha(0x000000, 0.065, 0xffffff, 0.07)
 }
 
 pub fn ink() -> AdaptiveColor {
-    adaptive(0x141518, 0xf5f5f7)
+    adaptive(0x1d1d1f, 0xf5f5f7)
 }
 
 pub fn muted() -> AdaptiveColor {
-    adaptive(0x6b7280, 0x98989f)
+    adaptive(0x6e6e73, 0x98989d)
 }
 
 pub fn accent() -> AdaptiveColor {
@@ -59,7 +59,7 @@ pub fn accent() -> AdaptiveColor {
 }
 
 pub fn accent_tint() -> AdaptiveColor {
-    adaptive_alpha(0x007aff, 0.10, 0x0a84ff, 0.16)
+    adaptive_alpha(0x007aff, 0.11, 0x0a84ff, 0.17)
 }
 
 pub fn primary_bg() -> AdaptiveColor {
@@ -71,50 +71,24 @@ pub fn primary_fg() -> AdaptiveColor {
 }
 
 pub fn quiet_bg() -> AdaptiveColor {
-    adaptive_alpha(0x0f172a, 0.055, 0xffffff, 0.08)
+    adaptive_alpha(0x000000, 0.055, 0xffffff, 0.09)
 }
 
 pub fn quiet_hover_bg() -> AdaptiveColor {
-    adaptive_alpha(0x0f172a, 0.095, 0xffffff, 0.13)
+    adaptive_alpha(0x000000, 0.095, 0xffffff, 0.14)
 }
 
 pub fn delete_bg() -> AdaptiveColor {
-    adaptive_alpha(0xff3b30, 0.10, 0xff453a, 0.16)
+    adaptive_alpha(0xff3b30, 0.11, 0xff453a, 0.17)
 }
 
 pub fn delete_fg() -> AdaptiveColor {
     adaptive(0xd70015, 0xff6961)
 }
 
-/// Matte frosted capsule behind the active sidebar item.
+/// Native macOS vibrancy sidebar selection pill: borderless, shadowless, soft translucent tint.
 pub fn nav_pill_bg() -> AdaptiveColor {
-    adaptive_alpha(0xffffff, 0.78, 0xffffff, 0.11)
-}
-
-pub fn nav_pill_border() -> AdaptiveColor {
-    adaptive_alpha(0x0f172a, 0.06, 0xffffff, 0.09)
-}
-
-/// Recessed matte stage for the 2D topology canvas.
-pub fn stage_bg() -> AdaptiveColor {
-    adaptive_alpha(0xeceff4, 0.68, 0x111114, 0.65)
-}
-
-pub fn stage_dot() -> AdaptiveColor {
-    adaptive_alpha(0x0f172a, 0.10, 0xffffff, 0.08)
-}
-
-/// Floating frosted capsule dock at the bottom of the Workspace.
-pub fn dock_bg() -> AdaptiveColor {
-    adaptive_alpha(0xffffff, 0.84, 0x26262c, 0.84)
-}
-
-pub fn dropzone_bg() -> AdaptiveColor {
-    adaptive_alpha(0x007aff, 0.04, 0x0a84ff, 0.08)
-}
-
-pub fn dropzone_border() -> AdaptiveColor {
-    adaptive_alpha(0x007aff, 0.24, 0x0a84ff, 0.34)
+    adaptive_alpha(0x000000, 0.075, 0xffffff, 0.12)
 }
 
 pub fn status_online() -> AdaptiveColor {
@@ -134,27 +108,26 @@ pub fn seam_glow() -> AdaptiveColor {
 }
 
 pub fn switch_off() -> AdaptiveColor {
-    adaptive_alpha(0x0f172a, 0.16, 0xffffff, 0.18)
+    adaptive_alpha(0x000000, 0.16, 0xffffff, 0.18)
 }
 
 pub fn segment_track() -> AdaptiveColor {
-    adaptive_alpha(0x0f172a, 0.06, 0xffffff, 0.08)
+    adaptive_alpha(0x000000, 0.06, 0xffffff, 0.08)
 }
 
 pub fn segment_thumb() -> AdaptiveColor {
-    adaptive_alpha(0xffffff, 0.92, 0xffffff, 0.14)
+    adaptive_alpha(0xffffff, 0.90, 0xffffff, 0.16)
 }
 
 pub fn pin_bg() -> AdaptiveColor {
-    adaptive_alpha(0x0f172a, 0.04, 0xffffff, 0.06)
+    adaptive_alpha(0x000000, 0.045, 0xffffff, 0.07)
 }
 
-/// Elevated matte frosted surface for content cards and grouped settings.
+/// Clean native macOS grouped card surface without heavy web shadows.
 pub fn sheet() -> View {
     view()
-        .rounded(px(13.))
+        .rounded(px(10.))
         .bg(surface())
         .border_1()
         .border_color(card_border())
-        .shadow_sm()
 }

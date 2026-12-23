@@ -19,8 +19,6 @@ const CANVAS_W: f32 = 552.0;
 
 const CANVAS_PAD: f32 = 22.0;
 
-const STAGE_DOT_GRID: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><defs><pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.15" fill="currentColor"/></pattern></defs><rect width="100%" height="100%" fill="url(#dots)"/></svg>"##;
-
 #[derive(Clone, Copy)]
 pub(super) struct CanvasState {
     canvas_width: Signal<f32>,
@@ -70,10 +68,6 @@ impl CanvasState {
         let mut canvas = view()
             .relative()
             .w_full()
-            .rounded(px(16.))
-            .bg(theme::stage_bg())
-            .border_1()
-            .border_color(theme::card_border())
             .on_layout(move |b: &Bounds<Points>| {
                 let w = b.size.width.0;
                 if w > 0. && (canvas_width.get_untracked() - w).abs() > 0.5 {
@@ -82,16 +76,7 @@ impl CanvasState {
             })
             .h(px(height))
             .flex_none()
-            .overflow_hidden()
-            .child(
-                svg(ImageSrc::svg_markup(STAGE_DOT_GRID))
-                    .absolute()
-                    .left(px(0.))
-                    .top(px(0.))
-                    .w_full()
-                    .h_full()
-                    .text_color(theme::stage_dot()),
-            );
+            .overflow_hidden();
 
         canvas = local_tiles(
             canvas,

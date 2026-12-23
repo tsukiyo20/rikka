@@ -72,29 +72,11 @@ fn device_row(
         .items_center()
         .gap(px(12.))
         .py(px(14.))
-        .child(
-            view()
-                .w(px(36.))
-                .h(px(36.))
-                .rounded(px(10.))
-                .items_center()
-                .justify_center()
-                .flex_none()
-                .bg(if online {
-                    theme::accent_tint()
-                } else {
-                    theme::quiet_bg()
-                })
-                .child(glyph(
-                    DEVICES,
-                    19.,
-                    if online {
-                        theme::accent()
-                    } else {
-                        theme::muted()
-                    },
-                )),
-        )
+        .child(glyph(
+            DEVICES,
+            22.,
+            if online { theme::ink() } else { theme::muted() },
+        ))
         .child(summary);
     if let Some(badge) = metric {
         row = row.child(crate::ui::pill(badge));
