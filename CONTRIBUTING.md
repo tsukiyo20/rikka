@@ -11,7 +11,7 @@ Thank you for your interest in contributing to Rikka. Whether you are reporting 
 
 ## Development Setup
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for prerequisites, architecture overview, and the code map.
+See [DEVELOPMENT.md](DEVELOPMENT.md) for prerequisites, architecture overview, and the code map, and review the [Rust & NSH coding guidelines](docs/coding-guidelines.md) before writing code.
 
 Before opening a pull request, run the workspace checks from the repository root:
 
@@ -31,7 +31,7 @@ python3 -m unittest discover -s apps/desktop/release -p 'test_*.py' -v
 
 - Keep pull requests focused on a single concern and explain *why* the change is needed.
 - Follow the existing module boundaries: keep platform-specific capture/injection code separate from shared policy in `crates/rikka-core` and `crates/rikka-session`.
-- Keep hand-written source files concise (under 1,500 lines) and add unit or preview tests for new behavior.
+- Split modules by responsibility, keep functions focused with narrow visibility (`pub(super)` / `pub(crate)`), move large test suites to sibling `tests.rs` files, and add unit or preview tests for new behavior.
 - If you add or change user-facing strings, update all locale files in [`apps/desktop/src/i18n/`](apps/desktop/src/i18n).
 - Never commit secrets, signing keys, personal logs, or private device data.
 
