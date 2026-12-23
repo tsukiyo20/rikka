@@ -1,8 +1,8 @@
 {
   "name": "Rikka",
   "id": "com.rikka.dev",
-  "version": "0.1.6-beta.8",
-  "build": 15,
+  "version": "0.1.6-beta.9",
+  "build": 16,
   "rust": ".",
   "root": "App"
 }
