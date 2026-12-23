@@ -194,3 +194,246 @@ fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
         ] if name=="桌面" && work=="Work" && bound=="Work" && target=="peer-mac-2" && display_id == "mac-side" && id == "peer-mac-2"
     ));
 }
+
+static SHARED_UNLINKED_RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+static SHARED_LINKED_RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+
+#[component]
+fn SharedMonitorUnlinkedFixture() -> impl IntoElement {
+    let log = SHARED_UNLINKED_RECORDED.get_or_init(|| Mutex::new(Vec::new()));
+    log.lock().unwrap().clear();
+    let state = signal(Snapshot {
+        name: "MacStudio".into(),
+        os: "macos".into(),
+        ready: true,
+        language: LanguagePref::ZhHans,
+        local_displays: vec![DisplayInfo {
+            probe: rikka_session::Probe {
+                mm: Some((702, 389)),
+                fingerprint: Some("84122b88".into()),
+                input: rikka_session::InputStatus::NoReply,
+                ..Default::default()
+            },
+            id: "mac-tcl".into(),
+            name: "TCL R32U81".into(),
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 2.0,
+            primary: true,
+            hidden: false,
+        }],
+        devices: vec![Device {
+            jitter_ms: 0,
+            effective_hz: 0,
+            rtt_ms: None,
+            sharing: false,
+            controlling: false,
+            id: "peer-win".into(),
+            name: "Tsuki".into(),
+            os: "windows".into(),
+            edge: Edge::Right,
+            pos: None,
+            hidden: false,
+            displays: vec![DisplayInfo {
+                probe: rikka_session::Probe {
+                    mm: Some((698, 393)),
+                    fingerprint: Some("84122b88".into()),
+                    input: rikka_session::InputStatus::Source(15),
+                    ..Default::default()
+                },
+                id: "win-tcl".into(),
+                name: "TCL R32U81".into(),
+                x: 0,
+                y: 0,
+                width: 3840,
+                height: 2160,
+                scale: 1.5,
+                primary: true,
+                hidden: false,
+            }],
+            trusted: true,
+            state: State::Connected,
+        }],
+        ..Snapshot::default()
+    });
+    let dispatch: Dispatcher = Arc::new(|cmd| {
+        if let Some(log) = SHARED_UNLINKED_RECORDED.get() {
+            log.lock().unwrap().push(cmd);
+        }
+    });
+    app_window()
+        .id("shared-unlinked")
+        .content(move || page(state, dispatch.clone(), || {}))
+}
+
+#[component]
+fn SharedMonitorLinkedFixture() -> impl IntoElement {
+    let log = SHARED_LINKED_RECORDED.get_or_init(|| Mutex::new(Vec::new()));
+    log.lock().unwrap().clear();
+    let mut plan = rikka_session::PanelPlan::default();
+    plan.links.push(rikka_session::PanelLink {
+        local: "mac-tcl".into(),
+        remote: "win-tcl".into(),
+        on_peer: false,
+        elsewhere: false,
+        wiring: rikka_session::Wiring {
+            here: Some(17),
+            there: Some(15),
+        },
+    });
+    let mut panels = std::collections::BTreeMap::new();
+    panels.insert("peer-win".into(), plan);
+    let mut grants = std::collections::BTreeMap::new();
+    grants.insert(("peer-win".into(), "mac-tcl".into()), true);
+    let mut diagnostics = std::collections::BTreeMap::new();
+    diagnostics.insert(
+        "peer-win".into(),
+        rikka_session::Diagnostics {
+            generation: 7,
+            ..Default::default()
+        },
+    );
+    let state = signal(Snapshot {
+        name: "MacStudio".into(),
+        os: "macos".into(),
+        ready: true,
+        language: LanguagePref::ZhHans,
+        local_displays: vec![DisplayInfo {
+            probe: rikka_session::Probe {
+                mm: Some((702, 389)),
+                fingerprint: Some("84122b88".into()),
+                input: rikka_session::InputStatus::Source(17),
+                ..Default::default()
+            },
+            id: "mac-tcl".into(),
+            name: "TCL R32U81".into(),
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 2.0,
+            primary: true,
+            hidden: false,
+        }],
+        devices: vec![Device {
+            jitter_ms: 0,
+            effective_hz: 0,
+            rtt_ms: None,
+            sharing: false,
+            controlling: false,
+            id: "peer-win".into(),
+            name: "Tsuki".into(),
+            os: "windows".into(),
+            edge: Edge::Right,
+            pos: None,
+            hidden: false,
+            displays: vec![DisplayInfo {
+                probe: rikka_session::Probe {
+                    mm: Some((698, 393)),
+                    fingerprint: Some("84122b88".into()),
+                    input: rikka_session::InputStatus::NoReply,
+                    ..Default::default()
+                },
+                id: "win-tcl".into(),
+                name: "TCL R32U81".into(),
+                x: 0,
+                y: 0,
+                width: 3840,
+                height: 2160,
+                scale: 1.5,
+                primary: true,
+                hidden: false,
+            }],
+            trusted: true,
+            state: State::Connected,
+        }],
+        panels,
+        grants,
+        diagnostics,
+        ..Snapshot::default()
+    });
+    let dispatch: Dispatcher = Arc::new(|cmd| {
+        if let Some(log) = SHARED_LINKED_RECORDED.get() {
+            log.lock().unwrap().push(cmd);
+        }
+    });
+    app_window()
+        .id("shared-linked")
+        .content(move || page(state, dispatch.clone(), || {}))
+}
+
+#[test]
+fn unlinked_shared_monitor_banner_opens_modal_and_links_recommended_peer() {
+    let mut app = Headless::start({
+        let mut config = EngineConfig::new(windowed_root::<SharedMonitorUnlinkedFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config
+    })
+    .unwrap();
+    app.wait_for("去配置").unwrap();
+    let texts = app.screen().texts();
+    assert!(
+        texts.iter().any(|s| s.contains("检测到共享显示器")),
+        "{texts:?}"
+    );
+    app.press("去配置").unwrap();
+    app.wait_for("共享显示器设置").unwrap();
+    app.press("对应的对端屏幕").unwrap();
+    app.choose_menu_item("推荐匹配 · Tsuki · TCL R32U81 (3840×2160)")
+        .unwrap();
+    app.press("完成").unwrap();
+
+    let commands = SHARED_UNLINKED_RECORDED.get().unwrap().lock().unwrap();
+    assert!(matches!(
+        commands.as_slice(),
+        [Command::ConfigurePanel {
+            peer,
+            screen,
+            target: Some((remote, false)),
+        }] if peer == "peer-win" && screen == "mac-tcl" && remote == "win-tcl"
+    ));
+}
+
+#[test]
+fn linked_shared_monitor_surfaces_one_click_ddc_switch_and_noreply_hint() {
+    let mut app = Headless::start({
+        let mut config = EngineConfig::new(windowed_root::<SharedMonitorLinkedFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config
+    })
+    .unwrap();
+    app.wait_for("切换输入源至 Tsuki · DP 1").unwrap();
+    app.press("切换输入源至 Tsuki · DP 1").unwrap();
+    app.press("输入源设置").unwrap();
+    app.wait_for("共享显示器设置").unwrap();
+    let texts = app.screen().texts();
+    assert!(
+        texts.iter().any(|s| s.contains("无响应")),
+        "expected NoReply explanation in modal: {texts:?}"
+    );
+    app.press("解除共享关联").unwrap();
+
+    let commands = SHARED_LINKED_RECORDED.get().unwrap().lock().unwrap();
+    assert!(matches!(
+        commands.as_slice(),
+        [
+            Command::Monitor {
+                generation: 7,
+                peer,
+                screen,
+                grant: None,
+                ..
+            },
+            Command::ConfigurePanel {
+                peer: unlink_peer,
+                screen: unlink_screen,
+                target: None,
+            }
+        ] if peer == "peer-win"
+            && screen == "mac-tcl"
+            && unlink_peer == "peer-win"
+            && unlink_screen == "mac-tcl"
+    ));
+}
