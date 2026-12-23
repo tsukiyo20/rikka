@@ -11,7 +11,7 @@ Thank you for your interest in contributing to Rikka. Whether you are reporting 
 
 ## Development Setup
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for prerequisites, architecture overview, and the code map.
+See [DEVELOPMENT.md](DEVELOPMENT.md) for prerequisites, architecture overview, and the code map, and review the [Rust & NSH coding guidelines](docs/coding-guidelines.md) before writing code.
 
 Before opening a pull request, run the workspace checks from the repository root:
 

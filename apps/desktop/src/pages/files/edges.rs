@@ -22,49 +22,56 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
     install_card(state);
     let started = std::cell::Cell::new(0);
     effect(move || {
-        let s = state.get();
-        for f in s.transfers.values() {
-            if let Some((ticket, paths)) = &f.flight
-                && f.number > started.get()
-            {
-                started.set(f.number);
-                native_drag::track(ticket.clone(), paths.clone());
-            }
+        let launch = state.with(|s| {
+            s.transfers
+                .values()
+                .filter_map(|f| {
+                    let (ticket, paths) = f.flight.as_ref()?;
+                    (f.number > started.get()).then(|| (f.number, ticket.clone(), paths.clone()))
+                })
+                .collect::<Vec<_>>()
+        });
+        for (number, ticket, paths) in launch {
+            started.set(number);
+            native_drag::track(ticket, paths);
         }
     });
     let current = RefCell::new(None::<(Target, desktop::WindowRef)>);
     let shown = std::cell::Cell::new(0);
     effect(move || {
-        let s = state.get();
-        let next = s.devices.iter().find_map(|d| {
-            let info = s.diagnostics.get(&d.id)?;
-            let ready = s
-                .transfers
-                .get(&d.id)
-                .filter(|f| f.incoming_copy && f.phase == Phase::Copied && f.number > shown.get())
-                .map(|f| f.number);
-            (info.direct_files
-                && (info.drop_zone.is_some() || info.drop_preview || ready.is_some()))
-            .then(|| Target {
-                dest: match s
-                    .options
-                    .drop_destinations
+        let next = state.with(|s| {
+            s.devices.iter().find_map(|d| {
+                let info = s.diagnostics.get(&d.id)?;
+                let ready = s
+                    .transfers
                     .get(&d.id)
-                    .cloned()
-                    .unwrap_or_default()
-                {
-                    Dest::Continuous if !info.continuous => Dest::Application,
-                    other => other,
-                },
-                ready: if info.drop_zone.is_none() && !info.drop_preview {
-                    ready
-                } else {
-                    None
-                },
-                id: d.id.clone(),
-                name: d.name.clone(),
-                generation: info.generation,
-                zone: info.drop_zone,
+                    .filter(|f| {
+                        f.incoming_copy && f.phase == Phase::Copied && f.number > shown.get()
+                    })
+                    .map(|f| f.number);
+                (info.direct_files
+                    && (info.drop_zone.is_some() || info.drop_preview || ready.is_some()))
+                .then(|| Target {
+                    dest: match s
+                        .options
+                        .drop_destinations
+                        .get(&d.id)
+                        .cloned()
+                        .unwrap_or_default()
+                    {
+                        Dest::Continuous if !info.continuous => Dest::Application,
+                        other => other,
+                    },
+                    ready: if info.drop_zone.is_none() && !info.drop_preview {
+                        ready
+                    } else {
+                        None
+                    },
+                    id: d.id.clone(),
+                    name: d.name.clone(),
+                    generation: info.generation,
+                    zone: info.drop_zone,
+                })
             })
         });
         if current.borrow().as_ref().map(|v| &v.0) == next.as_ref() {
@@ -78,15 +85,24 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
         };
         let mut attrs = WindowAttributes::default();
         let mut window = desktop::window().kind(WindowKind::Overlay);
-        let t = crate::i18n::strings(crate::i18n::current(s.language));
+        let (language, screen) = state.with(|s| {
+            let screen = target.zone.and_then(|z| {
+                s.local_displays
+                    .iter()
+                    .find(|d| {
+                        !d.hidden
+                            && d.x <= z.x
+                            && d.y <= z.y
+                            && d.x + d.width >= z.right()
+                            && d.y + d.height >= z.bottom()
+                    })
+                    .cloned()
+            });
+            (s.language, screen)
+        });
+        let t = crate::i18n::strings(crate::i18n::current(language));
         if let Some(z) = target.zone {
-            let Some(screen) = s.local_displays.iter().find(|d| {
-                !d.hidden
-                    && d.x <= z.x
-                    && d.y <= z.y
-                    && d.x + d.width >= z.right()
-                    && d.y + d.height >= z.bottom()
-            }) else {
+            let Some(screen) = screen else {
                 return;
             };
             let Some(display) = desktop::displays()
@@ -187,26 +203,27 @@ fn install_card(state: Signal<Snapshot>) {
     let shown = std::cell::Cell::new(0);
     let current = RefCell::new(None::<desktop::WindowRef>);
     effect(move || {
-        let s = state.get();
-        let Some(f) = s
-            .transfers
-            .values()
-            .find(|f| f.native_drop && f.phase == Phase::Done && !f.received.is_empty())
-        else {
+        let ready = state.with(|s| {
+            let f = s
+                .transfers
+                .values()
+                .find(|f| f.native_drop && f.phase == Phase::Done && !f.received.is_empty())?;
+            Some((f.number, f.name.clone(), f.received.clone(), s.language))
+        });
+        let Some((number, file_name, paths, language)) = ready else {
             if let Some(old) = current.borrow_mut().take() {
                 old.close();
             }
             return;
         };
-        if f.number <= shown.get() {
+        if number <= shown.get() {
             return;
         }
         if let Some(old) = current.borrow_mut().take() {
             old.close();
         }
-        let t = crate::i18n::strings(crate::i18n::current(s.language));
-        let paths = f.received.clone();
-        let name = format!("{} · {} {}", f.name, paths.len(), t.file_items);
+        let t = crate::i18n::strings(crate::i18n::current(language));
+        let name = format!("{file_name} · {} {}", paths.len(), t.file_items);
         let mut attrs = WindowAttributes::default();
         attrs.pointer_events = Some(WindowPointerEvents::Auto);
         let window = desktop::window()
@@ -244,7 +261,7 @@ fn install_card(state: Signal<Snapshot>) {
                     .child(drag_handle(t, paths.clone()))
             });
         if let Some(w) = desktop::open_window(window) {
-            shown.set(f.number);
+            shown.set(number);
             current.replace(Some(w));
         }
     });
