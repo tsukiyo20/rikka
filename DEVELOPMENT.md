@@ -53,7 +53,7 @@ The second command runs the local QUIC benchmark test. See the desktop README fo
 | [Input](crates/rikka-input/src) | Capture, transport and a shared [receive loop](crates/rikka-input/src/inject.rs) with native keyboard and mouse backends |
 | [Core](crates/rikka-core/src) | Platform-independent input ordering and display geometry |
 
-Group code by responsibility. Keep hand-written source files under 1,500 lines and split them earlier when responsibilities change independently. Keep platform-specific capture and injection separate, share input policy across platforms, and put new translations in the matching [locale file](apps/desktop/src/i18n). Session integration tests share a [loopback fixture](crates/rikka-session/src/tests.rs) and are grouped [by feature](crates/rikka-session/src/tests).
+Group code by responsibility and rate of change rather than arbitrary file line counts; keep functions focused, prefer narrow visibility (`pub(super)` / `pub(crate)`), and move large test suites into sibling `tests.rs` modules. Follow the [Rust & NSH coding guidelines](docs/coding-guidelines.md) for unsafe/FFI hygiene, macOS autorelease pools, NSH reactive projections, and testing. Keep platform-specific capture and injection separate, share input policy across platforms, and put new translations in the matching [locale file](apps/desktop/src/i18n). Session integration tests share a [loopback fixture](crates/rikka-session/src/tests.rs) and are grouped [by feature](crates/rikka-session/src/tests).
 
 To check the Windows desktop code from a Mac with the GNU Windows target and MinGW installed, run the first command below. The second command requires cargo-deny and reports dependency advisories separately from build results.
 

@@ -158,6 +158,8 @@ async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<(), String>
     super::recovery::mark(&offer.version, true).map_err(|e| e.to_string())?;
     stage(t.update_install);
     nsh_core::element::timer(std::time::Duration::from_millis(100)).await;
+    // Clear session.lock cleanly before the updater terminates and relaunches the app.
+    let _ = nsh_core::element::blocking(crate::stop_network).await;
     offer.install_and_restart().await
 }
 

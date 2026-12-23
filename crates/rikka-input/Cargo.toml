@@ -23,3 +23,6 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_
 rcgen = { workspace = true }
 rustls = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sync", "io-util"] }
+
+[lints]
+workspace = true

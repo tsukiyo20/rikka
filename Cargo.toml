@@ -4,6 +4,15 @@ members = ["apps/desktop", "crates/rikka-session", "apps/pointer", "crates/rikka
 
 [workspace.package]
 license = "GPL-3.0-only"
+rust-version = "1.97"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
 
 [workspace.dependencies]
 rikka-core = { path = "crates/rikka-core" }

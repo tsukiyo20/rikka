@@ -1,7 +1,7 @@
 [package]
 license.workspace = true
 name = "nsh-app-rikka"
-version = "0.1.6-beta.9"
+version = "1.0.0"
 edition = "2024"
 publish = false
 default-run = "nsh-app-rikka"
@@ -54,3 +54,6 @@ nsh-testing = "=0.8.0"
 
 [features]
 release-updates = ["nsh-core/updater", "nsh-platform-macos/updater", "nsh-platform-windows/updater", "nsh-platform-windows/net", "dep:serde_json", "dep:ureq", "dep:nsh-updater"]
+
+[lints]
+workspace = true

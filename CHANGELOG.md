@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-24
+
+First stable release of Rikka.
+
+### Highlights
+- **Cross-device mouse & keyboard sharing** between macOS (Apple silicon & Intel) and Windows x64 with smooth overshoot-preserving edge crossings, adaptive polling up to 1000 Hz (plus experimental 2000–8000 Hz modes), and resilient per-peer input recovery across display hotplug and wake events.
+- **Encrypted direct LAN sync** over mDNS discovery, 6-digit dual-consent pairing, and direct QUIC links with OS-backed local identity protection — no accounts or cloud relays.
+- **Clipboard, file & folder transfers** with per-device opt-in permissions, direct copy/drop, experimental continuous drag, and automatic 10-minute TTL cleanup for stale failed partial transfers.
+- **Workspaces, window memory, automation & DDC/CI** monitor input switching on compatible hardware.
+- **Native Rust + NSH desktop app** (~36 MB universal macOS bundle) with 5 built-in interface languages (English, 简体中文, 繁體中文, 日本語, 한국어), branded macOS DMG and Windows MSI installers, and signed Stable/Beta in-app updates.
+
+### Added & Fixed Since Beta 8
+- Keep paired QUIC sessions alive through display hotplug and layout changes, with per-peer automatic input recovery.
+- Drain the Objective-C autorelease pool during remote macOS input injection (`mac/inject.rs`) to eliminate remaining `CFData` memory growth.
+- Flush session shutdown cleanly before quitting for in-app MSI and portable updates so `session.lock` is cleared without triggering a false recovery prompt.
+- Reduce open-window UI CPU usage with `computed` projections and `state.with(...)` across `lib.rs` and `edges.rs`.
+- Add Rust & NSH coding guidelines (`docs/coding-guidelines.md`), workspace lints, and `rust-toolchain.toml`.
+
 ## [0.1.6-beta.8] - 2026-12-23
 
 ### Fixed

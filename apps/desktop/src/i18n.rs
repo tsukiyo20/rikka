@@ -470,4 +470,24 @@ mod tests {
             Lang::Ja
         );
     }
+
+    #[test]
+    fn all_five_locales_provide_non_empty_core_copy() {
+        for lang in [Lang::En, Lang::ZhHans, Lang::ZhHant, Lang::Ja, Lang::Ko] {
+            let t = strings(lang);
+            for label in [
+                t.nav_workspace,
+                t.nav_devices,
+                t.nav_sharing,
+                t.nav_general,
+                t.tray_open,
+                t.tray_quit,
+                t.service_stopped,
+                t.paused_all,
+                t.resume_all,
+            ] {
+                assert!(!label.trim().is_empty(), "empty label in {lang:?}");
+            }
+        }
+    }
 }

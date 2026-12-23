@@ -190,7 +190,7 @@ impl Client {
     }
     pub fn stop(&self) {
         self.send(Command::Shutdown);
-        for _ in 0..100 {
+        for _ in 0..200 {
             if self.rx.has_changed().is_err() {
                 break;
             }
