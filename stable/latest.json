@@ -1,1 +1,27 @@
-{"id":"com.rikka.app","version":"0.0.0","platforms":{}}
+{
+  "id": "com.rikka.app",
+  "version": "1.0.0",
+  "notes": "## Rikka 1.0.0\n\nFirst stable release of Rikka \u2014 one mouse and keyboard for your Mac and Windows PC, built in Rust with Native Shell (NSH).\n\n### Highlights\n- **Seamless cross-device input:** Share one mouse and keyboard across macOS (Apple silicon & Intel) and Windows x64 with smooth overshoot-preserving edge crossings, adaptive polling up to 1000 Hz (plus experimental 2000 / 4000 / 8000 Hz modes), and per-peer automatic input recovery across display hotplug and wake events.\n- **Direct encrypted LAN links:** Discover nearby computers over mDNS, pair once by verifying six digits, and reconnect directly over encrypted QUIC \u2014 no Rikka account or cloud relay.\n- **Shared clipboard & file transfers:** Share text, rich notes, images, files, and folders with per-device opt-in permissions, direct copy/drop, experimental continuous drag, and automatic cleanup of stale partial transfers.\n- **Workspaces, automation & DDC/CI:** Save named multi-device layouts, remember local window positions, trigger layouts automatically, and switch shared DDC/CI monitor inputs on compatible hardware.\n- **Native & lightweight:** Pure Rust + native UI (~36 MB universal macOS bundle), 5 built-in interface languages (English, \u7b80\u4f53\u4e2d\u6587, \u7e41\u9ad4\u4e2d\u6587, \u65e5\u672c\u8a9e, \ud55c\uad6d\uc5b4), branded macOS DMG and Windows MSI installers, and signed Stable/Beta in-app updates.\n\n### Latest Fixes Included in 1.0.0\n- Fixed remaining macOS `CFData` memory growth during remote input injection by draining the Objective-C autorelease pool.\n- Flushed session shutdown cleanly before quitting for in-app updates so `session.lock` is cleared and no false recovery prompt appears after updating.\n- Reduced open-window UI CPU usage with `computed` reactive projections and added 10-minute idle TTL cleanup for failed transfer partial files.\n- Added Rust & NSH coding guidelines (`docs/coding-guidelines.md`), workspace lints, and `rust-toolchain.toml`.\n",
+  "platforms": {
+    "macos-aarch64": {
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.0/Rikka-1.0.0-macos-aarch64.tar.gz",
+      "sha256": "3f502fbfbb35f99147bcbc75bf04a1cf9daef76b4d1c13fedede4db89fb51316",
+      "size": 13534320
+    },
+    "macos-x86_64": {
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.0/Rikka-1.0.0-macos-x86_64.tar.gz",
+      "sha256": "0b845cf6c5f554ea77cb0b8ce1d68a2c3da75222d11ce7c511022d819a5868b6",
+      "size": 14761452
+    },
+    "windows-x86_64": {
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.0/Rikka-1.0.0-windows-x86_64.zip",
+      "sha256": "c590930f5165a978670ca82663b5021aec6a3905db3b3d62f8523ef82c838114",
+      "size": 31423986
+    },
+    "windows-x86_64-msi": {
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.0/Rikka-1.0.0-windows-x86_64.msi",
+      "sha256": "ad2b343a0745de9aedbb77c57f99cd72cb8322d6dcd5133e56654561d5e14815",
+      "size": 35801600
+    }
+  }
+}
