@@ -213,7 +213,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_peer: "相手の対応ディスプレイ",
     shared_monitor_active: "現在表示中の機器",
     shared_monitor_ports: "入力ポート",
-    shared_monitor_ports_hint: "一部のモニターでは USB-C などがファームウェア上で DP 2 など別の番号に割り当てられます。「検出」表示のあるポートを優先し、切り替わらない場合は他のポートをお試しください。",
+    shared_monitor_ports_hint: "モニターの入力番号は端子の表記と異なる場合があります。「検出」表示のある項目を優先し、切り替わらない場合は他の入力をお試しください。",
     shared_monitor_noreply_hint: "多くのモニターは現在表示中の入力のみでDDCに応答します。「応答なし」の場合は手動でポートを選ぶか、画面を切り替えて再取得してください。",
     shared_monitor_none: "共有しない（単独モニター）",
     shared_monitor_recommended: "推奨",

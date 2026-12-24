@@ -213,7 +213,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_peer: "Matching display on other computer",
     shared_monitor_active: "Currently showing",
     shared_monitor_ports: "Monitor inputs",
-    shared_monitor_ports_hint: "Some monitors map USB-C or other cables to a different firmware port (such as DP 2). Prefer the Detected port, or try another port if switching has no effect.",
+    shared_monitor_ports_hint: "Monitor input codes may differ from physical port labels. Prefer the Detected option, or try another input if switching does not respond.",
     shared_monitor_noreply_hint: "Many monitors only answer DDC/CI on their active input. If a side shows No reply, select its port manually or switch the monitor to that computer and click Refresh.",
     shared_monitor_none: "Not shared (separate monitor)",
     shared_monitor_recommended: "Recommended",
