@@ -361,6 +361,10 @@ impl Hub {
         let previous = plan.links.iter().find(|l| l.local == screen).cloned();
         plan.links.retain(|l| l.local != screen);
         if let Some((remote, on_peer)) = target {
+            // Automatically replace stale links to `remote` whose local display ID no longer exists.
+            plan.links.retain(|l| {
+                l.remote != remote || self.local_displays.iter().any(|d| d.id == l.local)
+            });
             if !self.local_displays.iter().any(|d| d.id == screen)
                 || !dev.displays.iter().any(|d| d.id == remote)
                 || plan.links.iter().any(|l| l.remote == remote)

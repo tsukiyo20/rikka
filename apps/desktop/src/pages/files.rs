@@ -5,16 +5,13 @@ use super::devices::Dispatcher;
 use crate::{
     i18n::Strings,
     theme,
-    ui::{Kind, action, caption, group, page_shell, pill},
+    ui::{Kind, action, caption, group, page_shell},
 };
 pub use edges::install_edges;
 pub use island::{IslandController, format_shortcut, install_island};
 use nsh_base::button;
 use nsh_core::{
-    element::{
-        desktop::{MenuItem, popup_menu},
-        pick_paths, reveal_path,
-    },
+    element::{desktop::MenuItem, pick_paths, reveal_path},
     file_dialog::OpenDialog,
     prelude::*,
 };
@@ -90,7 +87,7 @@ pub fn page(
                                 clear(Command::SetIslandShortcut(String::new()))
                             }),
                         );
-                        drop(popup_menu(items));
+                        crate::ui::open_popup_menu(items);
                     },
                 )),
         ));
@@ -305,9 +302,9 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
                     .checked(dest == Dest::Continuous)
                     .on_select(select(Dest::Continuous)),
             ];
-            drop(popup_menu(menu));
+            crate::ui::open_popup_menu(menu);
         })
-        .child(pill(format!("{current_label}  ⌄")));
+        .child(crate::ui::select_pill(format!("{current_label}  ⌄")));
 
     let mut left = view()
         .flex_1()

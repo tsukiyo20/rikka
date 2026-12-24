@@ -587,3 +587,122 @@ fn stale_or_other_local_link_still_allows_rebinding_peer_display() {
             && remote == "win-tcl"
     ));
 }
+
+#[test]
+fn popup_menu_callback_survives_mid_menu_snapshot_update() {
+    static MID_MENU_COMMANDS: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+
+    #[component]
+    fn MidMenuRedrawFixture() -> impl IntoElement {
+        let log = MID_MENU_COMMANDS.get_or_init(|| Mutex::new(Vec::new()));
+        log.lock().unwrap().clear();
+        let state = signal(Snapshot {
+            name: "MacStudio".into(),
+            os: "macos".into(),
+            ready: true,
+            language: LanguagePref::ZhHans,
+            local_displays: vec![DisplayInfo {
+                probe: rikka_session::Probe {
+                    mm: Some((702, 389)),
+                    fingerprint: Some("84122b88".into()),
+                    input: rikka_session::InputStatus::Source(16),
+                    ..Default::default()
+                },
+                id: "mac-tcl".into(),
+                name: "TCL R32U81".into(),
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                scale: 2.0,
+                primary: true,
+                hidden: false,
+            }],
+            devices: vec![Device {
+                jitter_ms: 0,
+                effective_hz: 0,
+                rtt_ms: None,
+                sharing: false,
+                controlling: false,
+                id: "peer-win".into(),
+                name: "Tsuki".into(),
+                os: "windows".into(),
+                app_version: None,
+                edge: Edge::Right,
+                pos: None,
+                hidden: false,
+                displays: vec![DisplayInfo {
+                    probe: rikka_session::Probe {
+                        mm: Some((698, 393)),
+                        fingerprint: Some("84122b88".into()),
+                        input: rikka_session::InputStatus::Source(15),
+                        ..Default::default()
+                    },
+                    id: "win-tcl".into(),
+                    name: "TCL R32U81".into(),
+                    x: 0,
+                    y: 0,
+                    width: 3840,
+                    height: 2160,
+                    scale: 1.5,
+                    primary: true,
+                    hidden: false,
+                }],
+                trusted: true,
+                state: State::Connected,
+            }],
+            ..Snapshot::default()
+        });
+        let dispatch: Dispatcher = Arc::new(move |cmd| {
+            if let Some(log) = MID_MENU_COMMANDS.get() {
+                log.lock().unwrap().push(cmd);
+            }
+        });
+        app_window().id("mid-menu").content(move || {
+            view()
+                .flex_1()
+                .relative()
+                .child(page(state, dispatch.clone(), || {}))
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(4.))
+                        .right(px(4.))
+                        .child(crate::ui::action(
+                            "模拟DDC刷新",
+                            crate::ui::Kind::Quiet,
+                            move || {
+                                state.update(|s| {
+                                    s.local_displays[0].probe.input =
+                                        rikka_session::InputStatus::Source(17);
+                                });
+                            },
+                        )),
+                )
+        })
+    }
+
+    let mut app = Headless::start({
+        let mut config = EngineConfig::new(windowed_root::<MidMenuRedrawFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config
+    })
+    .unwrap();
+    app.wait_for("去配置").unwrap();
+    app.press("去配置").unwrap();
+    app.wait_for("共享显示器设置").unwrap();
+    app.press("对应的对端屏幕").unwrap();
+    // Force workspace dynamic() to re-run while the popup menu is still open.
+    app.press("模拟DDC刷新").unwrap();
+    app.choose_menu_item("推荐匹配 · Tsuki · TCL R32U81 (3840×2160)")
+        .unwrap();
+    let commands = MID_MENU_COMMANDS.get().unwrap().lock().unwrap();
+    assert!(commands.iter().any(|c| matches!(
+        c,
+        Command::ConfigurePanel {
+            peer,
+            screen,
+            target: Some((remote, false)),
+        } if peer == "peer-win" && screen == "mac-tcl" && remote == "win-tcl"
+    )));
+}

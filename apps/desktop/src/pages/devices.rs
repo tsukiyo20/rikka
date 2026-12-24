@@ -143,12 +143,13 @@ fn device_row(
             t.dev_unpair,
             "•••",
             move || {
-                use nsh_core::element::desktop::{MenuItem, popup_menu};
+                use nsh_core::element::desktop::MenuItem;
                 let id = trigger_id.clone();
                 let dev_name = trigger_name.clone();
-                drop(popup_menu(vec![MenuItem::new(t.dev_unpair).on_select(
-                    move || forget.set(Some((id.clone(), dev_name.clone()))),
-                )]));
+                crate::ui::open_popup_menu(vec![
+                    MenuItem::new(t.dev_unpair)
+                        .on_select(move || forget.set(Some((id.clone(), dev_name.clone())))),
+                ]);
             },
         ));
     }
