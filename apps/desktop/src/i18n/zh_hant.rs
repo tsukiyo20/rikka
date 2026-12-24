@@ -118,8 +118,6 @@ pub(super) const STRINGS: Strings = Strings {
     ws_section_quick: "快捷控制",
     ws_hide_offline: "隱藏離線裝置",
     ws_show_offline: "顯示離線裝置",
-    #[cfg(target_os = "macos")]
-    access_repair: "macOS 尚未授權此版本。若 Rikka 已開啟，請結束「系統設定」和 Rikka，再開啟 Rikka 並在此要求授權。若仍有舊項目，請移除後重新加入下方應用程式。",
     ws_reset_layout: "重設排列",
     ws_primary_display: "本機",
     ws_secondary_display: "副螢幕",

@@ -281,10 +281,12 @@ pub fn App() -> impl IntoElement {
                 state.with(|s| (i18n::current(s.language), pages::files::pending(s)))
             });
             let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
+            let access_ok = pages::setup::access_state(dispatch.clone());
             let banner_key = computed(move || {
                 state.with(|s| {
                     (
                         i18n::current(s.language),
+                        s.ready,
                         s.service_stopped,
                         s.permissions_unsaved,
                         s.review_permissions,
@@ -489,11 +491,13 @@ pub fn App() -> impl IntoElement {
                 .child(dynamic(move || {
                     let (
                         lang,
+                        ready,
                         service_stopped,
                         permissions_unsaved,
                         review_permissions,
                         all_paused,
                     ) = banner_key.get();
+                    let missing_access = cfg!(target_os = "macos") && ready && !access_ok.get();
                     let t = i18n::strings(lang);
                     let dispatch = banner.clone();
                     let mut bar = view()
@@ -511,6 +515,8 @@ pub fn App() -> impl IntoElement {
                         t.unsaved_grants
                     } else if review_permissions {
                         t.review_grants
+                    } else if missing_access {
+                        t.access_hint
                     } else if all_paused {
                         t.paused_all
                     } else {
@@ -523,6 +529,12 @@ pub fn App() -> impl IntoElement {
                         bar.child(action(t.retry_save, Kind::Quiet, move || {
                             dispatch(Command::RetryPermissions)
                         }))
+                    } else if missing_access {
+                        bar.child(action(
+                            t.settings,
+                            Kind::Primary,
+                            pages::setup::open_access_settings,
+                        ))
                     } else {
                         bar.child(action(t.resume_all, Kind::Quiet, move || {
                             dispatch(Command::SetAllPaused(false))

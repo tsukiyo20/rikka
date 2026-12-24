@@ -11,17 +11,34 @@ pub fn first_run(s: &Snapshot) -> bool {
     s.ready && !s.options.setup_done
 }
 
-pub(super) fn access_state(send: Dispatcher) -> Signal<bool> {
+pub(crate) fn access_state(send: Dispatcher) -> Signal<bool> {
     let allowed = signal(rikka_session::input_access());
     #[cfg(target_os = "macos")]
-    desktop::current_window().on_focus_change(move |focused| {
-        if focused {
-            refresh_access(allowed, &send, false);
+    {
+        let focus_send = send.clone();
+        desktop::current_window().on_focus_change(move |focused| {
+            if focused {
+                refresh_access(allowed, &focus_send, false);
+            }
+        });
+        #[cfg(not(test))]
+        if !allowed.get_untracked() {
+            poll_access(allowed, send);
         }
-    });
+    }
     #[cfg(not(target_os = "macos"))]
     let _ = send;
     allowed
+}
+
+#[cfg(all(target_os = "macos", not(test)))]
+fn poll_access(allowed: Signal<bool>, send: Dispatcher) {
+    set_timeout(std::time::Duration::from_secs(1), move || {
+        refresh_access(allowed, &send, false);
+        if !allowed.get_untracked() {
+            poll_access(allowed, send);
+        }
+    });
 }
 
 fn refresh_access(allowed: Signal<bool>, send: &Dispatcher, manual: bool) {
@@ -38,7 +55,7 @@ fn apply_access(allowed: Signal<bool>, send: &Dispatcher, manual: bool, granted:
     }
 }
 
-fn open_access_settings() {
+pub(crate) fn open_access_settings() {
     #[cfg(target_os = "macos")]
     rikka_session::request_input_access();
     std::thread::spawn(|| {
@@ -60,43 +77,13 @@ pub(super) fn open_network_settings() {
     });
 }
 
-#[cfg(target_os = "macos")]
-fn explain_access(t: &'static Strings) {
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    let app = exe
-        .ancestors()
-        .find(|p| p.extension().is_some_and(|ext| ext == "app"))
-        .unwrap_or(&exe);
-    let message = format!(
-        "{}\n\n{}\n{}",
-        t.access_repair,
-        app.display(),
-        rikka_session::application_id()
-    );
-    spawn(async move {
-        if crate::ui::confirm_dialog(
-            t.access.into(),
-            message,
-            t.settings,
-            Some(t.dev_cancel),
-            Kind::Primary,
-        )
-        .await
-        {
-            open_access_settings();
-        }
-    });
-}
-
-pub fn permission(t: &'static Strings, allowed: Signal<bool>, send: Dispatcher) -> View {
+pub fn permission(t: &'static Strings, allowed: Signal<bool>, _send: Dispatcher) -> View {
     let ok = allowed.get();
     let mut controls = view().flex_row().items_center().gap(px(8.)).child(dot(ok));
     if !ok && cfg!(target_os = "macos") {
-        controls = controls.child(action(t.settings, Kind::Primary, || {
-            open_access_settings();
-        }));
+        controls = controls.child(action(t.settings, Kind::Primary, open_access_settings));
+    } else if ok && cfg!(target_os = "macos") {
+        controls = controls.child(caption(t.access_allowed));
     }
     let hint = if cfg!(windows) {
         t.access_win
@@ -105,17 +92,7 @@ pub fn permission(t: &'static Strings, allowed: Signal<bool>, send: Dispatcher) 
     } else {
         t.access_hint
     };
-    setting_row(
-        t.access,
-        hint,
-        controls.child(action(t.retry, Kind::Quiet, move || {
-            refresh_access(allowed, &send, true);
-            #[cfg(target_os = "macos")]
-            if !allowed.get_untracked() {
-                explain_access(t);
-            }
-        })),
-    )
+    setting_row(t.access, hint, controls)
 }
 
 #[derive(Clone, Copy)]
