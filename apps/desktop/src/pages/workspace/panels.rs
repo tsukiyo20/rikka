@@ -373,13 +373,12 @@ fn peer_display_picker(
         let matched = s.matching_display(screen, device);
         let plan = s.panels.get(&device.id);
         for remote in &device.displays {
-            if plan.is_some_and(|p| {
+            let existing_other = plan.and_then(|p| {
                 p.links
                     .iter()
-                    .any(|l| l.remote == remote.id && l.local != screen.id)
-            }) {
-                continue;
-            }
+                    .find(|l| l.remote == remote.id && l.local != screen.id)
+                    .map(|l| l.local.clone())
+            });
             let selected = linked
                 .is_some_and(|info| info.peer.id == device.id && info.link.remote == remote.id);
             let on_peer = linked
@@ -395,6 +394,13 @@ fn peer_display_picker(
                 label = format!("{} · {label}", t.shared_monitor_recommended);
             }
             let mut cmds = Vec::new();
+            if let Some(other_local) = existing_other {
+                cmds.push(Command::ConfigurePanel {
+                    peer: device.id.clone(),
+                    screen: other_local,
+                    target: None,
+                });
+            }
             if let Some(prev) = linked
                 && prev.peer.id != device.id
             {
@@ -701,6 +707,7 @@ pub(super) fn modal_overlay(
                 .child(ports_header)
                 .child(ports_card),
         );
+        body = body.child(caption(t.shared_monitor_ports_hint));
         if info
             .readings
             .iter()

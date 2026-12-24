@@ -430,6 +430,13 @@ fn linked_shared_monitor_surfaces_one_click_ddc_switch_and_noreply_hint() {
         texts.iter().any(|s| s.contains("无响应")),
         "expected NoReply explanation in modal: {texts:?}"
     );
+    for sel in ["对应的对端屏幕", "刷新输入源", "HDMI 1  ⌄", "DP 1  ⌄"] {
+        let lay = app.screen().layout(sel).unwrap();
+        assert!(
+            lay.as_ref().is_some_and(|l| !l.hidden && !l.clipped),
+            "modal control `{sel}` hidden or clipped: {lay:?}"
+        );
+    }
     app.press("解除共享关联").unwrap();
 
     let commands = SHARED_LINKED_RECORDED.get().unwrap().lock().unwrap();
@@ -452,5 +459,126 @@ fn linked_shared_monitor_surfaces_one_click_ddc_switch_and_noreply_hint() {
             && screen == "mac-tcl"
             && unlink_peer == "peer-win"
             && unlink_screen == "mac-tcl"
+    ));
+}
+
+static REBIND_RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+
+#[component]
+fn StaleLinkRebindFixture() -> impl IntoElement {
+    let log = REBIND_RECORDED.get_or_init(|| Mutex::new(Vec::new()));
+    log.lock().unwrap().clear();
+    let mut plan = rikka_session::PanelPlan::default();
+    // Simulate win-tcl still linked to a stale/other local display ID.
+    plan.links.push(rikka_session::PanelLink {
+        local: "mac-stale-id".into(),
+        remote: "win-tcl".into(),
+        on_peer: false,
+        elsewhere: false,
+        wiring: Default::default(),
+    });
+    let mut panels = std::collections::BTreeMap::new();
+    panels.insert("peer-win".into(), plan);
+    let state = signal(Snapshot {
+        name: "MacStudio".into(),
+        os: "macos".into(),
+        ready: true,
+        language: LanguagePref::ZhHans,
+        local_displays: vec![DisplayInfo {
+            probe: rikka_session::Probe {
+                mm: Some((702, 389)),
+                fingerprint: Some("84122b88".into()),
+                input: rikka_session::InputStatus::Source(16),
+                ..Default::default()
+            },
+            id: "mac-tcl".into(),
+            name: "TCL R32U81".into(),
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 2.0,
+            primary: true,
+            hidden: false,
+        }],
+        devices: vec![Device {
+            jitter_ms: 0,
+            effective_hz: 0,
+            rtt_ms: None,
+            sharing: false,
+            controlling: false,
+            id: "peer-win".into(),
+            name: "Tsuki".into(),
+            os: "windows".into(),
+            edge: Edge::Right,
+            pos: None,
+            hidden: false,
+            displays: vec![DisplayInfo {
+                probe: rikka_session::Probe {
+                    mm: Some((698, 393)),
+                    fingerprint: Some("84122b88".into()),
+                    input: rikka_session::InputStatus::Source(15),
+                    ..Default::default()
+                },
+                id: "win-tcl".into(),
+                name: "TCL R32U81".into(),
+                x: 0,
+                y: 0,
+                width: 3840,
+                height: 2160,
+                scale: 1.5,
+                primary: true,
+                hidden: false,
+            }],
+            trusted: true,
+            state: State::Connected,
+        }],
+        panels,
+        ..Snapshot::default()
+    });
+    let dispatch: Dispatcher = Arc::new(|cmd| {
+        if let Some(log) = REBIND_RECORDED.get() {
+            log.lock().unwrap().push(cmd);
+        }
+    });
+    app_window()
+        .id("rebind-stale")
+        .content(move || page(state, dispatch.clone(), || {}))
+}
+
+#[test]
+fn stale_or_other_local_link_still_allows_rebinding_peer_display() {
+    let mut app = Headless::start({
+        let mut config = EngineConfig::new(windowed_root::<StaleLinkRebindFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config
+    })
+    .unwrap();
+    app.wait_for("去配置").unwrap();
+    app.press("去配置").unwrap();
+    app.wait_for("共享显示器设置").unwrap();
+    app.press("对应的对端屏幕").unwrap();
+    app.choose_menu_item("推荐匹配 · Tsuki · TCL R32U81 (3840×2160)")
+        .unwrap();
+
+    let commands = REBIND_RECORDED.get().unwrap().lock().unwrap();
+    assert!(matches!(
+        commands.as_slice(),
+        [
+            Command::ConfigurePanel {
+                peer: old_peer,
+                screen: old_screen,
+                target: None,
+            },
+            Command::ConfigurePanel {
+                peer,
+                screen,
+                target: Some((remote, false)),
+            }
+        ] if old_peer == "peer-win"
+            && old_screen == "mac-stale-id"
+            && peer == "peer-win"
+            && screen == "mac-tcl"
+            && remote == "win-tcl"
     ));
 }

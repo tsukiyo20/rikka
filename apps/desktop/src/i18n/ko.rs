@@ -217,6 +217,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_peer: "상대 컴퓨터의 해당 디스플레이",
     shared_monitor_active: "현재 화면 표시",
     shared_monitor_ports: "입력 포트",
+    shared_monitor_ports_hint: "일부 모니터는 USB-C 등의 단자를 펌웨어에서 DP 2 등 다른 번호로 매핑합니다. '감지됨' 표시가 있는 포트를 우선 선택하고, 전환되지 않으면 다른 포트를 시도해 보세요.",
     shared_monitor_noreply_hint: "일부 모니터는 현재 표시 중인 입력에서만 DDC에 응답합니다. 응답 없음으로 표시되면 포트를 수동으로 선택하거나 화면을 전환한 뒤 새로고침하세요.",
     shared_monitor_none: "공유 안 함 (단독 모니터)",
     shared_monitor_recommended: "추천",

@@ -280,6 +280,7 @@ pub struct Strings {
     pub shared_monitor_peer: &'static str,
     pub shared_monitor_active: &'static str,
     pub shared_monitor_ports: &'static str,
+    pub shared_monitor_ports_hint: &'static str,
     pub shared_monitor_noreply_hint: &'static str,
     pub shared_monitor_none: &'static str,
     pub shared_monitor_recommended: &'static str,

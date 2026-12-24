@@ -213,6 +213,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_peer: "對應的對端螢幕",
     shared_monitor_active: "目前畫面顯示於",
     shared_monitor_ports: "訊號介面",
+    shared_monitor_ports_hint: "部分顯示器的 Type-C 等介面在韌體中會對應為 DP 2 等其他編號，請優先選擇標示「偵測到」的介面；若切換無反應可換其他介面嘗試。",
     shared_monitor_noreply_hint: "部分顯示器僅對目前顯示中的介面回應 DDC 偵測；若某端顯示「無回應」，可手動選擇介面，或將畫面切至該電腦後點「重新整理輸入源」。",
     shared_monitor_none: "不共享（獨立顯示器）",
     shared_monitor_recommended: "建議配對",
