@@ -474,7 +474,7 @@ impl Hub {
 }
 
 impl Hub {
-    pub(super) fn refresh_probes(&mut self, results: Vec<(String, Probe)>) {
+    pub(super) fn refresh_probes(&mut self, local: &Id, results: Vec<(String, Probe)>) {
         // A failed scan must not leave an old input source on screen.
         for d in &mut self.local_displays {
             d.probe = results
@@ -483,6 +483,129 @@ impl Hub {
                 .map(|(_, p)| p.clone())
                 .unwrap_or_default();
             d.resolve_name();
+        }
+        self.reconcile_panels_from_probes(local);
+    }
+
+    /// Automatically migrates stale `PanelLink` display IDs using stable EDID
+    /// fingerprints and reconciles `on_peer` ownership when live DDC input
+    /// readings prove which computer is currently driving the monitor.
+    fn reconcile_panels_from_probes(&mut self, local: &Id) {
+        if self.switch_job.is_some() || self.scene.is_some() {
+            return;
+        }
+        let mut next = self.vault.clone();
+        let mut changed_peers: Vec<Id> = Vec::new();
+        let mut propagations: Vec<(Id, String, bool)> = Vec::new();
+        let mut unhide_locals: Vec<String> = Vec::new();
+        let peer_ids: Vec<Id> = next.panels.keys().cloned().collect();
+
+        for peer_id in peer_ids {
+            let Some(plan) = next.panels.get_mut(&peer_id) else {
+                continue;
+            };
+            let mut peer_changed = false;
+            let linked_locals: BTreeSet<String> =
+                plan.links.iter().map(|l| l.local.clone()).collect();
+
+            for link in &mut plan.links {
+                // 1. If `link.local` disappeared (e.g. OS reassigned display ID after
+                // switching monitor inputs), match by saved EDID fingerprint and migrate.
+                if !self.local_displays.iter().any(|d| d.id == link.local) {
+                    let target_fp = link
+                        .local_fingerprint
+                        .as_deref()
+                        .or(link.remote_fingerprint.as_deref());
+                    if let Some(fp) = target_fp {
+                        let mut matches = self.local_displays.iter().filter(|d| {
+                            d.probe.fingerprint.as_deref() == Some(fp)
+                                && !linked_locals.contains(&d.id)
+                        });
+                        if let Some(found) = matches.next()
+                            && matches.next().is_none()
+                        {
+                            let old_id = std::mem::replace(&mut link.local, found.id.clone());
+                            link.local_fingerprint = found.probe.fingerprint.clone();
+                            if let Some(grants) = next.options.ddc_grants.get_mut(&peer_id)
+                                && let Some(grant) = grants.remove(&old_id)
+                            {
+                                grants.insert(found.id.clone(), grant);
+                            }
+                            tracing::info!(
+                                old_screen = %old_id,
+                                new_screen = %found.id,
+                                "auto-migrated shared monitor link via EDID fingerprint"
+                            );
+                            peer_changed = true;
+                        }
+                    }
+                }
+
+                // 2. Backfill missing EDID fingerprint on active links and reconcile
+                // `on_peer` against live physical DDC input readings.
+                if let Some(display) = self.local_displays.iter().find(|d| d.id == link.local) {
+                    if link.local_fingerprint.is_none() && display.probe.fingerprint.is_some() {
+                        link.local_fingerprint = display.probe.fingerprint.clone();
+                        peer_changed = true;
+                    }
+                    if let InputStatus::Source(port) = display.probe.input
+                        && port != 0
+                    {
+                        if link.wiring.here == Some(port) && (link.on_peer || link.elsewhere) {
+                            link.on_peer = false;
+                            link.elsewhere = false;
+                            unhide_locals.push(link.local.clone());
+                            propagations.push((peer_id.clone(), link.local.clone(), false));
+                            tracing::info!(
+                                screen = %link.local,
+                                port,
+                                "reconciled shared monitor owner to local from live DDC reading"
+                            );
+                            peer_changed = true;
+                        } else if link.wiring.there == Some(port)
+                            && !link.on_peer
+                            && !link.elsewhere
+                            && self
+                                .local_displays
+                                .iter()
+                                .filter(|d| !d.hidden && d.id != link.local)
+                                .count()
+                                > 0
+                        {
+                            link.on_peer = true;
+                            propagations.push((peer_id.clone(), link.local.clone(), true));
+                            tracing::info!(
+                                screen = %link.local,
+                                port,
+                                "reconciled shared monitor owner to peer from live DDC reading"
+                            );
+                            peer_changed = true;
+                        }
+                    }
+                }
+            }
+
+            if peer_changed {
+                changed_peers.push(peer_id);
+            }
+        }
+
+        if changed_peers.is_empty() {
+            return;
+        }
+        for screen in unhide_locals {
+            next.local_hidden_displays.remove(&screen);
+        }
+        for (peer_id, screen, on_peer) in propagations {
+            next.propagate(local, &peer_id, &screen, on_peer, None);
+        }
+        for peer_id in changed_peers {
+            if next.trusted.contains_key(&peer_id) {
+                next.revise(local, &peer_id);
+            }
+        }
+        if next.wiring_valid() {
+            let _ = self.persist(next);
         }
     }
 
