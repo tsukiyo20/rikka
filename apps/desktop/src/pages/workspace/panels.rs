@@ -4,13 +4,10 @@ use crate::{
     i18n,
     pages::devices::Dispatcher,
     theme,
-    ui::{Kind, action, caption, group, line, modal, pill, section_label, toggle_switch},
+    ui::{Kind, action, caption, group, line, modal, section_label, toggle_switch},
 };
 use nsh_base::button;
-use nsh_core::{
-    element::desktop::{MenuItem, popup_menu},
-    prelude::*,
-};
+use nsh_core::{element::desktop::MenuItem, prelude::*};
 use rikka_session::{
     Command, Device, DisplayInfo, InputStatus, PanelEdit, PanelLink, PanelPlan, Snapshot, State,
     SwitchStatus,
@@ -437,9 +434,9 @@ fn peer_display_picker(
                         })
                 })
                 .collect();
-            drop(popup_menu(menu));
+            crate::ui::open_popup_menu(menu);
         })
-        .child(pill(format!("{current_label}  ⌄")))
+        .child(crate::ui::select_pill(format!("{current_label}  ⌄")))
 }
 
 fn owner_segmented(
@@ -586,9 +583,9 @@ fn port_picker(
                         .on_select(move || dispatch(cmd.clone()))
                 })
                 .collect();
-            drop(popup_menu(menu));
+            crate::ui::open_popup_menu(menu);
         })
-        .child(pill(format!("{current_label}  ⌄")))
+        .child(crate::ui::select_pill(format!("{current_label}  ⌄")))
 }
 
 fn compact_row(
@@ -648,6 +645,13 @@ pub(super) fn modal_overlay(
             format_resolution(screen, &s.os)
         )))
         .child(caption(t.shared_monitor_desc));
+    if !s.notice.is_empty() {
+        body = body.child(
+            text(s.notice.clone())
+                .text_size(px(12.))
+                .text_color(theme::delete_fg()),
+        );
+    }
 
     // Section 1: Peer display pairing & active owner
     let mut link_card = group().child(compact_row(

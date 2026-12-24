@@ -274,6 +274,34 @@ pub fn pill(label: impl Into<SharedString>) -> View {
         )
 }
 
+/// Interactive dropdown trigger pill with primary ink contrast so pickers never
+/// appear disabled in dark mode.
+pub fn select_pill(label: impl Into<SharedString>) -> View {
+    view()
+        .px(px(10.))
+        .py(px(4.))
+        .rounded(px(7.))
+        .bg(theme::quiet_bg())
+        .border_1()
+        .border_color(theme::card_border())
+        .hover(|s| s.bg(theme::quiet_hover_bg()))
+        .child(
+            text(label.into())
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::ink()),
+        )
+}
+
+/// Opens a native popup menu detached from the caller's reactive owner so
+/// background `Snapshot` updates (e.g. DDC probe completion) cannot dispose
+/// `on_select` callbacks while the menu is open on screen.
+pub fn open_popup_menu(items: Vec<nsh_core::element::desktop::MenuItem>) {
+    nsh_core::element::Owner::detached().run(|| {
+        drop(nsh_core::element::desktop::popup_menu(items));
+    });
+}
+
 pub fn glyph(mark: &'static str, size: f32, fg: AdaptiveColor) -> Svg {
     svg(ImageSrc::svg_markup(mark))
         .w(px(size))
@@ -426,7 +454,7 @@ pub fn choice_menu<T: Copy + PartialEq + 'static, const N: usize>(
     value: T,
     select: impl Fn(T) + 'static,
 ) -> impl IntoElement {
-    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    use nsh_core::element::desktop::MenuItem;
     let label = choices
         .iter()
         .find(|(_, v)| *v == value)
@@ -444,7 +472,7 @@ pub fn choice_menu<T: Copy + PartialEq + 'static, const N: usize>(
                         .on_select(move || select(v))
                 })
                 .collect();
-            drop(popup_menu(menu))
+            open_popup_menu(menu)
         })
         .child(pill(format!("{label}  ⌄")))
 }

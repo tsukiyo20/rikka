@@ -524,6 +524,55 @@ async fn shared_input_evidence_excludes_only_live_duplicates_and_preserves_the_s
 }
 
 #[tokio::test]
+async fn configure_panel_replaces_stale_local_display_link_for_same_remote() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(b.local.id.clone(), a.confirm().0));
+    b.command(Command::Allow(a.local.id.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+
+    let bid = b.local.id.clone();
+    a.until(|h| !h.vault.trusted[&bid].displays.is_empty())
+        .await?;
+    let remote_id = b.hub.local_displays[0].id.clone();
+    let new_local_id = a.hub.local_displays[0].id.clone();
+    // Simulate a stale PanelLink referencing an old local display ID that no longer exists.
+    a.hub.vault.panels.insert(
+        bid.clone(),
+        PanelPlan {
+            version: (1, true),
+            placement: None,
+            links: vec![PanelLink {
+                local: "stale-mac-id".into(),
+                remote: remote_id.clone(),
+                on_peer: false,
+                elsewhere: false,
+                wiring: Wiring {
+                    here: Some(16),
+                    there: Some(15),
+                },
+                local_fingerprint: None,
+                remote_fingerprint: None,
+            }],
+        },
+    );
+
+    // Rebinding the new local display to the same remote must succeed atomically.
+    a.command(Command::ConfigurePanel {
+        peer: bid.clone(),
+        screen: new_local_id.clone(),
+        target: Some((remote_id.clone(), false)),
+    });
+    assert!(a.hub.notice.is_empty());
+    let links = &a.hub.vault.panels[&bid].links;
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].local, new_local_id);
+    assert_eq!(links[0].remote, remote_id);
+    Ok(())
+}
+
+#[tokio::test]
 async fn edid_fingerprint_auto_migrates_panel_link_and_ddc_grant_when_display_id_changes()
 -> Result<()> {
     let mut a = Node::new("Mac", Vault::new()?)?;
