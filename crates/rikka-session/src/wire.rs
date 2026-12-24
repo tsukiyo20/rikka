@@ -38,7 +38,7 @@ pub struct Link {
 fn transport() -> Arc<quinn::TransportConfig> {
     let mut config = quinn::TransportConfig::default();
     config
-        .keep_alive_interval(Some(Duration::from_millis(500)))
+        .keep_alive_interval(Some(Duration::from_secs(1)))
         .max_idle_timeout(Some(Duration::from_secs(4).try_into().unwrap()))
         .max_concurrent_bidi_streams(4u32.into())
         .max_concurrent_uni_streams(6u32.into())
