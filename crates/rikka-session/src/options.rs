@@ -35,6 +35,7 @@ pub struct Options {
     pub block_receive: BTreeSet<Id>,
     pub clipboard: BTreeSet<Id>,
     pub ddc_grants: BTreeMap<Id, BTreeMap<String, (String, Wiring)>>,
+    pub ddc_blocked: BTreeMap<Id, BTreeSet<String>>,
 }
 
 impl Default for Options {
@@ -56,6 +57,7 @@ impl Default for Options {
             block_receive: BTreeSet::new(),
             clipboard: BTreeSet::new(),
             ddc_grants: BTreeMap::new(),
+            ddc_blocked: BTreeMap::new(),
         }
     }
 }

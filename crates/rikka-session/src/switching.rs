@@ -167,15 +167,28 @@ impl Hub {
             );
             let mut next = self.vault.clone();
             if enable {
+                if let Some(blocked) = next.options.ddc_blocked.get_mut(&id) {
+                    blocked.remove(&screen);
+                    if blocked.is_empty() {
+                        next.options.ddc_blocked.remove(&id);
+                    }
+                }
                 next.options
                     .ddc_grants
                     .entry(id.clone())
                     .or_default()
                     .insert(screen, (remote, wiring));
-            } else if let Some(map) = next.options.ddc_grants.get_mut(&id) {
-                map.remove(&screen);
-                if map.is_empty() {
-                    next.options.ddc_grants.remove(&id);
+            } else {
+                next.options
+                    .ddc_blocked
+                    .entry(id.clone())
+                    .or_default()
+                    .insert(screen.clone());
+                if let Some(map) = next.options.ddc_grants.get_mut(&id) {
+                    map.remove(&screen);
+                    if map.is_empty() {
+                        next.options.ddc_grants.remove(&id);
+                    }
                 }
             }
             let _ = self.commit(next, !enable);
@@ -417,22 +430,16 @@ impl Hub {
                 *ch = Channel::default();
                 continue;
             };
-            if let Some(saved) = self.vault.options.ddc_grants.get(id) {
-                for (s, (remote, w)) in saved {
-                    if !ch.allowed.contains_key(s)
-                        && p.links.iter().any(|l| {
-                            l.local == *s
-                                && l.remote == *remote
-                                && l.wiring == *w
-                                && eligible(
-                                    l,
-                                    &self.local_displays,
-                                    &self.vault.trusted[id].displays,
-                                )
-                        })
-                    {
-                        ch.allowed.insert(s.clone(), (remote.clone(), *w));
-                    }
+            // Automatically enable DDC switching for eligible linked monitors
+            // unless the user explicitly opted out for this screen.
+            let blocked = self.vault.options.ddc_blocked.get(id);
+            for l in &p.links {
+                if blocked.is_some_and(|set| set.contains(&l.local)) {
+                    ch.allowed.remove(&l.local);
+                } else if eligible(l, &self.local_displays, &self.vault.trusted[id].displays) {
+                    ch.allowed
+                        .entry(l.local.clone())
+                        .or_insert_with(|| (l.remote.clone(), l.wiring));
                 }
             }
             ch.allowed.retain(|s, (remote, w)| {
