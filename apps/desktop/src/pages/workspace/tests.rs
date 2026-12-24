@@ -430,7 +430,7 @@ fn linked_shared_monitor_surfaces_one_click_ddc_switch_and_noreply_hint() {
         texts.iter().any(|s| s.contains("无响应")),
         "expected NoReply explanation in modal: {texts:?}"
     );
-    for sel in ["对应的对端屏幕", "刷新输入源", "HDMI 1  ⌄", "DP 1  ⌄"] {
+    for sel in ["对应的对端屏幕", "HDMI 1  ⌄", "DP 1  ⌄"] {
         let lay = app.screen().layout(sel).unwrap();
         assert!(
             lay.as_ref().is_some_and(|l| !l.hidden && !l.clipped),

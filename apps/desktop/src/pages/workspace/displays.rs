@@ -157,14 +157,7 @@ pub(super) fn section(
     view()
         .flex_col()
         .gap(px(8.))
-        .child(
-            view()
-                .flex_row()
-                .justify_between()
-                .items_center()
-                .child(section_label(t.ws_section_local_displays))
-                .child(action(t.ddc_refresh, Kind::Quiet, crate::monitors::refresh)),
-        )
+        .child(section_label(t.ws_section_local_displays))
         .child(disp_group)
         .child(caption(t.ws_local_displays_hint))
 }

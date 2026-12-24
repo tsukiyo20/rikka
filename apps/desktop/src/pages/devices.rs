@@ -249,37 +249,21 @@ fn device_lists(
 }
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
-    let scanning = signal(false);
     let forget: Signal<Option<(String, String)>> = signal(None);
-    let scan_dispatch = dispatch.clone();
     let list_dispatch = dispatch.clone();
+    let auto_scanned = signal(false);
+    let scan_dispatch = dispatch.clone();
+    effect(move || {
+        if !auto_scanned.get_untracked() && state.with(|s| s.ready && !s.network_denied) {
+            auto_scanned.set(true);
+            scan_dispatch(Command::Scan);
+        }
+    });
 
     let header = dynamic(move || {
         let s = state.get();
         let t = i18n::strings(i18n::current(s.language));
-        let mut row = view()
-            .w_full()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(px(12.))
-            .child(crate::ui::page_header(DEVICES, t.nav_devices, ""));
-        if s.ready {
-            row = row.child(if scanning.get() {
-                caption(t.dev_scanning).into_element()
-            } else {
-                let scan_dispatch = scan_dispatch.clone();
-                action(t.dev_rescan, Kind::Quiet, move || {
-                    scan_dispatch(Command::Scan);
-                    scanning.set(true);
-                    set_timeout(std::time::Duration::from_secs(2), move || {
-                        scanning.set(false)
-                    });
-                })
-                .into_element()
-            });
-        }
-        row
+        crate::ui::page_header(DEVICES, t.nav_devices, "")
     });
 
     view()
@@ -397,13 +381,9 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn denied_lan_offers_settings_and_rescan_restores_search() {
+    fn denied_lan_offers_settings_when_blocked() {
         let mut app = Headless::start(EngineConfig::new(windowed_root::<DeniedFixture>())).unwrap();
         app.wait_for("打开系统设置").unwrap();
-        app.press("重新搜索").unwrap();
-        app.wait_for(crate::i18n::strings(crate::i18n::Lang::ZhHans).dev_searching_title)
-            .unwrap();
-        assert!(!app.screen().texts().contains(&"打开系统设置"));
     }
 
     #[test]
@@ -431,7 +411,7 @@ mod tests {
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(
             commands.as_slice(),
-            [Command::Allow(id1, 7), Command::Forget(id2)]
+            [Command::Scan, Command::Allow(id1, 7), Command::Forget(id2)]
                 if id1 == "abcdef0123" && id2 == "0123456789"
         ));
     }

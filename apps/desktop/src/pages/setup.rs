@@ -261,6 +261,7 @@ pub fn guide(
                         ))
                         .child(action(t.setup_next, Kind::Primary, move || {
                             refresh_access(allowed, &access, false);
+                            scan(Command::Scan);
                             pairing.set(true)
                         })),
                 );
@@ -282,7 +283,7 @@ pub fn guide(
                                 .filter(|d| d.state != rikka_session::State::Offline)
                                 .count()
                         ),
-                        action(t.dev_rescan, Kind::Quiet, move || scan(Command::Scan)),
+                        dot(!s.network_denied && s.lan_available != Some(false)),
                     )),
             )
             .child(caption(t.pair_hint))
@@ -421,7 +422,6 @@ mod tests {
         app.press("共享剪贴板").unwrap();
         app.press("保护屏幕四角").unwrap();
         app.press("下一步").unwrap();
-        app.press("重新搜索").unwrap();
         app.press("稍后配对").unwrap();
         app.press("上一步").unwrap();
         app.press("使用默认设置开始").unwrap();
