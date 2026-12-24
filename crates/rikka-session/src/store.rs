@@ -483,6 +483,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
         .retain(|id, _| trusted.contains_key(id));
     options.direct_files = options.direct_files.filter(|id| trusted.contains_key(id));
     options.clipboard.retain(|id| trusted.contains_key(id));
+    options.ddc_grants.retain(|id, _| trusted.contains_key(id));
     options
         .speed
         .retain(|id, v| trusted.contains_key(id) && (50..=200).contains(v));

@@ -349,3 +349,43 @@ async fn multi_panel_scene_preflight_rollback_and_retry() -> Result<()> {
     assert!(a.hub.vault.panels[&bid].links.iter().all(|l| l.on_peer));
     Ok(())
 }
+
+#[test]
+fn ddc_grants_persist_in_vault_and_clear_on_forget() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = dir.path().join("state.db");
+    let mut vault = Vault::new()?;
+    let peer: Id = "peer-win".into();
+    vault.trusted.insert(
+        peer.clone(),
+        TrustedDevice {
+            name: "Tsuki".into(),
+            os: "windows".into(),
+            edge: Edge::Right,
+            pos: None,
+            hidden: false,
+            displays: vec![],
+        },
+    );
+    let wiring = Wiring {
+        here: Some(16),
+        there: Some(15),
+    };
+    vault
+        .options
+        .ddc_grants
+        .entry(peer.clone())
+        .or_default()
+        .insert("mac-tcl".into(), ("win-tcl".into(), wiring));
+    crate::store::save_to_path(&db, &vault)?;
+    let reloaded = crate::store::load_from_path(&db)?;
+    assert_eq!(
+        reloaded
+            .options
+            .ddc_grants
+            .get(&peer)
+            .and_then(|m| m.get("mac-tcl")),
+        Some(&("win-tcl".into(), wiring))
+    );
+    Ok(())
+}

@@ -26,6 +26,7 @@ impl PanelEditor {
 
     pub(super) fn open(self, screen_id: String) {
         self.0.set(Some(screen_id));
+        crate::monitors::refresh();
     }
 
     pub(super) fn close(self) {
@@ -680,12 +681,7 @@ pub(super) fn modal_overlay(
 
     // Section 2: Signal input ports & DDC probe status
     if let Some(info) = &linked {
-        let ports_header = view()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .child(section_label(t.shared_monitor_ports))
-            .child(action(t.ddc_refresh, Kind::Quiet, crate::monitors::refresh));
+        let ports_header = section_label(t.shared_monitor_ports);
         let local_probe = format!("DDC: {}", input_label(info.readings[0], t));
         let remote_probe = format!("DDC: {}", input_label(info.readings[1], t));
         let ports_card = group()

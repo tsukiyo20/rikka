@@ -10,6 +10,9 @@ pub struct Diagnostics {
     pub drop_zone: Option<rikka_core::topology::Rect>,
     pub files: bool,
     pub peer_blocks_input: bool,
+    pub peer_willing: bool,
+    pub peer_keyboard: bool,
+    pub peer_game: bool,
     pub generation: u64,
     pub game_ready: bool,
     pub playing: bool,
@@ -334,6 +337,9 @@ impl Hub {
                             drop_preview: a.direct.enabled && a.direct.preview,
                             files: a.files,
                             peer_blocks_input: a.blocks_input,
+                            peer_willing: a.willing,
+                            peer_keyboard: a.keyboard,
+                            peer_game: a.game,
                             generation: a.generation,
                             game_ready: self.shares.get(id).is_some_and(|s| {
                                 s.stop.game.load(std::sync::atomic::Ordering::Acquire)

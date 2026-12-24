@@ -31,7 +31,6 @@ pub fn page(
                 .iter()
                 .filter(|d| matches!(d.state, State::Connected))
                 .count();
-            let scan = dispatch.clone();
             let discovering =
                 s.discovery_running && !s.network_denied && s.lan_available != Some(false);
             let mut details = view().flex_col().gap(px(5.)).py(px(12.));
@@ -203,11 +202,7 @@ pub fn page(
                                         ShareState::Idle => t.share_status_idle,
                                         ShareState::Unavailable(_) => t.gen_attention,
                                     },
-                                    crate::ui::action(
-                                        t.dev_rescan,
-                                        crate::ui::Kind::Quiet,
-                                        move || scan(Command::Scan),
-                                    ),
+                                    dot(!matches!(s.share_state, ShareState::Unavailable(_))),
                                 ))
                                 .child(line())
                                 .child(details)
