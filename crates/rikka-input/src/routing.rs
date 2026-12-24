@@ -78,6 +78,36 @@ impl Focus {
             })
     }
 
+    pub(crate) fn any_peer_enters(
+        &self,
+        current: &crate::StopHandle,
+        p: (i32, i32),
+        delta: (i32, i32),
+    ) -> bool {
+        let Ok(peers) = self.peers.try_lock() else {
+            return true;
+        };
+        peers.iter().filter_map(|p| p.upgrade()).any(|peer| {
+            let c = &peer.control;
+            if Arc::ptr_eq(&current.engaged, &c.engaged)
+                || !c.can_send()
+                || !c.ready.load(Ordering::Acquire)
+            {
+                return false;
+            }
+            let Ok(guard) = c.routes.try_read() else {
+                return true;
+            };
+            let Some(routes) = guard.as_ref() else {
+                return false;
+            };
+            let locked = !routes.local.is_empty()
+                && c.fullscreen.load(Ordering::Relaxed)
+                && c.locked.load(Ordering::Relaxed);
+            !locked && routes.enter(p, delta).is_some()
+        })
+    }
+
     pub(crate) fn park(&self, session: &crate::StopHandle) {
         self.parked
             .store(Arc::as_ptr(&session.incoming) as usize, Ordering::Release);

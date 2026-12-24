@@ -577,6 +577,63 @@ async fn idle_keyboard_handoff_uses_slow_watchdog_until_focus_changes() -> Resul
     Ok(())
 }
 
+#[tokio::test]
+async fn hidden_display_guard_yields_to_sibling_peer_seam_only() -> Result<()> {
+    use crate::routing::{Endpoint, Routes};
+    let (_s1, ab, _c1, _ba) = quic_pair().await?;
+    let (_s2, ac, _c2, _ca) = quic_pair().await?;
+    let win = StopHandle::new();
+    let mut mbp = StopHandle::new();
+    mbp.focus = win.focus.clone();
+    let (tx, _rb) = mpsc::channel(4);
+    let (ty, _rc) = mpsc::channel(4);
+
+    // Local visible portrait MSI (0, 0, 1080x1920) with hidden TCL (-1920, 0, 1920x1080) on its left.
+    let local = vec![rikka_core::topology::Rect::new(0, 0, 1080, 1920)];
+    let excluded = vec![rikka_core::topology::Rect::new(-1920, 0, 1920, 1080)];
+    let win_routes = Routes {
+        guard: true,
+        local: local.clone(),
+        excluded: excluded.clone(),
+        remote: vec![rikka_core::topology::Rect::new(0, 0, 3840, 2160)],
+        offset: (1080, 0),
+        ..Default::default()
+    };
+    let mbp_routes = Routes {
+        guard: true,
+        local,
+        excluded,
+        remote: vec![rikka_core::topology::Rect::new(0, 0, 1512, 982)],
+        offset: (-1512, 469),
+        ..Default::default()
+    };
+    *win.routes.write().unwrap() = Some(win_routes.clone());
+    *mbp.routes.write().unwrap() = Some(mbp_routes);
+    win.ready.store(true, Ordering::Release);
+    mbp.ready.store(true, Ordering::Release);
+    let _w = win.focus.register(Endpoint {
+        control: win.clone(),
+        conn: ab,
+        out: tx.downgrade(),
+    });
+    let _m = mbp.focus.register(Endpoint {
+        control: mbp.clone(),
+        conn: ac,
+        out: ty.downgrade(),
+    });
+
+    // Moving left into the excluded TCL region along MBP's seam (y = 700):
+    // Windows's hook must NOT swallow/clamp it because MBP's route enters there.
+    assert!(win_routes.blocked((-5, 700)));
+    assert!(win.focus.any_peer_enters(&win, (-5, 700), (-5, 0)));
+
+    // Moving left into the excluded TCL region ABOVE MBP's seam (y = 100):
+    // No peer enters there, so guard clamps the cursor back to MSI's visible edge.
+    assert!(win_routes.blocked((-5, 100)));
+    assert!(!win.focus.any_peer_enters(&win, (-5, 100), (-5, 0)));
+    Ok(())
+}
+
 #[cfg(target_os = "macos")]
 #[tokio::test]
 #[ignore = "times the macOS capture watchdog without installing input hooks"]
