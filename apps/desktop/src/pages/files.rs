@@ -11,8 +11,8 @@ pub use edges::install_edges;
 pub use island::{IslandController, format_shortcut, install_island};
 use nsh_base::button;
 use nsh_core::{
-    element::{desktop::MenuItem, pick_paths, reveal_path},
-    file_dialog::OpenDialog,
+    element::{desktop::MenuItem, reveal_path},
+    file_dialog::FileDialog,
     prelude::*,
 };
 use rikka_session::{
@@ -288,9 +288,7 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
                         let tx = tx_folder.clone();
                         let id = id_folder.clone();
                         spawn(async move {
-                            if let Ok(Some(paths)) = pick_paths(OpenDialog::folders()).await
-                                && let Some(path) = paths.into_iter().next()
-                            {
+                            if let Ok(Some(path)) = FileDialog::new().open_folder().await {
                                 tx(Command::SetDropDestination(id, Dest::Folder(path)));
                             }
                         });
@@ -454,13 +452,13 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
         let choose = send.clone();
         action(label, kind, move || {
             let choose = choose.clone();
-            let dialog = if folder {
-                OpenDialog::folders()
-            } else {
-                OpenDialog::files()
-            };
             spawn(async move {
-                if let Ok(Some(paths)) = pick_paths(dialog.multiple(true)).await
+                let picked = if folder {
+                    FileDialog::new().open_folders().await
+                } else {
+                    FileDialog::new().open_files().await
+                };
+                if let Ok(paths) = picked
                     && !paths.is_empty()
                 {
                     choose(Act::Send(paths));

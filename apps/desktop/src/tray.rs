@@ -506,6 +506,8 @@ mod tests {
                 here: Some(17),
                 there: Some(15),
             },
+            local_fingerprint: None,
+            remote_fingerprint: None,
         });
         let mut s = Snapshot {
             ready: true,
