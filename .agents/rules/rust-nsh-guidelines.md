@@ -24,3 +24,8 @@ Follow [`docs/coding-guidelines.md`](../../docs/coding-guidelines.md) and NSH of
    - Every programmatic quit/restart path (tray, `on_quit_request`, MSI/in-app updates) must finish `stop_network()` before exiting so `session.lock` is cleared.
    - Split modules by responsibility and rate of change (keeping functions focused, visibility narrow via `pub(super)`/`pub(crate)`, and large test suites in sibling `tests.rs` files) and respect crate layering (`rikka-core` -> `rikka-input` / `rikka-session` -> `apps/desktop`).
    - Before concluding code changes, run `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, relevant `cargo test`, and `cargo check --locked -p nsh-app-rikka -p rikka-session -p rikka-input --target x86_64-pc-windows-gnu` when cross-platform code is touched.
+
+4. **PR Scope, Protocol Compatibility & Multi-Device Design**
+   - **One PR, One Purpose:** Every feature, bug fix, refactor, or doc update goes in its own focused PR; never combine multiple unrelated changes into one PR.
+   - **Protocol Compatibility:** Keep minor releases backward-compatible via optional `#[serde(default)]` capability fields in `Layout`. Never silently drop peers with an incompatible major protocol version—surface clear update direction and disable retry loops on protocol mismatch.
+   - **N-Device UX:** Always design UI/UX and interactions for 2+ (3 or more) connected devices, never assuming only a single peer exists.
