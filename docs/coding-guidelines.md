@@ -13,7 +13,7 @@ This document captures Rikka’s engineering standards for Rust, platform FFI, a
 
 ## 1. Rust & Workspace Standards
 
-- **Toolchain & Edition:** Use stable Rust with **Edition 2024** (MSRV **1.97**, matching `nsh-core 0.8.0`). Tooling is pinned in [`rust-toolchain.toml`](../rust-toolchain.toml).
+- **Toolchain & Edition:** Use stable Rust with **Edition 2024** (MSRV **1.97**, matching `nsh-core 0.11.0`). Tooling is pinned in [`rust-toolchain.toml`](../rust-toolchain.toml).
 - **Workspace Lints:** Every workspace crate inherits `[workspace.lints]` from the root [`Cargo.toml`](../Cargo.toml):
   - `unsafe_op_in_unsafe_fn = "warn"`
   - `clippy::dbg_macro = "warn"`, `clippy::todo = "warn"`, `clippy::unimplemented = "warn"`
