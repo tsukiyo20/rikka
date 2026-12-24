@@ -37,7 +37,7 @@ impl WinCapture {
             }
             return Ok(false);
         };
-        let Some(lease) = self.control.focus.acquire() else {
+        let Some(lease) = self.control.focus.acquire_for(&self.control) else {
             return Ok(false);
         };
         if !routes.local.is_empty() && routes.blocked(self.anchor) {

@@ -100,6 +100,7 @@ pub struct StopHandle {
     pub(crate) incoming: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) reclaim: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) returning: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) preempt: Arc<AtomicBool>,
     pub engaged: Arc<AtomicBool>,
 }
 
@@ -111,7 +112,7 @@ impl StopHandle {
     pub fn can_send(&self) -> bool {
         !self.is_stopped() && !self.block_send.load(Ordering::Acquire)
     }
-    fn reply(&self) -> Result<tokio::sync::mpsc::Sender<crate::Frame>> {
+    pub(crate) fn reply(&self) -> Result<tokio::sync::mpsc::Sender<crate::Frame>> {
         if !self.handoff {
             return Err("peer cannot relinquish focus".into());
         }
@@ -122,13 +123,33 @@ impl StopHandle {
     }
     // The gate still consumes a rejected epoch through EXIT. Its events never
     // reach the OS, and the next ENTER can reuse the authenticated stream.
-    pub(crate) fn admit(&self, epoch: u64) -> Result<Option<crate::routing::Lease>> {
-        if !self.block_receive.load(Ordering::Acquire)
-            && let Some(lease) = self.focus.acquire()
-        {
-            self.incoming.store(epoch, Ordering::Release);
-            self.engaged.store(true, Ordering::Release);
-            return Ok(Some(lease));
+    pub(crate) async fn admit(&self, epoch: u64) -> Result<Option<crate::routing::Lease>> {
+        if !self.block_receive.load(Ordering::Acquire) {
+            if let Some(lease) = self.focus.acquire_for(self) {
+                self.incoming.store(epoch, Ordering::Release);
+                self.engaged.store(true, Ordering::Release);
+                return Ok(Some(lease));
+            }
+            if self.focus.preempt(self) {
+                let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(150);
+                loop {
+                    let notified = self.focus.released().notified();
+                    if self.block_receive.load(Ordering::Acquire) || self.is_stopped() {
+                        break;
+                    }
+                    if let Some(lease) = self.focus.acquire_for(self) {
+                        self.incoming.store(epoch, Ordering::Release);
+                        self.engaged.store(true, Ordering::Release);
+                        return Ok(Some(lease));
+                    }
+                    tokio::select! {
+                        biased;
+                        _ = self.cancelled() => return Ok(None),
+                        _ = notified => {}
+                        _ = tokio::time::sleep_until(deadline) => break,
+                    }
+                }
+            }
         }
         self.reply()?.try_send(crate::Frame::reclaim(epoch))?;
         Ok(None)
@@ -265,30 +286,86 @@ fn one_reclaim_per_incoming_epoch_on_reliable_stream() {
     assert_eq!(crate::Frame::parse(&f.bytes(), screen, false).unwrap(), f);
 }
 
-#[test]
-fn contention_and_permission_revoke_return_only_the_matching_epoch() {
+#[tokio::test]
+async fn contention_and_permission_revoke_return_only_the_matching_epoch() {
     let mut a = StopHandle::new();
     let mut b = StopHandle::new();
     b.focus = a.focus.clone();
-    a.handoff = true;
+    // `a` does not support handoff so preemption cannot reclaim it.
+    a.handoff = false;
     b.handoff = true;
     let (tx, mut rx) = tokio::sync::mpsc::channel(4);
     assert!(b.replies.set(tx.downgrade()).is_ok());
-    let first = a.admit(1).unwrap().unwrap();
-    assert!(b.admit(2).unwrap().is_none());
+    let first = a.admit(1).await.unwrap().unwrap();
+    assert!(b.admit(2).await.unwrap().is_none());
     assert_eq!(rx.try_recv().unwrap(), crate::Frame::reclaim(2));
     assert!(!b.remote_focus() && a.remote_focus());
     drop(first);
     b.block_receive.store(true, Ordering::Release);
-    assert!(b.admit(3).unwrap().is_none());
+    assert!(b.admit(3).await.unwrap().is_none());
     assert_eq!(rx.try_recv().unwrap(), crate::Frame::reclaim(3));
     b.block_receive.store(false, Ordering::Release);
-    let _second = b.admit(4).unwrap().unwrap();
+    let _second = b.admit(4).await.unwrap().unwrap();
     b.block_receive.store(true, Ordering::Release);
     b.revoke_if_blocked().unwrap();
     b.revoke_if_blocked().unwrap();
     assert_eq!(rx.try_recv().unwrap(), crate::Frame::reclaim(4));
     assert!(rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn incoming_peer_preempts_existing_incoming_focus_holder() {
+    let mut holder = StopHandle::new();
+    let mut newcomer = StopHandle::new();
+    newcomer.focus = holder.focus.clone();
+    holder.handoff = true;
+    newcomer.handoff = true;
+    let (holder_tx, mut holder_rx) = tokio::sync::mpsc::channel(4);
+    let (newcomer_tx, mut newcomer_rx) = tokio::sync::mpsc::channel(4);
+    assert!(holder.replies.set(holder_tx.downgrade()).is_ok());
+    assert!(newcomer.replies.set(newcomer_tx.downgrade()).is_ok());
+
+    let holder_lease = holder.admit(10).await.unwrap().unwrap();
+    let release_task = tokio::spawn(async move {
+        let frame = holder_rx.recv().await.unwrap();
+        assert_eq!(frame, crate::Frame::reclaim(10));
+        holder.incoming.store(0, Ordering::Release);
+        holder.engaged.store(false, Ordering::Release);
+        drop(holder_lease);
+    });
+
+    let newcomer_lease = newcomer.admit(20).await.unwrap();
+    release_task.await.unwrap();
+    assert!(newcomer_lease.is_some());
+    assert!(newcomer.remote_focus());
+    assert!(newcomer_rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn incoming_peer_preempts_outgoing_capture_holder() {
+    let outgoing = StopHandle::new();
+    let mut newcomer = StopHandle::new();
+    newcomer.focus = outgoing.focus.clone();
+    newcomer.handoff = true;
+    let (newcomer_tx, mut newcomer_rx) = tokio::sync::mpsc::channel(4);
+    assert!(newcomer.replies.set(newcomer_tx.downgrade()).is_ok());
+
+    let outgoing_lease = outgoing.focus.acquire_for(&outgoing).unwrap();
+    outgoing.engaged.store(true, Ordering::Release);
+
+    let outgoing_clone = outgoing.clone();
+    let release_task = tokio::spawn(async move {
+        while !outgoing_clone.preempt.load(Ordering::Acquire) {
+            tokio::task::yield_now().await;
+        }
+        outgoing_clone.engaged.store(false, Ordering::Release);
+        drop(outgoing_lease);
+    });
+
+    let newcomer_lease = newcomer.admit(30).await.unwrap();
+    release_task.await.unwrap();
+    assert!(newcomer_lease.is_some());
+    assert!(newcomer_rx.try_recv().is_err());
 }
 
 /// Shared with the UI. No OS clipboard calls or file I/O in input hooks.

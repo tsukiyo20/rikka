@@ -9,6 +9,8 @@ use std::sync::{
 #[derive(Default, Clone)]
 pub struct Focus {
     busy: Arc<AtomicBool>,
+    released: Arc<tokio::sync::Notify>,
+    owner: Arc<std::sync::Mutex<Option<crate::StopHandle>>>,
     // The session that last relinquished incoming focus parks its native cursor.
     // Physical input or a new focus anywhere on this desktop cancels parking.
     parked: Arc<std::sync::atomic::AtomicUsize>,
@@ -97,6 +99,42 @@ impl Focus {
     pub(crate) fn unpark(&self) {
         self.parked.store(0, Ordering::Release);
     }
+    pub(crate) fn released(&self) -> &tokio::sync::Notify {
+        &self.released
+    }
+    pub(crate) fn set_owner(&self, owner: &crate::StopHandle) {
+        if let Ok(mut guard) = self.owner.lock() {
+            *guard = Some(owner.clone());
+        }
+    }
+    /// Ask whichever other session currently holds local focus to relinquish it
+    /// so an incoming peer crossing onto this computer can take over smoothly.
+    pub(crate) fn preempt(&self, requester: &crate::StopHandle) -> bool {
+        let holder = self.owner.lock().ok().and_then(|g| g.clone());
+        let Some(holder) = holder else {
+            return false;
+        };
+        if Arc::ptr_eq(&requester.engaged, &holder.engaged) {
+            return false;
+        }
+        if holder.incoming.load(Ordering::Acquire) != 0 && holder.handoff {
+            if let Ok(out) = holder.reply()
+                && holder.take_back(&out).is_ok()
+            {
+                return true;
+            }
+        } else if holder.engaged.load(Ordering::Acquire) {
+            holder.preempt.store(true, Ordering::Release);
+            holder.wake.signal();
+            return true;
+        }
+        false
+    }
+    pub(crate) fn acquire_for(&self, owner: &crate::StopHandle) -> Option<Lease> {
+        let lease = self.acquire()?;
+        self.set_owner(owner);
+        Some(lease)
+    }
     pub(crate) fn acquire(&self) -> Option<Lease> {
         self.busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -109,7 +147,11 @@ impl Focus {
 }
 impl Drop for Lease {
     fn drop(&mut self) {
+        if let Ok(mut guard) = self.0.owner.lock() {
+            *guard = None;
+        }
         self.0.busy.store(false, Ordering::Release);
+        self.0.released.notify_waiters();
     }
 }
 
