@@ -4,11 +4,15 @@ use super::devices::Dispatcher;
 use crate::{
     i18n::Strings,
     theme,
-    ui::{Kind, action, caption, group, page_shell},
+    ui::{Kind, action, caption, group, page_shell, pill},
 };
 pub use edges::install_edges;
+use nsh_base::button;
 use nsh_core::{
-    element::{pick_paths, reveal_path},
+    element::{
+        desktop::{MenuItem, popup_menu},
+        pick_paths, reveal_path,
+    },
     file_dialog::OpenDialog,
     prelude::*,
 };
@@ -93,44 +97,71 @@ pub fn page(
             let target = peer.id.clone();
             let selected = s.options.direct_files.as_ref() == Some(&target);
             let online = matches!(peer.state, rikka_session::State::Connected);
-            let mut card = group()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.))
-                        .pt(px(14.))
-                        .child(crate::ui::glyph(crate::ui::DEVICES, 17., theme::accent()))
-                        .child(
-                            text(peer.name.clone())
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::ink())
-                                .text_size(px(14.))
-                                .truncate(),
-                        )
-                        .child(crate::ui::dot(online)),
-                )
-                .child(crate::ui::setting_row(
-                    t.file_direct,
-                    super::sharing::exchange_hint(
-                        t,
-                        s.options.all_paused,
-                        selected,
-                        s.diagnostics.get(&target).map(|d| d.direct_files),
-                        t.file_permission,
-                        t.file_wait_peer,
-                        t.file_active,
+            let status_label = if online {
+                t.dev_status_connected
+            } else {
+                t.dev_status_offline
+            };
+            let mut card = group().child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .pt(px(14.))
+                    .pb(px(10.))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(crate::ui::glyph(crate::ui::DEVICES, 16., theme::accent()))
+                            .child(
+                                text(peer.name.clone())
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::ink())
+                                    .text_size(px(14.))
+                                    .truncate(),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(crate::ui::dot(online))
+                            .child(caption(status_label)),
                     ),
-                    crate::ui::toggle_switch(t.file_direct, selected, move |on| {
-                        toggle(Command::SetDirectFiles(target.clone(), on))
-                    }),
-                ));
-            if selected {
-                card = card.child(destination(&s, &peer.id, t, &dispatch));
+            );
+            let has_panel = s.diagnostics.get(&peer.id).is_some_and(|d| d.files)
+                || s.transfers.contains_key(&peer.id);
+            if has_panel {
+                card = card
+                    .child(panel(&s, &peer.id, t, &dispatch))
+                    .child(crate::ui::line());
             }
-            card = card
-                .child(crate::ui::line())
-                .child(panel(&s, &peer.id, t, &dispatch));
+            card = card.child(crate::ui::setting_row(
+                t.file_direct,
+                super::sharing::exchange_hint(
+                    t,
+                    s.options.all_paused,
+                    selected,
+                    s.diagnostics.get(&target).map(|d| d.direct_files),
+                    t.file_permission,
+                    t.file_wait_peer,
+                    t.file_active,
+                ),
+                crate::ui::toggle_switch(t.file_direct, selected, move |on| {
+                    toggle(Command::SetDirectFiles(target.clone(), on))
+                }),
+            ));
+            if selected {
+                card = card
+                    .child(crate::ui::line())
+                    .child(destination(&s, &peer.id, t, &dispatch));
+            }
             let id = peer.id.clone();
             if s.diagnostics.get(&id).is_some_and(|d| d.files)
                 && s.transfers
@@ -147,6 +178,7 @@ pub fn page(
         content
     })))
 }
+
 fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> View {
     let dest = s
         .options
@@ -156,84 +188,99 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
         .unwrap_or_default();
     let lazy = s.diagnostics.get(id).is_some_and(|d| d.lazy_files);
     let paired = s.diagnostics.get(id).is_some_and(|d| d.continuous);
-    let id = id.to_owned();
-    let tx = dispatch.clone();
-    let select = move |d| tx(Command::SetDropDestination(id.clone(), d));
-    let choice = |label, d: Dest| {
-        let send = select.clone();
-        action(
-            label,
-            if dest == d {
-                Kind::Primary
-            } else {
-                Kind::Quiet
-            },
-            move || send(d.clone()),
-        )
+    let current_label: String = match &dest {
+        Dest::Downloads => t.file_downloads.to_owned(),
+        Dest::Desktop => t.file_desktop.to_owned(),
+        Dest::Application => t.file_app.to_owned(),
+        Dest::Continuous => t.file_continuous.to_owned(),
+        Dest::Folder(p) => p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(t.file_choose)
+            .to_owned(),
     };
-    let folder = select.clone();
-    let mut row = view()
-        .flex_col()
-        .gap(px(7.))
-        .pb(px(12.))
-        .child(caption(t.file_destination))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap(px(6.))
-                .child(choice(t.file_downloads, Dest::Downloads))
-                .child(choice(t.file_desktop, Dest::Desktop))
-                .child(action(
-                    t.file_choose,
-                    if matches!(dest, Dest::Folder(_)) {
-                        Kind::Primary
-                    } else {
-                        Kind::Quiet
-                    },
-                    move || {
-                        let send = folder.clone();
-                        spawn(async move {
-                            if let Ok(Some(paths)) = pick_paths(OpenDialog::folders()).await
-                                && let Some(path) = paths.into_iter().next()
-                            {
-                                send(Dest::Folder(path));
-                            }
-                        });
-                    },
-                ))
-                .child(choice(t.file_app, Dest::Application)),
-        );
-    row = row.child(
-        view()
-            .flex_row()
-            .items_center()
-            .gap(px(8.))
-            .child(choice(t.file_continuous, Dest::Continuous))
-            .child(view().flex_1().child(caption(t.file_early))),
-    );
-    match dest {
-        Dest::Folder(p) => {
-            row = row.child(
-                text(p.display().to_string())
-                    .truncate()
-                    .text_color(theme::muted())
-                    .text_size(px(12.)),
-            )
-        }
+    let subtitle: Option<String> = match &dest {
+        Dest::Folder(p) => Some(p.display().to_string()),
+        Dest::Application => Some(t.file_stage.to_owned()),
         Dest::Continuous => {
-            row = row.child(caption(if paired && lazy {
+            let state = if paired && lazy {
                 t.file_lazy
             } else if paired {
                 t.file_ready_drag
             } else {
                 t.file_pending_drag
-            }))
+            };
+            Some(format!("{state} {}", t.file_early))
         }
-        Dest::Application => row = row.child(caption(t.file_stage)),
-        _ => {}
+        Dest::Downloads | Dest::Desktop => None,
+    };
+    let id = id.to_owned();
+    let tx = dispatch.clone();
+    let picker = button()
+        .accessibility_label(t.file_destination)
+        .on_press(move || {
+            let select = |d: Dest| {
+                let tx = tx.clone();
+                let id = id.clone();
+                move || tx(Command::SetDropDestination(id.clone(), d.clone()))
+            };
+            let tx_folder = tx.clone();
+            let id_folder = id.clone();
+            let menu = vec![
+                MenuItem::new(t.file_downloads)
+                    .checked(dest == Dest::Downloads)
+                    .on_select(select(Dest::Downloads)),
+                MenuItem::new(t.file_desktop)
+                    .checked(dest == Dest::Desktop)
+                    .on_select(select(Dest::Desktop)),
+                MenuItem::new(t.file_choose)
+                    .checked(matches!(dest, Dest::Folder(_)))
+                    .on_select(move || {
+                        let tx = tx_folder.clone();
+                        let id = id_folder.clone();
+                        spawn(async move {
+                            if let Ok(Some(paths)) = pick_paths(OpenDialog::folders()).await
+                                && let Some(path) = paths.into_iter().next()
+                            {
+                                tx(Command::SetDropDestination(id, Dest::Folder(path)));
+                            }
+                        });
+                    }),
+                MenuItem::new(t.file_app)
+                    .checked(dest == Dest::Application)
+                    .on_select(select(Dest::Application)),
+                MenuItem::new(t.file_continuous)
+                    .checked(dest == Dest::Continuous)
+                    .on_select(select(Dest::Continuous)),
+            ];
+            drop(popup_menu(menu));
+        })
+        .child(pill(format!("{current_label}  ⌄")));
+
+    let mut left = view()
+        .flex_1()
+        .min_w(px(140.))
+        .flex_col()
+        .gap(px(2.))
+        .child(
+            text(t.file_destination)
+                .text_size(px(13.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::ink()),
+        );
+    if let Some(sub) = subtitle {
+        left = left.child(caption(sub));
     }
-    row
+    view()
+        .w_full()
+        .min_h(px(46.))
+        .py(px(10.))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(16.))
+        .child(left)
+        .child(picker)
 }
 
 fn drag_handle(t: &'static Strings, paths: Vec<std::path::PathBuf>) -> View {
@@ -262,7 +309,7 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
     let dispatch = dispatch.clone();
     let id = id.to_owned();
     let send = move |act| dispatch(Command::File(id.clone(), act));
-    let mut box_view = view().flex_col().gap(px(8.)).py(px(12.));
+    let mut box_view = view().flex_col().gap(px(10.)).pb(px(14.));
     if let Some(f) = status {
         let n = f.number;
         let phase = match f.phase {
@@ -278,36 +325,30 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
             Phase::Failed => t.file_failed,
             Phase::Copied => t.file_copied,
         };
-        let mut buttons = view().flex_row().gap(px(6.));
+        let mut transfer_card = view()
+            .w_full()
+            .flex_col()
+            .gap(px(8.))
+            .p(px(12.))
+            .rounded(px(9.))
+            .bg(theme::pin_bg())
+            .border_1()
+            .border_color(theme::card_border());
+        let mut buttons = view().flex_row().flex_wrap().gap(px(8.));
         if f.phase == Phase::Incoming {
             let accept = send.clone();
             buttons = buttons.child(action(t.file_accept, Kind::Primary, move || {
                 accept(Act::Accept(n))
             }));
         }
-        if let Some(path) = f.received.first().cloned() {
-            box_view = box_view.child(drag_handle(t, f.received.clone()));
-            let copy = send.clone();
-            buttons = buttons
-                .child(action(t.file_reveal, Kind::Quiet, move || {
-                    drop(reveal_path(path.clone()));
-                }))
-                .child(action(t.file_copy, Kind::Quiet, move || copy(Act::Copy(n))));
-        }
         let ended = matches!(f.phase, Phase::Done | Phase::Failed | Phase::Copied);
-        let cancel = send.clone();
-        buttons = buttons.child(action(
-            if ended { t.file_dismiss } else { t.dev_cancel },
-            Kind::Quiet,
-            move || cancel(Act::Cancel(n)),
-        ));
         let moving = matches!(f.phase, Phase::Sending | Phase::Receiving);
         if f.count > 0 {
-            box_view = box_view.child(
+            transfer_card = transfer_card.child(
                 text(f.name.clone())
                     .text_color(theme::ink())
                     .font_weight(FontWeight::MEDIUM)
-                    .text_size(px(13.))
+                    .text_size(px(13.5))
                     .truncate(),
             );
             let progress = if moving {
@@ -320,16 +361,16 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
             } else {
                 size(f.total)
             };
-            box_view = box_view.child(caption(format!(
+            transfer_card = transfer_card.child(caption(format!(
                 "{phase} · {} {} · {progress}",
                 f.count, t.file_items
             )));
         } else {
-            box_view = box_view.child(caption(phase));
+            transfer_card = transfer_card.child(caption(phase));
         }
         if moving {
             let ratio = f.done as f32 / f.total.max(1) as f32;
-            box_view = box_view.child(
+            transfer_card = transfer_card.child(
                 view()
                     .flex_row()
                     .h(px(5.))
@@ -339,7 +380,23 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
                     .child(view().flex_grow(1. - ratio).bg(theme::segment_track())),
             );
         }
-        box_view = box_view.child(buttons);
+        if let Some(path) = f.received.first().cloned() {
+            transfer_card = transfer_card.child(drag_handle(t, f.received.clone()));
+            let copy = send.clone();
+            buttons = buttons
+                .child(action(t.file_reveal, Kind::Quiet, move || {
+                    drop(reveal_path(path.clone()));
+                }))
+                .child(action(t.file_copy, Kind::Quiet, move || copy(Act::Copy(n))));
+        }
+        let cancel = send.clone();
+        buttons = buttons.child(action(
+            if ended { t.file_dismiss } else { t.dev_cancel },
+            Kind::Quiet,
+            move || cancel(Act::Cancel(n)),
+        ));
+        transfer_card = transfer_card.child(buttons);
+        box_view = box_view.child(transfer_card);
         if !ended || !ready {
             return box_view;
         }
@@ -366,11 +423,25 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
     let buttons = view()
         .flex_row()
         .flex_wrap()
+        .justify_center()
         .gap(px(8.))
-        .child(pick(t.file_pick, false, Kind::Quiet))
+        .child(pick(t.file_pick, false, Kind::Primary))
         .child(pick(t.file_folder, true, Kind::Quiet))
         .child(action(t.file_paste, Kind::Quiet, move || paste(Act::Paste)));
-    box_view.child(caption(t.file_drop)).child(buttons)
+    let drop_surface = view()
+        .w_full()
+        .flex_col()
+        .items_center()
+        .gap(px(12.))
+        .px(px(16.))
+        .py(px(16.))
+        .rounded(px(9.))
+        .bg(theme::pin_bg())
+        .border_1()
+        .border_color(theme::card_border())
+        .child(caption(t.file_drop))
+        .child(buttons);
+    box_view.child(drop_surface)
 }
 
 #[cfg(test)]
@@ -445,10 +516,12 @@ mod tests {
         app.drop_files("Desktop Studio", vec!["file:///tmp/hello.txt".into()])
             .unwrap();
         app.press("发送剪贴板文件").unwrap();
-        app.press("桌面").unwrap();
-        app.press("连续拖放").unwrap();
+        app.press("收到文件后的处理方式").unwrap();
+        app.choose_menu_item("保存到「桌面」").unwrap();
+        app.press("收到文件后的处理方式").unwrap();
+        app.choose_menu_item("连续跨屏拖放").unwrap();
         app.press("接收").unwrap();
-        app.press("直接复制与拖放 >> nth=0").unwrap();
+        app.press("跨屏拖放与自动发送 >> nth=0").unwrap();
         assert!(
             matches!(LOG.lock().unwrap().as_slice(),[Command::File(a,Act::Drop(paths)),Command::File(b,Act::Paste),Command::SetDropDestination(e,Dest::Desktop),Command::SetDropDestination(g,Dest::Continuous),Command::File(c,Act::Accept(23)),Command::SetDirectFiles(d,true)] if g==a && e==a && d==c && a=="Studio" && a==b && c=="Laptop" && paths.len()==1)
         );
