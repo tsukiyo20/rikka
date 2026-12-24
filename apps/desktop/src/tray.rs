@@ -147,10 +147,17 @@ struct TrayKey {
     window_message: Option<String>,
     switch_message: Option<String>,
     conflicts: Vec<u8>,
+    island_open: bool,
+    island_shortcut: String,
 }
 
 impl TrayKey {
-    fn from_snapshot(s: &Snapshot, lang: i18n::Lang, conflicts: Vec<u8>) -> Self {
+    fn from_snapshot(
+        s: &Snapshot,
+        lang: i18n::Lang,
+        conflicts: Vec<u8>,
+        island_open: bool,
+    ) -> Self {
         let t = i18n::strings(lang);
         let pending_files = crate::pages::files::pending(s);
         let summary = if s.service_stopped {
@@ -198,6 +205,8 @@ impl TrayKey {
             window_message: window_message(s, t),
             switch_message: switch_message(s, t),
             conflicts,
+            island_open,
+            island_shortcut: s.options.island_shortcut.clone(),
         }
     }
 }
@@ -205,6 +214,7 @@ impl TrayKey {
 pub fn install(
     state: Signal<Snapshot>,
     dispatch: Dispatcher,
+    island: crate::pages::files::IslandController,
     open_window: impl Fn() + Clone + 'static,
     show_files: impl Fn() + Clone + 'static,
 ) {
@@ -248,7 +258,12 @@ pub fn install(
     // dismisses open tray menus and invalidates menu item callbacks on macOS/Windows.
     let tray_key = computed(move || {
         let s = state.get();
-        TrayKey::from_snapshot(&s, i18n::current(s.language), conflicts.get())
+        TrayKey::from_snapshot(
+            &s,
+            i18n::current(s.language),
+            conflicts.get(),
+            island.is_open(),
+        )
     });
 
     effect(move || {
@@ -323,6 +338,22 @@ pub fn install(
                 ],
             ),
             MenuItem::separator(),
+            {
+                let base = if key.island_open {
+                    t.island_hide
+                } else {
+                    t.island_show
+                };
+                let label = if key.island_shortcut.is_empty() {
+                    base.to_owned()
+                } else {
+                    format!(
+                        "{base} ({})",
+                        crate::pages::files::format_shortcut(&key.island_shortcut, s.os == "macos")
+                    )
+                };
+                MenuItem::new(label).on_select(move || island.toggle())
+            },
             MenuItem::new(if pending {
                 t.file_incoming
             } else {
@@ -412,7 +443,7 @@ mod tests {
             language: rikka_session::LanguagePref::En,
             ..Snapshot::default()
         };
-        let initial = TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]);
+        let initial = TrayKey::from_snapshot(&s, i18n::Lang::En, vec![], false);
 
         // High-frequency diagnostic updates should not rebuild the tray menu.
         s.diagnostics.insert(
@@ -423,7 +454,10 @@ mod tests {
                 ..Diagnostics::default()
             },
         );
-        assert_eq!(TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]), initial);
+        assert_eq!(
+            TrayKey::from_snapshot(&s, i18n::Lang::En, vec![], false),
+            initial
+        );
 
         // Ongoing file transfer progress should not rebuild the tray menu.
         s.transfers.insert(
@@ -438,17 +472,26 @@ mod tests {
                 ..Transfer::default()
             },
         );
-        let active = TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]);
+        let active = TrayKey::from_snapshot(&s, i18n::Lang::En, vec![], false);
         assert_eq!(active, initial);
         s.transfers.get_mut("peer-1").unwrap().done = 800;
-        assert_eq!(TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]), active);
+        assert_eq!(
+            TrayKey::from_snapshot(&s, i18n::Lang::En, vec![], false),
+            active
+        );
 
         // Visible tray state changes (e.g. pause or incoming offer) must update the key.
         s.transfers.get_mut("peer-1").unwrap().phase = FilePhase::Incoming;
-        assert_ne!(TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]), initial);
+        assert_ne!(
+            TrayKey::from_snapshot(&s, i18n::Lang::En, vec![], false),
+            initial
+        );
         s.transfers.clear();
         s.options.all_paused = true;
-        assert_ne!(TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]), initial);
+        assert_ne!(
+            TrayKey::from_snapshot(&s, i18n::Lang::En, vec![], false),
+            initial
+        );
     }
 
     #[test]
@@ -518,12 +561,12 @@ mod tests {
             },
         );
         // Without bilateral grant, no switch item should appear.
-        let ungranted = TrayKey::from_snapshot(&s, i18n::Lang::ZhHans, vec![]);
+        let ungranted = TrayKey::from_snapshot(&s, i18n::Lang::ZhHans, vec![], false);
         assert!(ungranted.ddc_switches.is_empty());
 
         // With bilateral grant, direct DDC switch appears even with zero presets.
         s.grants.insert(("peer-win".into(), "mac-1".into()), true);
-        let ready = TrayKey::from_snapshot(&s, i18n::Lang::ZhHans, vec![]);
+        let ready = TrayKey::from_snapshot(&s, i18n::Lang::ZhHans, vec![], false);
         assert_eq!(ready.ddc_switches.len(), 1);
         assert_eq!(ready.ddc_switches[0].label, "切换输入源至 Tsuki · DP 1");
     }

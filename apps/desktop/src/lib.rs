@@ -56,6 +56,7 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
             Command::SetAllPaused(v) => s.options.all_paused = v,
             Command::SetShareEnabled(enabled) => s.share_enabled = enabled,
             Command::SetHideOffline(hide) => s.hide_offline = hide,
+            Command::SetIslandShortcut(shortcut) => s.options.island_shortcut = shortcut,
             _ => {}
         });
     })
@@ -135,7 +136,21 @@ pub fn App() -> impl IntoElement {
             reopen_window();
         }
     };
-    tray::install(state, dispatch.clone(), reopen_window.clone(), show_files);
+    let show_devices = {
+        let reopen_window = reopen_window.clone();
+        move || {
+            active_tab.set(Tab::Devices);
+            reopen_window();
+        }
+    };
+    let island = pages::files::install_island(state, dispatch.clone(), show_devices);
+    tray::install(
+        state,
+        dispatch.clone(),
+        island,
+        reopen_window.clone(),
+        show_files,
+    );
     desktop::on_quit_request(|| {
         stop_network();
         desktop::quit();
@@ -480,6 +495,7 @@ pub fn App() -> impl IntoElement {
                             Tab::Files => pages::files::page(
                                 state,
                                 dispatch.clone(),
+                                Some(island),
                                 open_devices,
                                 move || active_tab.set(Tab::Sharing),
                             )
