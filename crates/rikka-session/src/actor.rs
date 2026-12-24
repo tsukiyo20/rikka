@@ -204,11 +204,25 @@ impl Client {
         Self::with_startup(monitor_io, false)
     }
     pub fn with_startup(monitor_io: MonitorIo, after_update: bool) -> Self {
-        Self::launch(monitor_io, after_update, Vault::load, Vault::save)
+        Self::with_app_version(monitor_io, after_update, "")
+    }
+    pub fn with_app_version(
+        monitor_io: MonitorIo,
+        after_update: bool,
+        app_version: impl Into<String>,
+    ) -> Self {
+        Self::launch(
+            monitor_io,
+            after_update,
+            app_version.into(),
+            Vault::load,
+            Vault::save,
+        )
     }
     fn launch(
         monitor_io: MonitorIo,
         after_update: bool,
+        app_version: String,
         load: impl FnOnce() -> Result<(std::fs::File, Vault)> + Send + 'static,
         save: fn(&Vault) -> Result<()>,
     ) -> Self {
@@ -256,12 +270,13 @@ impl Client {
                         }
                     }
                     let name = wire::clean(&gethostname::gethostname().to_string_lossy());
-                    let local = Local::new(
+                    let local = Local::with_app_version(
                         if name.is_empty() {
                             "Rikka".into()
                         } else {
                             name
                         },
+                        app_version,
                         vault.key()?,
                     )?;
                     if !review {
@@ -589,6 +604,7 @@ fn interrupted_client() -> Result<(Client, std::fs::File)> {
     let c = Client::launch(
         |_, _, _| false,
         false,
+        String::new(),
         move || Ok((guard, Vault::new()?)),
         |_| Ok(()),
     );

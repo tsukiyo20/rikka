@@ -648,6 +648,7 @@ mod tests {
                 id: id.into(),
                 name: name.into(),
                 os: os.into(),
+                app_version: None,
                 edge: Edge::Right,
                 pos: None,
                 hidden: false,

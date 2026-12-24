@@ -149,18 +149,36 @@ impl Hub {
             return;
         }
         if let Some(enable) = grant {
+            let remote = l.remote.clone();
+            let wiring = l.wiring;
             if enable {
-                a.ddc.allowed.insert(screen, (l.remote.clone(), l.wiring));
+                a.ddc
+                    .allowed
+                    .insert(screen.clone(), (remote.clone(), wiring));
             } else {
                 a.ddc.allowed.remove(&screen);
             }
             tracing::info!(
                 stage = "grant",
                 enabled = enable,
-                expected = ?l.wiring.here,
-                target = ?l.wiring.there,
+                expected = ?wiring.here,
+                target = ?wiring.there,
                 "DDC permission updated"
             );
+            let mut next = self.vault.clone();
+            if enable {
+                next.options
+                    .ddc_grants
+                    .entry(id.clone())
+                    .or_default()
+                    .insert(screen, (remote, wiring));
+            } else if let Some(map) = next.options.ddc_grants.get_mut(&id) {
+                map.remove(&screen);
+                if map.is_empty() {
+                    next.options.ddc_grants.remove(&id);
+                }
+            }
+            let _ = self.commit(next, !enable);
             self.switch_status = SwitchStatus::Idle;
         } else if a.ddc.ready(&plan, l) {
             self.seq += 1;
@@ -399,6 +417,24 @@ impl Hub {
                 *ch = Channel::default();
                 continue;
             };
+            if let Some(saved) = self.vault.options.ddc_grants.get(id) {
+                for (s, (remote, w)) in saved {
+                    if !ch.allowed.contains_key(s)
+                        && p.links.iter().any(|l| {
+                            l.local == *s
+                                && l.remote == *remote
+                                && l.wiring == *w
+                                && eligible(
+                                    l,
+                                    &self.local_displays,
+                                    &self.vault.trusted[id].displays,
+                                )
+                        })
+                    {
+                        ch.allowed.insert(s.clone(), (remote.clone(), *w));
+                    }
+                }
+            }
             ch.allowed.retain(|s, (remote, w)| {
                 p.links.iter().any(|l| {
                     l.local == *s

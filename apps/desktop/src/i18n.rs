@@ -91,7 +91,6 @@ pub struct Strings {
     pub access_hint: &'static str,
     pub access_win: &'static str,
     pub settings: &'static str,
-    pub retry: &'static str,
     pub connect: &'static str,
     pub pair_hint: &'static str,
     pub skip: &'static str,
@@ -163,7 +162,6 @@ pub struct Strings {
     pub grant_hint: &'static str,
     pub unsaved_grants: &'static str,
     pub review_grants: &'static str,
-    pub retry_save: &'static str,
     pub service_stopped: &'static str,
     pub disk_full: &'static str,
     pub tray_pause: &'static str,
@@ -175,7 +173,7 @@ pub struct Strings {
     pub tray_waiting: &'static str,
     pub input_paused: &'static str,
     pub tray_paused_waiting: &'static str,
-    pub input_issues: [&'static str; 7],
+    pub input_issues: [&'static str; 8],
 
     // Workspace page
     pub ws_subtitle: &'static str,
@@ -345,6 +343,9 @@ pub struct Strings {
     pub game: &'static str,
     pub game_hint: &'static str,
     pub game_ready: &'static str,
+    pub game_wait: &'static str,
+    pub peer_share_paused: &'static str,
+    pub peer_keyboard_off: &'static str,
     pub playing: &'static str,
     pub corners_hint: &'static str,
     pub fullscreen: &'static str,
@@ -360,7 +361,6 @@ pub struct Strings {
     pub ddc_no_reply: &'static str,
     pub ddc_unknown: &'static str,
     pub ddc_unsupported: &'static str,
-    pub ddc_refresh: &'static str,
     pub ws_local_displays_hint: &'static str,
     pub ws_auto_share: &'static str,
     pub share_status_active: &'static str,
@@ -368,8 +368,6 @@ pub struct Strings {
     pub share_status_paused: &'static str,
 
     // Devices page
-    pub dev_rescan: &'static str,
-    pub dev_scanning: &'static str,
     pub dev_preparing: &'static str,
     pub dev_paired: &'static str,
     pub dev_nearby: &'static str,
@@ -384,6 +382,8 @@ pub struct Strings {
     pub dev_status_waiting: &'static str,
     pub dev_status_reconnecting: &'static str,
     pub dev_status_nearby: &'static str,
+    pub dev_status_update_local: &'static str,
+    pub dev_status_update_peer: &'static str,
     pub dev_pair: &'static str,
     pub dev_cancel: &'static str,
     pub dev_codes_match: &'static str,
@@ -449,6 +449,7 @@ impl Strings {
             Injection => 4,
             Transport => 5,
             Ended | Worker => 6,
+            IncompatibleProtocol => 7,
         }]
     }
 }

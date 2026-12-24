@@ -526,6 +526,7 @@ mod tests {
                 id: "peer-win".into(),
                 name: "Tsuki".into(),
                 os: "windows".into(),
+                app_version: None,
                 edge: Edge::Right,
                 pos: None,
                 hidden: false,

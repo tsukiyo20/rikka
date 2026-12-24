@@ -34,6 +34,7 @@ pub struct Options {
     pub block_send: BTreeSet<Id>,
     pub block_receive: BTreeSet<Id>,
     pub clipboard: BTreeSet<Id>,
+    pub ddc_grants: BTreeMap<Id, BTreeMap<String, (String, Wiring)>>,
 }
 
 impl Default for Options {
@@ -54,6 +55,7 @@ impl Default for Options {
             block_send: BTreeSet::new(),
             block_receive: BTreeSet::new(),
             clipboard: BTreeSet::new(),
+            ddc_grants: BTreeMap::new(),
         }
     }
 }

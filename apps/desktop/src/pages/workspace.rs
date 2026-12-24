@@ -90,6 +90,21 @@ pub fn page(
         if !s.notice.is_empty() {
             messages = messages.child(caption(s.notice.clone()));
         }
+        let connected_trusted: Vec<_> = trusted
+            .iter()
+            .filter(|d| matches!(d.state, rikka_session::State::Connected))
+            .collect();
+        if s.share_enabled
+            && !s.options.all_paused
+            && !connected_trusted.is_empty()
+            && connected_trusted.iter().all(|d| {
+                s.diagnostics
+                    .get(&d.id)
+                    .is_some_and(|diag| !diag.peer_willing)
+            })
+        {
+            messages = messages.child(caption(t.peer_share_paused));
+        }
         if !details.get() {
             let count = trusted
                 .iter()
@@ -186,17 +201,7 @@ pub fn page(
             }
             content = content.child(status);
             if let ShareState::Unavailable(stage) = &s.share_state {
-                let retry = dispatch.clone();
-                content = content.child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(caption(t.input_issue(stage)))
-                        .child(action(t.retry, Kind::Quiet, move || {
-                            retry(Command::RetryInput)
-                        })),
-                );
+                content = content.child(caption(t.input_issue(stage)));
             }
             let mut root = view()
                 .relative()

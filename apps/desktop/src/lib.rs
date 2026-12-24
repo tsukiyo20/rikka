@@ -33,7 +33,7 @@ pub fn start_network() {
         let updated = updates::recovery::just_installed();
         #[cfg(not(all(target_os = "macos", feature = "release-updates")))]
         let updated = false;
-        Client::with_startup(monitors::ddc, updated)
+        Client::with_app_version(monitors::ddc, updated, env!("CARGO_PKG_VERSION"))
     });
 }
 
@@ -282,14 +282,22 @@ pub fn App() -> impl IntoElement {
             let dispatch = dispatch.clone();
             let win = desktop::current_window();
             *main_window_content.borrow_mut() = Some(win.clone());
+            let last_ddc_refresh = std::cell::Cell::new(None::<std::time::Instant>);
             win.on_focus_change(move |focused| {
                 if focused
                     && state.with_untracked(|s| {
-                        s.local_displays.len() > 1
+                        !s.local_displays.is_empty()
                             && s.switch_status != rikka_session::SwitchStatus::Pending
                     })
                 {
-                    monitors::refresh();
+                    let now = std::time::Instant::now();
+                    let due = last_ddc_refresh.get().is_none_or(|prev| {
+                        now.duration_since(prev) >= std::time::Duration::from_secs(3)
+                    });
+                    if due {
+                        last_ddc_refresh.set(Some(now));
+                        monitors::refresh();
+                    }
                 }
             });
             let nav_key = computed(move || {
@@ -310,6 +318,18 @@ pub fn App() -> impl IntoElement {
                 })
             });
             let banner = dispatch.clone();
+            let retry_perm_dispatch = dispatch.clone();
+            effect(move || {
+                let unsaved = state.with(|s| s.permissions_unsaved);
+                if unsaved {
+                    let send = retry_perm_dispatch.clone();
+                    set_timeout(std::time::Duration::from_secs(5), move || {
+                        if state.with_untracked(|s| s.permissions_unsaved) {
+                            send(Command::RetryPermissions);
+                        }
+                    });
+                }
+            });
             let content = dynamic(move || {
                 let _ = nsh_core::element::dark();
                 let dispatch = dispatch.clone();
@@ -539,12 +559,8 @@ pub fn App() -> impl IntoElement {
                         return view();
                     };
                     bar = bar.child(view().flex_1().child(caption(message)));
-                    if service_stopped || review_permissions {
+                    if service_stopped || review_permissions || permissions_unsaved {
                         bar
-                    } else if permissions_unsaved {
-                        bar.child(action(t.retry_save, Kind::Quiet, move || {
-                            dispatch(Command::RetryPermissions)
-                        }))
                     } else if missing_access {
                         bar.child(action(
                             t.settings,

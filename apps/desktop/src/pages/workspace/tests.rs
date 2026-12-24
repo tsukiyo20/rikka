@@ -80,6 +80,7 @@ fn MultiDisplayFixture() -> impl IntoElement {
                 id: "peer-mac-2".into(),
                 name: "MacBook".into(),
                 os: "macos".into(),
+                app_version: None,
                 edge: Edge::Right,
                 pos: Some((4000, 540)),
                 hidden: false,
@@ -96,6 +97,7 @@ fn MultiDisplayFixture() -> impl IntoElement {
                 id: "peer-lin-1".into(),
                 name: "DevBox".into(),
                 os: "linux".into(),
+                app_version: None,
                 edge: Edge::Top,
                 pos: None,
                 hidden: false,
@@ -233,6 +235,7 @@ fn SharedMonitorUnlinkedFixture() -> impl IntoElement {
             id: "peer-win".into(),
             name: "Tsuki".into(),
             os: "windows".into(),
+            app_version: None,
             edge: Edge::Right,
             pos: None,
             hidden: false,
@@ -326,6 +329,7 @@ fn SharedMonitorLinkedFixture() -> impl IntoElement {
             id: "peer-win".into(),
             name: "Tsuki".into(),
             os: "windows".into(),
+            app_version: None,
             edge: Edge::Right,
             pos: None,
             hidden: false,
@@ -430,7 +434,7 @@ fn linked_shared_monitor_surfaces_one_click_ddc_switch_and_noreply_hint() {
         texts.iter().any(|s| s.contains("无响应")),
         "expected NoReply explanation in modal: {texts:?}"
     );
-    for sel in ["对应的对端屏幕", "刷新输入源", "HDMI 1  ⌄", "DP 1  ⌄"] {
+    for sel in ["对应的对端屏幕", "HDMI 1  ⌄", "DP 1  ⌄"] {
         let lay = app.screen().layout(sel).unwrap();
         assert!(
             lay.as_ref().is_some_and(|l| !l.hidden && !l.clipped),
@@ -510,6 +514,7 @@ fn StaleLinkRebindFixture() -> impl IntoElement {
             id: "peer-win".into(),
             name: "Tsuki".into(),
             os: "windows".into(),
+            app_version: None,
             edge: Edge::Right,
             pos: None,
             hidden: false,
