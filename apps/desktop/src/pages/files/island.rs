@@ -243,14 +243,21 @@ pub fn install_island(
 
         let mut attrs = WindowAttributes::default();
         attrs.pointer_events = Some(WindowPointerEvents::Auto);
+        attrs.close_on_escape = Some(true);
         let send = dispatch.clone();
         let open_devs = open_devices.clone();
         let close_sig = open;
         let window = desktop::window()
+            .id("file-drop-island")
             .kind(WindowKind::Overlay)
             .default_size(nsh_core::prelude::size(px(width), px(height)))
             .default_position(position)
             .attributes(attrs)
+            .on_open_change(move |ev| {
+                if !ev.open {
+                    close_sig.set(false);
+                }
+            })
             .content(move || {
                 island_surface(state, send.clone(), open_devs.clone(), move || {
                     close_sig.set(false)
@@ -271,14 +278,10 @@ pub(super) fn island_surface(
     open_devices: impl Fn() + Clone + 'static,
     on_close: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
-    let slide_y = animated_value(-20.0_f32);
-    let slide_pos = signal(-20.0_f32);
+    let slide_y = animated_value(-14.0_f32);
+    let slide_pos = signal(-14.0_f32);
     let slide_token = signal(0_u64);
-    let fade = animated_value(0.0_f32);
-    let fade_pos = signal(0.0_f32);
-    let fade_token = signal(0_u64);
     crate::ui::spring_to(slide_y, slide_token, slide_pos, 0.0);
-    crate::ui::spring_to(fade, fade_token, fade_pos, 1.0);
 
     let esc_close = on_close.clone();
     view()
@@ -302,7 +305,6 @@ pub(super) fn island_surface(
                 .border_color(theme::card_border())
                 .shadow_lg()
                 .bind_translate_y(&slide_y)
-                .bind_opacity(&fade)
                 .child(dynamic(move || {
                     let s = state.get();
                     let t = crate::i18n::strings(crate::i18n::current(s.language));
