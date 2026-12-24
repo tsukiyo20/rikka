@@ -164,6 +164,7 @@ impl Hub {
                 extended_keys: false,
                 relay: false,
                 app_version: String::new(),
+                neighbors: Default::default(),
                 willing: false,
                 recovery: Default::default(),
                 generation: n,

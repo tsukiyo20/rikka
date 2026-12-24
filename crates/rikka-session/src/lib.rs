@@ -123,6 +123,7 @@ struct Active {
     generation: u64,
     name: String,
     app_version: String,
+    neighbors: BTreeMap<Id, (i32, i32)>,
     conn: quinn::Connection,
     permit: Option<oneshot::Sender<()>>,
     state: State,

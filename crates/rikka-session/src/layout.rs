@@ -37,6 +37,11 @@ pub(super) struct Layout {
     pub relay: bool,
     #[serde(default)]
     pub app_version: String,
+    /// Placements the sender's user chose explicitly for its other computers,
+    /// relative to the sender's own desktop. Lets a third computer reconstruct
+    /// a consistent N-device arrangement without a second manual layout.
+    #[serde(default)]
+    pub neighbors: BTreeMap<Id, (i32, i32)>,
     pub enabled: bool,
 }
 
@@ -92,6 +97,14 @@ impl Layout {
             && valid_displays(&self.displays)
             && self.app_version.len() <= 32
             && !self.app_version.chars().any(char::is_control)
+            && self.neighbors.len() <= 32
+            && self.neighbors.iter().all(|(id, (x, y))| {
+                !id.is_empty()
+                    && id.len() <= 128
+                    && !id.chars().any(char::is_control)
+                    && x.unsigned_abs() <= 262144
+                    && y.unsigned_abs() <= 262144
+            })
     }
 }
 
@@ -180,7 +193,13 @@ impl Snapshot {
                 d.trusted && !d.hidden && (!self.hide_offline || d.state == State::Connected)
             })
             .collect();
-        peers.sort_by_key(|d| (d.state != State::Connected, d.pos.is_none()));
+        // A computer positioned only through a sibling's announcement is placed
+        // after the computers that can anchor it.
+        let derivable = |d: &Device| {
+            d.pos.is_none() && self.neighbors.values().any(|m| m.contains_key(&d.id))
+        };
+        peers.sort_by_key(|d| (d.state != State::Connected, d.pos.is_none(), derivable(d)));
+        let mut anchors = BTreeSet::new();
         for d in peers {
             if !d.displays.is_empty() && d.displays.iter().all(|d| d.hidden) {
                 result.insert(d.id.clone(), (0, 0));
@@ -200,12 +219,32 @@ impl Snapshot {
             };
             // A previously touching pair can be separated by the width of
             // an excluded output. Re-anchor that seam without saving a new offset.
-            let (x, y) = d
+            let free = |&(x, y): &(i32, i32)| {
+                !occupied.iter().any(|o| r.translated(x, y).intersects(*o))
+            };
+            let explicit = d
                 .pos
                 .map(|pos| reanchor(&self.local_displays, &d.displays, local, r, pos))
-                .filter(|&(x, y)| !occupied.iter().any(|o| r.translated(x, y).intersects(*o)))
+                .filter(free);
+            // Never persisted: the user's own drag always wins over a sibling's hint.
+            let hinted = || {
+                if d.pos.is_some() {
+                    return None;
+                }
+                anchors
+                    .iter()
+                    .find_map(|b: &Id| {
+                        let (bx, by): (i32, i32) = *result.get(b)?;
+                        let (cx, cy): (i32, i32) = *self.neighbors.get(b)?.get(&d.id)?;
+                        Some((bx.checked_add(cx)?, by.checked_add(cy)?))
+                    })
+                    .filter(free)
+            };
+            let (x, y) = explicit
+                .or_else(hinted)
                 .unwrap_or_else(|| auto_place((r.width, r.height), side, local, &occupied));
             result.insert(d.id.clone(), (x, y));
+            anchors.insert(d.id.clone());
             occupied.push(r.translated(x, y));
         }
         result
@@ -388,6 +427,7 @@ impl Hub {
         a.handoff = layout.handoff;
         a.extended_keys = layout.extended_keys;
         a.relay = layout.relay && layout.handoff;
+        a.neighbors.clone_from(&layout.neighbors);
         self.apply_layout(id, layout, local);
     }
 
