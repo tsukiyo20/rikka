@@ -415,7 +415,7 @@ impl Hub {
                     self.notice = "无法关联，请检查屏幕和端口是否重复。".into();
                 }
             }
-            Command::ProbeResults(results) => self.refresh_probes(results),
+            Command::ProbeResults(results) => self.refresh_probes(&local.id, results),
             Command::ReportLocalDisplays(displays) => self.report_displays(displays),
             Command::SetBetaUpdates(enabled) => {
                 let mut next = self.vault.clone();

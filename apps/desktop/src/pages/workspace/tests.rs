@@ -285,6 +285,8 @@ fn SharedMonitorLinkedFixture() -> impl IntoElement {
             here: Some(17),
             there: Some(15),
         },
+        local_fingerprint: None,
+        remote_fingerprint: None,
     });
     let mut panels = std::collections::BTreeMap::new();
     panels.insert("peer-win".into(), plan);
@@ -480,6 +482,8 @@ fn StaleLinkRebindFixture() -> impl IntoElement {
         on_peer: false,
         elsewhere: false,
         wiring: Default::default(),
+        local_fingerprint: None,
+        remote_fingerprint: None,
     });
     let mut panels = std::collections::BTreeMap::new();
     panels.insert("peer-win".into(), plan);
