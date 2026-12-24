@@ -29,7 +29,9 @@ python3 -m unittest discover -s apps/desktop/release -p 'test_*.py' -v
 
 ## Pull Request Guidelines
 
-- Keep pull requests focused on a single concern and explain *why* the change is needed.
+- **One PR, One Purpose:** Each pull request must focus on a single, well-defined change (one feature, one bug fix, one refactor, or one documentation update). Do not bundle multiple unrelated features or changes into a single PR—split them into separate, reviewable PRs and explain *why* the change is needed.
+- **Multi-Device Protocol Compatibility:** Within a major protocol version (e.g., `v=1` / `RIK2`), preserve backward compatibility by negotiating new capabilities through optional `#[serde(default)]` fields in `Layout` rather than rejecting older peers. If an incompatible major protocol version is ever encountered, keep the peer visible with clear guidance on which side needs to update and stop futile retry loops.
+- **Design for N Devices (Not Just 2):** Always design UI, UX, and state transitions to scale naturally beyond a 2-computer pair (3+ paired or simultaneously connected devices), avoiding hard-coded assumptions about "the other computer".
 - Follow the existing module boundaries: keep platform-specific capture/injection code separate from shared policy in `crates/rikka-core` and `crates/rikka-session`.
 - Split modules by responsibility, keep functions focused with narrow visibility (`pub(super)` / `pub(crate)`), move large test suites to sibling `tests.rs` files, and add unit or preview tests for new behavior.
 - If you add or change user-facing strings, update all locale files in [`apps/desktop/src/i18n/`](apps/desktop/src/i18n).
