@@ -153,7 +153,7 @@ pub(crate) fn switch_message(s: &Snapshot, t: &i18n::Strings) -> Option<String> 
     )
 }
 
-use nsh_core::element::desktop::{MenuItem, popup_menu};
+use nsh_core::element::desktop::MenuItem;
 
 #[derive(Clone, PartialEq)]
 pub(super) enum Dialog {
@@ -258,7 +258,7 @@ impl Picker {
         view().child(
             nsh_base::button()
                 .accessibility_label(title.to_owned())
-                .on_press(move || drop(popup_menu(menu.clone())))
+                .on_press(move || crate::ui::open_popup_menu(menu.clone()))
                 .flex_row()
                 .items_center()
                 .gap(px(7.))

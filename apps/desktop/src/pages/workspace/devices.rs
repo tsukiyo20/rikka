@@ -14,7 +14,7 @@ pub(super) fn relay_row(
     t: &'static i18n::Strings,
     dispatch: Dispatcher,
 ) -> impl IntoElement {
-    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    use nsh_core::element::desktop::MenuItem;
     let mut options = vec![(None, t.relay_off.to_owned())];
     options.extend(
         s.devices
@@ -45,7 +45,7 @@ pub(super) fn relay_row(
                             .on_select(move || send(Command::SetRelay(target.clone())))
                     })
                     .collect();
-                drop(popup_menu(menu));
+                crate::ui::open_popup_menu(menu);
             })
             .child(pill(title)),
     )

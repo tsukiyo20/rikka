@@ -304,7 +304,7 @@ fn tile_menu(
     details: Signal<bool>,
     hide: Option<(Dispatcher, Command)>,
 ) -> View {
-    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    use nsh_core::element::desktop::MenuItem;
     let label = format!("{} · {}", disp.name, t.ws_details);
     let title = format!("{} · {}", disp.name, super::format_resolution(disp, os));
     let mut menu = vec![MenuItem::new(title).disabled(true)];
@@ -335,7 +335,7 @@ fn tile_menu(
     row.child(
         nsh_base::button()
             .accessibility_label(label)
-            .on_press(move || drop(popup_menu(menu.clone())))
+            .on_press(move || crate::ui::open_popup_menu(menu.clone()))
             .w(px(24.))
             .h(px(24.))
             .rounded(px(12.))

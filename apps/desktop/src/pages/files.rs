@@ -5,17 +5,14 @@ use super::devices::Dispatcher;
 use crate::{
     i18n::Strings,
     theme,
-    ui::{Kind, action, caption, group, page_shell, pill},
+    ui::{Kind, action, caption, group, page_shell},
 };
 pub use edges::install_edges;
 pub use island::{IslandController, format_shortcut, install_island};
 use nsh_base::button;
 use nsh_core::{
-    element::{
-        desktop::{MenuItem, popup_menu},
-        pick_paths, reveal_path,
-    },
-    file_dialog::OpenDialog,
+    element::{desktop::MenuItem, reveal_path},
+    file_dialog::FileDialog,
     prelude::*,
 };
 use rikka_session::{
@@ -90,7 +87,7 @@ pub fn page(
                                 clear(Command::SetIslandShortcut(String::new()))
                             }),
                         );
-                        drop(popup_menu(items));
+                        crate::ui::open_popup_menu(items);
                     },
                 )),
         ));
@@ -291,9 +288,7 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
                         let tx = tx_folder.clone();
                         let id = id_folder.clone();
                         spawn(async move {
-                            if let Ok(Some(paths)) = pick_paths(OpenDialog::folders()).await
-                                && let Some(path) = paths.into_iter().next()
-                            {
+                            if let Ok(Some(path)) = FileDialog::new().open_folder().await {
                                 tx(Command::SetDropDestination(id, Dest::Folder(path)));
                             }
                         });
@@ -305,9 +300,9 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
                     .checked(dest == Dest::Continuous)
                     .on_select(select(Dest::Continuous)),
             ];
-            drop(popup_menu(menu));
+            crate::ui::open_popup_menu(menu);
         })
-        .child(pill(format!("{current_label}  ⌄")));
+        .child(crate::ui::select_pill(format!("{current_label}  ⌄")));
 
     let mut left = view()
         .flex_1()
@@ -457,13 +452,13 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
         let choose = send.clone();
         action(label, kind, move || {
             let choose = choose.clone();
-            let dialog = if folder {
-                OpenDialog::folders()
-            } else {
-                OpenDialog::files()
-            };
             spawn(async move {
-                if let Ok(Some(paths)) = pick_paths(dialog.multiple(true)).await
+                let picked = if folder {
+                    FileDialog::new().open_folders().await
+                } else {
+                    FileDialog::new().open_files().await
+                };
+                if let Ok(paths) = picked
                     && !paths.is_empty()
                 {
                     choose(Act::Send(paths));

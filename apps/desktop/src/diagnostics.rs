@@ -4,8 +4,8 @@ use crate::{
     ui::{Kind, action, setting_row},
 };
 use nsh_core::{
-    element::{Owner, blocking, global, pick_save_path},
-    file_dialog::SaveDialog,
+    element::{Owner, blocking, global},
+    file_dialog::FileDialog,
     prelude::*,
 };
 use rikka_session::{FilePhase, ShareState, Snapshot, State};
@@ -212,23 +212,21 @@ pub fn row(t: &'static Strings, state: Signal<Snapshot>) -> View {
             }
             Owner::detached().run(|| {
                 spawn(async move {
-                    let result =
-                        match pick_save_path(SaveDialog::new().file_name("Rikka-diagnostics.txt"))
-                            .await
-                        {
-                            Ok(Some(path)) => {
-                                if matches!(
-                                    blocking(move || save(&path, &report)).await,
-                                    Ok(Ok(()))
-                                ) {
-                                    Export::Saved
-                                } else {
-                                    Export::Failed
-                                }
+                    let result = match FileDialog::new()
+                        .file_name("Rikka-diagnostics.txt")
+                        .save_file()
+                        .await
+                    {
+                        Ok(Some(path)) => {
+                            if matches!(blocking(move || save(&path, &report)).await, Ok(Ok(()))) {
+                                Export::Saved
+                            } else {
+                                Export::Failed
                             }
-                            Ok(None) => Export::Idle,
-                            Err(_) => Export::Failed,
-                        };
+                        }
+                        Ok(None) => Export::Idle,
+                        Err(_) => Export::Failed,
+                    };
                     status.set(result);
                 })
             });

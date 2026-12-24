@@ -263,7 +263,7 @@ mod tests {
         app.wait_for("诊断日志").unwrap();
         let folder = tempfile::tempdir().unwrap();
         let output = folder.path().join("report.txt");
-        app.on_pick_save_path(Some(output.clone())).unwrap();
+        app.on_save_dialog(Some(output.clone())).unwrap();
         app.press("导出日志").unwrap();
         app.wait_for("诊断日志已保存").unwrap();
         let log = std::fs::read_to_string(output).unwrap();

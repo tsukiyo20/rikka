@@ -6,7 +6,7 @@
 
   <p>
     <a href="DEVELOPMENT.md"><img src="https://img.shields.io/badge/Rust-Edition%202024-orange?style=flat-square" alt="Rust Edition 2024"></a>
-    <a href="apps/desktop/Cargo.toml"><img src="https://img.shields.io/badge/NSH-0.8.0-blue?style=flat-square" alt="NSH 0.8.0"></a>
+    <a href="apps/desktop/Cargo.toml"><img src="https://img.shields.io/badge/NSH-0.11.0-blue?style=flat-square" alt="NSH 0.11.0"></a>
     <a href="#get-started"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey?style=flat-square" alt="Platforms: macOS and Windows"></a>
   </p>
 
