@@ -30,6 +30,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         app_version: String::new(),
         keyboard: false,
         plan: Default::default(),
+        introduced: Default::default(),
         enabled: true,
         displays: vec![d.clone()],
     };

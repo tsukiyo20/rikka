@@ -36,6 +36,9 @@ pub struct Options {
     pub clipboard: BTreeSet<Id>,
     pub ddc_grants: BTreeMap<Id, BTreeMap<String, (String, Wiring)>>,
     pub ddc_blocked: BTreeMap<Id, BTreeSet<String>>,
+    /// Computers the user chose to connect to each other. Maps a peer to the
+    /// peers this computer vouches for to it. Always stored symmetrically.
+    pub introductions: BTreeMap<Id, BTreeSet<Id>>,
 }
 
 impl Default for Options {
@@ -58,6 +61,7 @@ impl Default for Options {
             clipboard: BTreeSet::new(),
             ddc_grants: BTreeMap::new(),
             ddc_blocked: BTreeMap::new(),
+            introductions: BTreeMap::new(),
         }
     }
 }

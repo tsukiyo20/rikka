@@ -20,6 +20,10 @@ pub(super) struct Layout {
     pub ddc: switching::Signal,
     #[serde(default)]
     pub plan: PanelPlan,
+    /// Computers the sender's user explicitly introduced to the receiver. They
+    /// may pair without a confirmation code because a trusted peer vouched.
+    #[serde(default)]
+    pub introduced: BTreeSet<Id>,
     pub displays: Vec<DisplayInfo>,
     #[serde(default)]
     pub keyboard: bool,
@@ -90,6 +94,11 @@ impl Layout {
         self.plan.valid()
             && self.ddc.valid(&self.plan)
             && valid_displays(&self.displays)
+            && self.introduced.len() <= 32
+            && self
+                .introduced
+                .iter()
+                .all(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
             && self.app_version.len() <= 32
             && !self.app_version.chars().any(char::is_control)
     }
@@ -387,6 +396,7 @@ impl Hub {
         a.blocks_input = layout.blocks_input;
         a.handoff = layout.handoff;
         a.extended_keys = layout.extended_keys;
+        a.introduced.clone_from(&layout.introduced);
         a.relay = layout.relay && layout.handoff;
         self.apply_layout(id, layout, local);
     }

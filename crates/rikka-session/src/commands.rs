@@ -19,6 +19,8 @@ pub enum Command {
         grant: Option<bool>,
     },
     Pair(Id),
+    /// Let two paired, connected computers connect to each other without a code.
+    Introduce(Id, Id),
     Allow(Id, u64),
     Cancel(Id, u64),
     Forget(Id),
@@ -206,6 +208,11 @@ impl Hub {
                 }
             }
             Command::Pair(id) => self.dial(local, id, true, tasks),
+            Command::Introduce(a, b) => {
+                if self.introduce(&a, &b).is_err() {
+                    self.notice = "无法互相连接，请确认两台电脑都已配对并在线。".into();
+                }
+            }
             Command::Allow(id, n) => {
                 if let Some(a) = self.live.get_mut(&id).filter(|a| a.generation == n)
                     && let Some(tx) = a.permit.take()
