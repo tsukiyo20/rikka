@@ -86,7 +86,9 @@ async fn handshake(
     timeout(HANDSHAKE_TIMEOUT, async { tokio::try_join!(write, read) }).await??;
 
     if &peer_hello[..4] != MAGIC {
-        return Err("pointer protocol mismatch".into());
+        return Err(InputFailure::IncompatibleProtocol.wrap()(
+            "pointer protocol mismatch".into(),
+        ));
     }
     let remote = Screen::decode(peer_hello[4..].try_into()?)?;
     Ok((tx, rx, remote))

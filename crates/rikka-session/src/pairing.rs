@@ -91,6 +91,9 @@ impl Hub {
         let Some(peer) = self.found.get(&id).cloned() else {
             return;
         };
+        if peer.protocol_version != wire::PROTOCOL_VERSION {
+            return;
+        }
         self.seq += 1;
         let n = self.seq;
         self.dialing.insert(id.clone(), n);
@@ -159,6 +162,7 @@ impl Hub {
                 handoff: false,
                 extended_keys: false,
                 relay: false,
+                app_version: String::new(),
                 willing: false,
                 recovery: Default::default(),
                 generation: n,

@@ -139,6 +139,7 @@ pub struct Device {
     pub id: Id,
     pub name: String,
     pub os: String,
+    pub app_version: Option<String>,
     pub edge: Edge,
     pub pos: Option<(i32, i32)>,
     pub hidden: bool,
@@ -154,6 +155,7 @@ pub enum State {
     Confirm(u64, String),
     Waiting(u64),
     Connected,
+    IncompatibleProtocol { local: u32, peer: u32 },
 }
 
 impl Hub {
@@ -196,7 +198,12 @@ impl Hub {
                     trusted
                         .map(|t| t.name.clone())
                         .unwrap_or_else(|| peer.name.clone()),
-                    if self.dialing.contains_key(id) {
+                    if peer.protocol_version != wire::PROTOCOL_VERSION {
+                        State::IncompatibleProtocol {
+                            local: wire::PROTOCOL_VERSION,
+                            peer: peer.protocol_version,
+                        }
+                    } else if self.dialing.contains_key(id) {
                         State::Connecting
                     } else {
                         State::Nearby
@@ -205,6 +212,12 @@ impl Hub {
             } else {
                 (trusted.unwrap().name.clone(), State::Offline)
             };
+            let app_version = self
+                .live
+                .get(id)
+                .map(|a| a.app_version.clone())
+                .filter(|s| !s.is_empty())
+                .or_else(|| self.found.get(id).and_then(|p| p.app_version.clone()));
             let os = self
                 .found
                 .get(id)
@@ -244,6 +257,7 @@ impl Hub {
                 id: id.clone(),
                 name,
                 os,
+                app_version,
                 edge,
                 pos,
                 hidden,

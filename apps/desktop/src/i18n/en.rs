@@ -108,6 +108,7 @@ pub(super) const STRINGS: Strings = Strings {
         "Input injection failed · Retrying",
         "Input stream interrupted · Retrying",
         "Input sharing stopped · Retrying",
+        "Protocol mismatch · Update Rikka on both devices",
     ],
 
     ws_subtitle: "Drag to arrange · Cross at blue edges",
@@ -302,6 +303,8 @@ pub(super) const STRINGS: Strings = Strings {
     dev_status_waiting: "Waiting for confirmation…",
     dev_status_reconnecting: "Waiting to reconnect",
     dev_status_nearby: "Nearby device",
+    dev_status_update_local: "Incompatible protocol · Update Rikka here",
+    dev_status_update_peer: "Incompatible protocol · Update Rikka on peer",
     dev_pair: "Pair",
     dev_cancel: "Cancel",
     dev_codes_match: "Codes Match",

@@ -48,6 +48,7 @@ impl Hub {
                 handoff: true,
                 extended_keys: true,
                 relay,
+                app_version: local.app_version.clone(),
                 keyboard: s.keyboard,
                 plan: self.vault.panels.get(id).cloned().unwrap_or_default(),
                 enabled: s.share_enabled

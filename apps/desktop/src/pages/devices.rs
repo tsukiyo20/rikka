@@ -26,6 +26,14 @@ fn device_row(
         State::Connected => (t.dev_status_connected, true),
         State::Confirm(..) => (t.dev_status_confirm, false),
         State::Waiting(..) => (t.dev_status_waiting, false),
+        State::IncompatibleProtocol { local, peer } => (
+            if peer > local {
+                t.dev_status_update_local
+            } else {
+                t.dev_status_update_peer
+            },
+            false,
+        ),
         State::Nearby if paused => (t.paused_all, false),
         State::Nearby if d.trusted => (t.dev_status_reconnecting, false),
         State::Nearby => (t.dev_status_nearby, false),
@@ -37,6 +45,9 @@ fn device_row(
         _ => "LAN",
     };
     let mut detail = format!("{status} · {os}");
+    if let Some(ver) = d.app_version.as_deref().filter(|s| !s.is_empty()) {
+        detail.push_str(&format!(" · v{ver}"));
+    }
     let metric = match (d.rtt_ms, d.sharing) {
         (Some(rtt), true) if d.effective_hz > 0 => {
             Some(format!("{rtt} ms · {} Hz", d.effective_hz))
@@ -322,6 +333,7 @@ mod tests {
                     id: "0123456789".into(),
                     name: "Office".into(),
                     os: "macos".into(),
+                    app_version: Some("1.0.2".into()),
                     edge: rikka_session::Edge::Right,
                     pos: None,
                     hidden: false,
@@ -338,6 +350,7 @@ mod tests {
                     id: "abcdef0123".into(),
                     name: "PC".into(),
                     os: "windows".into(),
+                    app_version: None,
                     edge: rikka_session::Edge::Left,
                     pos: None,
                     hidden: false,
@@ -414,5 +427,44 @@ mod tests {
             [Command::Scan, Command::Allow(id1, 7), Command::Forget(id2)]
                 if id1 == "abcdef0123" && id2 == "0123456789"
         ));
+    }
+
+    #[component]
+    fn IncompatibleFixture() -> impl IntoElement {
+        let state = signal(Snapshot {
+            name: "Mac".into(),
+            ready: true,
+            language: LanguagePref::ZhHans,
+            devices: vec![Device {
+                jitter_ms: 0,
+                effective_hz: 0,
+                rtt_ms: None,
+                sharing: false,
+                controlling: false,
+                id: "peer-v2".into(),
+                name: "NewerPC".into(),
+                os: "windows".into(),
+                app_version: Some("2.0.0".into()),
+                edge: rikka_session::Edge::Right,
+                pos: None,
+                hidden: false,
+                displays: vec![],
+                trusted: false,
+                state: State::IncompatibleProtocol { local: 1, peer: 2 },
+            }],
+            ..Snapshot::default()
+        });
+        app_window()
+            .id("main")
+            .content(move || page(state, Arc::new(|_| {})))
+    }
+
+    #[test]
+    fn incompatible_protocol_peer_shows_update_hint_without_pair_button() {
+        let mut app =
+            Headless::start(EngineConfig::new(windowed_root::<IncompatibleFixture>())).unwrap();
+        app.wait_for("协议不兼容 · 请更新本机 Rikka · Windows · v2.0.0")
+            .unwrap();
+        assert!(!app.screen().texts().contains(&"配对"));
     }
 }

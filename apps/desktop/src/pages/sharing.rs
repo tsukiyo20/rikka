@@ -343,6 +343,7 @@ mod tests {
                 id: "0123456789".into(),
                 name: "Office".into(),
                 os: "macos".into(),
+                app_version: None,
                 edge: rikka_session::Edge::Right,
                 pos: None,
                 hidden: false,

@@ -465,6 +465,7 @@ mod tests {
                 id: id.into(),
                 name: format!("Desktop {id}"),
                 os: "macos".into(),
+                app_version: None,
                 edge: Edge::Right,
                 pos: None,
                 hidden: false,

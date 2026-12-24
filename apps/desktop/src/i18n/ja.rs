@@ -108,6 +108,7 @@ pub(super) const STRINGS: Strings = Strings {
         "入力の反映に失敗 · 再試行中",
         "入力の通信が中断 · 再試行中",
         "入力共有が停止 · 再試行中",
+        "プロトコル非互換 · 両方の Rikka を最新に更新してください",
     ],
 
     ws_subtitle: "ディスプレイ単位の 2D 配置 · ドラッグでエッジ吸着",
@@ -302,6 +303,8 @@ pub(super) const STRINGS: Strings = Strings {
     dev_status_waiting: "相手の確認を待機中…",
     dev_status_reconnecting: "自動再接続を待機中",
     dev_status_nearby: "近くのデバイス",
+    dev_status_update_local: "プロトコル非互換 · この端末の Rikka を更新",
+    dev_status_update_peer: "プロトコル非互換 · 相手の Rikka を更新",
     dev_pair: "ペアリング",
     dev_cancel: "キャンセル",
     dev_codes_match: "コードが一致",
