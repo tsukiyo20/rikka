@@ -244,12 +244,15 @@ pub fn install_island(
         let mut attrs = WindowAttributes::default();
         attrs.pointer_events = Some(WindowPointerEvents::Auto);
         attrs.close_on_escape = Some(true);
+        attrs.close_on_blur = Some(false);
+        attrs.transparent = Some(true);
+        attrs.activate = Some(false);
         let send = dispatch.clone();
         let open_devs = open_devices.clone();
         let close_sig = open;
         let window = desktop::window()
             .id("file-drop-island")
-            .kind(WindowKind::Overlay)
+            .kind(WindowKind::Popup)
             .default_size(nsh_core::prelude::size(px(width), px(height)))
             .default_position(position)
             .attributes(attrs)
