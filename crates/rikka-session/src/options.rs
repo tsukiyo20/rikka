@@ -1,8 +1,14 @@
 //! Per-peer grants and sharing preferences. Revocations take effect even on write failure.
 use super::*;
 
+pub const DEFAULT_ISLAND_SHORTCUT: &str = "ctrl+alt+shift+f";
+
 fn default_true() -> bool {
     true
+}
+
+fn default_island_shortcut() -> String {
+    DEFAULT_ISLAND_SHORTCUT.to_owned()
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -14,6 +20,8 @@ pub struct Options {
     pub all_paused: bool,
     pub drop_destinations: BTreeMap<Id, DropDestination>,
     pub direct_files: Option<Id>,
+    #[serde(default = "default_island_shortcut")]
+    pub island_shortcut: String,
     pub rules: Vec<Rule>,
     pub automation_paused: bool,
     #[serde(default = "default_true")]
@@ -35,6 +43,7 @@ impl Default for Options {
             all_paused: false,
             drop_destinations: BTreeMap::new(),
             direct_files: None,
+            island_shortcut: default_island_shortcut(),
             rules: Vec::new(),
             automation_paused: false,
             corners: true,
@@ -97,6 +106,17 @@ impl Hub {
                 if next.options.direct_files.as_ref() == Some(&id) =>
             {
                 next.options.direct_files = None;
+            }
+            Command::SetIslandShortcut(raw) => {
+                let cleaned = raw.trim().to_ascii_lowercase();
+                if cleaned.len() > 48
+                    || cleaned
+                        .chars()
+                        .any(|c| !c.is_ascii() || c.is_ascii_control())
+                {
+                    return false;
+                }
+                next.options.island_shortcut = cleaned;
             }
             Command::SetClipboard(id, true) if next.trusted.contains_key(&id) => {
                 next.options.clipboard.insert(id);

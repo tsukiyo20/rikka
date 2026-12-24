@@ -1,4 +1,5 @@
 mod edges;
+mod island;
 mod native_drag;
 use super::devices::Dispatcher;
 use crate::{
@@ -7,13 +8,18 @@ use crate::{
     ui::{Kind, action, caption, group, page_shell},
 };
 pub use edges::install_edges;
+pub use island::{IslandController, format_shortcut, install_island};
 use nsh_core::{
-    element::{pick_paths, reveal_path},
+    element::{
+        desktop::{MenuItem, popup_menu},
+        pick_paths, reveal_path,
+    },
     file_dialog::OpenDialog,
     prelude::*,
 };
 use rikka_session::{
-    Command, DropDestination as Dest, FileAction as Act, FilePhase as Phase, Snapshot,
+    Command, DEFAULT_ISLAND_SHORTCUT, DropDestination as Dest, FileAction as Act,
+    FilePhase as Phase, Snapshot,
 };
 
 fn size(n: u64) -> String {
@@ -32,17 +38,66 @@ pub fn pending(s: &Snapshot) -> bool {
 pub fn page(
     state: Signal<Snapshot>,
     dispatch: Dispatcher,
+    island: Option<IslandController>,
     open_devices: impl Fn() + Clone + 'static,
     open_sharing: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     page_shell(view().child(dynamic(move || {
         let s = state.get();
         let t = crate::i18n::strings(crate::i18n::current(s.language));
-        let mut content = view().flex_col().gap(px(16.)).child(crate::ui::page_header(
-            crate::ui::FILES,
-            t.file_files,
-            "",
+        let island_subtitle = if island.as_ref().is_some_and(|i| i.has_conflict()) {
+            t.island_shortcut_conflict
+        } else {
+            t.island_desc
+        };
+        let island_menu_send = dispatch.clone();
+        let island_card = group().child(crate::ui::setting_row(
+            t.island_title,
+            island_subtitle,
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
+                .child(island::shortcut_recorder(
+                    s.options.island_shortcut.clone(),
+                    s.os == "macos",
+                    t,
+                    dispatch.clone(),
+                ))
+                .child(crate::ui::icon_button(
+                    t.island_title,
+                    "•••",
+                    move || {
+                        let mut items = Vec::new();
+                        if let Some(ctrl) = island {
+                            let label = if ctrl.is_open() {
+                                t.island_hide
+                            } else {
+                                t.island_show
+                            };
+                            items.push(MenuItem::new(label).on_select(move || ctrl.toggle()));
+                        }
+                        let reset = island_menu_send.clone();
+                        items.push(MenuItem::new(t.island_shortcut_reset).on_select(move || {
+                            reset(Command::SetIslandShortcut(
+                                DEFAULT_ISLAND_SHORTCUT.to_owned(),
+                            ))
+                        }));
+                        let clear = island_menu_send.clone();
+                        items.push(
+                            MenuItem::new(t.island_shortcut_clear).on_select(move || {
+                                clear(Command::SetIslandShortcut(String::new()))
+                            }),
+                        );
+                        drop(popup_menu(items));
+                    },
+                )),
         ));
+        let mut content = view()
+            .flex_col()
+            .gap(px(16.))
+            .child(crate::ui::page_header(crate::ui::FILES, t.file_files, ""))
+            .child(island_card);
         let mut peers: Vec<_> = s
             .devices
             .iter()
@@ -430,6 +485,7 @@ mod tests {
             page(
                 state,
                 Arc::new(|c| LOG.lock().unwrap().push(c)),
+                None,
                 || {},
                 || {},
             )

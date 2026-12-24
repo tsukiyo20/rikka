@@ -44,7 +44,7 @@ pub use files::{
     DragState, DragTicket, DropDestination, FileAction, FilePhase, FilePromise, Transfer,
 };
 use layout::Layout;
-pub use options::Options;
+pub use options::{DEFAULT_ISLAND_SHORTCUT, Options};
 pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
 use quality::Quality;
 use rikka_input::StopHandle;
