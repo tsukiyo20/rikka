@@ -58,6 +58,7 @@ impl Hub {
         }
         next.options.clipboard.remove(id);
         next.options.ddc_grants.remove(id);
+        next.options.ddc_blocked.remove(id);
         next.options.speed.remove(id);
         if let Some(plan) = next.panels.remove(id) {
             for link in plan.links {

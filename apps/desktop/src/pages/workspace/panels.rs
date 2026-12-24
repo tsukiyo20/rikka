@@ -4,7 +4,7 @@ use crate::{
     i18n,
     pages::devices::Dispatcher,
     theme,
-    ui::{Kind, action, caption, group, line, modal, pill, section_label, toggle_switch},
+    ui::{Kind, action, caption, group, line, modal, pill, toggle_switch},
 };
 use nsh_base::button;
 use nsh_core::{
@@ -639,15 +639,11 @@ pub(super) fn modal_overlay(
     let linked = find_linked(s, screen);
     let busy = s.switch_status == SwitchStatus::Pending;
 
-    let mut body = view()
-        .flex_col()
-        .gap(px(12.))
-        .child(caption(format!(
-            "{} ({})",
-            screen.name,
-            format_resolution(screen, &s.os)
-        )))
-        .child(caption(t.shared_monitor_desc));
+    let mut body = view().flex_col().gap(px(10.)).child(caption(format!(
+        "{} ({})",
+        screen.name,
+        format_resolution(screen, &s.os)
+    )));
 
     // Section 1: Peer display pairing & active owner
     let mut link_card = group().child(compact_row(
@@ -679,40 +675,44 @@ pub(super) fn modal_overlay(
     }
     body = body.child(link_card);
 
-    // Section 2: Signal input ports & DDC probe status
+    // Section 2: Compact side-by-side signal input ports & DDC toggle (fits without scrolling)
     if let Some(info) = &linked {
-        let ports_header = section_label(t.shared_monitor_ports);
         let local_probe = format!("DDC: {}", input_label(info.readings[0], t));
         let remote_probe = format!("DDC: {}", input_label(info.readings[1], t));
-        let ports_card = group()
-            .child(compact_row(
-                t.panel_here,
-                Some(local_probe),
-                port_picker(info, false, t, dispatch.clone()),
-            ))
-            .child(line())
-            .child(compact_row(
-                info.peer.name.clone(),
-                Some(remote_probe),
-                port_picker(info, true, t, dispatch.clone()),
-            ));
-        body = body.child(
+        let port_col = |title: String, probe: String, picker: View| {
             view()
+                .flex_1()
+                .min_w(px(0.))
                 .flex_col()
-                .gap(px(6.))
-                .child(ports_header)
-                .child(ports_card),
+                .gap(px(4.))
+                .child(
+                    text(title)
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::ink())
+                        .truncate(),
+                )
+                .child(caption(probe))
+                .child(picker)
+        };
+        let mut ports_card = group().child(
+            view()
+                .w_full()
+                .py(px(10.))
+                .flex_row()
+                .items_start()
+                .gap(px(12.))
+                .child(port_col(
+                    t.panel_here.to_owned(),
+                    local_probe,
+                    view().child(port_picker(info, false, t, dispatch.clone())),
+                ))
+                .child(port_col(
+                    info.peer.name.clone(),
+                    remote_probe,
+                    view().child(port_picker(info, true, t, dispatch.clone())),
+                )),
         );
-        body = body.child(caption(t.shared_monitor_ports_hint));
-        if info
-            .readings
-            .iter()
-            .any(|r| matches!(r, InputStatus::NoReply | InputStatus::Unknown))
-        {
-            body = body.child(caption(t.shared_monitor_noreply_hint));
-        }
-
-        // Section 3: DDC permission toggle & one-click switch
         if let Some(generation) = info.generation
             && info.link.wiring.here.is_some()
             && info.link.wiring.there.is_some()
@@ -725,7 +725,7 @@ pub(super) fn modal_overlay(
                 Some(false) => Some(t.wait_ddc.to_owned()),
                 _ => None,
             };
-            let mut ddc_card = group().child(compact_row(
+            ports_card = ports_card.child(line()).child(compact_row(
                 t.allow_ddc,
                 grant_sub,
                 toggle_switch(t.allow_ddc, info.permission.is_some(), move |enabled| {
@@ -740,17 +740,16 @@ pub(super) fn modal_overlay(
                     }
                 }),
             ));
-            if let Some(btn) = switch_button(info, t, busy, dispatch.clone()) {
-                ddc_card = ddc_card.child(line()).child(
-                    view()
-                        .w_full()
-                        .py(px(10.))
-                        .flex_row()
-                        .justify_end()
-                        .child(btn),
-                );
-            }
-            body = body.child(ddc_card);
+        }
+        body = body.child(ports_card);
+        if info.link.wiring.here.is_none() || info.link.wiring.there.is_none() {
+            body = body.child(caption(t.shared_monitor_ports_hint));
+        } else if info
+            .readings
+            .iter()
+            .any(|r| matches!(r, InputStatus::NoReply | InputStatus::Unknown))
+        {
+            body = body.child(caption(t.shared_monitor_noreply_hint));
         }
 
         if info.swap {
@@ -781,6 +780,9 @@ pub(super) fn modal_overlay(
         actions = actions.child(action(t.panel_unlink, Kind::Delete, move || {
             send(unlink_cmd.clone());
         }));
+        if let Some(btn) = switch_button(info, t, busy, dispatch.clone()) {
+            actions = actions.child(btn);
+        }
     }
     actions = actions.child(action(t.ws_done, Kind::Primary, move || editor.close()));
 
