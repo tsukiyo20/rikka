@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.0.2",
-  "notes": "## What's New in Rikka 1.0.2\n\n### Fixed\n- **Opaque Modals & Floating Overlays**: Modals and file-transfer floating overlays now use opaque light/dark surfaces so underlying workspace text never bleeds through.\n- **Workspace Header Clipping & Full-Pane Modal Backdrop**: Properly reserves vertical space for the shared-monitor quick bar on the Workspace view and aligns the 38pt macOS title bar so neither the header nor modal backdrops clip.\n- **Headless Layout & Opacity Guards**: Added automated headless `ViewLayout::clipped` and modal opacity unit tests.\n\n### Added\n- **End-to-End DDC/CI Switch Logging**: Added privacy-safe `tracing` logs across the session state machine and macOS/Windows DDC drivers (recording stage, expected/target ports, live probe status, and OS return codes) written to `rikka.log` and included in **General \u2192 Export Log**.\n",
+  "version": "1.0.3",
+  "notes": "## Rikka v1.0.3 (build 20)\n\n### Highlights\n- **On-Demand File Drop Island**: Summon a native floating top-center drop shelf from the system tray or a customizable global shortcut (default `Ctrl+Alt+Shift+F` / `\u2303\u2325\u21e7F`). Scales smoothly from 1 to N connected devices with independent per-peer drag-hover slots, live progress bars, incoming accept buttons, and native drag-out handles\u2014with zero windows and zero idle overhead when closed.\n- **Redesigned File Transfer Page**: Elevated the Send & active transfer surface to the top of each peer card in a clean native macOS recessed style, replaced the cluttered 5-button destination grid with a single native popup menu, and rewrote copy in plain language across all 5 locales.\n- **Zero-Overhead Auto-Detection & Bilateral Hints**: Removed all manual Refresh / Rescan / Retry buttons\u2014DDC displays, LAN discovery, and macOS Accessibility permission now refresh automatically with zero idle overhead. Added clear bilateral status hints on Workspace & Sharing, plus persistent DDC switch grants across reconnects.\n- **Protocol Compatibility & Peer Version Visibility**: Advertises app version (`v1.0.3`) in mDNS and layout announcements, displays peer versions on the Devices page, keeps peers with an incompatible major protocol version visible with clear update direction, and stops futile retry loops on pointer protocol mismatch.\n- **Lower Idle Background Overhead**: Reduced idle clipboard, direct-file watcher, and QUIC keep-alive wakeups by ~50%.\n- **Shared Monitor Picker Fix**: Fixed an edge case where a stale local display link could hide an available peer display during Shared Monitor setup, and added generic port-mapping guidance.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.2/Rikka-1.0.2-macos-aarch64.tar.gz",
-      "sha256": "215862b0e6974a5b13c6cb21de89d25301cf87d27ee9de78370944e16f26cdb7",
-      "size": 13444566
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.3/Rikka-1.0.3-macos-aarch64.tar.gz",
+      "sha256": "88bb2a6fd924beaeb0c9ef3bb57c1d2850b6762cef5624c02eff5a804ce903c0",
+      "size": 13483543
     },
     "macos-x86_64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.2/Rikka-1.0.2-macos-x86_64.tar.gz",
-      "sha256": "9ba841ccaf58cc0b152276348f146bee2efee3d8fad63abb43788788c56f7d11",
-      "size": 14644903
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.3/Rikka-1.0.3-macos-x86_64.tar.gz",
+      "sha256": "8dc8cae33378069ed4b69ddb6808086494b0a079e26b840414fee5995996149d",
+      "size": 14682598
     },
     "windows-x86_64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.2/Rikka-1.0.2-windows-x86_64.zip",
-      "sha256": "d2bae0d83b64fc69aed4b7f2d88c7b053482f6c0c6fcc292b176586d58f8120b",
-      "size": 31348657
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.3/Rikka-1.0.3-windows-x86_64.zip",
+      "sha256": "b8e737f714db53d824c87ce6a6254667f086fc3abf0957056302a676847ccfd7",
+      "size": 31423009
     },
     "windows-x86_64-msi": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.2/Rikka-1.0.2-windows-x86_64.msi",
-      "sha256": "7d9e06484d0599ff775f5318f42144b82d8938e3fc735692b1d0d377d1ed2b57",
-      "size": 35742208
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.3/Rikka-1.0.3-windows-x86_64.msi",
+      "sha256": "5c71422a53c016d9bdaf42ef44bd00c51bdb61217e4f3d5c46b0ffb818db4add",
+      "size": 35806208
     }
   }
 }
