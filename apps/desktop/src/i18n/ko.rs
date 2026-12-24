@@ -114,6 +114,7 @@ pub(super) const STRINGS: Strings = Strings {
         "입력 적용 실패 · 재시도 중",
         "입력 전송 중단 · 재시도 중",
         "입력 공유 중단 · 재시도 중",
+        "프로토콜 불일치 · 양쪽 기기의 Rikka를 최신 버전으로 업데이트하세요",
     ],
 
     ws_subtitle: "디스플레이 단위 2D 자유 배치 · 드래그하여 가장자리 스냅",
@@ -308,6 +309,8 @@ pub(super) const STRINGS: Strings = Strings {
     dev_status_waiting: "상대방 확인 대기 중…",
     dev_status_reconnecting: "자동 재연결 대기 중",
     dev_status_nearby: "주변 기기",
+    dev_status_update_local: "프로토콜 불일치 · 이 기기의 Rikka 업데이트 필요",
+    dev_status_update_peer: "프로토콜 불일치 · 상대 기기의 Rikka 업데이트 필요",
     dev_pair: "페어링",
     dev_cancel: "취소",
     dev_codes_match: "코드 일치",

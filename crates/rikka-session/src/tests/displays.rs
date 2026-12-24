@@ -27,6 +27,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         handoff: true,
         extended_keys: true,
         relay: false,
+        app_version: String::new(),
         keyboard: false,
         plan: Default::default(),
         enabled: true,

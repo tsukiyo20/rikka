@@ -125,6 +125,16 @@ impl Hub {
         if a.conn.close_reason().is_some() {
             return;
         }
+        if stage == InputFailure::IncompatibleProtocol {
+            a.recovery.waiting = Some(n);
+            a.recovery.failure = Some(stage);
+            self.incidents.push(SessionIncident::InputFailed {
+                stage,
+                attempt: 1,
+                seconds: 0,
+            });
+            return;
+        }
         let seconds = a.recovery.schedule(n, stage);
         self.incidents.push(SessionIncident::InputFailed {
             stage,
@@ -147,4 +157,44 @@ fn retry_backoff_saturates() {
     for n in 7..300 {
         assert_eq!(r.schedule(n, InputFailure::Capture), 30);
     }
+}
+
+#[tokio::test]
+async fn incompatible_protocol_peer_is_visible_and_never_dialed() -> Result<()> {
+    let vault = Vault::new()?;
+    let local = Arc::new(Local::with_app_version(
+        "Mac".into(),
+        "1.0.2".into(),
+        vault.key()?,
+    )?);
+    let mut hub = Hub::new(vault, |_| Ok(()));
+    let mut tasks = JoinSet::new();
+    let peer_id = "ab".repeat(32);
+    hub.found.insert(
+        peer_id.clone(),
+        Peer {
+            id: peer_id.clone(),
+            name: "NewerPC".into(),
+            os: "windows".into(),
+            protocol_version: wire::PROTOCOL_VERSION + 1,
+            app_version: Some("2.0.0".into()),
+            service: "rikka-newer._rikka._udp.local.".into(),
+            addrs: vec![],
+            cert: vec![],
+        },
+    );
+    hub.dial(&local, peer_id.clone(), false, &mut tasks);
+    assert!(hub.dialing.is_empty());
+    assert!(tasks.is_empty());
+    let snap = hub.snapshot(&local);
+    let dev = snap.devices.iter().find(|d| d.id == peer_id).unwrap();
+    assert_eq!(
+        dev.state,
+        State::IncompatibleProtocol {
+            local: wire::PROTOCOL_VERSION,
+            peer: wire::PROTOCOL_VERSION + 1,
+        }
+    );
+    assert_eq!(dev.app_version.as_deref(), Some("2.0.0"));
+    Ok(())
 }

@@ -175,7 +175,7 @@ pub struct Strings {
     pub tray_waiting: &'static str,
     pub input_paused: &'static str,
     pub tray_paused_waiting: &'static str,
-    pub input_issues: [&'static str; 7],
+    pub input_issues: [&'static str; 8],
 
     // Workspace page
     pub ws_subtitle: &'static str,
@@ -371,6 +371,8 @@ pub struct Strings {
     pub dev_status_waiting: &'static str,
     pub dev_status_reconnecting: &'static str,
     pub dev_status_nearby: &'static str,
+    pub dev_status_update_local: &'static str,
+    pub dev_status_update_peer: &'static str,
     pub dev_pair: &'static str,
     pub dev_cancel: &'static str,
     pub dev_codes_match: &'static str,
@@ -436,6 +438,7 @@ impl Strings {
             Injection => 4,
             Transport => 5,
             Ended | Worker => 6,
+            IncompatibleProtocol => 7,
         }]
     }
 }

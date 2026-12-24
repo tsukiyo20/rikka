@@ -35,6 +35,8 @@ pub(super) struct Layout {
     pub extended_keys: bool,
     #[serde(default)]
     pub relay: bool,
+    #[serde(default)]
+    pub app_version: String,
     pub enabled: bool,
 }
 
@@ -85,7 +87,11 @@ pub fn bounds(list: &[DisplayInfo]) -> Option<Rect> {
 
 impl Layout {
     pub fn valid(&self) -> bool {
-        self.plan.valid() && self.ddc.valid(&self.plan) && valid_displays(&self.displays)
+        self.plan.valid()
+            && self.ddc.valid(&self.plan)
+            && valid_displays(&self.displays)
+            && self.app_version.len() <= 32
+            && !self.app_version.chars().any(char::is_control)
     }
 }
 
@@ -406,6 +412,9 @@ impl Hub {
         let a = self.live.get_mut(&id).unwrap();
         a.pending_layout = None;
         a.willing = false;
+        if !layout.app_version.is_empty() {
+            a.app_version = wire::clean(&layout.app_version);
+        }
         let newer =
             layout.plan.version > self.vault.panels.get(&id).map_or((0, false), |p| p.version);
         if self

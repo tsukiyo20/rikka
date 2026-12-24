@@ -6,6 +6,7 @@ pub enum InputFailure {
     Permission,
     Display,
     Handshake,
+    IncompatibleProtocol,
     Capture,
     Injection,
     Transport,
@@ -29,6 +30,9 @@ impl std::error::Error for Failure {
 impl InputFailure {
     pub(crate) fn wrap(self) -> impl FnOnce(Error) -> Error {
         move |err| {
+            if err.is::<Failure>() {
+                return err;
+            }
             let stage = if self == Self::Injection
                 && (err.is::<quinn::ReadError>()
                     || err.is::<quinn::ReadExactError>()
@@ -44,4 +48,15 @@ impl InputFailure {
     pub fn classify(err: &Error) -> Self {
         err.downcast_ref::<Failure>().map_or(Self::Worker, |e| e.0)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn incompatible_protocol_is_preserved_across_outer_wrap() {
+    let inner = InputFailure::IncompatibleProtocol.wrap()("pointer protocol mismatch".into());
+    let wrapped = InputFailure::Handshake.wrap()(inner);
+    assert_eq!(
+        InputFailure::classify(&wrapped),
+        InputFailure::IncompatibleProtocol
+    );
 }

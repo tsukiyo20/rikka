@@ -110,6 +110,7 @@ pub(super) const STRINGS: Strings = Strings {
         "键鼠注入失败 · 自动重试中",
         "键鼠传输中断 · 自动重试中",
         "键鼠共享中断 · 自动重试中",
+        "协议版本不兼容 · 请将两端 Rikka 更新到最新版本",
     ],
 
     ws_subtitle: "拖动设备排列屏幕，蓝线表示可穿越区域",
@@ -304,6 +305,8 @@ pub(super) const STRINGS: Strings = Strings {
     dev_status_waiting: "等待对方确认…",
     dev_status_reconnecting: "等待自动重连",
     dev_status_nearby: "附近的设备",
+    dev_status_update_local: "协议不兼容 · 请更新本机 Rikka",
+    dev_status_update_peer: "协议不兼容 · 请在对方电脑更新 Rikka",
     dev_pair: "配对",
     dev_cancel: "取消",
     dev_codes_match: "验证码一致",

@@ -66,6 +66,9 @@ impl Node {
             id: self.local.id.clone(),
             name: self.local.name.clone(),
             os: std::env::consts::OS.to_owned(),
+            protocol_version: wire::PROTOCOL_VERSION,
+            app_version: (!self.local.app_version.is_empty())
+                .then(|| self.local.app_version.clone()),
             service: String::new(),
             addrs: vec![([127, 0, 0, 1], self.local.ep.local_addr()?.port()).into()],
             cert: self.local.cert.clone(),

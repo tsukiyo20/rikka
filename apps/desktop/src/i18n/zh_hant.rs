@@ -110,6 +110,7 @@ pub(super) const STRINGS: Strings = Strings {
         "鍵鼠注入失敗 · 自動重試中",
         "鍵鼠傳輸中斷 · 自動重試中",
         "鍵鼠共享中斷 · 自動重試中",
+        "通訊協定不相容 · 請將兩端 Rikka 更新至最新版本",
     ],
 
     ws_subtitle: "顯示器級 2D 自由排布 · 支援拖曳貼邊對齊",
@@ -304,6 +305,8 @@ pub(super) const STRINGS: Strings = Strings {
     dev_status_waiting: "等待對方確認…",
     dev_status_reconnecting: "等待自動重連",
     dev_status_nearby: "附近的裝置",
+    dev_status_update_local: "通訊協定不相容 · 請更新本機 Rikka",
+    dev_status_update_peer: "通訊協定不相容 · 請在對方電腦更新 Rikka",
     dev_pair: "配對",
     dev_cancel: "取消",
     dev_codes_match: "驗證碼一致",

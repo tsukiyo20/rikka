@@ -122,6 +122,7 @@ struct Active {
     recovery: recovery::Recovery,
     generation: u64,
     name: String,
+    app_version: String,
     conn: quinn::Connection,
     permit: Option<oneshot::Sender<()>>,
     state: State,
