@@ -693,3 +693,71 @@ async fn live_ddc_reading_reconciles_on_peer_owner_when_monitor_switched_to_loca
     assert!(!a.hub.vault.panels[&bid].links[0].on_peer);
     Ok(())
 }
+
+#[tokio::test]
+async fn remote_live_ddc_reading_reconciles_on_peer_owner_when_local_is_no_reply() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    // Mac has two displays (MSI + shared TCL); Windows only has shared TCL.
+    let mut tcl = a.hub.local_displays[0].clone();
+    tcl.id = "MacTCL".into();
+    tcl.name = "TCL R32U81".into();
+    tcl.x = -1920;
+    tcl.primary = false;
+    a.command(Command::ReportLocalDisplays(vec![
+        a.hub.local_displays[0].clone(),
+        tcl,
+    ]));
+
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(b.local.id.clone(), a.confirm().0));
+    b.command(Command::Allow(a.local.id.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+
+    let bid = b.local.id.clone();
+    a.until(|h| !h.vault.trusted[&bid].displays.is_empty())
+        .await?;
+    let remote_id = b.hub.local_displays[0].id.clone();
+    // Stale `on_peer = false` (Mac mistakenly thinks it owns TCL, hiding Windows's only screen).
+    a.command(Command::ConfigurePanel {
+        peer: bid.clone(),
+        screen: "MacTCL".into(),
+        target: Some((remote_id.clone(), false)),
+    });
+    let expected = a.hub.vault.panels[&bid].clone();
+    a.command(Command::EditPanel {
+        peer: bid.clone(),
+        expected,
+        edit: PanelEdit::Wiring(
+            "MacTCL".into(),
+            Wiring {
+                here: Some(16),
+                there: Some(15),
+            },
+        ),
+    });
+    assert!(!a.hub.vault.panels[&bid].links[0].on_peer);
+
+    // Mac's local DDC probe on TCL returns NoReply while TCL is actually showing Windows (DP 1 = 15).
+    a.command(Command::ProbeResults(vec![(
+        "MacTCL".into(),
+        Probe {
+            input: InputStatus::NoReply,
+            ..Default::default()
+        },
+    )]));
+    b.command(Command::ProbeResults(vec![(
+        remote_id,
+        Probe {
+            input: InputStatus::Source(15),
+            ..Default::default()
+        },
+    )]));
+
+    // Mac receives Windows's live DDC reading and automatically reconciles `on_peer = true`.
+    a.until(|h| h.vault.panels[&bid].links[0].on_peer).await?;
+    let snap = a.hub.snapshot(&a.local);
+    let win = snap.devices.iter().find(|d| d.id == bid).unwrap();
+    assert!(!win.displays[0].hidden);
+    Ok(())
+}
