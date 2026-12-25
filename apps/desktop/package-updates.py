@@ -9,13 +9,14 @@ import urllib.parse
 
 url = os.getenv('RIKKA_UPDATE_URL')
 repo = os.getenv('RIKKA_UPDATE_REPO')
+mirror = (os.getenv('RIKKA_MIRROR_URL') or '').rstrip('/')
 if bool(url) == bool(repo):
     raise SystemExit('Set exactly one of RIKKA_UPDATE_REPO or RIKKA_UPDATE_URL')
 channels = {}
 if repo:
     if not re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_.-]+', repo) or repo.split('/')[1] in ('.', '..'):
         raise SystemExit('Expected owner/repository')
-    base = f'https://raw.githubusercontent.com/{repo}/rikka-updates'
+    base = mirror or f'https://raw.githubusercontent.com/{repo}/rikka-updates'
     url = f'{base}/stable/latest.json'
     channels['beta'] = f'{base}/beta/latest.json'
 
