@@ -206,7 +206,13 @@ where
 {
     let (mut tx, rx, remote) = tokio::select! {
         _ = stop.cancelled() => return Ok(()),
-        res = handshake(&conn, initiator, local) => res.map_err(InputFailure::Handshake.wrap())?,
+        res = handshake(&conn, initiator, local) => match res {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::warn!(initiator, error = %err, "input session handshake failed");
+                return Err(InputFailure::Handshake.wrap()(err));
+            }
+        },
     };
 
     let receiving = Arc::new(AtomicBool::new(false));
@@ -270,21 +276,41 @@ where
     tokio::pin!(capture_done_rx);
     let mut finished = false;
     let mut outcome = tokio::select! {
-        r=injector=>r.map_err(InputFailure::Injection.wrap()),
-        r=writer=>r.map_err(InputFailure::Transport.wrap()),
-        r=&mut capture_done_rx=>{
-            finished=true;
-            r.unwrap_or_else(|_|Err("capture thread stopped unexpectedly".into())).map_err(InputFailure::Capture.wrap())
+        r = injector => {
+            if let Err(ref err) = r {
+                tracing::warn!(error = %err, "input injector exited with error");
+            }
+            r.map_err(InputFailure::Injection.wrap())
         }
-        _=conn.closed()=>Ok(()),
-        _=stop.cancelled()=>Ok(()),
+        r = writer => {
+            if let Err(ref err) = r {
+                tracing::warn!(error = %err, "input writer exited with error");
+            }
+            r.map_err(InputFailure::Transport.wrap())
+        }
+        r = &mut capture_done_rx => {
+            finished = true;
+            let res = r.unwrap_or_else(|_| Err("capture thread stopped unexpectedly".into()));
+            if let Err(ref err) = res {
+                tracing::warn!(error = %err, "input capture exited with error");
+            }
+            res.map_err(InputFailure::Capture.wrap())
+        }
+        _ = conn.closed() => {
+            tracing::debug!("input session ended because QUIC connection closed");
+            Ok(())
+        }
+        _ = stop.cancelled() => Ok(()),
     };
     drop(capture_guard);
     if !finished {
         let capture = match timeout(Duration::from_secs(2), capture_done_rx).await {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err("capture thread stopped unexpectedly".into()),
-            Err(_) => Err("capture cleanup timed out".into()),
+            Err(_) => {
+                tracing::warn!("input capture thread cleanup timed out after 2s");
+                Err("capture cleanup timed out".into())
+            }
         };
         outcome = outcome.and(capture.map_err(InputFailure::Capture.wrap()));
     }

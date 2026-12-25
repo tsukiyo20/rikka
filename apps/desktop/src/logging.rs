@@ -1,6 +1,6 @@
 //! Bounded rolling file logging and panic hook built on `tracing`.
 //!
-//! Writes strictly bounded log files (`rikka.log` + `rikka.prev.log`, max 512 KiB each)
+//! Writes strictly bounded log files (`rikka.log` + `rikka.prev.log`, max 10 MiB each)
 //! inside the application data directory with zero background threads or idle disk I/O.
 use std::{
     fs::{self, File, OpenOptions},
@@ -10,7 +10,7 @@ use std::{
 };
 use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
-const MAX_LOG_BYTES: u64 = 512 * 1024;
+const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
 const ACTIVE_LOG: &str = "rikka.log";
 const PREV_LOG: &str = "rikka.prev.log";
 
@@ -173,6 +173,7 @@ pub fn init() {
         version = env!("CARGO_PKG_VERSION"),
         os = std::env::consts::OS,
         arch = std::env::consts::ARCH,
+        elevated = crate::elevated::is_elevated(),
         "Rikka desktop starting"
     );
 }

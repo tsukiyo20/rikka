@@ -294,12 +294,21 @@ unsafe extern "C" fn callback(_proxy: *mut c_void, t: u32, e: Event, info: *mut 
         // re-enable it immediately like Deskflow instead of tearing down input.
         unsafe { CGEventTapEnable(ctx.port, true) };
         if unsafe { CGEventTapIsEnabled(ctx.port) } {
+            tracing::info!("macOS CGEventTap timed out; re-enabled automatically");
             return e;
         }
+        tracing::warn!("macOS CGEventTap timed out and could not be re-enabled");
         state.failed = true;
         return e;
     }
     if t >= TAP_DISABLED_BY_TIMEOUT || e.is_null() || state.failed {
+        if !state.failed {
+            tracing::warn!(
+                event_type = t,
+                null_event = e.is_null(),
+                "macOS CGEventTap disabled or received invalid event"
+            );
+        }
         state.failed = true;
         return e;
     }
@@ -352,6 +361,7 @@ pub fn run_capture(
     // SAFETY: session tap, head insert, active filtering. No keyboard events.
     let raw = unsafe { CGEventTapCreate(1, 0, 0, mask, callback, (&raw mut *mouse_ctx).cast()) };
     if raw.is_null() {
+        tracing::warn!("macOS CGEventTapCreate returned null (Accessibility permission missing?)");
         return Err("无法创建鼠标事件拦截器，请检查系统设置中的辅助功能权限后重试。".into());
     }
     mouse_ctx.port = raw;
@@ -397,6 +407,7 @@ pub fn run_capture(
             if !unsafe { CGEventTapIsEnabled(raw) } {
                 unsafe { CGEventTapEnable(raw, true) };
                 if !unsafe { CGEventTapIsEnabled(raw) } {
+                    tracing::warn!("macOS mouse CGEventTap became disabled");
                     break Err("mouse tap disabled".into());
                 }
             }
@@ -405,6 +416,7 @@ pub fn run_capture(
             {
                 unsafe { CGEventTapEnable(port.as_concrete_TypeRef(), true) };
                 if !unsafe { CGEventTapIsEnabled(port.as_concrete_TypeRef()) } {
+                    tracing::warn!("macOS keyboard CGEventTap became disabled");
                     break Err("keyboard tap disabled".into());
                 }
             }

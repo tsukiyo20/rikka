@@ -199,17 +199,22 @@ pub fn set_enabled(enable: bool, autostart: bool) -> Result<(), String> {
     // SAFETY: all wide string buffers outlive `ShellExecuteExW`, and `hProcess`
     // is closed before returning.
     unsafe {
-        ShellExecuteExW(&raw mut info).map_err(|e| e.to_string())?;
+        if let Err(e) = ShellExecuteExW(&raw mut info) {
+            tracing::warn!(enable, error = %e, "ShellExecuteExW for schtasks failed");
+            return Err(e.to_string());
+        }
         if !info.hProcess.is_invalid() {
             let wait = WaitForSingleObject(info.hProcess, 20_000);
             let mut exit_code = 1u32;
             let got_code = GetExitCodeProcess(info.hProcess, &raw mut exit_code).is_ok();
             let _ = CloseHandle(info.hProcess);
             if wait != WAIT_OBJECT_0 || !got_code || exit_code != 0 {
+                tracing::warn!(enable, exit_code, "schtasks elevated task update failed");
                 return Err(format!("schtasks failed (exit {exit_code})"));
             }
         }
     }
+    tracing::info!(enable, "updated Windows elevated Task Scheduler entry");
     Ok(())
 }
 

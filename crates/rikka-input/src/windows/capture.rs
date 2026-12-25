@@ -273,6 +273,8 @@ pub fn run_capture(
     // SAFETY: installs a thread-bound low-level mouse hook serviced by GetMessageW below.
     let hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), null_mut(), 0) };
     if hook.is_null() {
+        let err = std::io::Error::last_os_error();
+        tracing::warn!(error = %err, "Windows SetWindowsHookExW(WH_MOUSE_LL) failed");
         return Err("SetWindowsHookExW failed".into());
     }
     // enter() posts WM_NULL immediately on a local crossing.
@@ -317,6 +319,8 @@ pub fn run_capture(
             keyboard =
                 unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), null_mut(), 0) };
             if keyboard.is_null() {
+                let err = std::io::Error::last_os_error();
+                tracing::warn!(error = %err, "Windows SetWindowsHookExW(WH_KEYBOARD_LL) failed");
                 break Err("keyboard hook unavailable".into());
             }
         } else if !state.key_monitor() && !keyboard.is_null() {
