@@ -86,7 +86,11 @@ pub fn permission(t: &'static Strings, allowed: Signal<bool>, _send: Dispatcher)
         controls = controls.child(caption(t.access_allowed));
     }
     let hint = if cfg!(windows) {
-        t.access_win
+        if crate::elevated::is_elevated() {
+            t.access_allowed
+        } else {
+            t.access_win
+        }
     } else if ok {
         t.access_allowed
     } else {
