@@ -101,10 +101,15 @@ pub(super) async fn run(
                 _=timer.tick()=>{
                     let now=board.current().await?;
                     if now==seen {continue}
+                    // Check offerability before advancing `seen` so a transient OS clipboard
+                    // lock (e.g. Windows OpenClipboard contention) retries on the next tick.
+                    let Ok(offerable) = board.can_offer(now).await else {
+                        continue;
+                    };
                     seen=now;
                     pending=None;
                     offered=None;
-                    if board.can_offer(now).await.unwrap_or(false) {
+                    if offerable {
                         if serial==u64::MAX{return Err("clipboard serial exhausted".into())}
                         serial+=1;
                         offered=Some((serial,now));
@@ -126,16 +131,26 @@ pub(super) async fn run(
                         REQUEST=>{
                             if let Some((_,rev))=offered.filter(|(n,_)|*n==id){
                                 offered=None;
-                                if let Ok(bytes)=board.export(rev,live.clone()).await {
-                                    send(&mut tx,DATA,id,&bytes).await?;
+                                match board.export(rev,live.clone()).await {
+                                    Ok(bytes) => send(&mut tx,DATA,id,&bytes).await?,
+                                    Err(err) => {
+                                        tracing::warn!(error = %err, "clipboard export failed");
+                                    }
                                 }
                             }
                         }
                         DATA=>{
                             if let Some((_,rev))=pending.filter(|(n,_)|*n==id){
                                 pending=None;
-                                seen=board.import(rev,data,live.clone()).await?;
-                                offered=None;
+                                match board.import(rev,data,live.clone()).await {
+                                    Ok(next_seen) => {
+                                        seen = next_seen;
+                                        offered = None;
+                                    }
+                                    Err(err) => {
+                                        tracing::warn!(error = %err, "clipboard import failed; keeping stream open");
+                                    }
+                                }
                             }
                         }
                         _=>return Err::<(),crate::Error>("unknown clipboard message".into()),

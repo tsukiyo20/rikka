@@ -159,10 +159,20 @@ impl Hub {
                 let token = stop.clone();
                 let peer = id.clone();
                 let task = tasks.spawn(async move {
-                    let err = runner(conn, initiator, cfg, token)
-                        .await
-                        .err()
-                        .map_or(InputFailure::Ended, |e| InputFailure::classify(&e));
+                    let err = match runner(conn, initiator, cfg, token).await {
+                        Ok(()) => InputFailure::Ended,
+                        Err(e) => {
+                            let kind = InputFailure::classify(&e);
+                            tracing::warn!(
+                                peer = %peer,
+                                generation,
+                                ?kind,
+                                error = %e,
+                                "input sharing session ended with error"
+                            );
+                            kind
+                        }
+                    };
                     Event::ShareEnded(peer, generation, err)
                 });
                 ShareSession {

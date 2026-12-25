@@ -17,12 +17,13 @@ impl WinCapture {
         if !self.control.can_send() {
             return Ok(false);
         }
-        let current = self
-            .control
-            .routes
-            .read()
-            .map_err(|_| "routing unavailable")?;
-        let routes = current.as_ref().unwrap_or(&self.routes);
+        // Never block inside WH_MOUSE_LL: fall back to cached routes if the
+        // session thread is mid-update so we cannot trip LowLevelHooksTimeout.
+        let current = self.control.routes.try_read().ok();
+        let routes = current
+            .as_deref()
+            .and_then(|r| r.as_ref())
+            .unwrap_or(&self.routes);
         let locked = !routes.local.is_empty()
             && self.control.fullscreen.load(Ordering::Relaxed)
             && self.control.locked.load(Ordering::Relaxed);
@@ -43,13 +44,14 @@ impl WinCapture {
         let Some(lease) = self.control.focus.acquire_for(&self.control) else {
             return Ok(false);
         };
-        if !routes.local.is_empty() && routes.blocked(self.anchor) {
+        if !routes.local.is_empty() {
             let r = routes
                 .local
                 .iter()
                 .find(|r| {
                     r.x <= back.0 && r.right() > back.0 && r.y <= back.1 && r.bottom() > back.1
                 })
+                .or_else(|| routes.local.first())
                 .ok_or("no visible anchor")?;
             self.anchor = (r.x + r.width / 2, r.y + r.height / 2);
         }
@@ -63,9 +65,12 @@ impl WinCapture {
         }
         self.native = true;
         // SAFETY: moves cursor to the center anchor so subsequent deltas stay unclamped.
+        // A 1px nudge inside the 16x16 anchor guarantees Windows dispatches WM_SETCURSOR
+        // to RikkaCursorAnchor even if the cursor was already resting at self.anchor.
         unsafe {
             if !self.dragging {
                 self.cursor.hide(Some(self.anchor));
+                SetCursorPos(self.anchor.0 + 1, self.anchor.1);
                 SetCursorPos(self.anchor.0, self.anchor.1);
             }
             // Wake GetMessage immediately to arm the negotiated keyboard hook.
@@ -77,6 +82,7 @@ impl WinCapture {
         self.cursor.hide(Some(self.anchor));
         // SAFETY: the capture still owns the pointer and the original UP has been delivered.
         unsafe {
+            SetCursorPos(self.anchor.0 + 1, self.anchor.1);
             SetCursorPos(self.anchor.0, self.anchor.1);
         }
     }
@@ -267,6 +273,8 @@ pub fn run_capture(
     // SAFETY: installs a thread-bound low-level mouse hook serviced by GetMessageW below.
     let hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), null_mut(), 0) };
     if hook.is_null() {
+        let err = std::io::Error::last_os_error();
+        tracing::warn!(error = %err, "Windows SetWindowsHookExW(WH_MOUSE_LL) failed");
         return Err("SetWindowsHookExW failed".into());
     }
     // enter() posts WM_NULL immediately on a local crossing.
@@ -311,6 +319,8 @@ pub fn run_capture(
             keyboard =
                 unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), null_mut(), 0) };
             if keyboard.is_null() {
+                let err = std::io::Error::last_os_error();
+                tracing::warn!(error = %err, "Windows SetWindowsHookExW(WH_KEYBOARD_LL) failed");
                 break Err("keyboard hook unavailable".into());
             }
         } else if !state.key_monitor() && !keyboard.is_null() {

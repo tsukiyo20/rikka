@@ -46,5 +46,83 @@ pub fn init(client: &Client) {
     });
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
+pub fn init(client: &Client) {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    let wake_client = client.clone();
+    INIT.call_once(|| {
+        static CLIENT: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
+        let _ = CLIENT.set(wake_client);
+        std::thread::spawn(|| {
+            use windows::Win32::{
+                Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+                UI::WindowsAndMessaging::{
+                    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG,
+                    PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, RegisterClassW, TranslateMessage,
+                    WINDOW_EX_STYLE, WM_POWERBROADCAST, WNDCLASSW, WS_OVERLAPPED,
+                },
+            };
+            use windows::core::w;
+
+            unsafe extern "system" fn wnd_proc(
+                hwnd: HWND,
+                msg: u32,
+                wparam: WPARAM,
+                lparam: LPARAM,
+            ) -> LRESULT {
+                if msg == WM_POWERBROADCAST
+                    && matches!(
+                        wparam.0 as u32,
+                        PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND
+                    )
+                    && let Some(client) = CLIENT.get()
+                {
+                    tracing::info!(
+                        event = wparam.0,
+                        "Windows power resume broadcast received; triggering LAN rescan"
+                    );
+                    client.send(rikka_session::Command::Scan);
+                }
+                // SAFETY: default Win32 message processing for hidden power-listener window.
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            }
+
+            // SAFETY: top-level hidden window on its own dedicated thread to receive
+            // WM_POWERBROADCAST on Modern Standby (S0ix) and S3 sleep resume.
+            unsafe {
+                let class = w!("RikkaPowerListener");
+                let wc = WNDCLASSW {
+                    lpfnWndProc: Some(wnd_proc),
+                    lpszClassName: class,
+                    ..Default::default()
+                };
+                RegisterClassW(&wc);
+                let Ok(hwnd) = CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    class,
+                    w!(""),
+                    WS_OVERLAPPED,
+                    0,
+                    0,
+                    0,
+                    0,
+                    None,
+                    None,
+                    None,
+                    None,
+                ) else {
+                    return;
+                };
+                let _ = hwnd;
+                let mut msg = MSG::default();
+                while GetMessageW(&raw mut msg, None, 0, 0).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        });
+    });
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn init(_client: &Client) {}

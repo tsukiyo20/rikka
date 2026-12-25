@@ -133,7 +133,7 @@ impl Focus {
         &self.released
     }
     pub(crate) fn set_owner(&self, owner: &crate::StopHandle) {
-        if let Ok(mut guard) = self.owner.lock() {
+        if let Ok(mut guard) = self.owner.try_lock() {
             *guard = Some(owner.clone());
         }
     }

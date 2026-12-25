@@ -266,11 +266,49 @@ impl Capture {
     }
 }
 
+const TAP_DISABLED_BY_TIMEOUT: u32 = 0xffff_fffe;
+#[cfg(test)]
+const TAP_DISABLED_BY_USER_INPUT: u32 = 0xffff_ffff;
+
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn IsSecureEventInputEnabled() -> bool;
+}
+
+struct TapCtx {
+    state: *mut Capture,
+    port: CFMachPortRef,
+}
+
+fn should_reenable_tap(event_type: u32) -> bool {
+    event_type == TAP_DISABLED_BY_TIMEOUT
+}
+
 unsafe extern "C" fn callback(_proxy: *mut c_void, t: u32, e: Event, info: *mut c_void) -> Event {
-    // SAFETY: run owns the capture until the tap is invalidated. Callbacks
-    // execute synchronously on this thread inside CFRunLoopRunInMode.
-    let state = unsafe { &mut *info.cast::<Capture>() };
-    if t >= 0xffff_fffe || e.is_null() || state.failed {
+    // SAFETY: run_capture owns both `Capture` and `TapCtx` until the tap is invalidated.
+    // Callbacks execute synchronously on this thread inside CFRunLoopRunInMode.
+    let ctx = unsafe { &*info.cast::<TapCtx>() };
+    let state = unsafe { &mut *ctx.state };
+    if should_reenable_tap(t) && !ctx.port.is_null() {
+        // macOS disables a CGEventTap transiently on wake or brief UI stalls;
+        // re-enable it immediately like Deskflow instead of tearing down input.
+        unsafe { CGEventTapEnable(ctx.port, true) };
+        if unsafe { CGEventTapIsEnabled(ctx.port) } {
+            tracing::info!("macOS CGEventTap timed out; re-enabled automatically");
+            return e;
+        }
+        tracing::warn!("macOS CGEventTap timed out and could not be re-enabled");
+        state.failed = true;
+        return e;
+    }
+    if t >= TAP_DISABLED_BY_TIMEOUT || e.is_null() || state.failed {
+        if !state.failed {
+            tracing::warn!(
+                event_type = t,
+                null_event = e.is_null(),
+                "macOS CGEventTap disabled or received invalid event"
+            );
+        }
         state.failed = true;
         return e;
     }
@@ -316,11 +354,17 @@ pub fn run_capture(
     ]
     .iter()
     .fold(0u64, |m, e| m | (1 << (*e as u32)));
+    let mut mouse_ctx = Box::new(TapCtx {
+        state: &raw mut state,
+        port: null_mut(),
+    });
     // SAFETY: session tap, head insert, active filtering. No keyboard events.
-    let raw = unsafe { CGEventTapCreate(1, 0, 0, mask, callback, (&raw mut state).cast()) };
+    let raw = unsafe { CGEventTapCreate(1, 0, 0, mask, callback, (&raw mut *mouse_ctx).cast()) };
     if raw.is_null() {
+        tracing::warn!("macOS CGEventTapCreate returned null (Accessibility permission missing?)");
         return Err("无法创建鼠标事件拦截器，请检查系统设置中的辅助功能权限后重试。".into());
     }
+    mouse_ctx.port = raw;
     let port = unsafe { CFMachPort::wrap_under_create_rule(raw) };
     let source = port
         .create_runloop_source(0)
@@ -336,7 +380,8 @@ pub fn run_capture(
         stop.mark_ready();
     }
     // Keep keyboard interception scoped to a negotiated remote focus.
-    let mut keyboard: Option<(CFMachPort, _)> = None;
+    let mut keyboard: Option<(CFMachPort, _, Box<TapCtx>)> = None;
+    let mut secure_input_active = false;
     let mut check = Instant::now();
     let result = loop {
         let now = Instant::now();
@@ -360,19 +405,40 @@ pub fn run_capture(
                 break Ok(());
             }
             if !unsafe { CGEventTapIsEnabled(raw) } {
-                break Err("mouse tap disabled".into());
+                unsafe { CGEventTapEnable(raw, true) };
+                if !unsafe { CGEventTapIsEnabled(raw) } {
+                    tracing::warn!("macOS mouse CGEventTap became disabled");
+                    break Err("mouse tap disabled".into());
+                }
             }
-            if let Some((port, _)) = &keyboard
+            if let Some((port, _, _)) = &keyboard
                 && !unsafe { CGEventTapIsEnabled(port.as_concrete_TypeRef()) }
             {
-                break Err("keyboard tap disabled".into());
+                unsafe { CGEventTapEnable(port.as_concrete_TypeRef(), true) };
+                if !unsafe { CGEventTapIsEnabled(port.as_concrete_TypeRef()) } {
+                    tracing::warn!("macOS keyboard CGEventTap became disabled");
+                    break Err("keyboard tap disabled".into());
+                }
             }
+            let secure = unsafe { IsSecureEventInputEnabled() };
+            if secure && !secure_input_active && state.remote {
+                // Release any held remote keys when macOS Secure Input (e.g. password field)
+                // blocks further keyboard tap events so modifiers never stick on the peer.
+                for scan in state.captured.drain_pressed() {
+                    let _ = state.ordered(KEY_UP, scan);
+                }
+            }
+            secure_input_active = secure;
             check = now + poll;
         }
         if let Err(err) = state.flush(now) {
             break Err(err);
         }
         if state.key_monitor() && keyboard.is_none() {
+            let mut key_ctx = Box::new(TapCtx {
+                state: &raw mut state,
+                port: null_mut(),
+            });
             let tap = unsafe {
                 CGEventTapCreate(
                     1,
@@ -380,21 +446,22 @@ pub fn run_capture(
                     0,
                     (1 << 10) | (1 << 11) | (1 << 12) | (1 << 14),
                     callback,
-                    (&raw mut state).cast(),
+                    (&raw mut *key_ctx).cast(),
                 )
             };
             if tap.is_null() {
                 break Err("keyboard tap unavailable".into());
             }
+            key_ctx.port = tap;
             let port = unsafe { CFMachPort::wrap_under_create_rule(tap) };
             let Ok(src) = port.create_runloop_source(0) else {
                 break Err("keyboard run loop unavailable".into());
             };
             current.add_source(&src, mode);
             state.captured = Default::default();
-            keyboard = Some((port, src));
+            keyboard = Some((port, src, key_ctx));
         } else if !state.key_monitor()
-            && let Some((port, src)) = keyboard.take()
+            && let Some((port, src, _ctx)) = keyboard.take()
         {
             unsafe { CFMachPortInvalidate(port.as_concrete_TypeRef()) };
             current.remove_source(&src, mode);
@@ -411,7 +478,7 @@ pub fn run_capture(
         });
     };
     unsafe {
-        if let Some((port, src)) = keyboard.take() {
+        if let Some((port, src, _ctx)) = keyboard.take() {
             CFMachPortInvalidate(port.as_concrete_TypeRef());
             current.remove_source(&src, mode);
         }
@@ -481,5 +548,12 @@ mod tests {
         assert!(!is_physical_reclaim_event(10, 0, 0, 4242));
         assert!(!is_physical_reclaim_event(12, 0, 0, 4242));
         assert!(!is_physical_reclaim_event(5, 10, 10, 4242));
+    }
+
+    #[test]
+    fn only_timeout_disables_trigger_tap_reenable() {
+        assert!(should_reenable_tap(TAP_DISABLED_BY_TIMEOUT));
+        assert!(!should_reenable_tap(TAP_DISABLED_BY_USER_INPUT));
+        assert!(!should_reenable_tap(5));
     }
 }

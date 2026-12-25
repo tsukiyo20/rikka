@@ -6,15 +6,49 @@
 const TASK_NAME: &str = "RikkaElevatedAutostart";
 
 /// Build the `schtasks.exe` argument string for creating or deleting the
-/// elevated logon task. Escapes double quotes inside `exe` cleanly.
+/// elevated task. When `autostart` is true, the task triggers on user logon;
+/// otherwise it uses a never-firing custom event trigger so it only runs when
+/// invoked manually via `schtasks /Run` (avoiding locale-dependent `/SD` dates).
 #[cfg(any(windows, test))]
-fn build_schtasks_args(enable: bool, exe: &str) -> String {
+fn build_schtasks_args(enable: bool, autostart: bool, exe: &str) -> String {
     if enable {
         let escaped = exe.replace('"', "\\\"");
-        format!("/Create /F /RL HIGHEST /SC ONLOGON /TN {TASK_NAME} /TR \"\\\"{escaped}\\\"\"")
+        if autostart {
+            format!("/Create /F /RL HIGHEST /SC ONLOGON /TN {TASK_NAME} /TR \"\\\"{escaped}\\\"\"")
+        } else {
+            format!(
+                "/Create /F /RL HIGHEST /SC ONEVENT /EC Application /MO \"*[System[Provider[@Name='RikkaManualOnly']]]\" /TN {TASK_NAME} /TR \"\\\"{escaped}\\\"\""
+            )
+        }
     } else {
         format!("/Delete /F /TN {TASK_NAME}")
     }
+}
+
+/// Decode `schtasks /Query /XML` output (which Windows emits as UTF-16LE with
+/// BOM) and check whether the task has a `<LogonTrigger>`.
+#[cfg(any(windows, test))]
+fn xml_has_logon_trigger(bytes: &[u8]) -> bool {
+    let text = if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        let units: Vec<u16> = rest
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| u16::from_le_bytes(c))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else if bytes.iter().skip(1).step_by(2).take(16).any(|&b| b == 0) {
+        let units: Vec<u16> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| u16::from_le_bytes(c))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    };
+    text.contains("<LogonTrigger>")
 }
 
 #[cfg(windows)]
@@ -98,10 +132,29 @@ pub fn task_installed() -> bool {
     false
 }
 
-/// Enable or disable the elevated logon task. Prompts UAC once via `runas` when
-/// the current process is not already elevated.
+/// Returns true when the elevated Task Scheduler entry is installed AND
+/// configured to start automatically at Windows logon (`<LogonTrigger>`).
 #[cfg(windows)]
-pub fn set_enabled(enable: bool) -> Result<(), String> {
+pub fn autostart_enabled() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("schtasks.exe")
+        .args(["/Query", "/TN", TASK_NAME, "/XML"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|o| o.status.success() && xml_has_logon_trigger(&o.stdout))
+}
+
+#[cfg(not(windows))]
+pub fn autostart_enabled() -> bool {
+    false
+}
+
+/// Enable or disable the elevated task (optionally with an `ONLOGON` trigger).
+/// Prompts UAC once via `runas` when the current process is not already elevated.
+#[cfg(windows)]
+pub fn set_enabled(enable: bool, autostart: bool) -> Result<(), String> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::{
@@ -118,7 +171,7 @@ pub fn set_enabled(enable: bool) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .to_string_lossy()
         .into_owned();
-    let params = build_schtasks_args(enable, &exe);
+    let params = build_schtasks_args(enable, autostart, &exe);
 
     let wide = |s: &str| -> Vec<u16> {
         OsStr::new(s)
@@ -146,22 +199,27 @@ pub fn set_enabled(enable: bool) -> Result<(), String> {
     // SAFETY: all wide string buffers outlive `ShellExecuteExW`, and `hProcess`
     // is closed before returning.
     unsafe {
-        ShellExecuteExW(&raw mut info).map_err(|e| e.to_string())?;
+        if let Err(e) = ShellExecuteExW(&raw mut info) {
+            tracing::warn!(enable, error = %e, "ShellExecuteExW for schtasks failed");
+            return Err(e.to_string());
+        }
         if !info.hProcess.is_invalid() {
             let wait = WaitForSingleObject(info.hProcess, 20_000);
             let mut exit_code = 1u32;
             let got_code = GetExitCodeProcess(info.hProcess, &raw mut exit_code).is_ok();
             let _ = CloseHandle(info.hProcess);
             if wait != WAIT_OBJECT_0 || !got_code || exit_code != 0 {
+                tracing::warn!(enable, exit_code, "schtasks elevated task update failed");
                 return Err(format!("schtasks failed (exit {exit_code})"));
             }
         }
     }
+    tracing::info!(enable, "updated Windows elevated Task Scheduler entry");
     Ok(())
 }
 
 #[cfg(not(windows))]
-pub fn set_enabled(_enable: bool) -> Result<(), String> {
+pub fn set_enabled(_enable: bool, _autostart: bool) -> Result<(), String> {
     Err("Windows only".into())
 }
 
@@ -170,12 +228,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builds_quoted_schtasks_args_for_paths_with_spaces() {
-        let create = build_schtasks_args(true, r"C:\Program Files\Rikka\Rikka.exe");
-        assert!(create.contains("/Create /F /RL HIGHEST /SC ONLOGON /TN RikkaElevatedAutostart"));
-        assert!(create.contains(r#"/TR "\"C:\Program Files\Rikka\Rikka.exe\"""#));
+    fn builds_quoted_schtasks_args_for_autostart_and_manual_only() {
+        let onlogon = build_schtasks_args(true, true, r"C:\Program Files\Rikka\Rikka.exe");
+        assert!(onlogon.contains("/Create /F /RL HIGHEST /SC ONLOGON /TN RikkaElevatedAutostart"));
+        assert!(onlogon.contains(r#"/TR "\"C:\Program Files\Rikka\Rikka.exe\"""#));
 
-        let delete = build_schtasks_args(false, r"C:\Program Files\Rikka\Rikka.exe");
+        let manual = build_schtasks_args(true, false, r"C:\Program Files\Rikka\Rikka.exe");
+        assert!(manual.contains("/Create /F /RL HIGHEST /SC ONEVENT"));
+        assert!(!manual.contains("/SC ONLOGON"));
+        assert!(manual.contains(r#"/TR "\"C:\Program Files\Rikka\Rikka.exe\"""#));
+
+        let delete = build_schtasks_args(false, false, r"C:\Program Files\Rikka\Rikka.exe");
         assert_eq!(delete, "/Delete /F /TN RikkaElevatedAutostart");
+    }
+
+    #[test]
+    fn detects_logon_trigger_in_utf8_and_utf16le_task_xml() {
+        let logon_xml = "<Task><Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers></Task>";
+        let event_xml = "<Task><Triggers><EventTrigger><Enabled>true</Enabled></EventTrigger></Triggers></Task>";
+        assert!(xml_has_logon_trigger(logon_xml.as_bytes()));
+        assert!(!xml_has_logon_trigger(event_xml.as_bytes()));
+
+        let mut utf16 = vec![0xFFu8, 0xFEu8];
+        for unit in logon_xml.encode_utf16() {
+            utf16.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert!(xml_has_logon_trigger(&utf16));
     }
 }

@@ -13,6 +13,8 @@ const RELEASE: [u32; 3] = [
     MOUSEEVENTF_MIDDLEUP,
 ];
 
+const ERROR_ACCESS_DENIED: i32 = 5;
+
 fn send(flags: u32, dx: i32, dy: i32, data: i32) -> Result<()> {
     let input = INPUT {
         r#type: INPUT_MOUSE,
@@ -29,6 +31,13 @@ fn send(flags: u32, dx: i32, dy: i32, data: i32) -> Result<()> {
     };
     // SAFETY: INPUT is initialized for INPUT_MOUSE and lives through this call.
     if unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) } != 1 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
+            // Transient UIPI / UAC / lock-screen secure desktop block: drop
+            // this frame gracefully instead of tearing down the input session.
+            return Ok(());
+        }
+        tracing::warn!(flags, error = %err, "Windows mouse SendInput failed");
         return Err("SendInput failed; sharing stopped".into());
     }
     Ok(())
@@ -158,6 +167,11 @@ impl Keyboard {
         };
         // SAFETY: event contains the keyboard variant with the correct INPUT size.
         if unsafe { SendInput(1, &event, size_of::<INPUT>() as i32) } != 1 {
+            let err = std::io::Error::last_os_error();
+            if err.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
+                return Ok(());
+            }
+            tracing::warn!(key, down, error = %err, "Windows keyboard SendInput failed");
             return Err("keyboard injection unavailable".into());
         }
         Ok(())

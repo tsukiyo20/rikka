@@ -285,8 +285,11 @@ impl Hub {
                     .insert(id.clone(), Instant::now() + Duration::from_secs(6));
                 if let Some(link) = link {
                     self.attach(link, tasks)
-                } else if manual && !self.vouched(&id) {
-                    self.notice = "连接失败，请确认对方在线并允许局域网访问。".into()
+                } else {
+                    tracing::info!(peer = %id, manual, "outbound dial to peer failed");
+                    if manual && !self.vouched(&id) {
+                        self.notice = "连接失败，请确认对方在线并允许局域网访问。".into()
+                    }
                 }
             }
             Event::Approved(id, n, ok) => {
@@ -316,6 +319,12 @@ impl Hub {
                 let remote_addr = self.live[&id].conn.remote_address();
                 let a = self.live.get_mut(&id).unwrap();
                 a.state = State::Connected;
+                tracing::info!(
+                    peer = %id,
+                    name = %a.name,
+                    addr = %remote_addr,
+                    "peer connected"
+                );
                 self.remember_endpoint(&id, remote_addr);
                 if let std::net::IpAddr::V4(ip) = remote_addr.ip()
                     && !ip.is_loopback()
@@ -331,10 +340,14 @@ impl Hub {
                 self.notice.clear();
             }
             Event::Closed(id, n) if self.live.get(&id).is_some_and(|a| a.generation == n) => {
-                self.incidents
-                    .push(SessionIncident::Disconnected(Disconnect::reason(
-                        &self.live[&id].conn,
-                    )));
+                let reason = Disconnect::reason(&self.live[&id].conn);
+                tracing::info!(
+                    peer = %id,
+                    ?reason,
+                    raw_close = ?self.live[&id].conn.close_reason(),
+                    "peer connection closed"
+                );
+                self.incidents.push(SessionIncident::Disconnected(reason));
                 self.live.remove(&id);
                 self.retry.remove(&id);
             }

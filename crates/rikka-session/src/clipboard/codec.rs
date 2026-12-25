@@ -21,11 +21,26 @@ impl Rich {
             && (!self.text.is_empty() || self.html.is_some() || self.rtf.is_some())
     }
 }
+/// Browsers and chat apps often place an HTML `<img>` wrapper alongside a PNG
+/// with empty plain text. Prefer the image payload in that case so copied
+/// images are not degraded into an empty/broken HTML snippet.
+fn prefer_image(has_image: bool, plain_text: &str, has_rtf: bool) -> bool {
+    has_image && plain_text.trim().is_empty() && !has_rtf
+}
+
 pub(super) fn encode(board: &ClipboardContext) -> Result<Vec<u8>> {
     let mut bytes = vec![0];
-    if board.has(Format::Text) || board.has(Format::Html) || board.has(Format::Rtf) {
+    let has_image = board.has(Format::Image);
+    let plain_text = if board.has(Format::Text) {
+        board.get_text().unwrap_or_default().replace("\r\n", "\n")
+    } else {
+        String::new()
+    };
+    let has_rtf = board.has(Format::Rtf);
+    let has_text_like = board.has(Format::Text) || board.has(Format::Html) || has_rtf;
+    if has_text_like && !prefer_image(has_image, &plain_text, has_rtf) {
         let content = Rich {
-            text: board.get_text().unwrap_or_default().replace("\r\n", "\n"),
+            text: plain_text,
             html: board
                 .get_html()
                 .ok()
@@ -133,6 +148,11 @@ mod tests {
             }
             .valid()
         );
+        assert!(prefer_image(true, "", false));
+        assert!(prefer_image(true, "   \n", false));
+        assert!(!prefer_image(true, "hello", false));
+        assert!(!prefer_image(true, "", true));
+        assert!(!prefer_image(false, "", false));
         Ok(())
     }
 }
