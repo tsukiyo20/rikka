@@ -449,6 +449,7 @@ pub(super) async fn run_actor(
                 let now_wall = std::time::SystemTime::now();
                 if sleep_detected(last_wall, now_wall) {
                     tracing::info!("system wake detected; refreshing LAN discovery and peer reconnects");
+                    hub.wol_armed = true;
                     discovery.on_wake(&local, &mut hub);
                     verify = Instant::now();
                 }

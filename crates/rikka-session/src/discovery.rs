@@ -146,8 +146,16 @@ impl Discovery {
             self.check_policy();
         }
         if self.retry.is_some_and(|at| now >= at) {
+            let all_trusted_live = !hub.vault.trusted.is_empty()
+                && hub.vault.trusted.keys().all(|id| {
+                    hub.live
+                        .get(id)
+                        .is_some_and(|a| a.state == crate::State::Connected)
+                });
             if self.active.is_some()
-                && (!hub.live.is_empty() || !hub.found.is_empty() || hub.network_denied)
+                && (all_trusted_live
+                    || (hub.vault.trusted.is_empty() && !hub.found.is_empty())
+                    || hub.network_denied)
             {
                 self.retry = None;
                 self.warmup = WARMUP.len();
