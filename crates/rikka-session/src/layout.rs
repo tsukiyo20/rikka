@@ -271,13 +271,7 @@ impl Snapshot {
                 .filter(|v| v.hidden)
                 .map(DisplayInfo::rect)
                 .collect(),
-            guard: bounds(&self.local_displays).is_some()
-                && self
-                    .devices
-                    .iter()
-                    .filter(|p| p.state == State::Connected && !p.hidden)
-                    .count()
-                    == 1,
+            guard: bounds(&self.local_displays).is_some(),
             origin: (desktop.x, desktop.y),
             local: self
                 .local_displays
