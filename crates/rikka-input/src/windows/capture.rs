@@ -311,6 +311,12 @@ pub fn run_capture(
         {
             break Ok(());
         }
+        // If a 3rd-device hop destination closed while focused, restore focus
+        // cleanly instead of letting writes fail and tear down the home session.
+        if state.remote && state.home.is_some() && state.conn.close_reason().is_some() {
+            state.held = 0;
+            state.restore();
+        }
         if let Err(err) = state.flush(now) {
             break Err(err);
         }

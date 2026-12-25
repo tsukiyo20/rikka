@@ -77,6 +77,7 @@ pub enum Command {
     SetThemeMode(ThemeMode),
     SetLanguage(LanguagePref),
     ResetLayout,
+    ReleaseFocus,
     Scan,
     Shutdown,
     #[cfg(test)]
@@ -147,6 +148,10 @@ impl Hub {
             Command::ResumeStartup => return,
             Command::RetryInput => {
                 self.retry_inputs();
+            }
+            Command::ReleaseFocus => {
+                self.focus.release_all();
+                return;
             }
             Command::ExportSettings(path) => {
                 if matches!(
