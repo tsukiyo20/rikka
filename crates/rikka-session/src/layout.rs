@@ -204,9 +204,8 @@ impl Snapshot {
             .collect();
         // A computer positioned only through a sibling's announcement is placed
         // after the computers that can anchor it.
-        let derivable = |d: &Device| {
-            d.pos.is_none() && self.neighbors.values().any(|m| m.contains_key(&d.id))
-        };
+        let derivable =
+            |d: &Device| d.pos.is_none() && self.neighbors.values().any(|m| m.contains_key(&d.id));
         peers.sort_by_key(|d| (d.state != State::Connected, d.pos.is_none(), derivable(d)));
         let mut anchors = BTreeSet::new();
         for d in peers {
@@ -228,9 +227,8 @@ impl Snapshot {
             };
             // A previously touching pair can be separated by the width of
             // an excluded output. Re-anchor that seam without saving a new offset.
-            let free = |&(x, y): &(i32, i32)| {
-                !occupied.iter().any(|o| r.translated(x, y).intersects(*o))
-            };
+            let free =
+                |&(x, y): &(i32, i32)| !occupied.iter().any(|o| r.translated(x, y).intersects(*o));
             let explicit = d
                 .pos
                 .map(|pos| reanchor(&self.local_displays, &d.displays, local, r, pos))

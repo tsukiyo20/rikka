@@ -44,7 +44,12 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
     // An older peer that never sends neighbors stays compatible.
     let mut wire = serde_json::to_value(&layout).unwrap();
     wire.as_object_mut().unwrap().remove("neighbors");
-    assert!(serde_json::from_value::<Layout>(wire).unwrap().neighbors.is_empty());
+    assert!(
+        serde_json::from_value::<Layout>(wire)
+            .unwrap()
+            .neighbors
+            .is_empty()
+    );
     layout.displays.push(d);
     assert!(!layout.valid());
     layout.displays.pop();
