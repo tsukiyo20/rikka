@@ -106,7 +106,26 @@ impl Login {
         let login_notice = signal(String::new());
 
         spawn(async move {
-            login_enabled.set(desktop::launch_at_login().await);
+            let reg = desktop::launch_at_login().await;
+            #[cfg(windows)]
+            let elev = {
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(crate::elevated::autostart_enabled());
+                });
+                loop {
+                    match rx.try_recv() {
+                        Ok(v) => break v,
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            let _ = next_frame().await;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break false,
+                    }
+                }
+            };
+            #[cfg(not(windows))]
+            let elev = false;
+            login_enabled.set(reg || elev);
         });
 
         Self {
@@ -134,6 +153,43 @@ impl Login {
             toggle_switch(t.gen_login_title, enabled, move |next| {
                 login_notice.set(String::new());
                 spawn(async move {
+                    #[cfg(windows)]
+                    {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let installed = crate::elevated::task_installed();
+                            if installed {
+                                let res = crate::elevated::set_enabled(true, next);
+                                let auto = crate::elevated::autostart_enabled();
+                                let _ = tx.send(Some((res, auto)));
+                            } else {
+                                let _ = tx.send(None);
+                            }
+                        });
+                        let handled = loop {
+                            match rx.try_recv() {
+                                Ok(v) => break v,
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                    let _ = next_frame().await;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Disconnected) => break None,
+                            }
+                        };
+                        if let Some((res, auto)) = handled {
+                            match res {
+                                Ok(()) => {
+                                    // Keep Registry Run disabled so logon never spawns a duplicate instance.
+                                    let _ = desktop::set_launch_at_login(false).await;
+                                    login_enabled.set(auto);
+                                }
+                                Err(_) => {
+                                    login_enabled.set(auto);
+                                    login_notice.set(unavail_msg.into());
+                                }
+                            }
+                            return;
+                        }
+                    }
                     match desktop::set_launch_at_login(next).await {
                         Ok(()) => {
                             login_enabled.set(desktop::launch_at_login().await);
@@ -201,24 +257,33 @@ impl ElevatedLogin {
         }
         controls = controls.child(toggle_switch(t.gen_elevated_title, is_on, move |next| {
             notice.set(String::new());
+            let want_autostart = login.login_enabled.get_untracked();
             spawn(async move {
                 let (tx, rx) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {
-                    let res = crate::elevated::set_enabled(next);
+                    let res = crate::elevated::set_enabled(next, want_autostart);
                     let installed = crate::elevated::task_installed();
-                    let _ = tx.send((res, installed));
+                    let auto = crate::elevated::autostart_enabled();
+                    let _ = tx.send((res, installed, auto));
                 });
                 loop {
                     match rx.try_recv() {
-                        Ok((res, installed)) => {
+                        Ok((res, installed, auto)) => {
                             enabled.set(installed);
                             match res {
                                 Ok(()) if installed => {
-                                    // Avoid launching a second non-elevated instance at login.
+                                    // Remove the duplicate non-elevated Registry Run entry while
+                                    // keeping the "Launch at login" toggle reflecting the task trigger.
                                     let _ = desktop::set_launch_at_login(false).await;
+                                    login.login_enabled.set(auto);
+                                }
+                                Ok(()) => {
+                                    // Preserve the user's autostart preference when leaving elevated mode.
+                                    if want_autostart {
+                                        let _ = desktop::set_launch_at_login(true).await;
+                                    }
                                     login.login_enabled.set(desktop::launch_at_login().await);
                                 }
-                                Ok(()) => {}
                                 Err(_) => notice.set(fail_msg.into()),
                             }
                             break;
