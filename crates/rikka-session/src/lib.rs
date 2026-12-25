@@ -124,6 +124,8 @@ struct Active {
     generation: u64,
     name: String,
     app_version: String,
+    introduced: BTreeSet<Id>,
+    neighbors: BTreeMap<Id, (i32, i32)>,
     conn: quinn::Connection,
     permit: Option<oneshot::Sender<()>>,
     state: State,
@@ -280,10 +282,10 @@ impl Hub {
             Event::Dialed(id, n, manual, link) if self.dialing.get(&id) == Some(&n) => {
                 self.dialing.remove(&id);
                 self.retry
-                    .insert(id, Instant::now() + Duration::from_secs(6));
+                    .insert(id.clone(), Instant::now() + Duration::from_secs(6));
                 if let Some(link) = link {
                     self.attach(link, tasks)
-                } else if manual {
+                } else if manual && !self.vouched(&id) {
                     self.notice = "连接失败，请确认对方在线并允许局域网访问。".into()
                 }
             }
@@ -311,10 +313,11 @@ impl Hub {
                     self.live.remove(&id);
                     return;
                 }
-                let remote_ip = self.live[&id].conn.remote_address().ip();
+                let remote_addr = self.live[&id].conn.remote_address();
                 let a = self.live.get_mut(&id).unwrap();
                 a.state = State::Connected;
-                if let std::net::IpAddr::V4(ip) = remote_ip
+                self.remember_endpoint(&id, remote_addr);
+                if let std::net::IpAddr::V4(ip) = remote_addr.ip()
                     && !ip.is_loopback()
                     && !self.vault.options.wake_macs.contains_key(&id)
                 {

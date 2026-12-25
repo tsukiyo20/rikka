@@ -20,6 +20,8 @@ pub enum Command {
     },
     Pair(Id),
     WakePeer(Id),
+    /// Let two paired, connected computers connect to each other without a code.
+    Introduce(Id, Id),
     Allow(Id, u64),
     Cancel(Id, u64),
     Forget(Id),
@@ -220,6 +222,11 @@ impl Hub {
                         wol::send(mac);
                         Event::SceneWake
                     });
+                }
+            }
+            Command::Introduce(a, b) => {
+                if self.introduce(&a, &b).is_err() {
+                    self.notice = "无法互相连接，请确认两台电脑都已配对并在线。".into();
                 }
             }
             Command::Allow(id, n) => {
@@ -432,7 +439,7 @@ impl Hub {
                 }
             }
             Command::ProbeResults(results) => self.refresh_probes(&local.id, results),
-            Command::ReportLocalDisplays(displays) => self.report_displays(displays),
+            Command::ReportLocalDisplays(displays) => self.report_displays(&local.id, displays),
             Command::SetBetaUpdates(enabled) => {
                 let mut next = self.vault.clone();
                 next.beta_updates = enabled;

@@ -2,6 +2,56 @@
 use super::*;
 
 impl Hub {
+    /// A connected, trusted computer introduced `id` to this one.
+    pub(super) fn vouched(&self, id: &Id) -> bool {
+        self.live.iter().any(|(introducer, a)| {
+            a.state == State::Connected
+                && self.vault.trusted.contains_key(introducer)
+                && a.introduced.contains(id)
+        })
+    }
+    /// Introduced computers this side should dial. The lower ID always dials,
+    /// so two introduced computers never race each other.
+    pub(super) fn introduced_dials(&self, local: &Id, now: Instant) -> Vec<Id> {
+        self.live
+            .values()
+            .filter(|a| a.state == State::Connected)
+            .flat_map(|a| a.introduced.iter())
+            .filter(|id| {
+                local < *id
+                    && !self.vault.trusted.contains_key(*id)
+                    && self.found.contains_key(*id)
+                    && self.retry.get(*id).is_none_or(|at| *at <= now)
+            })
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+    pub(super) fn introduce(&mut self, a: &Id, b: &Id) -> Result<()> {
+        let connected = |id: &Id| {
+            self.vault.trusted.contains_key(id)
+                && self
+                    .live
+                    .get(id)
+                    .is_some_and(|l| l.state == State::Connected)
+        };
+        if a == b || !connected(a) || !connected(b) {
+            return Err("both computers must be paired and connected".into());
+        }
+        let mut next = self.vault.clone();
+        next.options
+            .introductions
+            .entry(a.clone())
+            .or_default()
+            .insert(b.clone());
+        next.options
+            .introductions
+            .entry(b.clone())
+            .or_default()
+            .insert(a.clone());
+        self.persist(next)
+    }
     pub(super) fn upsert_trusted(&mut self, id: &Id, name: String) -> Result<()> {
         let mut next = self.vault.clone();
         let os = self
@@ -60,6 +110,12 @@ impl Hub {
         next.options.ddc_grants.remove(id);
         next.options.ddc_blocked.remove(id);
         next.options.wake_macs.remove(id);
+        next.options.last_endpoints.remove(id);
+        next.options.introductions.remove(id);
+        next.options.introductions.retain(|_, set| {
+            set.remove(id);
+            !set.is_empty()
+        });
         next.options.speed.remove(id);
         if let Some(plan) = next.panels.remove(id) {
             for link in plan.links {
@@ -77,6 +133,72 @@ impl Hub {
         // The next successful settings write will retry persisting it.
         self.commit(next, true)
     }
+    /// Build a fallback `Peer` from the last cached endpoint so a trusted peer
+    /// can be dialed directly even while mDNS is silent (e.g. during sleep).
+    pub(super) fn cached_peer(&self, id: &Id) -> Option<Peer> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let trusted = self.vault.trusted.get(id)?;
+        let cached = self.vault.options.last_endpoints.get(id)?;
+        let cert = STANDARD.decode(&cached.cert).ok()?;
+        let addrs: Vec<std::net::SocketAddr> = cached
+            .addrs
+            .iter()
+            .filter_map(|raw| raw.parse().ok())
+            .take(8)
+            .collect();
+        if cert.is_empty() || addrs.is_empty() {
+            return None;
+        }
+        Some(Peer {
+            id: id.clone(),
+            name: trusted.name.clone(),
+            os: trusted.os.clone(),
+            protocol_version: wire::PROTOCOL_VERSION,
+            app_version: None,
+            service: String::new(),
+            addrs,
+            cert,
+        })
+    }
+
+    /// Persist a connected peer's latest LAN addresses and pinned TLS cert so
+    /// subsequent reconnects do not have to wait for mDNS discovery.
+    pub(super) fn remember_endpoint(&mut self, id: &Id, remote_addr: std::net::SocketAddr) {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let Some(found) = self.found.get(id) else {
+            return;
+        };
+        if found.cert.is_empty() {
+            return;
+        }
+        let mut addrs: Vec<String> = Vec::new();
+        if matches!(remote_addr, std::net::SocketAddr::V4(_)) {
+            addrs.push(remote_addr.to_string());
+        }
+        for addr in &found.addrs {
+            let s = addr.to_string();
+            if !addrs.contains(&s) {
+                addrs.push(s);
+            }
+            if addrs.len() >= 8 {
+                break;
+            }
+        }
+        if addrs.is_empty() {
+            return;
+        }
+        let entry = options::CachedEndpoint {
+            addrs,
+            cert: STANDARD.encode(&found.cert),
+        };
+        if self.vault.options.last_endpoints.get(id) == Some(&entry) {
+            return;
+        }
+        let mut next = self.vault.clone();
+        next.options.last_endpoints.insert(id.clone(), entry);
+        let _ = self.persist(next);
+    }
+
     pub(super) fn dial(
         &mut self,
         local: &Arc<Local>,
@@ -90,7 +212,12 @@ impl Hub {
         {
             return;
         }
-        let Some(peer) = self.found.get(&id).cloned() else {
+        let Some(peer) = self
+            .found
+            .get(&id)
+            .cloned()
+            .or_else(|| self.cached_peer(&id))
+        else {
             return;
         };
         if peer.protocol_version != wire::PROTOCOL_VERSION {
@@ -123,7 +250,11 @@ impl Hub {
             link.conn.close(0u32.into(), b"rejected");
             return;
         }
+        // A trusted computer the user explicitly connected to this one has
+        // already vouched for the peer. Both users consented, no code needed.
+        let vouched = link.manual && self.vouched(&id);
         if link.manual
+            && !vouched
             && self
                 .live
                 .values()
@@ -138,7 +269,7 @@ impl Hub {
         let n = self.seq;
         let (sender, wait) = oneshot::channel();
         let mut permit = Some(sender);
-        let state = if link.manual {
+        let state = if link.manual && !vouched {
             State::Confirm(n, link.code.clone())
         } else {
             let _ = permit.take().unwrap().send(());
@@ -165,6 +296,8 @@ impl Hub {
                 extended_keys: false,
                 relay: false,
                 app_version: String::new(),
+                introduced: Default::default(),
+                neighbors: Default::default(),
                 willing: false,
                 recovery: Default::default(),
                 generation: n,

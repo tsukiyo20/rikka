@@ -193,6 +193,66 @@ fn device_lists(
             ),
         )));
     }
+    // Offer to connect every pair of online trusted computers that this one has
+    // not yet introduced to each other. N computers need N-1 pairings, not N(N-1)/2.
+    let online: Vec<&Device> = s
+        .devices
+        .iter()
+        .filter(|d| d.trusted && d.state == State::Connected)
+        .collect();
+    let mut links = group();
+    let mut offered = 0;
+    for (i, a) in online.iter().enumerate() {
+        for b in &online[i + 1..] {
+            let done = s
+                .options
+                .introductions
+                .get(&a.id)
+                .is_some_and(|set| set.contains(&b.id));
+            if done {
+                continue;
+            }
+            if offered > 0 {
+                links = links.child(line());
+            }
+            offered += 1;
+            let (ida, idb) = (a.id.clone(), b.id.clone());
+            let dispatch = dispatch.clone();
+            links = links.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(12.))
+                    .py(px(14.))
+                    .child(
+                        view()
+                            .flex_1()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(
+                                text(format!("{} ↔ {}", a.name, b.name))
+                                    .truncate()
+                                    .text_color(theme::ink())
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(caption(t.dev_link_hint)),
+                    )
+                    .child(action(t.dev_link_action, Kind::Primary, move || {
+                        dispatch(Command::Introduce(ida.clone(), idb.clone()))
+                    })),
+            );
+        }
+    }
+    if offered > 0 {
+        content = content.child(
+            view()
+                .flex_col()
+                .gap(px(8.))
+                .child(section_label(t.dev_link_title))
+                .child(links),
+        );
+    }
     let mut paired = group();
     let mut nearby = group();
     let (mut known, mut found) = (0, 0);
@@ -440,6 +500,63 @@ mod tests {
             commands.as_slice(),
             [Command::Scan, Command::Allow(id1, 7), Command::Forget(id2)]
                 if id1 == "abcdef0123" && id2 == "0123456789"
+        ));
+    }
+
+    #[component]
+    fn IntroductionFixture() -> impl IntoElement {
+        let device = |id: &str, name: &str| Device {
+            jitter_ms: 0,
+            effective_hz: 0,
+            rtt_ms: None,
+            sharing: false,
+            controlling: false,
+            id: id.into(),
+            name: name.into(),
+            os: "macos".into(),
+            app_version: None,
+            edge: rikka_session::Edge::Right,
+            pos: None,
+            hidden: false,
+            displays: vec![],
+            trusted: true,
+            state: State::Connected,
+        };
+        let state = signal(Snapshot {
+            name: "Studio".into(),
+            ready: true,
+            language: LanguagePref::ZhHans,
+            devices: vec![
+                device("laptop-id", "Laptop"),
+                device("windows-id", "Windows"),
+            ],
+            ..Snapshot::default()
+        });
+        let dispatch: Dispatcher = Arc::new(|cmd| {
+            INTRODUCED
+                .get_or_init(Default::default)
+                .lock()
+                .unwrap()
+                .push(cmd);
+        });
+        app_window()
+            .id("main")
+            .content(move || page(state, dispatch.clone()))
+    }
+
+    static INTRODUCED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+
+    #[test]
+    fn connected_peers_can_be_introduced_to_each_other_with_one_click() {
+        let mut app =
+            Headless::start(EngineConfig::new(windowed_root::<IntroductionFixture>())).unwrap();
+        app.wait_for("让你的电脑互相连接").unwrap();
+        app.wait_for("Laptop ↔ Windows").unwrap();
+        app.press("互相连接").unwrap();
+        let commands = INTRODUCED.get().unwrap().lock().unwrap();
+        assert!(matches!(
+            commands.last(),
+            Some(Command::Introduce(a, b)) if a == "laptop-id" && b == "windows-id"
         ));
     }
 
