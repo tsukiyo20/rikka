@@ -120,3 +120,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 apps/desktop/release/channels.py
+
+  sync-r2:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/desktop
+      - name: Download published assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+            tag="v$(python3 -c 'import json; print(json.load(open("apps/desktop/nsh.json"))["version"])')"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/r2-assets"
+            echo "R2_TAG=$tag" >> "$GITHUB_ENV"
+      - name: Sync release assets to R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+        run: |
+            aws s3 sync "$RUNNER_TEMP/r2-assets/" "s3://rikka-app-releases/$R2_TAG/" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
