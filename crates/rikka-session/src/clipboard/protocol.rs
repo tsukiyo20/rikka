@@ -87,9 +87,9 @@ pub(super) async fn run(
     #[cfg(test)]
     const POLL_INTERVAL: Duration = Duration::from_millis(80);
     #[cfg(all(not(test), target_os = "macos"))]
-    const POLL_INTERVAL: Duration = Duration::from_millis(450);
+    const POLL_INTERVAL: Duration = Duration::from_millis(150);
     #[cfg(all(not(test), not(target_os = "macos")))]
-    const POLL_INTERVAL: Duration = Duration::from_millis(250);
+    const POLL_INTERVAL: Duration = Duration::from_millis(100);
     let mut timer = tokio::time::interval(POLL_INTERVAL);
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut serial = 0;

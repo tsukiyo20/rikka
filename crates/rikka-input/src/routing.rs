@@ -352,7 +352,14 @@ impl Routes {
                 Side::Left | Side::Right => (p.1, l.y, l.bottom()),
                 _ => (p.0, l.x, l.right()),
             };
-            let margin = 16.min((s.end - s.start) / 4);
+            let local_scale = self
+                .local_scale
+                .get(li)
+                .copied()
+                .unwrap_or(1.)
+                .clamp(1., 4.);
+            let scaled_margin = (16. * local_scale).round() as i32;
+            let margin = scaled_margin.min((s.end - s.start) / 4);
             if v < start + margin || v >= end - margin {
                 return None;
             }
@@ -564,7 +571,10 @@ fn corners_and_fractional_motion() {
     r.corners = true;
     assert!(r.enter((799, 5), (1, 0)).is_none());
     assert!(r.enter((799, 20), (1, 0)).is_some());
+    // At 2.0x DPI, the 16pt corner guard scales to 32 physical pixels.
     r.local_scale = vec![2.];
+    assert!(r.enter((799, 20), (1, 0)).is_none());
+    assert!(r.enter((799, 36), (1, 0)).is_some());
     r.remote_scale = vec![1.5];
     let mut m = Motion::start(&r, (500, 100));
     let samples: Vec<_> = (0..4).map(|_| m.scale(&r, (50, 50), (1, -1))).collect();
