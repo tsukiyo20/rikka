@@ -761,3 +761,50 @@ async fn remote_live_ddc_reading_reconciles_on_peer_owner_when_local_is_no_reply
     assert!(!win.displays[0].hidden);
     Ok(())
 }
+
+#[tokio::test]
+async fn report_displays_with_attached_probe_migrates_stale_display_id_immediately() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    let fp = "a".repeat(64);
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(b.local.id.clone(), a.confirm().0));
+    b.command(Command::Allow(a.local.id.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+
+    let bid = b.local.id.clone();
+    a.until(|h| !h.vault.trusted[&bid].displays.is_empty())
+        .await?;
+    let old_id = a.hub.local_displays[0].id.clone();
+    let remote_id = b.hub.local_displays[0].id.clone();
+    a.command(Command::ProbeResults(vec![(
+        old_id.clone(),
+        Probe {
+            fingerprint: Some(fp.clone()),
+            input: InputStatus::Source(16),
+            ..Default::default()
+        },
+    )]));
+    a.command(Command::ConfigurePanel {
+        peer: bid.clone(),
+        screen: old_id,
+        target: Some((remote_id, false)),
+    });
+
+    // Simulate Hotplug::settled() delivering a reassigned display ID with its
+    // hardware probe already attached (without waiting for another ProbeResults).
+    let mut moved = a.hub.local_displays[0].clone();
+    moved.id = "DisplayId(new-after-switch)".into();
+    moved.probe = Probe {
+        fingerprint: Some(fp),
+        input: InputStatus::Source(16),
+        ..Default::default()
+    };
+    a.command(Command::ReportLocalDisplays(vec![moved]));
+
+    assert_eq!(
+        a.hub.vault.panels[&bid].links[0].local,
+        "DisplayId(new-after-switch)"
+    );
+    Ok(())
+}

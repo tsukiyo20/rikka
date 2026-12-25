@@ -635,15 +635,18 @@ impl Hub {
         }
     }
 
-    pub(super) fn report_displays(&mut self, mut displays: Vec<DisplayInfo>) {
+    pub(super) fn report_displays(&mut self, local: &Id, mut displays: Vec<DisplayInfo>) {
         for d in &mut displays {
             if let Some(old) = self.local_displays.iter().find(|old| old.id == d.id) {
-                d.probe = old.probe.clone();
+                if d.probe == Probe::default() {
+                    d.probe = old.probe.clone();
+                }
                 d.resolve_name();
             }
         }
         if valid_displays(&displays) {
             self.local_displays = displays;
+            self.reconcile_panels_from_probes(local);
         }
     }
 }
