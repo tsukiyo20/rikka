@@ -162,6 +162,10 @@ fn dynamic_action(
     btn
 }
 
+fn short_peer_name(name: &str) -> &str {
+    name.strip_suffix(".local").unwrap_or(name)
+}
+
 fn switch_button(
     linked: &LinkedPanel<'_>,
     t: &'static i18n::Strings,
@@ -178,7 +182,7 @@ fn switch_button(
     let (device, port) = if linked.link.on_peer {
         (t.panel_here, here)
     } else {
-        (linked.peer.name.as_str(), there)
+        (short_peer_name(&linked.peer.name), there)
     };
     let label = format!(
         "{} {} · {}",
@@ -418,6 +422,7 @@ fn peer_display_picker(
     }
 
     button()
+        .max_w(px(210.))
         .accessibility_label(t.shared_monitor_peer)
         .on_press(move || {
             let menu = items
@@ -665,7 +670,7 @@ pub(super) fn modal_overlay(
             None,
             owner_segmented(
                 t.panel_here,
-                info.peer.name.clone(),
+                short_peer_name(&info.peer.name).to_owned(),
                 info.link.on_peer,
                 move |on_peer| {
                     send(Command::ConfigurePanel {
@@ -756,6 +761,10 @@ pub(super) fn modal_overlay(
             body = body.child(caption(t.shared_monitor_noreply_hint));
         }
 
+        if let Some(btn) = switch_button(info, t, busy, dispatch.clone()) {
+            body = body.child(view().w_full().flex_row().justify_start().child(btn));
+        }
+
         if info.swap {
             let swap_cmd = Command::EditPanel {
                 peer: info.peer.id.clone(),
@@ -784,9 +793,6 @@ pub(super) fn modal_overlay(
         actions = actions.child(action(t.panel_unlink, Kind::Delete, move || {
             send(unlink_cmd.clone());
         }));
-        if let Some(btn) = switch_button(info, t, busy, dispatch.clone()) {
-            actions = actions.child(btn);
-        }
     }
     actions = actions.child(action(t.ws_done, Kind::Primary, move || editor.close()));
 
