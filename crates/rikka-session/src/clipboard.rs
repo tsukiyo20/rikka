@@ -103,7 +103,38 @@ fn unrestricted(board: &ClipboardContext) -> bool {
 }
 // Never export another peer's write. Serialize the final change-count check
 // with writes from other peers, but keep all OS work off the input runtime.
-static IMPORT: Mutex<Option<u64>> = Mutex::new(None);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ImportGuard {
+    rev: u64,
+    digest: Option<[u8; 32]>,
+}
+
+static IMPORT: Mutex<Option<ImportGuard>> = Mutex::new(None);
+
+fn payload_digest(data: &[u8]) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    let d = ring::digest::digest(&ring::digest::SHA256, data);
+    out.copy_from_slice(d.as_ref());
+    out
+}
+
+/// Retry transient OS clipboard lock failures (common on Windows right after Ctrl+C
+/// when Explorer, Office, or Clipboard History briefly holds OpenClipboard).
+fn retry_clipboard<T>(mut op: impl FnMut() -> Result<T>) -> Result<T> {
+    let mut last_err = None;
+    for attempt in 0..4 {
+        match op() {
+            Ok(v) => return Ok(v),
+            Err(err) => {
+                last_err = Some(err);
+                if attempt < 3 {
+                    std::thread::sleep(Duration::from_millis(15));
+                }
+            }
+        }
+    }
+    Err(last_err.unwrap())
+}
 fn revision() -> u64 {
     #[cfg(target_os = "macos")]
     {
@@ -157,13 +188,16 @@ impl Board {
             return Ok(state.rev == now && !state.imported);
         }
         native(move || {
-            let board = ClipboardContext::new()?;
-            Ok(*IMPORT.lock().unwrap() != Some(now)
-                && allowed(&board)
-                && [Format::Text, Format::Html, Format::Rtf, Format::Image]
-                    .into_iter()
-                    .any(|f| board.has(f))
-                && revision() == now)
+            retry_clipboard(|| {
+                let board = ClipboardContext::new()?;
+                let imported_rev = IMPORT.lock().unwrap().map(|g| g.rev);
+                Ok(imported_rev != Some(now)
+                    && allowed(&board)
+                    && [Format::Text, Format::Html, Format::Rtf, Format::Image]
+                        .into_iter()
+                        .any(|f| board.has(f))
+                    && revision() == now)
+            })
         })
         .await
     }
@@ -187,19 +221,25 @@ impl Board {
             return Err("stale".into());
         }
         native(move || {
-            let board = ClipboardContext::new()?;
-            if !valid.load(Ordering::Acquire)
-                || *IMPORT.lock().unwrap() == Some(rev)
-                || !allowed(&board)
-                || revision() != rev
-            {
-                return Err("skipped".into());
-            }
-            let data = encode(&board)?;
-            if revision() != rev {
-                return Err("superseded".into());
-            }
-            Ok(data)
+            retry_clipboard(|| {
+                let board = ClipboardContext::new()?;
+                let guard = *IMPORT.lock().unwrap();
+                if !valid.load(Ordering::Acquire)
+                    || guard.is_some_and(|g| g.rev == rev)
+                    || !allowed(&board)
+                    || revision() != rev
+                {
+                    return Err("skipped".into());
+                }
+                let data = encode(&board)?;
+                if revision() != rev {
+                    return Err("superseded".into());
+                }
+                if guard.and_then(|g| g.digest) == Some(payload_digest(&data)) {
+                    return Err("imported echo".into());
+                }
+                Ok(data)
+            })
         })
         .await
     }
@@ -217,32 +257,42 @@ impl Board {
             return Ok(rev);
         }
         native(move || {
-            let mut items = decode(&data)?;
-            let board = ClipboardContext::new()?;
-            let mut last = IMPORT.lock().unwrap();
-            if revision() != rev || !valid.load(Ordering::Acquire) {
-                return Ok(rev);
-            }
-            let result = if matches!(items.first(), Some(Content::Image(_))) {
-                let Some(Content::Image(image)) = items.pop() else {
-                    unreachable!()
+            let digest = payload_digest(&data);
+            retry_clipboard(|| {
+                let mut items = decode(&data)?;
+                let board = ClipboardContext::new()?;
+                let mut last = IMPORT.lock().unwrap();
+                if revision() != rev || !valid.load(Ordering::Acquire) {
+                    return Ok(rev);
+                }
+                let result = if matches!(items.first(), Some(Content::Image(_))) {
+                    let Some(Content::Image(image)) = items.pop() else {
+                        unreachable!()
+                    };
+                    board.set_image(image)
+                } else {
+                    board.set(items)
                 };
-                board.set_image(image)
-            } else {
-                board.set(items)
-            };
-            let after = revision();
-            *last = Some(after);
-            result.map(|_| after)
+                result?;
+                let after = revision();
+                *last = Some(ImportGuard {
+                    rev: after,
+                    digest: Some(digest),
+                });
+                Ok(after)
+            })
         })
         .await
     }
 }
 pub(super) fn set_file_list(board: &ClipboardContext, paths: Vec<String>) -> Result<()> {
     let mut last = IMPORT.lock().unwrap();
-    let result = board.set_files(paths);
-    *last = Some(revision());
-    result
+    board.set_files(paths)?;
+    *last = Some(ImportGuard {
+        rev: revision(),
+        digest: None,
+    });
+    Ok(())
 }
 impl Board {
     pub(super) async fn file_paths(&self, rev: u64) -> Result<Vec<std::path::PathBuf>> {
@@ -257,7 +307,7 @@ impl Board {
         }
         native(move || {
             let board = ClipboardContext::new()?;
-            if *IMPORT.lock().unwrap() == Some(rev)
+            if IMPORT.lock().unwrap().map(|g| g.rev) == Some(rev)
                 || revision() != rev
                 || !board.has(Format::Files)
                 || !unrestricted(&board)
@@ -305,10 +355,12 @@ impl Board {
             if revision() != expected || halt.load(Ordering::Acquire) {
                 return Err("superseded".into());
             }
-            let result = board.set_files(paths);
-            *last = Some(revision());
+            board.set_files(paths)?;
+            *last = Some(ImportGuard {
+                rev: revision(),
+                digest: None,
+            });
             drop(last);
-            result?;
             *staged.lock().unwrap() = Some(dir);
             Ok(())
         })
