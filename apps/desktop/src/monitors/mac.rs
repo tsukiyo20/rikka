@@ -64,6 +64,13 @@ fn matches(obj: u32, key: &CStr, value: &CStr) -> bool {
         !property.0.is_null() && CFEqual(property.0, v.0) != 0
     }
 }
+fn normalize_vcp_input(raw: u16) -> u16 {
+    let low = raw & 0x00ff;
+    // Standard MCCS 2.2A input codes live in the low byte (0x01..=0x1F); some
+    // LG/Dell/BenQ monitors populate status flags in the high byte (e.g. 0x0F0F).
+    if (1..=0x1f).contains(&low) { low } else { raw }
+}
+
 fn decode(mut b: [u8; 12]) -> InputStatus {
     if b[1] == 0x51 {
         b[1] = 0x88;
@@ -72,7 +79,7 @@ fn decode(mut b: [u8; 12]) -> InputStatus {
         return InputStatus::NoReply;
     }
     match b[3] {
-        0 => InputStatus::Source(u16::from_be_bytes([b[8], b[9]])),
+        0 => InputStatus::Source(normalize_vcp_input(u16::from_be_bytes([b[8], b[9]]))),
         1 => InputStatus::Unsupported,
         _ => InputStatus::NoReply,
     }
@@ -247,6 +254,10 @@ fn validates_ddc_response() {
     let mut b = [0x6e, 0x88, 2, 0, 0x60, 0, 0, 255, 0, 18, 0, 0];
     b[10] = b[..10].iter().fold(0x50, |a, x| a ^ x);
     assert_eq!(decode(b), InputStatus::Source(18));
+    // High-byte vendor status bits (e.g. 0x0F0F on LG/Dell) normalize to the low byte.
+    let mut lg = [0x6e, 0x88, 2, 0, 0x60, 0, 0, 255, 0x0f, 0x0f, 0, 0];
+    lg[10] = lg[..10].iter().fold(0x50, |a, x| a ^ x);
+    assert_eq!(decode(lg), InputStatus::Source(0x0f));
     b[9] ^= 1;
     assert_eq!(decode(b), InputStatus::NoReply);
     b[3] = 1;

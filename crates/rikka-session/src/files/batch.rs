@@ -9,7 +9,7 @@ use std::{
     path::Path,
 };
 
-const MAX_ENTRIES: usize = 512;
+const MAX_ENTRIES: usize = 8192;
 const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub(super) struct Item {

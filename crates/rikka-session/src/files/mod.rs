@@ -27,7 +27,7 @@ pub(super) use direct::{Direct, Staged};
 pub(super) const COPY: u8 = 0xf3;
 pub(super) const DROP: u8 = 0xf4;
 const AUTO_LIMIT: u64 = 256 * 1024 * 1024;
-const BYTES_PER_SECOND: u64 = 8 * 1024 * 1024;
+const BYTES_PER_SECOND: u64 = 64 * 1024 * 1024;
 async fn pace(bytes: usize) {
     tokio::time::sleep(Duration::from_secs_f64(
         bytes as f64 / BYTES_PER_SECOND as f64,
@@ -35,7 +35,7 @@ async fn pace(bytes: usize) {
     .await;
 }
 const CHUNK: usize = 64 * 1024;
-const MANIFEST: usize = 512 * 1024;
+const MANIFEST: usize = 4 * 1024 * 1024;
 const WAIT: Duration = Duration::from_secs(120);
 const IDLE: Duration = Duration::from_secs(30);
 const PARTIAL_TTL: Duration = Duration::from_secs(600);
