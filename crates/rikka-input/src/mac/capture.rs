@@ -17,6 +17,14 @@ fn park_point(routes: &Routes) -> Option<(i32, i32)> {
         .map(|r| (r.right().saturating_sub(1), r.y + r.height / 2))
 }
 
+/// Only real hardware HID events (`EVENT_SOURCE_UNIX_PROCESS_ID == 0`) with
+/// actual activity should reclaim incoming focus or unpark the cursor. Software-
+/// synthesized events from other accessibility/computer-use apps (PID != 0) are
+/// ignored, matching Windows's `LLMHF_INJECTED` guard.
+fn is_physical_reclaim_event(event_type: u32, dx: i32, dy: i32, source_pid: i32) -> bool {
+    source_pid == 0 && (event_type != 5 || dx != 0 || dy != 0)
+}
+
 impl Capture {
     pub(crate) fn idle_cursor(&mut self, parked: bool) {
         if parked == self.hidden {
@@ -119,20 +127,26 @@ impl Capture {
             None
         };
         let field = |id| unsafe { CGEventGetIntegerValueField(e, id) } as i32;
+        let source_pid = field(Field::EVENT_SOURCE_UNIX_PROCESS_ID);
         if !self.remote
             && self.control.focus.parked_by(&self.control)
-            && (t != 5
-                || field(Field::MOUSE_EVENT_DELTA_X) != 0
-                || field(Field::MOUSE_EVENT_DELTA_Y) != 0)
+            && is_physical_reclaim_event(
+                t,
+                field(Field::MOUSE_EVENT_DELTA_X),
+                field(Field::MOUSE_EVENT_DELTA_Y),
+                source_pid,
+            )
         {
             self.control.focus.unpark();
             self.idle_cursor(false);
         }
         if self.receiving.load(Ordering::Acquire) {
-            if t != 5
-                || field(Field::MOUSE_EVENT_DELTA_X) != 0
-                || field(Field::MOUSE_EVENT_DELTA_Y) != 0
-            {
+            if is_physical_reclaim_event(
+                t,
+                field(Field::MOUSE_EVENT_DELTA_X),
+                field(Field::MOUSE_EVENT_DELTA_Y),
+                source_pid,
+            ) {
                 self.control.take_back(&self.out)?;
             }
             return Ok(false);
@@ -453,5 +467,19 @@ mod tests {
         };
         // Parks on the rightmost visible display's right edge, centered vertically (away from corners).
         assert_eq!(park_point(&routes), Some((3359, 1280)));
+    }
+
+    #[test]
+    fn software_synthesized_events_never_trigger_reclaim() {
+        // Real hardware keyboard/mouse events (source_pid == 0) reclaim focus.
+        assert!(is_physical_reclaim_event(10, 0, 0, 0));
+        assert!(is_physical_reclaim_event(12, 0, 0, 0));
+        assert!(is_physical_reclaim_event(5, 3, 0, 0));
+        // Zero-delta mouse move does not reclaim.
+        assert!(!is_physical_reclaim_event(5, 0, 0, 0));
+        // Software-synthesized events (source_pid != 0) never reclaim.
+        assert!(!is_physical_reclaim_event(10, 0, 0, 4242));
+        assert!(!is_physical_reclaim_event(12, 0, 0, 4242));
+        assert!(!is_physical_reclaim_event(5, 10, 10, 4242));
     }
 }
