@@ -274,16 +274,20 @@ impl Captured {
             return None;
         }
         Some(if self.mac_shortcuts {
-            match scan {
-                29 => 0x15b,
-                0x15b => 29,
-                0x11d => 0x15c,
-                0x15c => 0x11d,
-                _ => scan,
-            }
+            Self::remap_mac_shortcut(scan)
         } else {
             scan
         })
+    }
+
+    fn remap_mac_shortcut(scan: i32) -> i32 {
+        match scan {
+            29 => 0x15b,
+            0x15b => 29,
+            0x11d => 0x15c,
+            0x15c => 0x11d,
+            _ => scan,
+        }
     }
 }
 
@@ -319,8 +323,28 @@ fn drain_pressed_releases_held_keys_and_resets_state() {
     assert!(c.drain_pressed().is_empty());
     // Releasing previously drained keys must not be treated as still captured.
     assert!(!c.forward(30, false, false));
+
+    // Remapped Windows Ctrl -> Cmd must drain as Cmd (0x15b), not raw Ctrl (29).
+    let mut win = Captured::default();
+    assert_eq!(win.windows_key(29, true, true), Some(0x15b));
+    assert_eq!(win.drain_pressed(), vec![0x15b]);
+
+    // Remapped macOS Fn+Backspace -> Delete must drain as Delete (0x153), not raw Backspace (14).
+    let mut mac = Captured::default();
+    assert!(mac.forward(14, true, false));
+    assert_eq!(mac.navigation(14, true, true), 0x153);
+    assert_eq!(mac.drain_pressed(), vec![0x153]);
 }
 impl Captured {
+    #[cfg(any(target_os = "macos", test))]
+    const NAV: [(i32, i32); 5] = [
+        (14, 0x153),
+        (0x14b, 0x147),
+        (0x14d, 0x14f),
+        (0x148, 0x149),
+        (0x150, 0x151),
+    ];
+
     pub fn drain_pressed(&mut self) -> Vec<i32> {
         let mut keys = Vec::new();
         for (word_idx, word) in self.pressed.iter_mut().enumerate() {
@@ -329,8 +353,23 @@ impl Captured {
             while bits != 0 {
                 let bit = bits.trailing_zeros() as usize;
                 bits &= bits - 1;
-                keys.push((word_idx * 64 + bit) as i32);
+                let mut scan = (word_idx * 64 + bit) as i32;
+                #[cfg(any(windows, test))]
+                if self.mac_shortcuts {
+                    scan = Self::remap_mac_shortcut(scan);
+                }
+                #[cfg(any(target_os = "macos", test))]
+                if let Some(i) = Self::NAV.iter().position(|m| m.0 == scan)
+                    && let Some(remapped) = self.navigation[i].take()
+                {
+                    scan = remapped;
+                }
+                keys.push(scan);
             }
+        }
+        #[cfg(any(windows, test))]
+        {
+            self.mac_shortcuts = false;
         }
         self.game_chord = false;
         self.forwarded_g = false;
@@ -343,19 +382,12 @@ impl Captured {
 
     #[cfg(any(target_os = "macos", test))]
     pub fn navigation(&mut self, scan: i32, down: bool, function: bool) -> i32 {
-        const NAV: [(i32, i32); 5] = [
-            (14, 0x153),
-            (0x14b, 0x147),
-            (0x14d, 0x14f),
-            (0x148, 0x149),
-            (0x150, 0x151),
-        ];
-        let Some(i) = NAV.iter().position(|m| m.0 == scan) else {
+        let Some(i) = Self::NAV.iter().position(|m| m.0 == scan) else {
             return scan;
         };
         let slot = &mut self.navigation[i];
         if down {
-            *slot.get_or_insert(if function { NAV[i].1 } else { scan })
+            *slot.get_or_insert(if function { Self::NAV[i].1 } else { scan })
         } else {
             slot.take().unwrap_or(scan)
         }

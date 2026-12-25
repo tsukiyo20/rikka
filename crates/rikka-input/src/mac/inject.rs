@@ -197,13 +197,24 @@ struct Keyboard {
     held: crate::keys::Held,
     flags: u64,
 }
+const CAPS_LOCK_FLAG: u64 = 1 << 16;
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventSourceFlagsState(state_id: i32) -> u64;
+}
+
 impl Keyboard {
+    fn sync_caps(flags: u64, system_flags: u64) -> u64 {
+        (flags & !CAPS_LOCK_FLAG) | (system_flags & CAPS_LOCK_FLAG)
+    }
+
     fn next_flags(mut next: u64, key: u16, down: bool, repeat: bool) -> Option<u64> {
         if key == 57 {
             if !down || repeat {
                 return None;
             }
-            next ^= 1 << 16;
+            next ^= CAPS_LOCK_FLAG;
         }
         if let Some((bit, group)) = modifier(key) {
             if down {
@@ -227,7 +238,11 @@ impl Keyboard {
         let Some(key) = crate::keys::apple(scan) else {
             return Ok(());
         };
-        let Some(next) = Self::next_flags(*flags, key, down, repeat) else {
+        // Keep the CapsLock bit aligned with macOS's live HID state so locally
+        // toggled CapsLock is never clobbered by a stale tracked flag.
+        let live_caps = unsafe { CGEventSourceFlagsState(1) };
+        let synced = Self::sync_caps(*flags, live_caps);
+        let Some(next) = Self::next_flags(synced, key, down, repeat) else {
             return Ok(());
         };
         objc2::rc::autoreleasepool(|_| {
@@ -273,6 +288,11 @@ fn caps_is_a_toggle_and_fn_is_momentary() {
     assert_eq!(Keyboard::next_flags(caps, 57, false, false), None);
     let both = Keyboard::next_flags(caps, 63, true, false).unwrap();
     assert_eq!(both, caps | (1 << 23));
+    assert_eq!(
+        Keyboard::sync_caps(1 << 23, CAPS_LOCK_FLAG),
+        (1 << 23) | CAPS_LOCK_FLAG
+    );
+    assert_eq!(Keyboard::sync_caps(CAPS_LOCK_FLAG | (1 << 23), 0), 1 << 23);
     assert_eq!(Keyboard::next_flags(both, 63, false, false), Some(caps));
     assert_eq!(Keyboard::next_flags(caps, 57, true, false), Some(0));
 }
