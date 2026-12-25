@@ -19,6 +19,9 @@ pub enum Command {
         grant: Option<bool>,
     },
     Pair(Id),
+    /// Directly dial a peer by IP/hostname (optional `:port`, defaults to 24810)
+    /// when mDNS is unavailable (VLANs, corporate Wi-Fi, VPN/Tailscale).
+    ConnectAddress(String),
     WakePeer(Id),
     /// Let two paired, connected computers connect to each other without a code.
     Introduce(Id, Id),
@@ -209,6 +212,29 @@ impl Hub {
                 }
             }
             Command::Pair(id) => self.dial(local, id, true, tasks),
+            Command::ConnectAddress(raw) => {
+                if self.vault.options.all_paused {
+                    return;
+                }
+                let Some((host, port)) = wire::parse_connect_target(&raw) else {
+                    self.notice = "地址格式无效，请输入 IP 或主机名（如 192.168.1.10）。".into();
+                    return;
+                };
+                let local = local.clone();
+                tasks.spawn(async move {
+                    let link = timeout(Duration::from_secs(9), async {
+                        let mut addrs =
+                            tokio::net::lookup_host((host.as_str(), port)).await.ok()?;
+                        // Prefer IPv4 since the QUIC socket binds 0.0.0.0.
+                        let target = addrs.find(|a| a.is_ipv4())?;
+                        local.dial_direct(target, None, true).await.ok()
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                    Event::DirectDialed(link)
+                });
+            }
             Command::WakePeer(id) => {
                 if let Some(mac) = self
                     .vault

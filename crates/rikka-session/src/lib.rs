@@ -279,6 +279,11 @@ impl Hub {
             Event::SceneWake => {}
             Event::Monitor(n, c) => self.monitor_event(n, c, tasks),
             Event::Inbound(Some(link)) => self.attach(link, tasks),
+            Event::DirectDialed(Some(link)) => self.attach(link, tasks),
+            Event::DirectDialed(None) => {
+                tracing::info!("direct IP dial failed");
+                self.notice = "连接失败，请确认对方 IP、端口 (24810) 及防火墙设置。".into();
+            }
             Event::Dialed(id, n, manual, link) if self.dialing.get(&id) == Some(&n) => {
                 self.dialing.remove(&id);
                 self.retry
@@ -393,6 +398,7 @@ enum Event {
     Monitor(u64, switching::Completion),
     Layout(Id, u64, Layout),
     Inbound(Option<Link>),
+    DirectDialed(Option<Link>),
     Dialed(Id, u64, bool, Option<Link>),
     Approved(Id, u64, bool),
     Closed(Id, u64),
