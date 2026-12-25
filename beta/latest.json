@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.0.6",
-  "notes": "## Rikka v1.0.6\n\n- **macOS synthetic event guard (#38)**: Ignores software-synthesized `CGEvent`s (`EVENT_SOURCE_UNIX_PROCESS_ID != 0`) when receiving remote input, preventing third-party accessibility / computer-use apps (such as ChatGPT Skydive) from spuriously bouncing the remote cursor back.\n- **Windows elevated launch option (#40)**: Adds an optional **Run as administrator** toggle in General settings and First-Run Setup (via Windows Task Scheduler `HIGHEST` + silent handoff on manual launches), allowing the mouse to cross elevated windows like game launchers and Task Manager without repeated UAC prompts.\n- **Cloudflare R2 update mirror (#42)**: Routes update checks and installer downloads through `https://dl-rikka.tsukiyooo.com` for fast, reliable updates while preserving full Ed25519 signature verification.\n- **File edge drop target fix (#39)**: Switches remaining `WindowKind::Overlay` usages in `edges.rs` to `WindowKind::Popup` under NSH 0.11, eliminating periodic log warnings.\n",
+  "version": "1.0.7",
+  "notes": "## Rikka v1.0.7 (build 24)\n\n### Bug Fixes & Stability\n- **Shared Monitor DDC Ownership**: Fixed an ~80Hz ownership ping-pong loop when switching monitor input sources manually while the inactive host still held a stale cached DDC reading; ownership now converges immediately and triggers a fresh local DDC refresh (#44).\n- **Windows Cursor Hiding**: Hardened `RikkaCursorAnchor` (`16x16` `WS_EX_TOPMOST` with 1px `WM_SETCURSOR` nudge and dynamic anchor refresh) so the Windows center cursor hides reliably across 4K DPI scaling, idle parking, and topmost windows (#45).\n- **Windows Elevated Mode & Autostart**: Kept \"Launch at login\" and \"Run as administrator\" cleanly synchronized and independent without dropping your autostart preference (#46).\n- **macOS Input Resilience**: Auto-reenable `CGEventTap` on transient timeout events instead of tearing down the input session, and drain held remote keys when macOS Secure Input activates (#48).\n- **Stuck Keys & CapsLock**: Drain remapped wire keycodes (Windows `Ctrl\u2192Cmd`, macOS `Fn` navigation) so modifiers never stick, send `EXIT` immediately on stop, and sync macOS CapsLock with live HID state (#49).\n- **Windows Low-Level Hook, UAC & DPI**: Avoid blocking locks inside `WH_MOUSE_LL`, gracefully tolerate transient `ERROR_ACCESS_DENIED` from `SendInput` on UAC/lock-screen secure desktops, and initialize Per-Monitor-V2 DPI awareness at startup (#50).\n- **Clipboard Reliability**: Retry transient Windows `OpenClipboard` contention, preserve images when browsers/chat apps also write an HTML `<img>` wrapper, and guard echo loops with SHA-256 content hashes (#51).\n- **Network & Wake**: Relax QUIC idle timeout to 12s, re-arm Wake-on-LAN on wake, and add a zero-idle-CPU Windows `WM_POWERBROADCAST` resume listener (#52).\n\n### Diagnostics & Logging\n- Raised bounded rolling log cap (`rikka.log` / `rikka.prev.log`) from 512 KiB to **10 MiB** per file and added structured `tracing` diagnostics across input hooks/injection, session lifecycle, clipboard, Wake-on-LAN, and Windows elevated startup (#47).\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.0.6/Rikka-1.0.6-macos-aarch64.tar.gz",
-      "sha256": "20c0d55bed2fa2ece4c8d99613d338a2e5ecce031e5ded954a9d90c0283bd5da",
-      "size": 14189989
+      "url": "https://dl-rikka.tsukiyooo.com/v1.0.7/Rikka-1.0.7-macos-aarch64.tar.gz",
+      "sha256": "12fa1b22e0b445707dce1dae9d408d1a545404398ee82e292a68765f1e5ebe67",
+      "size": 14196017
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.0.6/Rikka-1.0.6-macos-x86_64.tar.gz",
-      "sha256": "8651b51edc11ccd91a72fc40474ccaf6940311a283d49ba95278a3f2c312d766",
-      "size": 15471958
+      "url": "https://dl-rikka.tsukiyooo.com/v1.0.7/Rikka-1.0.7-macos-x86_64.tar.gz",
+      "sha256": "a9a53ce9b4a093d4fe10b8be57645f77118c9d85a7ef2ddc7add0b1992409da6",
+      "size": 15474551
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.0.6/Rikka-1.0.6-windows-x86_64.zip",
-      "sha256": "86bdf05cfa149795c9bed6df2c996b3f5b6ac02ee85e3f13a34152679cef15bb",
-      "size": 33942075
+      "url": "https://dl-rikka.tsukiyooo.com/v1.0.7/Rikka-1.0.7-windows-x86_64.zip",
+      "sha256": "058c52ae2963dc9e6a1be129322afc1f593aaf7c903eb32a003d3600cec3a12b",
+      "size": 33975868
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.0.6/Rikka-1.0.6-windows-x86_64.msi",
-      "sha256": "d483218aeb5525601f6cc0ceeeea7e8bcd3237f8c5c1cbfcb5ca75dbf5686fd5",
-      "size": 39070208
+      "url": "https://dl-rikka.tsukiyooo.com/v1.0.7/Rikka-1.0.7-windows-x86_64.msi",
+      "sha256": "d51df05bd42266f2f28ebd9373fa439044a460e8e7b1e3620000dc6d0a3260d1",
+      "size": 39131136
     }
   }
 }
