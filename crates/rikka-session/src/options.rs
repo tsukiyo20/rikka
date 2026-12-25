@@ -36,6 +36,9 @@ pub struct Options {
     pub clipboard: BTreeSet<Id>,
     pub ddc_grants: BTreeMap<Id, BTreeMap<String, (String, Wiring)>>,
     pub ddc_blocked: BTreeMap<Id, BTreeSet<String>>,
+    /// Cached unicast MAC addresses for trusted peers, used to send a one-shot
+    /// Wake-on-LAN magic packet on startup or manual scan when a peer is asleep.
+    pub wake_macs: BTreeMap<Id, String>,
 }
 
 impl Default for Options {
@@ -58,6 +61,7 @@ impl Default for Options {
             clipboard: BTreeSet::new(),
             ddc_grants: BTreeMap::new(),
             ddc_blocked: BTreeMap::new(),
+            wake_macs: BTreeMap::new(),
         }
     }
 }

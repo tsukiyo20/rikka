@@ -452,7 +452,10 @@ impl Hub {
                     self.notice = "重置布局失败。".into();
                 }
             }
-            Command::Scan => self.retry.clear(),
+            Command::Scan => {
+                self.retry.clear();
+                self.wol_armed = true;
+            }
             Command::Shutdown => {
                 self.stop_share();
                 return;
