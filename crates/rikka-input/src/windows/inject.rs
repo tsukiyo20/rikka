@@ -40,10 +40,19 @@ struct Mouse {
     held: [bool; 3],
 }
 
+fn wake_display() {
+    use windows_sys::Win32::System::Power::{ES_DISPLAY_REQUIRED, SetThreadExecutionState};
+    // SAFETY: notifies Windows power management of remote user activity to wake the display.
+    unsafe {
+        SetThreadExecutionState(ES_DISPLAY_REQUIRED);
+    }
+}
+
 impl MouseSink for Mouse {
     fn inject(&mut self, f: Frame) -> Result<()> {
         if f.kind == ENTER {
             self.game = false;
+            wake_display();
         }
         if f.kind == GAME {
             self.game = f.value == 1;

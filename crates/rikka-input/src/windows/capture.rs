@@ -27,7 +27,10 @@ impl WinCapture {
             && self.control.fullscreen.load(Ordering::Relaxed)
             && self.control.locked.load(Ordering::Relaxed);
         let Some(((x, y), back)) = routes.enter(p, delta).filter(|_| !locked) else {
-            if routes.guard && routes.blocked(p) {
+            if routes.guard
+                && routes.blocked(p)
+                && !self.control.focus.any_peer_enters(&self.control, p, delta)
+            {
                 let (x, y) = routes.visible_point(p);
                 self.last_local = Some((x, y));
                 unsafe {
@@ -37,7 +40,7 @@ impl WinCapture {
             }
             return Ok(false);
         };
-        let Some(lease) = self.control.focus.acquire() else {
+        let Some(lease) = self.control.focus.acquire_for(&self.control) else {
             return Ok(false);
         };
         if !routes.local.is_empty() && routes.blocked(self.anchor) {

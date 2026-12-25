@@ -3,6 +3,7 @@ mod i18n;
 pub mod logging;
 mod monitors;
 mod pages;
+mod power;
 mod theme;
 mod tray;
 mod ui;
@@ -28,13 +29,14 @@ use ui::*;
 static CLIENT: OnceLock<Client> = OnceLock::new();
 
 pub fn start_network() {
-    CLIENT.get_or_init(|| {
+    let client = CLIENT.get_or_init(|| {
         #[cfg(all(target_os = "macos", feature = "release-updates"))]
         let updated = updates::recovery::just_installed();
         #[cfg(not(all(target_os = "macos", feature = "release-updates")))]
         let updated = false;
         Client::with_app_version(monitors::ddc, updated, env!("CARGO_PKG_VERSION"))
     });
+    power::init(client);
 }
 
 pub fn stop_network() {

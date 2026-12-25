@@ -310,3 +310,92 @@ async fn selected_workspace_persists_pins_and_local_edits() -> Result<()> {
     assert!(b.hub.snapshot(&b.local).current_preset.is_none());
     Ok(())
 }
+
+#[test]
+fn third_computer_is_placed_from_a_siblings_explicit_arrangement() {
+    let display = |id: &str, w, h| DisplayInfo {
+        probe: Default::default(),
+        id: id.into(),
+        name: id.into(),
+        x: 0,
+        y: 0,
+        width: w,
+        height: h,
+        scale: 1.,
+        primary: true,
+        hidden: false,
+    };
+    let device = |id: &str, pos: Option<(i32, i32)>, d: DisplayInfo| Device {
+        rtt_ms: None,
+        jitter_ms: 0,
+        effective_hz: 0,
+        sharing: false,
+        controlling: false,
+        id: id.into(),
+        name: id.into(),
+        os: "macos".into(),
+        app_version: None,
+        edge: Edge::Right,
+        pos,
+        hidden: false,
+        displays: vec![d],
+        trusted: true,
+        state: State::Connected,
+    };
+    let mut s = Snapshot {
+        local_displays: vec![display("studio", 1920, 1080)],
+        devices: vec![
+            device("mbp", Some((-1512, 0)), display("mbp", 1512, 982)),
+            device("win", None, display("win", 3840, 2160)),
+        ],
+        ..Snapshot::default()
+    };
+    // Without a hint the third computer is auto placed.
+    let auto = s.positions()["win"];
+    // The MacBook says: Windows sits 3840 px to my left.
+    s.neighbors
+        .insert("mbp".into(), BTreeMap::from([("win".into(), (-3840, 0))]));
+    let hinted = s.positions();
+    assert_eq!(hinted["mbp"], (-1512, 0));
+    assert_eq!(hinted["win"], (-1512 - 3840, 0));
+    assert_ne!(hinted["win"], auto);
+    // An explicit local placement always wins over a sibling's hint.
+    s.devices[1].pos = Some((1920, 0));
+    assert_eq!(s.positions()["win"], (1920, 0));
+}
+
+#[tokio::test]
+async fn hidden_display_guard_stays_enabled_with_multiple_connected_peers() -> Result<()> {
+    let mut a = Node::new("Studio", Vault::new()?)?;
+    let mut b = Node::new("Windows", Vault::new()?)?;
+    let mut c = Node::new("MacBook", Vault::new()?)?;
+    let id_a = a.local.id.clone();
+    let id_b = b.local.id.clone();
+    let id_c = c.local.id.clone();
+
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(id_b.clone(), a.confirm().0));
+    b.command(Command::Allow(id_a.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+
+    a.open(&mut c, true).await?;
+    a.command(Command::Allow(id_c.clone(), a.confirm().0));
+    c.command(Command::Allow(id_a.clone(), c.confirm().0));
+    tokio::try_join!(a.step(), c.step())?;
+    tokio::try_join!(a.step(), c.step())?;
+
+    a.until(|h| h.shares.contains_key(&id_b) && h.shares.contains_key(&id_c))
+        .await?;
+    for id in [&id_b, &id_c] {
+        let routes = a.hub.shares[id]
+            .stop
+            .routes
+            .read()
+            .unwrap()
+            .clone()
+            .unwrap();
+        assert!(routes.guard, "guard must remain active with 2+ peers");
+    }
+    Ok(())
+}

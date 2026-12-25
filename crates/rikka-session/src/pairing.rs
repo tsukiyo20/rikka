@@ -2,6 +2,56 @@
 use super::*;
 
 impl Hub {
+    /// A connected, trusted computer introduced `id` to this one.
+    pub(super) fn vouched(&self, id: &Id) -> bool {
+        self.live.iter().any(|(introducer, a)| {
+            a.state == State::Connected
+                && self.vault.trusted.contains_key(introducer)
+                && a.introduced.contains(id)
+        })
+    }
+    /// Introduced computers this side should dial. The lower ID always dials,
+    /// so two introduced computers never race each other.
+    pub(super) fn introduced_dials(&self, local: &Id, now: Instant) -> Vec<Id> {
+        self.live
+            .values()
+            .filter(|a| a.state == State::Connected)
+            .flat_map(|a| a.introduced.iter())
+            .filter(|id| {
+                local < *id
+                    && !self.vault.trusted.contains_key(*id)
+                    && self.found.contains_key(*id)
+                    && self.retry.get(*id).is_none_or(|at| *at <= now)
+            })
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+    pub(super) fn introduce(&mut self, a: &Id, b: &Id) -> Result<()> {
+        let connected = |id: &Id| {
+            self.vault.trusted.contains_key(id)
+                && self
+                    .live
+                    .get(id)
+                    .is_some_and(|l| l.state == State::Connected)
+        };
+        if a == b || !connected(a) || !connected(b) {
+            return Err("both computers must be paired and connected".into());
+        }
+        let mut next = self.vault.clone();
+        next.options
+            .introductions
+            .entry(a.clone())
+            .or_default()
+            .insert(b.clone());
+        next.options
+            .introductions
+            .entry(b.clone())
+            .or_default()
+            .insert(a.clone());
+        self.persist(next)
+    }
     pub(super) fn upsert_trusted(&mut self, id: &Id, name: String) -> Result<()> {
         let mut next = self.vault.clone();
         let os = self
@@ -60,6 +110,11 @@ impl Hub {
         next.options.ddc_grants.remove(id);
         next.options.ddc_blocked.remove(id);
         next.options.last_endpoints.remove(id);
+        next.options.introductions.remove(id);
+        next.options.introductions.retain(|_, set| {
+            set.remove(id);
+            !set.is_empty()
+        });
         next.options.speed.remove(id);
         if let Some(plan) = next.panels.remove(id) {
             for link in plan.links {
@@ -194,7 +249,11 @@ impl Hub {
             link.conn.close(0u32.into(), b"rejected");
             return;
         }
+        // A trusted computer the user explicitly connected to this one has
+        // already vouched for the peer. Both users consented, no code needed.
+        let vouched = link.manual && self.vouched(&id);
         if link.manual
+            && !vouched
             && self
                 .live
                 .values()
@@ -209,7 +268,7 @@ impl Hub {
         let n = self.seq;
         let (sender, wait) = oneshot::channel();
         let mut permit = Some(sender);
-        let state = if link.manual {
+        let state = if link.manual && !vouched {
             State::Confirm(n, link.code.clone())
         } else {
             let _ = permit.take().unwrap().send(());
@@ -236,6 +295,8 @@ impl Hub {
                 extended_keys: false,
                 relay: false,
                 app_version: String::new(),
+                introduced: Default::default(),
+                neighbors: Default::default(),
                 willing: false,
                 recovery: Default::default(),
                 generation: n,
