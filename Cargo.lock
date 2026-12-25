@@ -3289,6 +3289,7 @@ dependencies = [
  "rustls",
  "serde",
  "tokio",
+ "tracing",
  "windows-sys 0.61.2",
 ]
 

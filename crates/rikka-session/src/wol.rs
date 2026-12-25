@@ -61,10 +61,15 @@ fn directed_broadcast(ip: Ipv4Addr, netmask: Ipv4Addr) -> Option<Ipv4Addr> {
 /// address and every active private IPv4 interface's subnet broadcast address.
 pub(super) fn send(mac: [u8; 6]) {
     let packet = magic_packet(mac);
-    let Ok(sock) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) else {
-        return;
+    let sock = match UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) {
+        Ok(sock) => sock,
+        Err(err) => {
+            tracing::warn!(error = %err, "Wake-on-LAN socket bind failed");
+            return;
+        }
     };
-    if sock.set_broadcast(true).is_err() {
+    if let Err(err) = sock.set_broadcast(true) {
+        tracing::warn!(error = %err, "Wake-on-LAN set_broadcast failed");
         return;
     }
     let _ = sock.send_to(&packet, SocketAddrV4::new(Ipv4Addr::BROADCAST, 9));
@@ -85,6 +90,11 @@ pub(super) fn send(mac: [u8; 6]) {
             }
         }
     }
+    tracing::info!(
+        mac = %format_mac(mac),
+        targets = sent.len(),
+        "sent Wake-on-LAN magic packet"
+    );
 }
 
 #[cfg(any(target_os = "macos", test))]

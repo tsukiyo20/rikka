@@ -71,7 +71,12 @@ impl Channel {
         let board = self.board.clone();
         let task = tokio::spawn(async move {
             while c.close_reason().is_none() && live.load(Ordering::Acquire) {
-                let _ = run(&c, open, local, peer, &status, &live, &board).await;
+                if let Err(err) = run(&c, open, local, peer, &status, &live, &board).await
+                    && c.close_reason().is_none()
+                    && live.load(Ordering::Acquire)
+                {
+                    tracing::warn!(error = %err, "clipboard sync stream ended; retrying");
+                }
                 status.store(false, Ordering::Release);
                 tokio::time::sleep(Duration::from_millis(750)).await;
             }

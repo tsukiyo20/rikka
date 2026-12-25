@@ -131,8 +131,11 @@ pub(super) async fn run(
                         REQUEST=>{
                             if let Some((_,rev))=offered.filter(|(n,_)|*n==id){
                                 offered=None;
-                                if let Ok(bytes)=board.export(rev,live.clone()).await {
-                                    send(&mut tx,DATA,id,&bytes).await?;
+                                match board.export(rev,live.clone()).await {
+                                    Ok(bytes) => send(&mut tx,DATA,id,&bytes).await?,
+                                    Err(err) => {
+                                        tracing::warn!(error = %err, "clipboard export failed");
+                                    }
                                 }
                             }
                         }

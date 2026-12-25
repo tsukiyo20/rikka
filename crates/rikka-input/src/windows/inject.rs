@@ -37,6 +37,7 @@ fn send(flags: u32, dx: i32, dy: i32, data: i32) -> Result<()> {
             // this frame gracefully instead of tearing down the input session.
             return Ok(());
         }
+        tracing::warn!(flags, error = %err, "Windows mouse SendInput failed");
         return Err("SendInput failed; sharing stopped".into());
     }
     Ok(())
@@ -170,6 +171,7 @@ impl Keyboard {
             if err.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
                 return Ok(());
             }
+            tracing::warn!(key, down, error = %err, "Windows keyboard SendInput failed");
             return Err("keyboard injection unavailable".into());
         }
         Ok(())
