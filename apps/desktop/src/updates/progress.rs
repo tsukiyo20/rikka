@@ -144,6 +144,15 @@ async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<(), String>
     }
     prompt_for_update(options).await;
     let Some(offer) = pending.take() else {
+        if !quiet {
+            prompt(
+                format!("Rikka {}", env!("CARGO_PKG_VERSION")),
+                t.msi_current.into(),
+                t,
+                false,
+            )
+            .await;
+        }
         return Ok(());
     };
     if !confirm(&offer.version, offer.notes.as_deref(), t).await {
@@ -179,7 +188,7 @@ pub(super) async fn prompt(title: String, message: String, t: &Strings, install:
     confirm_dialog(
         title,
         message,
-        if install { t.update_confirm } else { "OK" },
+        if install { t.update_confirm } else { t.ws_done },
         install.then_some(t.dev_cancel),
         Kind::Primary,
     )

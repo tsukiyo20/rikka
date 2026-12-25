@@ -212,7 +212,8 @@ pub(super) fn quick_bar(
 ) -> Option<View> {
     let busy = s.switch_status == SwitchStatus::Pending;
 
-    // Priority 1: already linked shared monitor -> surface one-click DDC switch or setup shortcut.
+    // Priority 1: all linked shared monitors -> surface one-click DDC switch or setup shortcut.
+    let mut linked_bars: Vec<View> = Vec::new();
     for screen in &s.local_displays {
         let Some(linked) = find_linked(s, screen) else {
             continue;
@@ -240,7 +241,7 @@ pub(super) fn quick_bar(
         right = right.child(action(config_label, Kind::Quiet, move || {
             editor.open(screen_id.clone());
         }));
-        return Some(
+        linked_bars.push(
             theme::sheet()
                 .w_full()
                 .px(px(14.))
@@ -265,6 +266,16 @@ pub(super) fn quick_bar(
                 )
                 .child(right),
         );
+    }
+    if !linked_bars.is_empty() {
+        if linked_bars.len() == 1 {
+            return linked_bars.into_iter().next();
+        }
+        let mut stack = view().w_full().flex_col().gap(px(8.));
+        for bar in linked_bars {
+            stack = stack.child(bar);
+        }
+        return Some(stack);
     }
 
     // Priority 2: unlinked monitor that matches a peer display -> prompt one-step setup.
@@ -764,6 +775,9 @@ pub(super) fn modal_overlay(
         if let Some(btn) = switch_button(info, t, busy, dispatch.clone()) {
             body = body.child(view().w_full().flex_row().justify_start().child(btn));
         }
+        if let Some(status_msg) = super::switch_message(s, t) {
+            body = body.child(caption(status_msg));
+        }
 
         if info.swap {
             let swap_cmd = Command::EditPanel {
@@ -792,6 +806,9 @@ pub(super) fn modal_overlay(
         let send = dispatch.clone();
         actions = actions.child(action(t.panel_unlink, Kind::Delete, move || {
             send(unlink_cmd.clone());
+        }));
+        actions = actions.child(action(t.shared_monitor_refresh, Kind::Quiet, || {
+            crate::monitors::refresh();
         }));
     }
     actions = actions.child(action(t.ws_done, Kind::Primary, move || editor.close()));

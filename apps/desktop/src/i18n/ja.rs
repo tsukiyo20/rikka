@@ -53,7 +53,7 @@ pub(super) const STRINGS: Strings = Strings {
     update_channel: ("更新チャンネル", "安定版", "Beta には安定版も含まれます"),
     #[cfg(feature = "release-updates")]
     update_checking: "更新を確認中…",
-    #[cfg(all(windows, feature = "release-updates"))]
+    #[cfg(feature = "release-updates")]
     msi_current: "最新バージョンです。",
     #[cfg(feature = "release-updates")]
     update_confirm: "ダウンロードして再起動",
@@ -210,6 +210,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_active: "現在表示中の機器",
     shared_monitor_ports_hint: "モニターの入力番号は端子の表記と異なる場合があります。「検出」表示のある項目を優先し、切り替わらない場合は他の入力をお試しください。",
     shared_monitor_noreply_hint: "多くのモニターは現在表示中の入力のみでDDCに応答します。「応答なし」の場合は手動でポートを選ぶか、画面を切り替えて再取得してください。",
+    shared_monitor_refresh: "再取得",
     shared_monitor_none: "共有しない（単独モニター）",
     shared_monitor_recommended: "推奨",
     shared_monitor_banner_setup: "共有モニターを検出しました",

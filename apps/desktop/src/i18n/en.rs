@@ -53,7 +53,7 @@ pub(super) const STRINGS: Strings = Strings {
     update_channel: ("Update channel", "Stable", "Beta includes stable releases"),
     #[cfg(feature = "release-updates")]
     update_checking: "Checking for updates…",
-    #[cfg(all(windows, feature = "release-updates"))]
+    #[cfg(feature = "release-updates")]
     msi_current: "You are up to date.",
     #[cfg(feature = "release-updates")]
     update_confirm: "Download and restart",
@@ -210,6 +210,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_active: "Currently showing",
     shared_monitor_ports_hint: "Monitor input codes may differ from physical port labels. Prefer the Detected option, or try another input if switching does not respond.",
     shared_monitor_noreply_hint: "Many monitors only answer DDC/CI on their active input. If a side shows No reply, select its port manually or switch the monitor to that computer and click Refresh.",
+    shared_monitor_refresh: "Refresh",
     shared_monitor_none: "Not shared (separate monitor)",
     shared_monitor_recommended: "Recommended",
     shared_monitor_banner_setup: "Shared monitor detected",
