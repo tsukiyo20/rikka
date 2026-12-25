@@ -13,6 +13,7 @@ pub fn page(
 ) -> impl IntoElement {
     let allowed = super::setup::access_state(dispatch.clone());
     let login = super::setup::Login::new();
+    let elevated = super::setup::ElevatedLogin::new();
     let diag_open = signal(false);
     let modal_dispatch = dispatch.clone();
     view()
@@ -120,12 +121,17 @@ pub fn page(
                         .flex_col()
                         .gap(px(8.))
                         .child(section_label(t.gen_section_startup))
-                        .child(
-                            group()
-                                .child(login.row(t))
-                                .child(line())
-                                .child(super::setup::permission(t, allowed, dispatch.clone())),
-                        )
+                        .child({
+                            let mut startup = group().child(login.row(t));
+                            if let Some(elev_row) = elevated.row(t, login) {
+                                startup = startup.child(line()).child(elev_row);
+                            }
+                            startup.child(line()).child(super::setup::permission(
+                                t,
+                                allowed,
+                                dispatch.clone(),
+                            ))
+                        })
                         .child(caption(format!(
                             "{} · {}",
                             t.gen_tray_title, t.gen_tray_desc
