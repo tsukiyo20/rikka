@@ -545,7 +545,11 @@ fn maintain(
         .vault
         .trusted
         .keys()
-        .filter(|id| local.id < **id && hub.retry.get(*id).is_none_or(|at| *at <= now))
+        .filter(|id| {
+            let allow_direct =
+                local.id < **id || (!hub.found.contains_key(*id) && hub.cached_peer(id).is_some());
+            allow_direct && hub.retry.get(*id).is_none_or(|at| *at <= now)
+        })
         .cloned()
         .collect();
     for id in ids {

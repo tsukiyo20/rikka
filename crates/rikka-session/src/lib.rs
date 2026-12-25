@@ -305,8 +305,10 @@ impl Hub {
                     self.live.remove(&id);
                     return;
                 }
+                let remote_addr = self.live[&id].conn.remote_address();
                 let a = self.live.get_mut(&id).unwrap();
                 a.state = State::Connected;
+                self.remember_endpoint(&id, remote_addr);
                 // Backoff belongs to a failed attempt, never a confirmed link.
                 self.retry.remove(&id);
                 self.notice.clear();

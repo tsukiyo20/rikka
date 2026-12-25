@@ -235,3 +235,50 @@ async fn failed_forget_still_revokes_this_session() -> Result<()> {
     assert!(!safety::pending(&mut marker)?);
     Ok(())
 }
+
+#[tokio::test]
+async fn cached_endpoint_reconnects_without_mdns_and_clears_on_forget() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    let (aid, bid) = (a.local.id.clone(), b.local.id.clone());
+
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+
+    // Both sides should have persisted each other's reachable endpoint and cert.
+    assert!(a.hub.vault.options.last_endpoints.contains_key(&bid));
+    assert!(b.hub.vault.options.last_endpoints.contains_key(&aid));
+
+    // Disconnect and wipe mDNS discovery state on `b` (simulating `a` asleep / mDNS silent).
+    a.command(Command::Disconnect);
+    b.command(Command::Disconnect);
+    b.hub.found.clear();
+    b.hub.retry.clear();
+    assert!(b.hub.cached_peer(&aid).is_some());
+
+    // `b` dials `a` directly using only its cached endpoint, with zero mDNS entry.
+    b.hub.dial(&b.local, aid.clone(), false, &mut b.tasks);
+    let node = a.local.clone();
+    a.tasks.spawn(async move {
+        let incoming = node.ep.accept().await.unwrap().await.unwrap();
+        Event::Inbound(Some(node.identify(incoming, None).await.unwrap()))
+    });
+    tokio::try_join!(
+        b.until(|h| h
+            .live
+            .get(&aid)
+            .is_some_and(|l| l.state == State::Connected)),
+        a.until(|h| h
+            .live
+            .get(&bid)
+            .is_some_and(|l| l.state == State::Connected)),
+    )?;
+
+    // Forgetting the peer removes the cached endpoint as well.
+    b.command(Command::Forget(aid.clone()));
+    assert!(!b.hub.vault.options.last_endpoints.contains_key(&aid));
+    Ok(())
+}
