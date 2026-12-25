@@ -218,6 +218,8 @@ impl Capture {
             return Ok(());
         }
         if self.remote && self.control.is_stopped() {
+            let _ = self.ordered(EXIT, 0);
+            self.held = 0;
             self.restore();
             return Ok(());
         }
