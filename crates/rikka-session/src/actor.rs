@@ -385,6 +385,7 @@ pub(super) async fn run_actor(
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut verify = Instant::now() + Duration::from_secs(15);
+    let mut last_wall = std::time::SystemTime::now();
     let mut hotplug = hotplug::Hotplug::default();
     loop {
         hub.observe_ready();
@@ -415,7 +416,7 @@ pub(super) async fn run_actor(
                 let Some(cmd) = cmd else { break };
                 if matches!(cmd, Command::Shutdown) { break }
                 if matches!(cmd, Command::Scan) {
-                    discovery.refresh(&local, &mut hub);
+                    discovery.on_wake(&local, &mut hub);
                     verify = Instant::now();
                 }
                 if let Some(cmd)=hotplug.filter(cmd){hub.command(cmd, &local, &mut tasks)}
@@ -445,6 +446,13 @@ pub(super) async fn run_actor(
             },
             _ = rules.tick(), if hub.watching() => hub.poll_rules(&mut tasks),
             _ = tick.tick() => {
+                let now_wall = std::time::SystemTime::now();
+                if sleep_detected(last_wall, now_wall) {
+                    tracing::info!("system wake detected; refreshing LAN discovery and peer reconnects");
+                    discovery.on_wake(&local, &mut hub);
+                    verify = Instant::now();
+                }
+                last_wall = now_wall;
                 discovery.tick(&local,&mut hub).await;
                 maintain(&mut hub, &local, &discovery, &mut verify, &mut tasks)
             },
@@ -551,6 +559,22 @@ fn maintain(
     for id in ids {
         hub.dial(local, id, false, tasks)
     }
+}
+
+fn sleep_detected(previous: std::time::SystemTime, now: std::time::SystemTime) -> bool {
+    now.duration_since(previous)
+        .is_ok_and(|elapsed| elapsed >= Duration::from_secs(8))
+}
+
+#[cfg(test)]
+#[test]
+fn sleep_gap_detection_ignores_normal_ticks_and_clock_rollback() {
+    let base = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+    assert!(!sleep_detected(base, base + Duration::from_secs(2)));
+    assert!(!sleep_detected(base, base + Duration::from_secs(7)));
+    assert!(!sleep_detected(base, base - Duration::from_secs(60)));
+    assert!(sleep_detected(base, base + Duration::from_secs(8)));
+    assert!(sleep_detected(base, base + Duration::from_secs(3600)));
 }
 
 #[cfg(test)]
