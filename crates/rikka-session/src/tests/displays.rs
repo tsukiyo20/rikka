@@ -28,12 +28,22 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         extended_keys: true,
         relay: false,
         app_version: String::new(),
+        neighbors: Default::default(),
         keyboard: false,
         plan: Default::default(),
         enabled: true,
         displays: vec![d.clone()],
     };
     assert!(layout.valid());
+    layout.neighbors.insert("win".into(), (-3840, 0));
+    assert!(layout.valid());
+    layout.neighbors.insert("far".into(), (i32::MAX, 0));
+    assert!(!layout.valid());
+    layout.neighbors.clear();
+    // An older peer that never sends neighbors stays compatible.
+    let mut wire = serde_json::to_value(&layout).unwrap();
+    wire.as_object_mut().unwrap().remove("neighbors");
+    assert!(serde_json::from_value::<Layout>(wire).unwrap().neighbors.is_empty());
     layout.displays.push(d);
     assert!(!layout.valid());
     layout.displays.pop();
