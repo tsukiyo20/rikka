@@ -9,6 +9,9 @@ use std::{collections::HashMap, net::SocketAddr, sync::Arc, time::Duration};
 
 pub const SERVICE: &str = "_rikka._udp.local.";
 pub const PROTOCOL_VERSION: u32 = 1;
+/// Preferred QUIC UDP port so peers with cached addresses can reconnect
+/// directly even when mDNS is quiet during display/network sleep.
+pub const DEFAULT_PORT: u16 = 24810;
 pub(super) const DNS: &str = "desktop.rikka.invalid";
 pub struct Local {
     pub id: Id,
@@ -73,7 +76,12 @@ impl Local {
         let der = cert.cert.der().clone();
         let mut cfg = quinn::ServerConfig::with_single_cert(vec![der.clone()], tls.into())?;
         cfg.transport_config(transport());
-        let ep = Endpoint::server(cfg, ([0, 0, 0, 0], 0).into())?;
+        let ep = if cfg!(test) {
+            Endpoint::server(cfg, ([0, 0, 0, 0], 0).into())?
+        } else {
+            Endpoint::server(cfg.clone(), ([0, 0, 0, 0], DEFAULT_PORT).into())
+                .or_else(|_| Endpoint::server(cfg, ([0, 0, 0, 0], 0).into()))?
+        };
         Ok(Self {
             ep,
             id: hex::encode(key.public_key()),

@@ -109,6 +109,7 @@ impl Hub {
         next.options.clipboard.remove(id);
         next.options.ddc_grants.remove(id);
         next.options.ddc_blocked.remove(id);
+        next.options.last_endpoints.remove(id);
         next.options.introductions.remove(id);
         next.options.introductions.retain(|_, set| {
             set.remove(id);
@@ -131,6 +132,72 @@ impl Hub {
         // The next successful settings write will retry persisting it.
         self.commit(next, true)
     }
+    /// Build a fallback `Peer` from the last cached endpoint so a trusted peer
+    /// can be dialed directly even while mDNS is silent (e.g. during sleep).
+    pub(super) fn cached_peer(&self, id: &Id) -> Option<Peer> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let trusted = self.vault.trusted.get(id)?;
+        let cached = self.vault.options.last_endpoints.get(id)?;
+        let cert = STANDARD.decode(&cached.cert).ok()?;
+        let addrs: Vec<std::net::SocketAddr> = cached
+            .addrs
+            .iter()
+            .filter_map(|raw| raw.parse().ok())
+            .take(8)
+            .collect();
+        if cert.is_empty() || addrs.is_empty() {
+            return None;
+        }
+        Some(Peer {
+            id: id.clone(),
+            name: trusted.name.clone(),
+            os: trusted.os.clone(),
+            protocol_version: wire::PROTOCOL_VERSION,
+            app_version: None,
+            service: String::new(),
+            addrs,
+            cert,
+        })
+    }
+
+    /// Persist a connected peer's latest LAN addresses and pinned TLS cert so
+    /// subsequent reconnects do not have to wait for mDNS discovery.
+    pub(super) fn remember_endpoint(&mut self, id: &Id, remote_addr: std::net::SocketAddr) {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let Some(found) = self.found.get(id) else {
+            return;
+        };
+        if found.cert.is_empty() {
+            return;
+        }
+        let mut addrs: Vec<String> = Vec::new();
+        if matches!(remote_addr, std::net::SocketAddr::V4(_)) {
+            addrs.push(remote_addr.to_string());
+        }
+        for addr in &found.addrs {
+            let s = addr.to_string();
+            if !addrs.contains(&s) {
+                addrs.push(s);
+            }
+            if addrs.len() >= 8 {
+                break;
+            }
+        }
+        if addrs.is_empty() {
+            return;
+        }
+        let entry = options::CachedEndpoint {
+            addrs,
+            cert: STANDARD.encode(&found.cert),
+        };
+        if self.vault.options.last_endpoints.get(id) == Some(&entry) {
+            return;
+        }
+        let mut next = self.vault.clone();
+        next.options.last_endpoints.insert(id.clone(), entry);
+        let _ = self.persist(next);
+    }
+
     pub(super) fn dial(
         &mut self,
         local: &Arc<Local>,
@@ -144,7 +211,12 @@ impl Hub {
         {
             return;
         }
-        let Some(peer) = self.found.get(&id).cloned() else {
+        let Some(peer) = self
+            .found
+            .get(&id)
+            .cloned()
+            .or_else(|| self.cached_peer(&id))
+        else {
             return;
         };
         if peer.protocol_version != wire::PROTOCOL_VERSION {
