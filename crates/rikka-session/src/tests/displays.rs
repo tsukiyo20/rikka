@@ -824,3 +824,94 @@ async fn report_displays_with_attached_probe_migrates_stale_display_id_immediate
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn stale_local_ddc_probe_does_not_ping_pong_against_peers_newer_plan() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    let primary = a.hub.local_displays[0].clone();
+    let mut shared_mac = primary.clone();
+    shared_mac.id = "MacTCL".into();
+    shared_mac.name = "TCL R32U81".into();
+    shared_mac.primary = false;
+    shared_mac.x = -1920;
+    a.command(Command::ReportLocalDisplays(vec![primary, shared_mac]));
+
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(b.local.id.clone(), a.confirm().0));
+    b.command(Command::Allow(a.local.id.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    a.until(|h| !h.vault.trusted[&bid].displays.is_empty())
+        .await?;
+    let remote_id = b.hub.local_displays[0].id.clone();
+
+    a.command(Command::ConfigurePanel {
+        peer: bid.clone(),
+        screen: "MacTCL".into(),
+        target: Some((remote_id.clone(), false)),
+    });
+    let expected = a.hub.vault.panels[&bid].clone();
+    a.command(Command::EditPanel {
+        peer: bid.clone(),
+        expected,
+        edit: PanelEdit::Wiring(
+            "MacTCL".into(),
+            Wiring {
+                here: Some(16),
+                there: Some(15),
+            },
+        ),
+    });
+
+    // Mac initially owns the shared monitor and caches live DDC Source(16).
+    a.command(Command::ProbeResults(vec![(
+        "MacTCL".into(),
+        Probe {
+            input: InputStatus::Source(16),
+            ..Default::default()
+        },
+    )]));
+    b.until(|h| {
+        h.vault.panels.get(&aid).is_some_and(|p| {
+            p.links
+                .first()
+                .is_some_and(|l| l.on_peer && l.wiring.here == Some(15))
+        })
+    })
+    .await?;
+
+    // Monitor is switched manually to Windows (DP 1 = 15). Windows probes live
+    // DDC Source(15) while Mac still holds its stale cached Source(16).
+    b.command(Command::ProbeResults(vec![(
+        remote_id,
+        Probe {
+            input: InputStatus::Source(15),
+            ..Default::default()
+        },
+    )]));
+
+    // Mac must accept Windows's newer plan without fighting back with stale Source(16).
+    a.until(|h| h.vault.panels[&bid].links[0].on_peer).await?;
+    let settled_version = a.hub.vault.panels[&bid].version;
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let _ = tokio::time::timeout(Duration::from_millis(80), a.step()).await;
+    let _ = tokio::time::timeout(Duration::from_millis(80), b.step()).await;
+
+    assert!(a.hub.vault.panels[&bid].links[0].on_peer);
+    assert!(!b.hub.vault.panels[&aid].links[0].on_peer);
+    assert_eq!(a.hub.vault.panels[&bid].version, settled_version);
+    assert_eq!(
+        a.hub
+            .local_displays
+            .iter()
+            .find(|d| d.id == "MacTCL")
+            .unwrap()
+            .probe
+            .input,
+        InputStatus::Unknown
+    );
+    Ok(())
+}
