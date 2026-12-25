@@ -284,6 +284,7 @@ pub(super) fn island_surface(
     let slide_y = animated_value(-14.0_f32);
     let slide_pos = signal(-14.0_f32);
     let slide_token = signal(0_u64);
+    let hovered_peer: Signal<Option<String>> = signal(None);
     crate::ui::spring_to(slide_y, slide_token, slide_pos, 0.0);
 
     let esc_close = on_close.clone();
@@ -378,7 +379,7 @@ pub(super) fn island_surface(
 
                     let mut slots = view().w_full().flex_row().gap(px(8.));
                     for peer in &peers {
-                        slots = slots.child(peer_drop_slot(&s, peer, t, &dispatch));
+                        slots = slots.child(peer_drop_slot(&s, peer, hovered_peer, t, &dispatch));
                     }
                     let body = if peers.len() > 3 {
                         scroll().flex_1().child(slots).into_element()
@@ -398,10 +399,10 @@ pub(super) fn island_surface(
 fn peer_drop_slot(
     s: &Snapshot,
     peer: &rikka_session::Device,
+    hovered_peer: Signal<Option<String>>,
     t: &'static Strings,
     dispatch: &Dispatcher,
 ) -> View {
-    let hovered = signal(false);
     let id = peer.id.clone();
     let peer_name = peer.name.clone();
     let send_drop = dispatch.clone();
@@ -413,12 +414,13 @@ fn peer_drop_slot(
             .is_none_or(|f| matches!(f.phase, Phase::Done | Phase::Failed | Phase::Copied));
 
     let slot_id = id.clone();
+    let hover_check_id = id.clone();
     let mut slot = view()
         .flex_1()
         .min_w(px(140.))
         .min_h(px(68.))
         .child(dynamic(move || {
-            let active = hovered.get();
+            let active = hovered_peer.get().as_deref() == Some(hover_check_id.as_str());
             let mut content = view()
                 .flex_1()
                 .flex_col()
@@ -449,7 +451,17 @@ fn peer_drop_slot(
                     let pct = f.done * 100 / f.total.max(1);
                     let ratio = f.done as f32 / f.total.max(1) as f32;
                     content = content
-                        .child(caption(format!("{} · {pct}%", f.name)))
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(6.))
+                                .child(caption(format!("{} · {pct}%", f.name)))
+                                .child(action(t.dev_cancel, Kind::Quiet, move || {
+                                    send(Command::File(pid.clone(), Act::Cancel(n)))
+                                })),
+                        )
                         .child(
                             view()
                                 .flex_row()
@@ -460,6 +472,8 @@ fn peer_drop_slot(
                                 .child(view().flex_grow(1. - ratio).bg(theme::segment_track())),
                         );
                 } else if f.phase == Phase::Incoming {
+                    let decline_send = send.clone();
+                    let decline_pid = pid.clone();
                     content = content.child(
                         view()
                             .flex_row()
@@ -467,20 +481,52 @@ fn peer_drop_slot(
                             .justify_between()
                             .gap(px(6.))
                             .child(caption(f.name))
-                            .child(action(t.file_accept, Kind::Primary, move || {
-                                send(Command::File(pid.clone(), Act::Accept(n)))
-                            })),
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .child(action(t.dev_cancel, Kind::Quiet, move || {
+                                        decline_send(Command::File(
+                                            decline_pid.clone(),
+                                            Act::Cancel(n),
+                                        ))
+                                    }))
+                                    .child(action(t.file_accept, Kind::Primary, move || {
+                                        send(Command::File(pid.clone(), Act::Accept(n)))
+                                    })),
+                            ),
                     );
                 } else if !f.received.is_empty() {
                     content = content.child(drag_handle(t, f.received));
                 } else {
-                    let phase = match f.phase {
-                        Phase::Done => t.file_done,
-                        Phase::Failed => t.file_failed,
-                        Phase::Copied => t.file_copied,
-                        _ => t.file_preparing,
+                    let phase = if f.disk_full {
+                        t.disk_full
+                    } else {
+                        match f.phase {
+                            Phase::Done => t.file_done,
+                            Phase::Failed => t.file_failed,
+                            Phase::Copied => t.file_copied,
+                            _ => t.file_preparing,
+                        }
                     };
-                    content = content.child(caption(phase));
+                    let dismissible =
+                        matches!(f.phase, Phase::Done | Phase::Failed | Phase::Copied);
+                    if dismissible {
+                        content = content.child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(6.))
+                                .child(caption(phase))
+                                .child(crate::ui::icon_button(t.file_dismiss, "✕", move || {
+                                    send(Command::File(pid.clone(), Act::Cancel(n)))
+                                })),
+                        );
+                    } else {
+                        content = content.child(caption(phase));
+                    }
                 }
             } else {
                 content = content.child(caption(if active {
@@ -510,12 +556,18 @@ fn peer_drop_slot(
         }));
 
     if can_drop {
+        let enter_id = id.clone();
+        let leave_id = id.clone();
         let drop_id = id;
         slot = slot
-            .on_file_drag_enter(move |_: &FileDragEvent| hovered.set(true))
-            .on_file_drag_leave(move || hovered.set(false))
+            .on_file_drag_enter(move |_: &FileDragEvent| hovered_peer.set(Some(enter_id.clone())))
+            .on_file_drag_leave(move || {
+                if hovered_peer.get_untracked().as_deref() == Some(leave_id.as_str()) {
+                    hovered_peer.set(None);
+                }
+            })
             .on_file_drop(move |ev: &FileDropEvent| {
-                hovered.set(false);
+                hovered_peer.set(None);
                 if !ev.uris.is_empty() {
                     send_drop(Command::File(drop_id.clone(), Act::Drop(ev.uris.clone())));
                 }
@@ -526,12 +578,12 @@ fn peer_drop_slot(
 
 /// Live shortcut recorder control for the File Transfer page.
 pub(super) fn shortcut_recorder(
+    recording: Signal<bool>,
     current: String,
     mac: bool,
     t: &'static Strings,
     dispatch: Dispatcher,
 ) -> impl IntoElement {
-    let recording = signal(false);
     let label = if current.is_empty() {
         t.island_shortcut_none.to_owned()
     } else {

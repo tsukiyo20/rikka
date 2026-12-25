@@ -236,6 +236,7 @@ pub fn App() -> impl IntoElement {
     if let Some(mut client) = CLIENT.get().cloned() {
         spawn(async move {
             let mut switching = false;
+            let mut seen_incoming = std::collections::BTreeMap::<String, u64>::new();
             while let Some(value) = client.changed().await {
                 let pending = value.switch_status == rikka_session::SwitchStatus::Pending;
                 let joined = state.with_untracked(|old| {
@@ -265,6 +266,25 @@ pub fn App() -> impl IntoElement {
                     .any(|d| matches!(d.state, State::Confirm(..)))
                 {
                     active_tab.set(Tab::Devices);
+                    reopen_window();
+                }
+                let mut new_incoming = false;
+                seen_incoming.retain(|id, _| {
+                    value
+                        .transfers
+                        .get(id)
+                        .is_some_and(|f| f.phase == rikka_session::FilePhase::Incoming)
+                });
+                for (id, f) in &value.transfers {
+                    if f.phase == rikka_session::FilePhase::Incoming
+                        && seen_incoming.get(id) != Some(&f.number)
+                    {
+                        seen_incoming.insert(id.clone(), f.number);
+                        new_incoming = true;
+                    }
+                }
+                if new_incoming {
+                    active_tab.set(Tab::Files);
                     reopen_window();
                 }
                 if (value.permissions_unsaved || value.review_permissions)
