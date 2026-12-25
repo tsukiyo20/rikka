@@ -31,6 +31,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         neighbors: Default::default(),
         keyboard: false,
         plan: Default::default(),
+        introduced: Default::default(),
         enabled: true,
         displays: vec![d.clone()],
     };

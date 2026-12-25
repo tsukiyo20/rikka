@@ -559,6 +559,9 @@ fn maintain(
     for id in ids {
         hub.dial(local, id, false, tasks)
     }
+    for id in hub.introduced_dials(&local.id, now) {
+        hub.dial(local, id, true, tasks)
+    }
 }
 
 fn sleep_detected(previous: std::time::SystemTime, now: std::time::SystemTime) -> bool {
