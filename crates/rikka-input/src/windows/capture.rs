@@ -17,12 +17,13 @@ impl WinCapture {
         if !self.control.can_send() {
             return Ok(false);
         }
-        let current = self
-            .control
-            .routes
-            .read()
-            .map_err(|_| "routing unavailable")?;
-        let routes = current.as_ref().unwrap_or(&self.routes);
+        // Never block inside WH_MOUSE_LL: fall back to cached routes if the
+        // session thread is mid-update so we cannot trip LowLevelHooksTimeout.
+        let current = self.control.routes.try_read().ok();
+        let routes = current
+            .as_deref()
+            .and_then(|r| r.as_ref())
+            .unwrap_or(&self.routes);
         let locked = !routes.local.is_empty()
             && self.control.fullscreen.load(Ordering::Relaxed)
             && self.control.locked.load(Ordering::Relaxed);

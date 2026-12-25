@@ -25,6 +25,11 @@ use windows_sys::Win32::{
 };
 
 pub fn preflight() -> Result<()> {
+    // SAFETY: must run before any window is created so Windows accepts Per-Monitor-V2
+    // DPI awareness and keeps WH_MOUSE_LL / GetSystemMetrics / SendInput in one coordinate space.
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
     Ok(())
 }
 
