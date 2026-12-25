@@ -136,8 +136,10 @@ impl Hub {
                 stop.enable_file_drop(
                     a.direct.enabled && !a.blocks_input && !s.options.block_send.contains(id),
                 );
-                stop.block_send
-                    .store(a.blocks_input || s.options.block_send.contains(id), Release);
+                stop.block_send.store(
+                    a.blocks_input || s.options.cursor_locked || s.options.block_send.contains(id),
+                    Release,
+                );
                 stop.block_receive
                     .store(s.options.block_receive.contains(id), Release);
             };

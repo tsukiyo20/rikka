@@ -96,6 +96,7 @@ pub(super) const STRINGS: Strings = Strings {
     tray_default_edge: "Default Crossing Edge",
     tray_rate: "Polling Rate",
     tray_open: "Open Rikka…",
+    tray_lock_cursor: "Lock Cursor to This Screen",
     tray_quit: "Quit Rikka",
     tray_waiting: "Waiting for paired devices…",
     input_paused: "Input paused",

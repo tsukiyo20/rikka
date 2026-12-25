@@ -96,6 +96,7 @@ pub(super) const STRINGS: Strings = Strings {
     tray_default_edge: "預設穿越邊緣",
     tray_rate: "傳送頻率",
     tray_open: "開啟 Rikka…",
+    tray_lock_cursor: "鎖定游標於目前螢幕",
     tray_quit: "結束 Rikka",
     tray_waiting: "等待已配對裝置連線…",
     input_paused: "鍵鼠已暫停",
