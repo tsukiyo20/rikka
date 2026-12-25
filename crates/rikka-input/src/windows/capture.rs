@@ -43,13 +43,14 @@ impl WinCapture {
         let Some(lease) = self.control.focus.acquire_for(&self.control) else {
             return Ok(false);
         };
-        if !routes.local.is_empty() && routes.blocked(self.anchor) {
+        if !routes.local.is_empty() {
             let r = routes
                 .local
                 .iter()
                 .find(|r| {
                     r.x <= back.0 && r.right() > back.0 && r.y <= back.1 && r.bottom() > back.1
                 })
+                .or_else(|| routes.local.first())
                 .ok_or("no visible anchor")?;
             self.anchor = (r.x + r.width / 2, r.y + r.height / 2);
         }
@@ -63,9 +64,12 @@ impl WinCapture {
         }
         self.native = true;
         // SAFETY: moves cursor to the center anchor so subsequent deltas stay unclamped.
+        // A 1px nudge inside the 16x16 anchor guarantees Windows dispatches WM_SETCURSOR
+        // to RikkaCursorAnchor even if the cursor was already resting at self.anchor.
         unsafe {
             if !self.dragging {
                 self.cursor.hide(Some(self.anchor));
+                SetCursorPos(self.anchor.0 + 1, self.anchor.1);
                 SetCursorPos(self.anchor.0, self.anchor.1);
             }
             // Wake GetMessage immediately to arm the negotiated keyboard hook.
@@ -77,6 +81,7 @@ impl WinCapture {
         self.cursor.hide(Some(self.anchor));
         // SAFETY: the capture still owns the pointer and the original UP has been delivered.
         unsafe {
+            SetCursorPos(self.anchor.0 + 1, self.anchor.1);
             SetCursorPos(self.anchor.0, self.anchor.1);
         }
     }

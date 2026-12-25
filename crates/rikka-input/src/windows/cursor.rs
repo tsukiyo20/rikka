@@ -4,10 +4,14 @@
 use super::*;
 use windows_sys::Win32::{Foundation::HWND, System::LibraryLoader::GetModuleHandleW};
 
+const ANCHOR_SIZE: i32 = 16;
+const ANCHOR_HALF: i32 = ANCHOR_SIZE / 2;
+
 #[derive(Default)]
 pub(crate) struct Hider {
     window: HWND,
     visible: bool,
+    pos: Option<(i32, i32)>,
 }
 
 unsafe extern "system" fn cursor_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -35,14 +39,14 @@ impl Hider {
                 ..Default::default()
             });
             self.window = CreateWindowExW(
-                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
+                WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
                 class,
                 null_mut(),
                 WS_POPUP,
                 0,
                 0,
-                1,
-                1,
+                ANCHOR_SIZE,
+                ANCHOR_SIZE,
                 null_mut(),
                 null_mut(),
                 instance,
@@ -58,9 +62,6 @@ impl Hider {
         Ok(())
     }
     pub(crate) fn hide(&mut self, anchor: Option<(i32, i32)>) {
-        if self.visible {
-            return;
-        }
         // SAFETY: the window and message loop belong to this thread. When
         // incoming control ends keep the cursor at its last physical location.
         unsafe {
@@ -74,21 +75,29 @@ impl Hider {
                     (p.x, p.y)
                 }
             };
+            // Avoid redundant SetWindowPos calls while idle-parked at the same
+            // point, but always reposition and re-raise HWND_TOPMOST when an
+            // explicit anchor is requested or the target coordinates changed.
+            if self.visible && anchor.is_none() && self.pos == Some((x, y)) {
+                return;
+            }
             self.visible = SetWindowPos(
                 self.window,
                 HWND_TOPMOST,
-                x,
-                y,
-                1,
-                1,
+                x - ANCHOR_HALF,
+                y - ANCHOR_HALF,
+                ANCHOR_SIZE,
+                ANCHOR_SIZE,
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
             ) != 0;
             if self.visible {
+                self.pos = Some((x, y));
                 SetCursor(null_mut());
             }
         }
     }
     pub(crate) fn show(&mut self) {
+        self.pos = None;
         if std::mem::take(&mut self.visible) {
             // SAFETY: reveal the underlying window without changing focus.
             unsafe {
