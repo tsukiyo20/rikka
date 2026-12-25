@@ -464,6 +464,7 @@ impl Hub {
                 self.notice.clear();
             }
         }
+        self.reconcile_panels_from_probes(&local.id);
     }
 }
 
@@ -495,6 +496,18 @@ impl Hub {
         let peer_ids: Vec<Id> = next.panels.keys().cloned().collect();
 
         for peer_id in peer_ids {
+            let remote_connected = self
+                .live
+                .get(&peer_id)
+                .is_some_and(|a| a.state == State::Connected);
+            let remote_displays: Vec<DisplayInfo> = if remote_connected {
+                next.trusted
+                    .get(&peer_id)
+                    .map(|d| d.displays.clone())
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             let Some(plan) = next.panels.get_mut(&peer_id) else {
                 continue;
             };
@@ -536,15 +549,26 @@ impl Hub {
                 }
 
                 // 2. Backfill missing EDID fingerprint on active links and reconcile
-                // `on_peer` against live physical DDC input readings.
+                // `on_peer` against live physical DDC input readings (preferring local
+                // readings, falling back to the connected peer's live DDC reading when
+                // the local connector is inactive/NoReply).
                 if let Some(display) = self.local_displays.iter().find(|d| d.id == link.local) {
                     if link.local_fingerprint.is_none() && display.probe.fingerprint.is_some() {
                         link.local_fingerprint = display.probe.fingerprint.clone();
                         peer_changed = true;
                     }
-                    if let InputStatus::Source(port) = display.probe.input
-                        && port != 0
-                    {
+                    let local_port = match display.probe.input {
+                        InputStatus::Source(p) if p != 0 => Some(p),
+                        _ => None,
+                    };
+                    let remote_port = remote_displays
+                        .iter()
+                        .find(|d| d.id == link.remote)
+                        .and_then(|d| match d.probe.input {
+                            InputStatus::Source(p) if p != 0 => Some(p),
+                            _ => None,
+                        });
+                    if let Some(port) = local_port.or(remote_port) {
                         if link.wiring.here == Some(port) && (link.on_peer || link.elsewhere) {
                             link.on_peer = false;
                             link.elsewhere = false;
@@ -553,6 +577,7 @@ impl Hub {
                             tracing::info!(
                                 screen = %link.local,
                                 port,
+                                from_peer = local_port.is_none(),
                                 "reconciled shared monitor owner to local from live DDC reading"
                             );
                             peer_changed = true;
@@ -571,6 +596,7 @@ impl Hub {
                             tracing::info!(
                                 screen = %link.local,
                                 port,
+                                from_peer = local_port.is_none(),
                                 "reconciled shared monitor owner to peer from live DDC reading"
                             );
                             peer_changed = true;
@@ -603,15 +629,18 @@ impl Hub {
         }
     }
 
-    pub(super) fn report_displays(&mut self, mut displays: Vec<DisplayInfo>) {
+    pub(super) fn report_displays(&mut self, local: &Id, mut displays: Vec<DisplayInfo>) {
         for d in &mut displays {
             if let Some(old) = self.local_displays.iter().find(|old| old.id == d.id) {
-                d.probe = old.probe.clone();
+                if d.probe == Probe::default() {
+                    d.probe = old.probe.clone();
+                }
                 d.resolve_name();
             }
         }
         if valid_displays(&displays) {
             self.local_displays = displays;
+            self.reconcile_panels_from_probes(local);
         }
     }
 }
