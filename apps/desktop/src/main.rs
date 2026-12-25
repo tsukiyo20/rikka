@@ -14,6 +14,8 @@ fn main() -> impl std::process::Termination {
     if nsh_app_rikka::elevated::handoff_if_needed() {
         std::process::exit(0);
     }
+    #[cfg(windows)]
+    let _ = rikka_session::input_access();
     nsh_app_rikka::logging::init();
     nsh_app_rikka::start_network();
     let result = platform::run_app(
