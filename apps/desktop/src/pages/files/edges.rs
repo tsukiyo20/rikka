@@ -84,7 +84,10 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             return;
         };
         let mut attrs = WindowAttributes::default();
-        let mut window = desktop::window().kind(WindowKind::Overlay);
+        attrs.close_on_blur = Some(false);
+        attrs.activate = Some(false);
+        attrs.transparent = Some(true);
+        let mut window = desktop::window().kind(WindowKind::Popup);
         let (language, screen) = state.with(|s| {
             let screen = target.zone.and_then(|z| {
                 s.local_displays
@@ -226,8 +229,11 @@ fn install_card(state: Signal<Snapshot>) {
         let name = format!("{file_name} · {} {}", paths.len(), t.file_items);
         let mut attrs = WindowAttributes::default();
         attrs.pointer_events = Some(WindowPointerEvents::Auto);
+        attrs.close_on_blur = Some(false);
+        attrs.activate = Some(false);
+        attrs.transparent = Some(true);
         let window = desktop::window()
-            .kind(WindowKind::Overlay)
+            .kind(WindowKind::Popup)
             .default_size(nsh_core::prelude::size(px(320.), px(96.)))
             .default_position(WindowPosition::Center)
             .attributes(attrs)
