@@ -85,3 +85,15 @@ class Channels(unittest.TestCase):
         self.assertEqual({e["path"] for e in writes[0]["tree"]},
                          {f"{c}/{f}" for c in ("stable", "beta") for f in channels.FILES})
         self.assertEqual(writes[-1], dict(ref="refs/heads/rikka-updates", sha="new"))
+
+    def test_validate_accepts_mirror_urls_and_rejects_unknown_hosts(self):
+        tag = "v1.0.6"
+        mirror = "https://dl-rikka.tsukiyooo.com"
+        platforms = {p: dict(url=f"{mirror}/{tag}/{n}", sha256="b" * 64, size=100)
+                     for p, n in channels.archives("1.0.6").items()}
+        body = json.dumps(dict(id="com.rikka.app", version="1.0.6", platforms=platforms)).encode()
+        channels.validate("tsukiyo20/rikka", tag, body, mirror=mirror)
+        with self.assertRaises(ValueError):
+            channels.validate("tsukiyo20/rikka", tag, body, mirror=None)
+        with self.assertRaises(ValueError):
+            channels.validate("tsukiyo20/rikka", tag, body, mirror="https://evil.example")

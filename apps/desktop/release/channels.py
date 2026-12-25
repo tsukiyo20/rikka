@@ -56,16 +56,19 @@ def select(releases):
     return latest
 
 
-def validate(repo, tag, body):
+def validate(repo, tag, body, mirror=None):
     data = json.loads(body)
     # Published Beta 1 and 2 manifests are immutable.
     expected_id = "dev.rikka.desktop" if tag in ("v0.1.6-beta.1", "v0.1.6-beta.2") else "com.rikka.app"
     if data["id"] != expected_id or data["version"] != tag[1:]:
         raise ValueError("Manifest identity or version differs from the release")
+    mirror = (mirror or os.getenv("RIKKA_MIRROR_URL") or "").rstrip("/")
     for platform, name in required_archives(tag).items():
         asset = data["platforms"][platform]
-        url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
-        if asset["url"] != url or not re.fullmatch("[a-f0-9]{64}", asset["sha256"]) or asset["size"] <= 0:
+        allowed = {f"https://github.com/{repo}/releases/download/{tag}/{name}"}
+        if mirror:
+            allowed.add(f"{mirror}/{tag}/{name}")
+        if asset["url"] not in allowed or not re.fullmatch("[a-f0-9]{64}", asset["sha256"]) or asset["size"] <= 0:
             raise ValueError(f"Invalid asset for {platform}")
 
 

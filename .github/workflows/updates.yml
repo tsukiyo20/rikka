@@ -17,6 +17,57 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: apps/desktop/release
-      - run: python3 apps/desktop/release/channels.py
+      - name: Refresh rikka-updates branch
+        run: python3 apps/desktop/release/channels.py
         env:
           GH_TOKEN: ${{ github.token }}
+          RIKKA_MIRROR_URL: https://dl-rikka.tsukiyooo.com
+      - name: Sync release assets and channel feeds to Cloudflare R2
+        if: ${{ secrets.R2_ACCOUNT_ID != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: rikka-app-releases
+        run: |
+          set -euo pipefail
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          # Fetch the selected stable/beta tags from GitHub Releases and sync their binaries to R2.
+          tags=$(python3 - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, "apps/desktop/release")
+          import channels
+          repo = os.environ["GITHUB_REPOSITORY"]
+          pages = json.loads(channels.gh("api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"))
+          selected = channels.select(r for page in pages for r in page)
+          for tag in sorted(set(selected.values())):
+              print(tag)
+          PY
+          )
+          for tag in $tags; do
+            dir="$RUNNER_TEMP/r2-$tag"
+            mkdir -p "$dir"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir"
+            aws s3 sync "$dir/" "s3://${R2_BUCKET}/${tag}/" \
+              --endpoint-url "$endpoint" \
+              --cache-control "public, max-age=31536000, immutable" \
+              --exclude "latest.json*"
+            aws s3 sync "$dir/" "s3://${R2_BUCKET}/${tag}/" \
+              --endpoint-url "$endpoint" \
+              --cache-control "no-cache, max-age=60" \
+              --exclude "*" --include "latest.json*"
+          done
+          # Sync stable/ and beta/ channel feeds from rikka-updates branch with short cache.
+          feeds="$RUNNER_TEMP/r2-feeds"
+          git clone --depth 1 --branch rikka-updates "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$feeds"
+          for channel in stable beta; do
+            if [ -d "$feeds/$channel" ]; then
+              aws s3 sync "$feeds/$channel/" "s3://${R2_BUCKET}/${channel}/" \
+                --endpoint-url "$endpoint" \
+                --cache-control "no-cache, max-age=60"
+            fi
+          done

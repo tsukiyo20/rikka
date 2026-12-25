@@ -28,12 +28,13 @@ def distribution_info():
 def prepare(build, key, notes):
     repo = os.environ["RIKKA_UPDATE_REPO"]
     public = os.environ["RIKKA_UPDATE_PUBLIC_KEY"]
+    mirror = (os.getenv("RIKKA_MIRROR_URL") or "").rstrip("/")
     info = distribution_info()
     version = info["version"]
     tag = "v" + version
     if not rank(tag):
         raise ValueError("Use X.Y.Z or X.Y.Z-beta.N")
-    base = f"https://raw.githubusercontent.com/{repo}/rikka-updates"
+    base = mirror or f"https://raw.githubusercontent.com/{repo}/rikka-updates"
     updater = dict(url=f"{base}/stable/latest.json", publicKey=public,
                    channels={"beta": f"{base}/beta/latest.json"})
     expected = {k: info[k] for k in ("id", "name", "version")}
@@ -72,12 +73,17 @@ def prepare(build, key, notes):
         platforms = {}
         for platform, name in paths.items():
             payload = (output / name).read_bytes()
-            platforms[platform] = dict(url=f"https://github.com/{repo}/releases/download/{tag}/{name}",
+            download_url = (
+                f"{mirror}/{tag}/{name}"
+                if mirror
+                else f"https://github.com/{repo}/releases/download/{tag}/{name}"
+            )
+            platforms[platform] = dict(url=download_url,
                                        sha256=hashlib.sha256(payload).hexdigest(), size=len(payload))
         manifest = output / "latest.json"
         manifest.write_text(json.dumps(dict(id=info["id"], version=version,
                                            notes=notes.read_text(), platforms=platforms), indent=2))
-        validate(repo, tag, manifest.read_bytes())
+        validate(repo, tag, manifest.read_bytes(), mirror=mirror or None)
         # The NSH CLI accepts ZIP and tar.gz only. Use the same NSH library
         # to sign the complete manifest, including the Windows Installer entry.
         subprocess.run(["cargo", "run", "--locked", "-p", "nsh-app-rikka", "--example",
