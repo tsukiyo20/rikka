@@ -8,20 +8,39 @@ pub(crate) mod progress;
 pub(crate) mod recovery;
 // Keep the update origin and signing key pinned in the executable.
 #[cfg(feature = "release-updates")]
-fn expected() -> Option<serde_json::Value> {
-    let key = option_env!("RIKKA_UPDATE_PUBLIC_KEY").filter(|k| !k.is_empty())?;
+fn build_expected(
+    key: Option<&str>,
+    repo: Option<&str>,
+    mirror: Option<&str>,
+    url: Option<&str>,
+) -> Option<serde_json::Value> {
+    let key = key.filter(|k| !k.is_empty())?;
     let mut config = serde_json::json!({"id":"com.rikka.app","name":"Rikka",
         "version":env!("CARGO_PKG_VERSION"),"publicKey":key});
-    if let Some(repo) = option_env!("RIKKA_UPDATE_REPO").filter(|s| !s.is_empty()) {
-        let base = format!("https://raw.githubusercontent.com/{repo}/rikka-updates");
+    if let Some(repo) = repo.filter(|s| !s.is_empty()) {
+        let base = match mirror
+            .map(|u| u.trim_end_matches('/'))
+            .filter(|u| u.starts_with("https://"))
+        {
+            Some(m) => m.to_owned(),
+            None => format!("https://raw.githubusercontent.com/{repo}/rikka-updates"),
+        };
         config["url"] = format!("{base}/stable/latest.json").into();
         config["channels"] = serde_json::json!({"beta":format!("{base}/beta/latest.json")});
     } else {
-        config["url"] = option_env!("RIKKA_UPDATE_URL")
-            .filter(|u| u.starts_with("https://"))?
-            .into();
+        config["url"] = url.filter(|u| u.starts_with("https://"))?.into();
     }
     Some(config)
+}
+
+#[cfg(feature = "release-updates")]
+fn expected() -> Option<serde_json::Value> {
+    build_expected(
+        option_env!("RIKKA_UPDATE_PUBLIC_KEY"),
+        option_env!("RIKKA_UPDATE_REPO"),
+        option_env!("RIKKA_MIRROR_URL"),
+        option_env!("RIKKA_UPDATE_URL"),
+    )
 }
 
 #[cfg(feature = "release-updates")]
@@ -105,4 +124,35 @@ pub(crate) fn version_row(
         env!("CARGO_PKG_VERSION"),
         pill(std::env::consts::ARCH),
     )
+}
+
+#[cfg(all(test, feature = "release-updates"))]
+mod tests {
+    use super::build_expected;
+
+    #[test]
+    fn expected_config_honors_mirror_url_and_falls_back_to_github_raw() {
+        let mirrored = build_expected(
+            Some("test-key"),
+            Some("tsukiyo20/rikka"),
+            Some("https://dl-rikka.tsukiyooo.com/"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            mirrored["url"],
+            "https://dl-rikka.tsukiyooo.com/stable/latest.json"
+        );
+        assert_eq!(
+            mirrored["channels"]["beta"],
+            "https://dl-rikka.tsukiyooo.com/beta/latest.json"
+        );
+
+        let fallback =
+            build_expected(Some("test-key"), Some("tsukiyo20/rikka"), None, None).unwrap();
+        assert_eq!(
+            fallback["url"],
+            "https://raw.githubusercontent.com/tsukiyo20/rikka/rikka-updates/stable/latest.json"
+        );
+    }
 }
