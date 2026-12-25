@@ -53,7 +53,7 @@ impl Capture {
             }
             return Ok(false);
         };
-        let Some(lease) = self.control.focus.acquire() else {
+        let Some(lease) = self.control.focus.acquire_for(&self.control) else {
             return Ok(false);
         };
         self.motion = crate::routing::Motion::start(routes, back);
