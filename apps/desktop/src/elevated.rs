@@ -29,16 +29,20 @@ fn build_schtasks_args(enable: bool, autostart: bool, exe: &str) -> String {
 /// BOM) and check whether the task has a `<LogonTrigger>`.
 #[cfg(any(windows, test))]
 fn xml_has_logon_trigger(bytes: &[u8]) -> bool {
-    let text = if bytes.starts_with(&[0xFF, 0xFE]) {
-        let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+    let text = if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        let units: Vec<u16> = rest
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| u16::from_le_bytes(c))
             .collect();
         String::from_utf16_lossy(&units)
     } else if bytes.iter().skip(1).step_by(2).take(16).any(|&b| b == 0) {
         let units: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| u16::from_le_bytes(c))
             .collect();
         String::from_utf16_lossy(&units)
     } else {
