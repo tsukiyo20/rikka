@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.0.4",
-  "notes": "## Rikka v1.0.4 (build 21)\n\n### Highlights\n- **NSH 0.11.0 Upgrade**: Upgraded all NSH framework crates (`0.8.0` \u2192 `0.11.0`), bringing macOS pooled text surfaces for lower memory churn, fewer idle display-link wakeups, smoother Windows frame pacing, and ~190 upstream cross-platform fixes.\n- **File Drop Island Now Opens Reliably**: Fixed two issues preventing the File Drop Island from appearing on macOS/Windows (`WindowKind::Overlay` blocked by default window capabilities \u2192 switched to floating borderless `WindowKind::Popup`, and removed initial `opacity: 0` fade binding).\n- **Shared Monitor EDID Auto-Migration & Live Owner Sync**: Persists physical EDID fingerprints on shared monitor bindings so OS display-ID changes after input switching automatically migrate your link & DDC grant without reconfiguring; automatically reconciles `on_peer` ownership from live DDC readings so you never get stuck showing the wrong owner.\n- **Default-On DDC Switching & Compact Zero-Scroll Modal**: Once both input ports are configured on a paired device, DDC switching is immediately enabled by default (with an opt-out toggle); redesigned the Shared Monitor modal into a compact side-by-side layout that fits in one screen with zero scrolling.\n- **App-Wide Popup Menu Reliability**: Detached all native `popup_menu` callbacks from reactive owners so background DDC/Snapshot redraws never wipe `on_select` callbacks while a dropdown menu is open, and improved dropdown button contrast in dark mode.\n",
+  "version": "1.0.5",
+  "notes": "## Rikka v1.0.5\n\n### Multi-Device Collaboration\n- **Graceful focus preemption (#29)**: A third computer crossing into a shared desktop now smoothly preempts an existing remote focus holder instead of bouncing back.\n- **Multi-device hidden-display guard (#30)**: Keeps the hidden shared-monitor cursor guard active when 2+ peers are connected while never blocking valid crossings into sibling peers.\n- **N-device topology sync (#31)**: Arranging screens once on one computer automatically propagates relative positions to other connected computers.\n- **Workspace trust introduction (#32)**: Connect two already-paired computers to each other with one click from the Devices page\u2014no extra pairing codes needed.\n\n### Sleep, Wake & Instant Reconnect\n- **No App Nap + wake reconnect + display wake (#33)**: Disables macOS App Nap throttling without blocking idle sleep, triggers an immediate LAN rescan on system/display wake, and wakes sleeping macOS/Windows displays when a remote pointer enters.\n- **Stable QUIC port & cached direct dial (#34)**: Prefers UDP port `24810` and caches each trusted peer's reachable LAN addresses and pinned certificate so peers reconnect directly even when mDNS is quiet.\n- **Wake-on-LAN (#35)**: Caches peer MAC addresses and sends a one-shot Wake-on-LAN magic packet on startup, plus adds a per-device **Wake** button on offline paired devices.\n\n### Shared Monitor & UI Fixes\n- **Automatic shared-monitor owner & hotplug reconciliation (#36)**: Uses both local and remote live DDC readings to automatically reconcile shared monitor ownership, and migrates reassigned display IDs immediately when hotplug settles.\n- **Shared monitor modal layout fix (#37)**: Moves the DDC switch button into the modal body and truncates long `.local` hostnames so footer buttons never overflow.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.4/Rikka-1.0.4-macos-aarch64.tar.gz",
-      "sha256": "488ddcc4d4afec5f0a379a299f07eeb746d577a7b62c7d23066de4ce2e1b8d58",
-      "size": 14101318
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.5/Rikka-1.0.5-macos-aarch64.tar.gz",
+      "sha256": "556607c63419260b6918a682d886dea4e203f42b829c6a762b73d026ef365680",
+      "size": 14188967
     },
     "macos-x86_64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.4/Rikka-1.0.4-macos-x86_64.tar.gz",
-      "sha256": "ad0640b4210dace2a521e4aefe0d84a3bddab6060c1549ae9ace344c4695307a",
-      "size": 15360652
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.5/Rikka-1.0.5-macos-x86_64.tar.gz",
+      "sha256": "74fcfa39f12600c7a10c6432245820f1ae4fcc0590af78fc5b20086f019328a8",
+      "size": 15467927
     },
     "windows-x86_64": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.4/Rikka-1.0.4-windows-x86_64.zip",
-      "sha256": "79232569ad8c0d52c96a4491b38764c7ea585f32bc691b45e8cdc68bb684f046",
-      "size": 33823766
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.5/Rikka-1.0.5-windows-x86_64.zip",
+      "sha256": "9f7c826476f22d35eaf7778a20c229c03919ea193b67cfd77a7bb6e91d92ff86",
+      "size": 33960133
     },
     "windows-x86_64-msi": {
-      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.4/Rikka-1.0.4-windows-x86_64.msi",
-      "sha256": "41b3b834cd2499f10191e2db3ce7777f01533176549652f24d896f8762c19639",
-      "size": 38960128
+      "url": "https://github.com/tsukiyo20/rikka/releases/download/v1.0.5/Rikka-1.0.5-windows-x86_64.msi",
+      "sha256": "b5e4f1d16866840f78520608d5e1e7bad7a76a422e74a2baca9075c5b10431f4",
+      "size": 39084032
     }
   }
 }
