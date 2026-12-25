@@ -190,42 +190,48 @@ impl ElevatedLogin {
             note
         };
         let fail_msg = t.gen_elevated_failed;
-        Some(setting_row(
-            t.gen_elevated_title,
-            subtitle,
-            toggle_switch(t.gen_elevated_title, is_on, move |next| {
-                notice.set(String::new());
-                spawn(async move {
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    std::thread::spawn(move || {
-                        let res = crate::elevated::set_enabled(next);
-                        let installed = crate::elevated::task_installed();
-                        let _ = tx.send((res, installed));
-                    });
-                    loop {
-                        match rx.try_recv() {
-                            Ok((res, installed)) => {
-                                enabled.set(installed);
-                                match res {
-                                    Ok(()) if installed => {
-                                        // Avoid launching a second non-elevated instance at login.
-                                        let _ = desktop::set_launch_at_login(false).await;
-                                        login.login_enabled.set(desktop::launch_at_login().await);
-                                    }
-                                    Ok(()) => {}
-                                    Err(_) => notice.set(fail_msg.into()),
-                                }
-                                break;
-                            }
-                            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                                let _ = next_frame().await;
-                            }
-                            Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
-                        }
-                    }
+        let mut controls = view().flex_row().items_center().gap(px(8.));
+        if is_on && !crate::elevated::is_elevated() {
+            controls = controls.child(action(t.gen_elevated_restart, Kind::Quiet, move || {
+                crate::stop_network();
+                if crate::elevated::launch_via_task() {
+                    std::process::exit(0);
+                }
+            }));
+        }
+        controls = controls.child(toggle_switch(t.gen_elevated_title, is_on, move |next| {
+            notice.set(String::new());
+            spawn(async move {
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let res = crate::elevated::set_enabled(next);
+                    let installed = crate::elevated::task_installed();
+                    let _ = tx.send((res, installed));
                 });
-            }),
-        ))
+                loop {
+                    match rx.try_recv() {
+                        Ok((res, installed)) => {
+                            enabled.set(installed);
+                            match res {
+                                Ok(()) if installed => {
+                                    // Avoid launching a second non-elevated instance at login.
+                                    let _ = desktop::set_launch_at_login(false).await;
+                                    login.login_enabled.set(desktop::launch_at_login().await);
+                                }
+                                Ok(()) => {}
+                                Err(_) => notice.set(fail_msg.into()),
+                            }
+                            break;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            let _ = next_frame().await;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                    }
+                }
+            });
+        }));
+        Some(setting_row(t.gen_elevated_title, subtitle, controls))
     }
 }
 

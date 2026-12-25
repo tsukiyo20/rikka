@@ -1,5 +1,5 @@
 mod diagnostics;
-mod elevated;
+pub mod elevated;
 mod i18n;
 pub mod logging;
 mod monitors;

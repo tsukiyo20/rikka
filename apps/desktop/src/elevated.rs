@@ -18,7 +18,7 @@ fn build_schtasks_args(enable: bool, exe: &str) -> String {
 }
 
 #[cfg(windows)]
-fn is_elevated() -> bool {
+pub fn is_elevated() -> bool {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, HANDLE},
         Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
@@ -42,6 +42,42 @@ fn is_elevated() -> bool {
         CloseHandle(token);
         ok && elev.TokenIsElevated != 0
     }
+}
+
+#[cfg(not(windows))]
+pub fn is_elevated() -> bool {
+    false
+}
+
+#[cfg(windows)]
+pub fn launch_via_task() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("schtasks.exe")
+        .args(["/Run", "/TN", TASK_NAME])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+#[cfg(not(windows))]
+pub fn launch_via_task() -> bool {
+    false
+}
+
+/// Called at process startup before acquiring the session lock. If the user
+/// opted into elevated launch and manually started a non-elevated instance,
+/// hand off to the pre-authorized Task Scheduler entry with zero UAC prompt.
+pub fn handoff_if_needed() -> bool {
+    #[cfg(windows)]
+    {
+        if !is_elevated() && task_installed() && launch_via_task() {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(windows)]
