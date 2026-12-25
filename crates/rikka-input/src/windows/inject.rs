@@ -171,7 +171,7 @@ impl Keyboard {
             if err.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
                 return Ok(());
             }
-            tracing::warn!(key, down, error = %err, "Windows keyboard SendInput failed");
+            tracing::warn!(down, error = %err, "Windows keyboard SendInput failed");
             return Err("keyboard injection unavailable".into());
         }
         Ok(())
