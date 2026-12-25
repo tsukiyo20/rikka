@@ -241,7 +241,8 @@ impl Capture {
             }
             1..=4 | 25 | 26 => {
                 let i = field(Field::MOUSE_EVENT_BUTTON_NUMBER);
-                if (0..=2).contains(&i) {
+                let max_btn = if self.control.extended_mouse { 4 } else { 2 };
+                if (0..=max_btn).contains(&i) {
                     let down = matches!(t, 1 | 3 | 25);
                     if down != (self.held & (1 << i) != 0) {
                         self.held ^= 1 << i;
@@ -258,6 +259,18 @@ impl Capture {
                 };
                 if amount != 0 {
                     self.ordered(WHEEL, amount.clamp(-12000, 12000))?;
+                }
+                if self.control.extended_mouse {
+                    let hlines = field(Field::SCROLL_WHEEL_EVENT_DELTA_AXIS_2);
+                    let hamount = if hlines != 0 {
+                        hlines.saturating_mul(120)
+                    } else {
+                        field(Field::SCROLL_WHEEL_EVENT_POINT_DELTA_AXIS_2).saturating_mul(4)
+                    };
+                    // macOS axis 2 uses positive = left; normalize to positive = right on the wire.
+                    if hamount != 0 {
+                        self.ordered(HWHEEL, hamount.saturating_neg().clamp(-12000, 12000))?;
+                    }
                 }
             }
             _ => {}

@@ -57,6 +57,7 @@ unsafe extern "C" {
         units: u32,
         wheel_count: u32,
         wheel1: i32,
+        ...
     ) -> Event;
     fn CGEventCreateKeyboardEvent(source: *mut c_void, key: u16, down: bool) -> Event;
     fn CGEventGetFlags(event: Event) -> u64;

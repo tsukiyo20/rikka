@@ -118,6 +118,7 @@ struct Active {
     blocks_input: bool,
     handoff: bool,
     extended_keys: bool,
+    extended_mouse: bool,
     relay: bool,
     willing: bool,
     recovery: recovery::Recovery,

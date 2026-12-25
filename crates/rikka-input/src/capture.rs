@@ -175,10 +175,14 @@ impl Capture {
             self.out.try_send(self.frame(REST, 0))?;
         }
         let frame = self.frame(kind, value);
-        if matches!(kind, GAME | DOWN | UP | WHEEL | KEY_DOWN | KEY_UP) {
+        if matches!(kind, GAME | DOWN | UP | WHEEL | HWHEEL | KEY_DOWN | KEY_UP) {
             self.source
                 .button(Button {
-                    usage: if kind == WHEEL { 3 } else { value as u16 },
+                    usage: match kind {
+                        WHEEL => 3,
+                        HWHEEL => 4,
+                        _ => value as u16,
+                    },
                     down: matches!(kind, DOWN | KEY_DOWN),
                 })
                 .ok_or("button overflow")?;

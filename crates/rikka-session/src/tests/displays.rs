@@ -26,6 +26,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         blocks_input: false,
         handoff: true,
         extended_keys: true,
+        extended_mouse: true,
         relay: false,
         app_version: String::new(),
         neighbors: Default::default(),

@@ -62,6 +62,7 @@ pub const RECLAIM: u8 = 9;
 pub(crate) const GAME: u8 = 10;
 pub(crate) const REL_MOVE: u8 = 11;
 pub(crate) const REL_REST: u8 = 12;
+pub const HWHEEL: u8 = 13;
 pub const LEN: usize = 37;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,9 +120,9 @@ impl Frame {
                 RECLAIM => value == 0 && x == 0 && y == 0 && seq == 1 && after == 0,
                 GAME => matches!(value, 0 | 1),
                 REL_MOVE | REL_REST | MOVE | ENTER | EXIT | REST => value == 0,
-                DOWN | UP => (0..=2).contains(&value),
+                DOWN | UP => (0..=4).contains(&value),
                 KEY_DOWN | KEY_UP => crate::keys::supported(value, true),
-                WHEEL => (-12000..=12000).contains(&value),
+                WHEEL | HWHEEL => (-12000..=12000).contains(&value),
                 _ => false,
             }
         {
@@ -222,11 +223,18 @@ impl Gate {
             if !self.active {
                 return Err("no focus".into());
             }
-            let button =
-                matches!(f.kind, GAME | DOWN | UP | WHEEL | KEY_DOWN | KEY_UP).then_some(Button {
-                    usage: if f.kind == WHEEL { 3 } else { f.value as u16 },
-                    down: matches!(f.kind, DOWN | KEY_DOWN),
-                });
+            let button = matches!(
+                f.kind,
+                GAME | DOWN | UP | WHEEL | HWHEEL | KEY_DOWN | KEY_UP
+            )
+            .then_some(Button {
+                usage: match f.kind {
+                    WHEEL => 3,
+                    HWHEEL => 4,
+                    _ => f.value as u16,
+                },
+                down: matches!(f.kind, DOWN | KEY_DOWN),
+            });
             let action = self.receiver.boundary(Boundary { at: f.at, button });
             if action.is_none() {
                 if f.kind == REST {
@@ -369,6 +377,64 @@ mod tests {
         assert!(!gate.is_active());
         assert!(Frame::parse(&down.bytes(), SCREEN, true).is_err());
         assert!(Frame::parse(&[], SCREEN, false).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn side_buttons_and_horizontal_scroll_round_trip() -> Result<()> {
+        let mut src = Source::new(2);
+        let enter = Frame {
+            at: src.sample(10, 20).unwrap(),
+            kind: ENTER,
+            value: 0,
+        };
+        let x1_down = Frame {
+            at: src
+                .button(Button {
+                    usage: 3,
+                    down: true,
+                })
+                .unwrap()
+                .at,
+            kind: DOWN,
+            value: 3,
+        };
+        let x1_up = Frame {
+            at: src
+                .button(Button {
+                    usage: 3,
+                    down: false,
+                })
+                .unwrap()
+                .at,
+            kind: UP,
+            value: 3,
+        };
+        let hwheel = Frame {
+            at: src
+                .button(Button {
+                    usage: 4,
+                    down: false,
+                })
+                .unwrap()
+                .at,
+            kind: HWHEEL,
+            value: -240,
+        };
+        let mut gate = Gate::default();
+        let mut seen = vec![];
+        for f in [enter, x1_down, x1_up, hwheel] {
+            let parsed = Frame::parse(&f.bytes(), SCREEN, false)?;
+            gate.apply(parsed, |e| {
+                seen.push((e.kind, e.value));
+                Ok(())
+            })?;
+        }
+        assert_eq!(seen, [(ENTER, 0), (DOWN, 3), (UP, 3), (HWHEEL, -240)]);
+        // Button index 5 is rejected.
+        let mut bad = x1_down;
+        bad.value = 5;
+        assert!(Frame::parse(&bad.bytes(), SCREEN, false).is_err());
         Ok(())
     }
 }
