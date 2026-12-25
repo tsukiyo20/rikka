@@ -71,7 +71,11 @@ impl WinCapture {
             if !self.dragging {
                 self.cursor.hide(Some(self.anchor));
                 SetCursorPos(self.anchor.0 + 1, self.anchor.1);
-                SetCursorPos(self.anchor.0, self.anchor.1);
+                if SetCursorPos(self.anchor.0, self.anchor.1) == 0 {
+                    tracing::warn!(
+                        "Windows SetCursorPos blocked by UIPI; using live cursor position as anchor"
+                    );
+                }
             }
             // Wake GetMessage immediately to arm the negotiated keyboard hook.
             PostMessageW(null_mut(), WM_NULL, 0, 0);
@@ -162,12 +166,14 @@ impl WinCapture {
 
         match msg {
             WM_MOUSEMOVE => {
-                let anchor = if self.dragging || self.close_drop.is_some() {
-                    let mut pt = windows_sys::Win32::Foundation::POINT::default();
-                    if unsafe { GetCursorPos(&mut pt) } == 0 {
-                        return Ok(true);
-                    }
+                // Always read live GetCursorPos when available: if SetCursorPos succeeded
+                // this equals self.anchor; if UIPI blocked SetCursorPos over an elevated
+                // foreground window, this prevents massive runaway deltas from the edge.
+                let mut pt = windows_sys::Win32::Foundation::POINT::default();
+                let anchor = if unsafe { GetCursorPos(&mut pt) } != 0 {
                     (pt.x, pt.y)
+                } else if self.dragging || self.close_drop.is_some() {
+                    return Ok(true);
                 } else {
                     self.anchor
                 };
