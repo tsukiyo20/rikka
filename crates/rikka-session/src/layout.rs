@@ -512,7 +512,21 @@ impl Hub {
                 self.notice.clear();
             }
         }
-        self.reconcile_panels_from_probes(&local.id);
+        if newer && let Some(plan) = self.vault.panels.get(&id) {
+            for link in &plan.links {
+                if (link.on_peer || link.elsewhere)
+                    && let Some(display) =
+                        self.local_displays.iter_mut().find(|d| d.id == link.local)
+                    && link
+                        .wiring
+                        .here
+                        .is_some_and(|p| display.probe.input == InputStatus::Source(p))
+                {
+                    display.probe.input = InputStatus::Unknown;
+                }
+            }
+        }
+        self.reconcile_panels_from_probes(&local.id, false);
     }
 }
 
@@ -527,13 +541,18 @@ impl Hub {
                 .unwrap_or_default();
             d.resolve_name();
         }
-        self.reconcile_panels_from_probes(local);
+        self.reconcile_panels_from_probes(local, true);
     }
 
     /// Automatically migrates stale `PanelLink` display IDs using stable EDID
     /// fingerprints and reconciles `on_peer` ownership when live DDC input
     /// readings prove which computer is currently driving the monitor.
-    fn reconcile_panels_from_probes(&mut self, local: &Id) {
+    ///
+    /// When `local_probe_fresh` is `false` (e.g. inside `apply_layout` after
+    /// receiving a peer's update), cached local DDC readings are never used to
+    /// override ownership — preventing stale local probes from ping-ponging
+    /// `plan.version` back and forth with the peer.
+    fn reconcile_panels_from_probes(&mut self, local: &Id, local_probe_fresh: bool) {
         if self.switch_job.is_some() || self.scene.is_some() {
             return;
         }
@@ -616,7 +635,14 @@ impl Hub {
                             InputStatus::Source(p) if p != 0 => Some(p),
                             _ => None,
                         });
-                    if let Some(port) = local_port.or(remote_port) {
+                    let effective_port = if local_probe_fresh {
+                        local_port.or(remote_port)
+                    } else if local_port.is_none() {
+                        remote_port
+                    } else {
+                        None
+                    };
+                    if let Some(port) = effective_port {
                         if link.wiring.here == Some(port) && (link.on_peer || link.elsewhere) {
                             link.on_peer = false;
                             link.elsewhere = false;
@@ -678,7 +704,11 @@ impl Hub {
     }
 
     pub(super) fn report_displays(&mut self, local: &Id, mut displays: Vec<DisplayInfo>) {
+        let mut has_fresh_probe = false;
         for d in &mut displays {
+            if d.probe.input != InputStatus::Unknown {
+                has_fresh_probe = true;
+            }
             if let Some(old) = self.local_displays.iter().find(|old| old.id == d.id) {
                 if d.probe == Probe::default() {
                     d.probe = old.probe.clone();
@@ -688,7 +718,7 @@ impl Hub {
         }
         if valid_displays(&displays) {
             self.local_displays = displays;
-            self.reconcile_panels_from_probes(local);
+            self.reconcile_panels_from_probes(local, has_fresh_probe);
         }
     }
 }

@@ -245,7 +245,17 @@ pub fn App() -> impl IntoElement {
                             .is_none_or(|previous| previous.generation != d.generation)
                     })
                 });
-                if (switching || joined) && !pending {
+                let ownership_changed = state.with_untracked(|old| {
+                    value.panels.iter().any(|(id, plan)| {
+                        old.panels.get(id).is_some_and(|prev| {
+                            prev.links.len() == plan.links.len()
+                                && prev.links.iter().zip(&plan.links).any(|(a, b)| {
+                                    a.on_peer != b.on_peer || a.elsewhere != b.elsewhere
+                                })
+                        })
+                    })
+                });
+                if (switching || joined || ownership_changed) && !pending {
                     monitors::refresh();
                 }
                 switching = pending;
