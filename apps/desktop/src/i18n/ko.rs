@@ -321,6 +321,7 @@ pub(super) const STRINGS: Strings = Strings {
     dev_status_update_local: "프로토콜 불일치 · 이 기기의 Rikka 업데이트 필요",
     dev_status_update_peer: "프로토콜 불일치 · 상대 기기의 Rikka 업데이트 필요",
     dev_pair: "페어링",
+    dev_wake: "깨우기",
     dev_link_title: "내 컴퓨터끼리 서로 연결",
     dev_link_hint: "확인 코드가 필요 없습니다. 두 컴퓨터 모두 이 컴퓨터를 신뢰하므로 바로 페어링됩니다.",
     dev_link_action: "연결",

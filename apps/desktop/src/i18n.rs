@@ -383,6 +383,7 @@ pub struct Strings {
     pub dev_status_update_local: &'static str,
     pub dev_status_update_peer: &'static str,
     pub dev_pair: &'static str,
+    pub dev_wake: &'static str,
     pub dev_link_title: &'static str,
     pub dev_link_hint: &'static str,
     pub dev_link_action: &'static str,

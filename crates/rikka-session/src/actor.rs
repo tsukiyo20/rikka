@@ -566,6 +566,29 @@ fn maintain(
     for id in hub.introduced_dials(&local.id, now) {
         hub.dial(local, id, true, tasks)
     }
+    if hub.wol_armed && !hub.vault.options.all_paused {
+        hub.wol_armed = false;
+        let macs: Vec<[u8; 6]> = hub
+            .vault
+            .trusted
+            .keys()
+            .filter(|id| {
+                !hub.live.contains_key(*id)
+                    && !hub.dialing.contains_key(*id)
+                    && !hub.found.contains_key(*id)
+            })
+            .filter_map(|id| hub.vault.options.wake_macs.get(id))
+            .filter_map(|raw| wol::parse_mac(raw))
+            .collect();
+        if !macs.is_empty() {
+            tasks.spawn_blocking(move || {
+                for mac in macs {
+                    wol::send(mac);
+                }
+                Event::SceneWake
+            });
+        }
+    }
 }
 
 fn sleep_detected(previous: std::time::SystemTime, now: std::time::SystemTime) -> bool {

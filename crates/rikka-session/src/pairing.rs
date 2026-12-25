@@ -109,6 +109,7 @@ impl Hub {
         next.options.clipboard.remove(id);
         next.options.ddc_grants.remove(id);
         next.options.ddc_blocked.remove(id);
+        next.options.wake_macs.remove(id);
         next.options.last_endpoints.remove(id);
         next.options.introductions.remove(id);
         next.options.introductions.retain(|_, set| {

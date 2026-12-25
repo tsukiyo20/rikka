@@ -317,6 +317,7 @@ pub(super) const STRINGS: Strings = Strings {
     dev_status_update_local: "プロトコル非互換 · この端末の Rikka を更新",
     dev_status_update_peer: "プロトコル非互換 · 相手の Rikka を更新",
     dev_pair: "ペアリング",
+    dev_wake: "スリープ解除",
     dev_link_title: "ほかのコンピューター同士も接続する",
     dev_link_hint: "確認コードは不要です。どちらもこのコンピューターを信頼しているため、直接ペアリングできます。",
     dev_link_action: "接続",

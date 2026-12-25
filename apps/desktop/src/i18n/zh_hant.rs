@@ -317,6 +317,7 @@ pub(super) const STRINGS: Strings = Strings {
     dev_status_update_local: "通訊協定不相容 · 請更新本機 Rikka",
     dev_status_update_peer: "通訊協定不相容 · 請在對方電腦更新 Rikka",
     dev_pair: "配對",
+    dev_wake: "喚醒",
     dev_link_title: "讓你的電腦互相連線",
     dev_link_hint: "無需配對碼。兩台電腦都信任這台電腦，可直接互相配對。",
     dev_link_action: "互相連線",

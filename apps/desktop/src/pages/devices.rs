@@ -14,6 +14,7 @@ pub type Dispatcher = Arc<dyn Fn(Command) + Send + Sync>;
 fn device_row(
     d: Device,
     paused: bool,
+    can_wake: bool,
     t: &'static i18n::Strings,
     forget: Signal<Option<(String, String)>>,
     dispatch: Dispatcher,
@@ -137,6 +138,13 @@ fn device_row(
     }
 
     if d.trusted {
+        if can_wake {
+            let wake_id = id.clone();
+            let wake_dispatch = dispatch.clone();
+            row = row.child(action(t.dev_wake, Kind::Quiet, move || {
+                wake_dispatch(Command::WakePeer(wake_id.clone()))
+            }));
+        }
         let trigger_id = id;
         let trigger_name = name;
         row = row.child(crate::ui::icon_button(
@@ -254,9 +262,13 @@ fn device_lists(
                 paired = paired.child(line())
             }
             known += 1;
+            let can_wake = matches!(d.state, State::Offline)
+                && !s.options.all_paused
+                && s.options.wake_macs.contains_key(&d.id);
             paired = paired.child(device_row(
                 d,
                 s.options.all_paused,
+                can_wake,
                 t,
                 forget,
                 dispatch.clone(),
@@ -269,6 +281,7 @@ fn device_lists(
             nearby = nearby.child(device_row(
                 d,
                 s.options.all_paused,
+                false,
                 t,
                 forget,
                 dispatch.clone(),
@@ -584,5 +597,61 @@ mod tests {
         app.wait_for("协议不兼容 · 请更新本机 Rikka · Windows · v2.0.0")
             .unwrap();
         assert!(!app.screen().texts().contains(&"配对"));
+    }
+
+    static WOKEN: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+
+    #[component]
+    fn OfflineWakeFixture() -> impl IntoElement {
+        let mut s = Snapshot {
+            name: "Win".into(),
+            ready: true,
+            language: LanguagePref::ZhHans,
+            devices: vec![Device {
+                jitter_ms: 0,
+                effective_hz: 0,
+                rtt_ms: None,
+                sharing: false,
+                controlling: false,
+                id: "mac-studio-id".into(),
+                name: "Mac Studio".into(),
+                os: "macos".into(),
+                app_version: None,
+                edge: rikka_session::Edge::Left,
+                pos: None,
+                hidden: false,
+                displays: vec![],
+                trusted: true,
+                state: State::Offline,
+            }],
+            ..Snapshot::default()
+        };
+        s.options
+            .wake_macs
+            .insert("mac-studio-id".into(), "10:22:33:44:55:66".into());
+        let state = signal(s);
+        let dispatch: Dispatcher = Arc::new(|cmd| {
+            WOKEN
+                .get_or_init(Default::default)
+                .lock()
+                .unwrap()
+                .push(cmd);
+        });
+        app_window()
+            .id("main")
+            .content(move || page(state, dispatch.clone()))
+    }
+
+    #[test]
+    fn offline_paired_device_with_cached_mac_shows_wake_button() {
+        let mut app =
+            Headless::start(EngineConfig::new(windowed_root::<OfflineWakeFixture>())).unwrap();
+        app.wait_for("唤醒").unwrap();
+        app.press("唤醒").unwrap();
+        let commands = WOKEN.get().unwrap().lock().unwrap();
+        assert!(matches!(
+            commands.last(),
+            Some(Command::WakePeer(id)) if id == "mac-studio-id"
+        ));
     }
 }

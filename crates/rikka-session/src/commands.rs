@@ -19,6 +19,7 @@ pub enum Command {
         grant: Option<bool>,
     },
     Pair(Id),
+    WakePeer(Id),
     /// Let two paired, connected computers connect to each other without a code.
     Introduce(Id, Id),
     Allow(Id, u64),
@@ -208,6 +209,21 @@ impl Hub {
                 }
             }
             Command::Pair(id) => self.dial(local, id, true, tasks),
+            Command::WakePeer(id) => {
+                if let Some(mac) = self
+                    .vault
+                    .options
+                    .wake_macs
+                    .get(&id)
+                    .and_then(|raw| wol::parse_mac(raw))
+                {
+                    self.retry.remove(&id);
+                    tasks.spawn_blocking(move || {
+                        wol::send(mac);
+                        Event::SceneWake
+                    });
+                }
+            }
             Command::Introduce(a, b) => {
                 if self.introduce(&a, &b).is_err() {
                     self.notice = "无法互相连接，请确认两台电脑都已配对并在线。".into();
@@ -459,7 +475,10 @@ impl Hub {
                     self.notice = "重置布局失败。".into();
                 }
             }
-            Command::Scan => self.retry.clear(),
+            Command::Scan => {
+                self.retry.clear();
+                self.wol_armed = true;
+            }
             Command::Shutdown => {
                 self.stop_share();
                 return;
