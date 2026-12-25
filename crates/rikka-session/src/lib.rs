@@ -124,6 +124,7 @@ struct Active {
     name: String,
     app_version: String,
     introduced: BTreeSet<Id>,
+    neighbors: BTreeMap<Id, (i32, i32)>,
     conn: quinn::Connection,
     permit: Option<oneshot::Sender<()>>,
     state: State,

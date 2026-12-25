@@ -233,7 +233,8 @@ impl Capture {
         }
         if self.remote
             && (!self.control.can_send()
-                || self.control.returning.swap(0, Ordering::AcqRel) == self.epoch)
+                || self.control.returning.swap(0, Ordering::AcqRel) == self.epoch
+                || (self.held == 0 && self.control.preempt.swap(false, Ordering::AcqRel)))
         {
             self.ordered(EXIT, 0)?;
             self.held = 0;
@@ -290,6 +291,7 @@ impl Capture {
                 .store(self.epoch, Ordering::Release);
             self.control.drop_changed.notify_one();
         }
+        self.control.preempt.store(false, Ordering::Release);
         self.control.engaged.store(true, Ordering::Release);
 
         Ok(true)
@@ -326,6 +328,7 @@ impl Capture {
                             Some((self.conn.clone(), self.out.clone(), self.control.clone()));
                     }
                     self.control = next.peer.control.clone();
+                    self.control.focus.set_owner(&self.control);
                     self.conn = next.peer.conn.clone();
                     self.out = out;
                     self.routes = next.routes;

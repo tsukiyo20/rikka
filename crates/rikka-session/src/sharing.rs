@@ -49,6 +49,19 @@ impl Hub {
                 extended_keys: true,
                 relay,
                 app_version: local.app_version.clone(),
+                neighbors: s
+                    .devices
+                    .iter()
+                    .filter(|o| {
+                        o.id != *id
+                            && o.trusted
+                            && !o.hidden
+                            && o.pos.is_some()
+                            && !(!o.displays.is_empty() && o.displays.iter().all(|v| v.hidden))
+                    })
+                    .filter_map(|o| Some((o.id.clone(), *positions.get(&o.id)?)))
+                    .take(32)
+                    .collect(),
                 keyboard: s.keyboard,
                 plan: self.vault.panels.get(id).cloned().unwrap_or_default(),
                 introduced: s.options.introductions.get(id).cloned().unwrap_or_default(),

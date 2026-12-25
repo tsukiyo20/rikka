@@ -46,14 +46,17 @@ impl Capture {
             && self.control.fullscreen.load(Ordering::Relaxed)
             && self.control.locked.load(Ordering::Relaxed);
         let Some(((x, y), back)) = routes.enter(p, delta).filter(|_| !locked) else {
-            if routes.guard && routes.blocked(p) {
+            if routes.guard
+                && routes.blocked(p)
+                && !self.control.focus.any_peer_enters(&self.control, p, delta)
+            {
                 let (x, y) = routes.visible_point(p);
                 let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(x.into(), y.into()));
                 return Ok(true);
             }
             return Ok(false);
         };
-        let Some(lease) = self.control.focus.acquire() else {
+        let Some(lease) = self.control.focus.acquire_for(&self.control) else {
             return Ok(false);
         };
         self.motion = crate::routing::Motion::start(routes, back);

@@ -60,6 +60,8 @@ pub struct Snapshot {
     pub inferred_inputs: BTreeMap<String, Id>,
     pub local_displays: Vec<DisplayInfo>,
     pub devices: Vec<Device>,
+    /// Explicit placements each connected computer announced for its own peers.
+    pub neighbors: BTreeMap<Id, BTreeMap<Id, (i32, i32)>>,
     pub notice: String,
     pub permissions_unsaved: bool,
     pub review_permissions: bool,
@@ -111,6 +113,7 @@ impl Default for Snapshot {
             inferred_inputs: Default::default(),
             local_displays: Vec::new(),
             devices: Vec::new(),
+            neighbors: Default::default(),
             notice: String::new(),
             permissions_unsaved: false,
             review_permissions: false,
@@ -401,6 +404,12 @@ impl Hub {
             os: std::env::consts::OS.to_owned(),
             local_displays,
             devices,
+            neighbors: self
+                .live
+                .iter()
+                .filter(|(_, a)| a.state == State::Connected && !a.neighbors.is_empty())
+                .map(|(id, a)| (id.clone(), a.neighbors.clone()))
+                .collect(),
             notice: self.notice.clone(),
             permissions_unsaved: self.protection.dirty,
             review_permissions: self.protection.review,

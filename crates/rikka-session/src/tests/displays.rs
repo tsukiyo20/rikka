@@ -28,6 +28,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         extended_keys: true,
         relay: false,
         app_version: String::new(),
+        neighbors: Default::default(),
         keyboard: false,
         plan: Default::default(),
         introduced: Default::default(),
@@ -35,6 +36,15 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         displays: vec![d.clone()],
     };
     assert!(layout.valid());
+    layout.neighbors.insert("win".into(), (-3840, 0));
+    assert!(layout.valid());
+    layout.neighbors.insert("far".into(), (i32::MAX, 0));
+    assert!(!layout.valid());
+    layout.neighbors.clear();
+    // An older peer that never sends neighbors stays compatible.
+    let mut wire = serde_json::to_value(&layout).unwrap();
+    wire.as_object_mut().unwrap().remove("neighbors");
+    assert!(serde_json::from_value::<Layout>(wire).unwrap().neighbors.is_empty());
     layout.displays.push(d);
     assert!(!layout.valid());
     layout.displays.pop();
@@ -692,5 +702,120 @@ async fn live_ddc_reading_reconciles_on_peer_owner_when_monitor_switched_to_loca
         },
     )]));
     assert!(!a.hub.vault.panels[&bid].links[0].on_peer);
+    Ok(())
+}
+
+#[tokio::test]
+async fn remote_live_ddc_reading_reconciles_on_peer_owner_when_local_is_no_reply() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    // Mac has two displays (MSI + shared TCL); Windows only has shared TCL.
+    let mut tcl = a.hub.local_displays[0].clone();
+    tcl.id = "MacTCL".into();
+    tcl.name = "TCL R32U81".into();
+    tcl.x = -1920;
+    tcl.primary = false;
+    a.command(Command::ReportLocalDisplays(vec![
+        a.hub.local_displays[0].clone(),
+        tcl,
+    ]));
+
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(b.local.id.clone(), a.confirm().0));
+    b.command(Command::Allow(a.local.id.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+
+    let bid = b.local.id.clone();
+    a.until(|h| !h.vault.trusted[&bid].displays.is_empty())
+        .await?;
+    let remote_id = b.hub.local_displays[0].id.clone();
+    // Stale `on_peer = false` (Mac mistakenly thinks it owns TCL, hiding Windows's only screen).
+    a.command(Command::ConfigurePanel {
+        peer: bid.clone(),
+        screen: "MacTCL".into(),
+        target: Some((remote_id.clone(), false)),
+    });
+    let expected = a.hub.vault.panels[&bid].clone();
+    a.command(Command::EditPanel {
+        peer: bid.clone(),
+        expected,
+        edit: PanelEdit::Wiring(
+            "MacTCL".into(),
+            Wiring {
+                here: Some(16),
+                there: Some(15),
+            },
+        ),
+    });
+    assert!(!a.hub.vault.panels[&bid].links[0].on_peer);
+
+    // Mac's local DDC probe on TCL returns NoReply while TCL is actually showing Windows (DP 1 = 15).
+    a.command(Command::ProbeResults(vec![(
+        "MacTCL".into(),
+        Probe {
+            input: InputStatus::NoReply,
+            ..Default::default()
+        },
+    )]));
+    b.command(Command::ProbeResults(vec![(
+        remote_id,
+        Probe {
+            input: InputStatus::Source(15),
+            ..Default::default()
+        },
+    )]));
+
+    // Mac receives Windows's live DDC reading and automatically reconciles `on_peer = true`.
+    a.until(|h| h.vault.panels[&bid].links[0].on_peer).await?;
+    let snap = a.hub.snapshot(&a.local);
+    let win = snap.devices.iter().find(|d| d.id == bid).unwrap();
+    assert!(!win.displays[0].hidden);
+    Ok(())
+}
+
+#[tokio::test]
+async fn report_displays_with_attached_probe_migrates_stale_display_id_immediately() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    let fp = "a".repeat(64);
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(b.local.id.clone(), a.confirm().0));
+    b.command(Command::Allow(a.local.id.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+
+    let bid = b.local.id.clone();
+    a.until(|h| !h.vault.trusted[&bid].displays.is_empty())
+        .await?;
+    let old_id = a.hub.local_displays[0].id.clone();
+    let remote_id = b.hub.local_displays[0].id.clone();
+    a.command(Command::ProbeResults(vec![(
+        old_id.clone(),
+        Probe {
+            fingerprint: Some(fp.clone()),
+            input: InputStatus::Source(16),
+            ..Default::default()
+        },
+    )]));
+    a.command(Command::ConfigurePanel {
+        peer: bid.clone(),
+        screen: old_id,
+        target: Some((remote_id, false)),
+    });
+
+    // Simulate Hotplug::settled() delivering a reassigned display ID with its
+    // hardware probe already attached (without waiting for another ProbeResults).
+    let mut moved = a.hub.local_displays[0].clone();
+    moved.id = "DisplayId(new-after-switch)".into();
+    moved.probe = Probe {
+        fingerprint: Some(fp),
+        input: InputStatus::Source(16),
+        ..Default::default()
+    };
+    a.command(Command::ReportLocalDisplays(vec![moved]));
+
+    assert_eq!(
+        a.hub.vault.panels[&bid].links[0].local,
+        "DisplayId(new-after-switch)"
+    );
     Ok(())
 }

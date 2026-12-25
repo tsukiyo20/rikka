@@ -224,6 +224,7 @@ impl Hub {
                 relay: false,
                 app_version: String::new(),
                 introduced: Default::default(),
+                neighbors: Default::default(),
                 willing: false,
                 recovery: Default::default(),
                 generation: n,

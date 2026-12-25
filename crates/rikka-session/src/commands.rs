@@ -423,7 +423,7 @@ impl Hub {
                 }
             }
             Command::ProbeResults(results) => self.refresh_probes(&local.id, results),
-            Command::ReportLocalDisplays(displays) => self.report_displays(displays),
+            Command::ReportLocalDisplays(displays) => self.report_displays(&local.id, displays),
             Command::SetBetaUpdates(enabled) => {
                 let mut next = self.vault.clone();
                 next.beta_updates = enabled;

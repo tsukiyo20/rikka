@@ -287,6 +287,7 @@ pub fn select_pill(label: impl Into<SharedString>) -> View {
         .hover(|s| s.bg(theme::quiet_hover_bg()))
         .child(
             text(label.into())
+                .truncate()
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::ink()),

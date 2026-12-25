@@ -4,6 +4,31 @@ use super::*;
 use crate::inject::{KeySink, MouseSink};
 const K_CG_SCROLL_UNIT_PIXEL: u32 = 0;
 const K_CG_SCROLL_UNIT_LINE: u32 = 1;
+const K_IOPM_USER_ACTIVE_LOCAL: u32 = 0;
+
+#[link(name = "IOKit", kind = "framework")]
+unsafe extern "C" {
+    fn IOPMAssertionDeclareUserActivity(
+        assertion_name: core_foundation::string::CFStringRef,
+        user_type: u32,
+        assertion_id: *mut u32,
+    ) -> i32;
+}
+
+/// Wake a sleeping macOS display when a remote pointer enters this desktop.
+fn wake_display() {
+    use core_foundation::string::CFString;
+    let reason = CFString::from_static_string("Rikka remote pointer entered");
+    let mut id: u32 = 0;
+    // SAFETY: `reason` is a valid CFStringRef and `id` is a valid out-pointer.
+    unsafe {
+        let _ = IOPMAssertionDeclareUserActivity(
+            reason.as_concrete_TypeRef(),
+            K_IOPM_USER_ACTIVE_LOCAL,
+            &raw mut id,
+        );
+    }
+}
 
 fn post_tagged(event: Event) -> Result<()> {
     if event.is_null() {
@@ -67,6 +92,7 @@ impl MouseSink for MacMouse {
         objc2::rc::autoreleasepool(|_| {
             if f.kind == ENTER {
                 self.game = false;
+                wake_display();
             }
             if f.kind == GAME {
                 self.game = f.value == 1;
