@@ -321,6 +321,7 @@ pub(super) const STRINGS: Strings = Strings {
     dev_status_update_local: "프로토콜 불일치 · 이 기기의 Rikka 업데이트 필요",
     dev_status_update_peer: "프로토콜 불일치 · 상대 기기의 Rikka 업데이트 필요",
     dev_pair: "페어링",
+    dev_wake: "깨우기",
     dev_cancel: "취소",
     dev_codes_match: "코드 일치",
     dev_unpair: "연결 해제",

@@ -19,6 +19,7 @@ pub enum Command {
         grant: Option<bool>,
     },
     Pair(Id),
+    WakePeer(Id),
     Allow(Id, u64),
     Cancel(Id, u64),
     Forget(Id),
@@ -206,6 +207,21 @@ impl Hub {
                 }
             }
             Command::Pair(id) => self.dial(local, id, true, tasks),
+            Command::WakePeer(id) => {
+                if let Some(mac) = self
+                    .vault
+                    .options
+                    .wake_macs
+                    .get(&id)
+                    .and_then(|raw| wol::parse_mac(raw))
+                {
+                    self.retry.remove(&id);
+                    tasks.spawn_blocking(move || {
+                        wol::send(mac);
+                        Event::SceneWake
+                    });
+                }
+            }
             Command::Allow(id, n) => {
                 if let Some(a) = self.live.get_mut(&id).filter(|a| a.generation == n)
                     && let Some(tx) = a.permit.take()

@@ -317,6 +317,7 @@ pub(super) const STRINGS: Strings = Strings {
     dev_status_update_local: "协议不兼容 · 请更新本机 Rikka",
     dev_status_update_peer: "协议不兼容 · 请在对方电脑更新 Rikka",
     dev_pair: "配对",
+    dev_wake: "唤醒",
     dev_cancel: "取消",
     dev_codes_match: "验证码一致",
     dev_unpair: "解除配对",

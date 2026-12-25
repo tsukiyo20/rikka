@@ -317,6 +317,7 @@ pub(super) const STRINGS: Strings = Strings {
     dev_status_update_local: "Incompatible protocol · Update Rikka here",
     dev_status_update_peer: "Incompatible protocol · Update Rikka on peer",
     dev_pair: "Pair",
+    dev_wake: "Wake",
     dev_cancel: "Cancel",
     dev_codes_match: "Codes Match",
     dev_unpair: "Unpair",
