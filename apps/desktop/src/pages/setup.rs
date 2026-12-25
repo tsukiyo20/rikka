@@ -147,6 +147,88 @@ impl Login {
         )
     }
 }
+#[derive(Clone, Copy)]
+pub(super) struct ElevatedLogin {
+    enabled: Signal<bool>,
+    notice: Signal<String>,
+}
+impl ElevatedLogin {
+    pub(super) fn new() -> Self {
+        let enabled = signal(false);
+        let notice = signal(String::new());
+        #[cfg(windows)]
+        spawn(async move {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(crate::elevated::task_installed());
+            });
+            loop {
+                match rx.try_recv() {
+                    Ok(installed) => {
+                        enabled.set(installed);
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        let _ = next_frame().await;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                }
+            }
+        });
+        Self { enabled, notice }
+    }
+    pub(super) fn row(self, t: &'static Strings, login: Login) -> Option<View> {
+        if !cfg!(windows) {
+            return None;
+        }
+        let Self { enabled, notice } = self;
+        let is_on = enabled.get();
+        let note = notice.get();
+        let subtitle = if note.is_empty() {
+            t.gen_elevated_desc.to_owned()
+        } else {
+            note
+        };
+        let fail_msg = t.gen_elevated_failed;
+        Some(setting_row(
+            t.gen_elevated_title,
+            subtitle,
+            toggle_switch(t.gen_elevated_title, is_on, move |next| {
+                notice.set(String::new());
+                spawn(async move {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        let res = crate::elevated::set_enabled(next);
+                        let installed = crate::elevated::task_installed();
+                        let _ = tx.send((res, installed));
+                    });
+                    loop {
+                        match rx.try_recv() {
+                            Ok((res, installed)) => {
+                                enabled.set(installed);
+                                match res {
+                                    Ok(()) if installed => {
+                                        // Avoid launching a second non-elevated instance at login.
+                                        let _ = desktop::set_launch_at_login(false).await;
+                                        login.login_enabled.set(desktop::launch_at_login().await);
+                                    }
+                                    Ok(()) => {}
+                                    Err(_) => notice.set(fail_msg.into()),
+                                }
+                                break;
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                let _ = next_frame().await;
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                        }
+                    }
+                });
+            }),
+        ))
+    }
+}
+
 fn heading_step(n: u8, title: &'static str) -> View {
     view()
         .flex_row()
@@ -164,6 +246,7 @@ pub fn guide(
 ) -> impl IntoElement {
     let allowed = access_state(send.clone());
     let login = Login::new();
+    let elevated = ElevatedLogin::new();
     let pairing = signal(false);
     page_shell(view().child(dynamic(move || {
         let s = state.get();
@@ -206,44 +289,46 @@ pub fn guide(
             }));
         }
         if !pairing.get() {
+            let mut prefs = group().child(login.row(t));
+            if let Some(elev_row) = elevated.row(t, login) {
+                prefs = prefs.child(line()).child(elev_row);
+            }
+            prefs = prefs
+                .child(line())
+                .child(setting_row(
+                    t.sharing_mouse_title,
+                    t.setup_motion,
+                    toggle_switch(t.sharing_mouse_title, s.share_enabled, move |v| {
+                        mouse(Command::SetShareEnabled(v))
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.sharing_kb_title,
+                    t.keyboard_hint,
+                    toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
+                        keys(Command::SetKeyboard(v))
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.clip,
+                    t.setup_clipboard_hint,
+                    toggle_switch(t.clip, s.options.auto_clipboard, move |v| {
+                        clip(Command::SetAutoClipboard(v))
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.corners,
+                    t.corners_hint,
+                    toggle_switch(t.corners, s.options.corners, move |v| {
+                        corners(Command::SetCorners(v))
+                    }),
+                ));
             return header
                 .child(heading_step(1, t.setup_preferences))
-                .child(
-                    group()
-                        .child(login.row(t))
-                        .child(line())
-                        .child(setting_row(
-                            t.sharing_mouse_title,
-                            t.setup_motion,
-                            toggle_switch(t.sharing_mouse_title, s.share_enabled, move |v| {
-                                mouse(Command::SetShareEnabled(v))
-                            }),
-                        ))
-                        .child(line())
-                        .child(setting_row(
-                            t.sharing_kb_title,
-                            t.keyboard_hint,
-                            toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
-                                keys(Command::SetKeyboard(v))
-                            }),
-                        ))
-                        .child(line())
-                        .child(setting_row(
-                            t.clip,
-                            t.setup_clipboard_hint,
-                            toggle_switch(t.clip, s.options.auto_clipboard, move |v| {
-                                clip(Command::SetAutoClipboard(v))
-                            }),
-                        ))
-                        .child(line())
-                        .child(setting_row(
-                            t.corners,
-                            t.corners_hint,
-                            toggle_switch(t.corners, s.options.corners, move |v| {
-                                corners(Command::SetCorners(v))
-                            }),
-                        )),
-                )
+                .child(prefs)
                 .child(
                     view()
                         .flex_row()
