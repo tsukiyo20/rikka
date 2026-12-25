@@ -78,7 +78,7 @@ pub(crate) fn strip() -> impl IntoElement {
             .gap(px(6.))
             .px(px(22.))
             .py(px(12.))
-            .bg(theme::surface())
+            .bg(theme::banner_bg())
             .child(caption(label))
             .child(
                 nsh_base::progress()

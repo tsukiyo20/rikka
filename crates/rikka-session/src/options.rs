@@ -1,7 +1,27 @@
 //! Per-peer grants and sharing preferences. Revocations take effect even on write failure.
 use super::*;
 
-#[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub const DEFAULT_ISLAND_SHORTCUT: &str = "ctrl+alt+shift+f";
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_island_shortcut() -> String {
+    DEFAULT_ISLAND_SHORTCUT.to_owned()
+}
+
+/// Last-known reachable LAN addresses and pinned TLS certificate for a paired
+/// peer, enabling direct QUIC reconnects when mDNS is silent (e.g. sleep).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CachedEndpoint {
+    #[serde(default)]
+    pub addrs: Vec<String>,
+    #[serde(default)]
+    pub cert: String,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Options {
     // Earlier builds marked this complete simply by pairing.
@@ -10,15 +30,56 @@ pub struct Options {
     pub all_paused: bool,
     pub drop_destinations: BTreeMap<Id, DropDestination>,
     pub direct_files: Option<Id>,
+    #[serde(default = "default_island_shortcut")]
+    pub island_shortcut: String,
     pub rules: Vec<Rule>,
     pub automation_paused: bool,
+    #[serde(default = "default_true")]
     pub corners: bool,
     pub fullscreen: bool,
+    #[serde(default = "default_true")]
+    pub auto_clipboard: bool,
     pub speed: BTreeMap<Id, u16>,
     pub game: BTreeSet<Id>,
     pub block_send: BTreeSet<Id>,
     pub block_receive: BTreeSet<Id>,
     pub clipboard: BTreeSet<Id>,
+    pub ddc_grants: BTreeMap<Id, BTreeMap<String, (String, Wiring)>>,
+    pub ddc_blocked: BTreeMap<Id, BTreeSet<String>>,
+    /// Cached unicast MAC addresses for trusted peers, used to send a one-shot
+    /// Wake-on-LAN magic packet on startup or manual scan when a peer is asleep.
+    pub wake_macs: BTreeMap<Id, String>,
+    pub last_endpoints: BTreeMap<Id, CachedEndpoint>,
+    /// Computers the user chose to connect to each other. Maps a peer to the
+    /// peers this computer vouches for to it. Always stored symmetrically.
+    pub introductions: BTreeMap<Id, BTreeSet<Id>>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            setup_done: false,
+            all_paused: false,
+            drop_destinations: BTreeMap::new(),
+            direct_files: None,
+            island_shortcut: default_island_shortcut(),
+            rules: Vec::new(),
+            automation_paused: false,
+            corners: true,
+            fullscreen: false,
+            auto_clipboard: true,
+            speed: BTreeMap::new(),
+            game: BTreeSet::new(),
+            block_send: BTreeSet::new(),
+            block_receive: BTreeSet::new(),
+            clipboard: BTreeSet::new(),
+            ddc_grants: BTreeMap::new(),
+            ddc_blocked: BTreeMap::new(),
+            wake_macs: BTreeMap::new(),
+            last_endpoints: BTreeMap::new(),
+            introductions: BTreeMap::new(),
+        }
+    }
 }
 
 impl Hub {
@@ -29,6 +90,7 @@ impl Hub {
             Command::SetupDone(v) => next.options.setup_done = v,
             Command::SetCorners(v) => next.options.corners = v,
             Command::SetFullscreen(v) => next.options.fullscreen = v,
+            Command::SetAutoClipboard(v) => next.options.auto_clipboard = v,
             Command::SetSendInput(id, enabled) if next.trusted.contains_key(&id) => {
                 if enabled {
                     next.options.block_send.remove(&id);
@@ -68,6 +130,17 @@ impl Hub {
                 if next.options.direct_files.as_ref() == Some(&id) =>
             {
                 next.options.direct_files = None;
+            }
+            Command::SetIslandShortcut(raw) => {
+                let cleaned = raw.trim().to_ascii_lowercase();
+                if cleaned.len() > 48
+                    || cleaned
+                        .chars()
+                        .any(|c| !c.is_ascii() || c.is_ascii_control())
+                {
+                    return false;
+                }
+                next.options.island_shortcut = cleaned;
             }
             Command::SetClipboard(id, true) if next.trusted.contains_key(&id) => {
                 next.options.clipboard.insert(id);

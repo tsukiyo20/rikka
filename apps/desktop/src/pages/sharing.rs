@@ -30,8 +30,24 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         let lang = i18n::current(s.language);
         let t = i18n::strings(lang);
         let cfg = s.share_config;
+        let connected_diags: Vec<_> = s
+            .devices
+            .iter()
+            .filter(|d| d.trusted && matches!(d.state, rikka_session::State::Connected))
+            .filter_map(|d| s.diagnostics.get(&d.id))
+            .collect();
+        let peer_share_paused = s.share_enabled
+            && !s.options.all_paused
+            && !connected_diags.is_empty()
+            && connected_diags.iter().all(|d| !d.peer_willing);
+        let peer_keyboard_off = s.keyboard
+            && !s.options.all_paused
+            && !connected_diags.is_empty()
+            && connected_diags.iter().any(|d| !d.peer_keyboard);
         let status_text = if s.options.all_paused {
             t.paused_all.to_owned()
+        } else if peer_share_paused {
+            t.peer_share_paused.to_owned()
         } else {
             match &s.share_state {
                 ShareState::Active(_) => t.share_status_active.to_owned(),
@@ -71,23 +87,35 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                 t.clip_wait,
                 t.clip_on,
             );
+            let game_enabled = s.options.game.contains(&peer.id);
             let game_hint = if diag.is_some_and(|d| d.playing) {
                 t.playing
             } else if diag.is_some_and(|d| d.game_ready) {
                 t.game_ready
+            } else if game_enabled && diag.is_some_and(|d| !d.peer_game) {
+                t.game_wait
             } else {
                 t.game_hint
             };
-            let link = if diag.is_some() {
-                t.dev_status_connected
-            } else {
-                t.dev_status_offline
-            };
+            let online = diag.is_some();
+            let current_speed = s.options.speed.get(&peer.id).copied().unwrap_or(100);
             peers = peers.child(
                 view()
                     .flex_col()
                     .gap(px(8.))
-                    .child(section_label_owned(peer.name.clone()))
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(crate::ui::dot(online))
+                            .child(section_label_owned(peer.name.clone()))
+                            .child(crate::ui::caption(if online {
+                                t.dev_status_connected
+                            } else {
+                                t.dev_status_offline
+                            })),
+                    )
                     .child(
                         group()
                             .child(setting_row(
@@ -136,7 +164,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                             .child(line())
                             .child(setting_row(
                                 t.speed,
-                                link,
+                                format!("{current_speed}%"),
                                 crate::ui::choice_menu(
                                     t.speed,
                                     [
@@ -150,7 +178,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                         ("175%", 175),
                                         ("200%", 200),
                                     ],
-                                    s.options.speed.get(&peer.id).copied().unwrap_or(100),
+                                    current_speed,
                                     move |v| speed(Command::SetSpeed(peer_id.clone(), v)),
                                 ),
                             )),
@@ -179,7 +207,11 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             .child(line())
             .child(setting_row(
                 t.sharing_kb_title,
-                t.keyboard_hint,
+                if peer_keyboard_off {
+                    t.peer_keyboard_off
+                } else {
+                    t.keyboard_hint
+                },
                 toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
                     key_dispatch(Command::SetKeyboard(v))
                 }),
@@ -311,6 +343,7 @@ mod tests {
                 id: "0123456789".into(),
                 name: "Office".into(),
                 os: "macos".into(),
+                app_version: None,
                 edge: rikka_session::Edge::Right,
                 pos: None,
                 hidden: false,
@@ -430,7 +463,7 @@ mod tests {
                     edge: Edge::Right,
                     hz: 1000
                 }),
-                Command::SetCorners(true),
+                Command::SetCorners(false),
                 Command::SetFullscreen(true),
                 Command::SetSendInput(_, false),
                 Command::SetReceiveInput(_, false),

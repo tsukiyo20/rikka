@@ -96,7 +96,7 @@ pub(crate) async fn run(
             if gate.is_active() {
                 return Err("unexpected entry".into());
             }
-            lease = stop.admit(f.at.motion.epoch)?;
+            lease = stop.admit(f.at.motion.epoch).await?;
         }
         gate.apply(f, |event| {
             if lease.is_none()

@@ -52,7 +52,7 @@ pub(super) fn start(paths: Vec<PathBuf>) {
         // UI and input forwarding can keep running until mouse-up.
         std::thread::spawn(move || {
             if let Err(error) = win::begin(&paths, None) {
-                eprintln!("Shell drag failed: {error}");
+                tracing::warn!(error = %error, "Shell drag failed");
             }
         });
     }

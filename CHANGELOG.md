@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-24
+
+### Fixed
+- Use opaque surfaces (`theme::modal_bg` / `theme::banner_bg`) for in-app modals, floating file overlays, and status banners so underlying text never bleeds through in light or dark mode.
+- Fix top clipping of the Workspace header (`当前布局`) when the shared-monitor quick bar is visible, and extend modal backdrops over the 38pt macOS title bar.
+- Add headless layout-clipping (`!layout.clipped`) and modal opacity regression tests.
+
+### Added
+- Add end-to-end privacy-safe `tracing` instrumentation across DDC/CI switching (`switching.rs`, `monitors/mod.rs`, `monitors/mac.rs`, `monitors/windows.rs`) so switch stages, live probe values, and OS return codes are captured in `rikka.log` and exported diagnostics.
+
+## [1.0.1] - 2026-12-24
+
+### Added
+- **Unified Shared Monitor & DDC/CI Setup Modal**: Replaces nested dropdown menus with a centered in-app setup modal (including clear `NoReply` explanations and manual port pickers) plus a one-click DDC switch quick bar on the main Workspace view.
+- **Direct Tray DDC Switching**: Trigger one-click monitor input switching directly from the system tray without requiring workspace presets.
+- **Structured `tracing` Rolling Logs & Panic Hook**: Bounded rolling log files (`logs/rikka.log` + `rikka.prev.log`, max 1 MiB total, zero idle I/O) with crash-safe panic capture automatically included in exported diagnostics (`Rikka-diagnostics.txt`).
+
+### Changed
+- **Authentic macOS Frosted SplitView UI**: Unobstructed native `Backdrop::Sidebar` vibrancy, spring-sliding borderless frosted sidebar pill, refined translucent grouped cards, and cleaner layouts across Devices, Sharing, Files, General, and Recovery views.
+- **Smarter Out-of-the-Box Defaults & Streamlined Onboarding**: Enable screen corner protection (`corners`) and automatic clipboard sync for newly paired devices (`auto_clipboard`) by default, with a clear 2-step first-run onboarding guide to review all default features.
+- Remove the legacy `apps/pointer` CLI prototype crate.
+
 ## [1.0.0] - 2026-12-24
 
 First stable release of Rikka.

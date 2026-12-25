@@ -4,13 +4,10 @@ use crate::{
     i18n,
     pages::devices::Dispatcher,
     theme,
-    ui::{Kind, action, caption, group, line, modal, pill, section_label, toggle_switch},
+    ui::{Kind, action, caption, group, line, modal, toggle_switch},
 };
 use nsh_base::button;
-use nsh_core::{
-    element::desktop::{MenuItem, popup_menu},
-    prelude::*,
-};
+use nsh_core::{element::desktop::MenuItem, prelude::*};
 use rikka_session::{
     Command, Device, DisplayInfo, InputStatus, PanelEdit, PanelLink, PanelPlan, Snapshot, State,
     SwitchStatus,
@@ -26,6 +23,7 @@ impl PanelEditor {
 
     pub(super) fn open(self, screen_id: String) {
         self.0.set(Some(screen_id));
+        crate::monitors::refresh();
     }
 
     pub(super) fn close(self) {
@@ -164,6 +162,10 @@ fn dynamic_action(
     btn
 }
 
+fn short_peer_name(name: &str) -> &str {
+    name.strip_suffix(".local").unwrap_or(name)
+}
+
 fn switch_button(
     linked: &LinkedPanel<'_>,
     t: &'static i18n::Strings,
@@ -180,7 +182,7 @@ fn switch_button(
     let (device, port) = if linked.link.on_peer {
         (t.panel_here, here)
     } else {
-        (linked.peer.name.as_str(), there)
+        (short_peer_name(&linked.peer.name), there)
     };
     let label = format!(
         "{} {} · {}",
@@ -373,13 +375,12 @@ fn peer_display_picker(
         let matched = s.matching_display(screen, device);
         let plan = s.panels.get(&device.id);
         for remote in &device.displays {
-            if plan.is_some_and(|p| {
+            let existing_other = plan.and_then(|p| {
                 p.links
                     .iter()
-                    .any(|l| l.remote == remote.id && l.local != screen.id)
-            }) {
-                continue;
-            }
+                    .find(|l| l.remote == remote.id && l.local != screen.id)
+                    .map(|l| l.local.clone())
+            });
             let selected = linked
                 .is_some_and(|info| info.peer.id == device.id && info.link.remote == remote.id);
             let on_peer = linked
@@ -395,6 +396,13 @@ fn peer_display_picker(
                 label = format!("{} · {label}", t.shared_monitor_recommended);
             }
             let mut cmds = Vec::new();
+            if let Some(other_local) = existing_other {
+                cmds.push(Command::ConfigurePanel {
+                    peer: device.id.clone(),
+                    screen: other_local,
+                    target: None,
+                });
+            }
             if let Some(prev) = linked
                 && prev.peer.id != device.id
             {
@@ -414,6 +422,7 @@ fn peer_display_picker(
     }
 
     button()
+        .max_w(px(210.))
         .accessibility_label(t.shared_monitor_peer)
         .on_press(move || {
             let menu = items
@@ -430,9 +439,9 @@ fn peer_display_picker(
                         })
                 })
                 .collect();
-            drop(popup_menu(menu));
+            crate::ui::open_popup_menu(menu);
         })
-        .child(pill(format!("{current_label}  ⌄")))
+        .child(crate::ui::select_pill(format!("{current_label}  ⌄")))
 }
 
 fn owner_segmented(
@@ -579,9 +588,9 @@ fn port_picker(
                         .on_select(move || dispatch(cmd.clone()))
                 })
                 .collect();
-            drop(popup_menu(menu));
+            crate::ui::open_popup_menu(menu);
         })
-        .child(pill(format!("{current_label}  ⌄")))
+        .child(crate::ui::select_pill(format!("{current_label}  ⌄")))
 }
 
 fn compact_row(
@@ -632,15 +641,18 @@ pub(super) fn modal_overlay(
     let linked = find_linked(s, screen);
     let busy = s.switch_status == SwitchStatus::Pending;
 
-    let mut body = view()
-        .flex_col()
-        .gap(px(12.))
-        .child(caption(format!(
-            "{} ({})",
-            screen.name,
-            format_resolution(screen, &s.os)
-        )))
-        .child(caption(t.shared_monitor_desc));
+    let mut body = view().flex_col().gap(px(10.)).child(caption(format!(
+        "{} ({})",
+        screen.name,
+        format_resolution(screen, &s.os)
+    )));
+    if !s.notice.is_empty() {
+        body = body.child(
+            text(s.notice.clone())
+                .text_size(px(12.))
+                .text_color(theme::delete_fg()),
+        );
+    }
 
     // Section 1: Peer display pairing & active owner
     let mut link_card = group().child(compact_row(
@@ -658,7 +670,7 @@ pub(super) fn modal_overlay(
             None,
             owner_segmented(
                 t.panel_here,
-                info.peer.name.clone(),
+                short_peer_name(&info.peer.name).to_owned(),
                 info.link.on_peer,
                 move |on_peer| {
                     send(Command::ConfigurePanel {
@@ -672,44 +684,44 @@ pub(super) fn modal_overlay(
     }
     body = body.child(link_card);
 
-    // Section 2: Signal input ports & DDC probe status
+    // Section 2: Compact side-by-side signal input ports & DDC toggle (fits without scrolling)
     if let Some(info) = &linked {
-        let ports_header = view()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .child(section_label(t.shared_monitor_ports))
-            .child(action(t.ddc_refresh, Kind::Quiet, crate::monitors::refresh));
         let local_probe = format!("DDC: {}", input_label(info.readings[0], t));
         let remote_probe = format!("DDC: {}", input_label(info.readings[1], t));
-        let ports_card = group()
-            .child(compact_row(
-                t.panel_here,
-                Some(local_probe),
-                port_picker(info, false, t, dispatch.clone()),
-            ))
-            .child(line())
-            .child(compact_row(
-                info.peer.name.clone(),
-                Some(remote_probe),
-                port_picker(info, true, t, dispatch.clone()),
-            ));
-        body = body.child(
+        let port_col = |title: String, probe: String, picker: View| {
             view()
+                .flex_1()
+                .min_w(px(0.))
                 .flex_col()
-                .gap(px(6.))
-                .child(ports_header)
-                .child(ports_card),
+                .gap(px(4.))
+                .child(
+                    text(title)
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::ink())
+                        .truncate(),
+                )
+                .child(caption(probe))
+                .child(picker)
+        };
+        let mut ports_card = group().child(
+            view()
+                .w_full()
+                .py(px(10.))
+                .flex_row()
+                .items_start()
+                .gap(px(12.))
+                .child(port_col(
+                    t.panel_here.to_owned(),
+                    local_probe,
+                    view().child(port_picker(info, false, t, dispatch.clone())),
+                ))
+                .child(port_col(
+                    info.peer.name.clone(),
+                    remote_probe,
+                    view().child(port_picker(info, true, t, dispatch.clone())),
+                )),
         );
-        if info
-            .readings
-            .iter()
-            .any(|r| matches!(r, InputStatus::NoReply | InputStatus::Unknown))
-        {
-            body = body.child(caption(t.shared_monitor_noreply_hint));
-        }
-
-        // Section 3: DDC permission toggle & one-click switch
         if let Some(generation) = info.generation
             && info.link.wiring.here.is_some()
             && info.link.wiring.there.is_some()
@@ -722,7 +734,7 @@ pub(super) fn modal_overlay(
                 Some(false) => Some(t.wait_ddc.to_owned()),
                 _ => None,
             };
-            let mut ddc_card = group().child(compact_row(
+            ports_card = ports_card.child(line()).child(compact_row(
                 t.allow_ddc,
                 grant_sub,
                 toggle_switch(t.allow_ddc, info.permission.is_some(), move |enabled| {
@@ -737,17 +749,20 @@ pub(super) fn modal_overlay(
                     }
                 }),
             ));
-            if let Some(btn) = switch_button(info, t, busy, dispatch.clone()) {
-                ddc_card = ddc_card.child(line()).child(
-                    view()
-                        .w_full()
-                        .py(px(10.))
-                        .flex_row()
-                        .justify_end()
-                        .child(btn),
-                );
-            }
-            body = body.child(ddc_card);
+        }
+        body = body.child(ports_card);
+        if info.link.wiring.here.is_none() || info.link.wiring.there.is_none() {
+            body = body.child(caption(t.shared_monitor_ports_hint));
+        } else if info
+            .readings
+            .iter()
+            .any(|r| matches!(r, InputStatus::NoReply | InputStatus::Unknown))
+        {
+            body = body.child(caption(t.shared_monitor_noreply_hint));
+        }
+
+        if let Some(btn) = switch_button(info, t, busy, dispatch.clone()) {
+            body = body.child(view().w_full().flex_row().justify_start().child(btn));
         }
 
         if info.swap {

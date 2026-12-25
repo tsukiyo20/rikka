@@ -51,16 +51,20 @@ async fn ddc_round_trip_and_rollback_over_quic() -> Result<()> {
             grant,
         });
     };
+    // Once both ports are configured, DDC switching is enabled by default on both peers.
+    a.until(|h| h.permissions().values().any(|v| *v)).await?;
+    b.until(|h| h.permissions().values().any(|v| *v)).await?;
+    // A stale generation grant command is ignored; explicit opt-out on one side blocks switching.
     a.command(Command::Monitor {
         peer: bid.clone(),
         generation: a.hub.live[&bid].generation + 1,
         expected: a.hub.vault.panels[&bid].clone(),
         screen: "Mac".into(),
-        grant: Some(true),
+        grant: Some(false),
     });
-    assert!(a.hub.permissions().is_empty());
-    click(&mut a, &bid, Some(true));
-    b.step().await?;
+    assert!(a.hub.permissions().values().any(|v| *v));
+    click(&mut b, &aid, Some(false));
+    a.until(|h| h.permissions().values().all(|v| !*v)).await?;
     click(&mut a, &bid, None);
     assert_eq!(a.hub.switch_status, SwitchStatus::Failed);
     assert_eq!(PORT.load(SeqCst), 18);
@@ -230,7 +234,13 @@ async fn multi_panel_scene_preflight_rollback_and_retry() -> Result<()> {
         allow(&mut a, &bid, suffix, true);
     }
     allow(&mut b, &aid, "", true);
-    pump(&mut a, &mut b, |h, _| h.permissions().values().any(|v| *v)).await?;
+    // Explicitly opt out the second display on peer B to verify scenes & automation respect it.
+    allow(&mut b, &aid, "2", false);
+    pump(&mut a, &mut b, |h, _| {
+        h.permissions().get(&(bid.clone(), "A".into())) == Some(&true)
+            && h.permissions().get(&(bid.clone(), "A2".into())) == Some(&false)
+    })
+    .await?;
     assert!(!a.hub.scenes().contains_key("Exchange"));
     assert_eq!(a.hub.scenes()["Here"].count(), 1);
     // Automation cannot bypass either side's session grant.
@@ -347,5 +357,45 @@ async fn multi_panel_scene_preflight_rollback_and_retry() -> Result<()> {
     );
     assert_eq!(a.hub.switch_status, SwitchStatus::CheckMonitor);
     assert!(a.hub.vault.panels[&bid].links.iter().all(|l| l.on_peer));
+    Ok(())
+}
+
+#[test]
+fn ddc_grants_persist_in_vault_and_clear_on_forget() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = dir.path().join("state.db");
+    let mut vault = Vault::new()?;
+    let peer: Id = "peer-win".into();
+    vault.trusted.insert(
+        peer.clone(),
+        TrustedDevice {
+            name: "Tsuki".into(),
+            os: "windows".into(),
+            edge: Edge::Right,
+            pos: None,
+            hidden: false,
+            displays: vec![],
+        },
+    );
+    let wiring = Wiring {
+        here: Some(16),
+        there: Some(15),
+    };
+    vault
+        .options
+        .ddc_grants
+        .entry(peer.clone())
+        .or_default()
+        .insert("mac-tcl".into(), ("win-tcl".into(), wiring));
+    crate::store::save_to_path(&db, &vault)?;
+    let reloaded = crate::store::load_from_path(&db)?;
+    assert_eq!(
+        reloaded
+            .options
+            .ddc_grants
+            .get(&peer)
+            .and_then(|m| m.get("mac-tcl")),
+        Some(&("win-tcl".into(), wiring))
+    );
     Ok(())
 }

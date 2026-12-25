@@ -14,6 +14,7 @@ pub type Dispatcher = Arc<dyn Fn(Command) + Send + Sync>;
 fn device_row(
     d: Device,
     paused: bool,
+    can_wake: bool,
     t: &'static i18n::Strings,
     forget: Signal<Option<(String, String)>>,
     dispatch: Dispatcher,
@@ -26,6 +27,14 @@ fn device_row(
         State::Connected => (t.dev_status_connected, true),
         State::Confirm(..) => (t.dev_status_confirm, false),
         State::Waiting(..) => (t.dev_status_waiting, false),
+        State::IncompatibleProtocol { local, peer } => (
+            if peer > local {
+                t.dev_status_update_local
+            } else {
+                t.dev_status_update_peer
+            },
+            false,
+        ),
         State::Nearby if paused => (t.paused_all, false),
         State::Nearby if d.trusted => (t.dev_status_reconnecting, false),
         State::Nearby => (t.dev_status_nearby, false),
@@ -37,8 +46,18 @@ fn device_row(
         _ => "LAN",
     };
     let mut detail = format!("{status} · {os}");
-
-    if d.sharing {
+    if let Some(ver) = d.app_version.as_deref().filter(|s| !s.is_empty()) {
+        detail.push_str(&format!(" · v{ver}"));
+    }
+    let metric = match (d.rtt_ms, d.sharing) {
+        (Some(rtt), true) if d.effective_hz > 0 => {
+            Some(format!("{rtt} ms · {} Hz", d.effective_hz))
+        }
+        (Some(rtt), _) => Some(format!("{rtt} ms")),
+        (None, true) if d.effective_hz > 0 => Some(format!("{} Hz", d.effective_hz)),
+        _ => None,
+    };
+    if metric.is_none() && d.sharing {
         detail.push_str(&format!(" · {} Hz", d.effective_hz));
     }
     let summary = view()
@@ -67,14 +86,13 @@ fn device_row(
         .py(px(14.))
         .child(glyph(
             DEVICES,
-            26.,
-            if online {
-                theme::accent()
-            } else {
-                theme::muted()
-            },
+            22.,
+            if online { theme::ink() } else { theme::muted() },
         ))
         .child(summary);
+    if let Some(badge) = metric {
+        row = row.child(crate::ui::pill(badge));
+    }
 
     let key = id.clone();
     match d.state {
@@ -120,16 +138,28 @@ fn device_row(
     }
 
     if d.trusted {
+        if can_wake {
+            let wake_id = id.clone();
+            let wake_dispatch = dispatch.clone();
+            row = row.child(action(t.dev_wake, Kind::Quiet, move || {
+                wake_dispatch(Command::WakePeer(wake_id.clone()))
+            }));
+        }
         let trigger_id = id;
         let trigger_name = name;
-        row = row.child(action("•••", Kind::Quiet, move || {
-            use nsh_core::element::desktop::{MenuItem, popup_menu};
-            let id = trigger_id.clone();
-            let dev_name = trigger_name.clone();
-            drop(popup_menu(vec![MenuItem::new(t.dev_unpair).on_select(
-                move || forget.set(Some((id.clone(), dev_name.clone()))),
-            )]));
-        }));
+        row = row.child(crate::ui::icon_button(
+            t.dev_unpair,
+            "•••",
+            move || {
+                use nsh_core::element::desktop::MenuItem;
+                let id = trigger_id.clone();
+                let dev_name = trigger_name.clone();
+                crate::ui::open_popup_menu(vec![
+                    MenuItem::new(t.dev_unpair)
+                        .on_select(move || forget.set(Some((id.clone(), dev_name.clone())))),
+                ]);
+            },
+        ));
     }
 
     view().flex_col().child(row)
@@ -163,6 +193,66 @@ fn device_lists(
             ),
         )));
     }
+    // Offer to connect every pair of online trusted computers that this one has
+    // not yet introduced to each other. N computers need N-1 pairings, not N(N-1)/2.
+    let online: Vec<&Device> = s
+        .devices
+        .iter()
+        .filter(|d| d.trusted && d.state == State::Connected)
+        .collect();
+    let mut links = group();
+    let mut offered = 0;
+    for (i, a) in online.iter().enumerate() {
+        for b in &online[i + 1..] {
+            let done = s
+                .options
+                .introductions
+                .get(&a.id)
+                .is_some_and(|set| set.contains(&b.id));
+            if done {
+                continue;
+            }
+            if offered > 0 {
+                links = links.child(line());
+            }
+            offered += 1;
+            let (ida, idb) = (a.id.clone(), b.id.clone());
+            let dispatch = dispatch.clone();
+            links = links.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(12.))
+                    .py(px(14.))
+                    .child(
+                        view()
+                            .flex_1()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(
+                                text(format!("{} ↔ {}", a.name, b.name))
+                                    .truncate()
+                                    .text_color(theme::ink())
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(caption(t.dev_link_hint)),
+                    )
+                    .child(action(t.dev_link_action, Kind::Primary, move || {
+                        dispatch(Command::Introduce(ida.clone(), idb.clone()))
+                    })),
+            );
+        }
+    }
+    if offered > 0 {
+        content = content.child(
+            view()
+                .flex_col()
+                .gap(px(8.))
+                .child(section_label(t.dev_link_title))
+                .child(links),
+        );
+    }
     let mut paired = group();
     let mut nearby = group();
     let (mut known, mut found) = (0, 0);
@@ -172,9 +262,13 @@ fn device_lists(
                 paired = paired.child(line())
             }
             known += 1;
+            let can_wake = matches!(d.state, State::Offline)
+                && !s.options.all_paused
+                && s.options.wake_macs.contains_key(&d.id);
             paired = paired.child(device_row(
                 d,
                 s.options.all_paused,
+                can_wake,
                 t,
                 forget,
                 dispatch.clone(),
@@ -187,6 +281,7 @@ fn device_lists(
             nearby = nearby.child(device_row(
                 d,
                 s.options.all_paused,
+                false,
                 t,
                 forget,
                 dispatch.clone(),
@@ -239,31 +334,21 @@ fn device_lists(
 }
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
-    let scanning = signal(false);
     let forget: Signal<Option<(String, String)>> = signal(None);
-    let scan_dispatch = dispatch.clone();
     let list_dispatch = dispatch.clone();
+    let auto_scanned = signal(false);
+    let scan_dispatch = dispatch.clone();
+    effect(move || {
+        if !auto_scanned.get_untracked() && state.with(|s| s.ready && !s.network_denied) {
+            auto_scanned.set(true);
+            scan_dispatch(Command::Scan);
+        }
+    });
 
     let header = dynamic(move || {
         let s = state.get();
         let t = i18n::strings(i18n::current(s.language));
-        let mut row = crate::ui::page_header(DEVICES, t.nav_devices, "");
-        if s.ready {
-            row = row.child(if scanning.get() {
-                caption(t.dev_scanning).into_element()
-            } else {
-                let scan_dispatch = scan_dispatch.clone();
-                action(t.dev_rescan, Kind::Quiet, move || {
-                    scan_dispatch(Command::Scan);
-                    scanning.set(true);
-                    set_timeout(std::time::Duration::from_secs(2), move || {
-                        scanning.set(false)
-                    });
-                })
-                .into_element()
-            });
-        }
-        row
+        crate::ui::page_header(DEVICES, t.nav_devices, "")
     });
 
     view()
@@ -322,6 +407,7 @@ mod tests {
                     id: "0123456789".into(),
                     name: "Office".into(),
                     os: "macos".into(),
+                    app_version: Some("1.0.2".into()),
                     edge: rikka_session::Edge::Right,
                     pos: None,
                     hidden: false,
@@ -338,6 +424,7 @@ mod tests {
                     id: "abcdef0123".into(),
                     name: "PC".into(),
                     os: "windows".into(),
+                    app_version: None,
                     edge: rikka_session::Edge::Left,
                     pos: None,
                     hidden: false,
@@ -381,13 +468,9 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn denied_lan_offers_settings_and_rescan_restores_search() {
+    fn denied_lan_offers_settings_when_blocked() {
         let mut app = Headless::start(EngineConfig::new(windowed_root::<DeniedFixture>())).unwrap();
         app.wait_for("打开系统设置").unwrap();
-        app.press("重新搜索").unwrap();
-        app.wait_for(crate::i18n::strings(crate::i18n::Lang::ZhHans).dev_searching_title)
-            .unwrap();
-        assert!(!app.screen().texts().contains(&"打开系统设置"));
     }
 
     #[test]
@@ -415,8 +498,160 @@ mod tests {
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(
             commands.as_slice(),
-            [Command::Allow(id1, 7), Command::Forget(id2)]
+            [Command::Scan, Command::Allow(id1, 7), Command::Forget(id2)]
                 if id1 == "abcdef0123" && id2 == "0123456789"
+        ));
+    }
+
+    #[component]
+    fn IntroductionFixture() -> impl IntoElement {
+        let device = |id: &str, name: &str| Device {
+            jitter_ms: 0,
+            effective_hz: 0,
+            rtt_ms: None,
+            sharing: false,
+            controlling: false,
+            id: id.into(),
+            name: name.into(),
+            os: "macos".into(),
+            app_version: None,
+            edge: rikka_session::Edge::Right,
+            pos: None,
+            hidden: false,
+            displays: vec![],
+            trusted: true,
+            state: State::Connected,
+        };
+        let state = signal(Snapshot {
+            name: "Studio".into(),
+            ready: true,
+            language: LanguagePref::ZhHans,
+            devices: vec![
+                device("laptop-id", "Laptop"),
+                device("windows-id", "Windows"),
+            ],
+            ..Snapshot::default()
+        });
+        let dispatch: Dispatcher = Arc::new(|cmd| {
+            INTRODUCED
+                .get_or_init(Default::default)
+                .lock()
+                .unwrap()
+                .push(cmd);
+        });
+        app_window()
+            .id("main")
+            .content(move || page(state, dispatch.clone()))
+    }
+
+    static INTRODUCED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+
+    #[test]
+    fn connected_peers_can_be_introduced_to_each_other_with_one_click() {
+        let mut app =
+            Headless::start(EngineConfig::new(windowed_root::<IntroductionFixture>())).unwrap();
+        app.wait_for("让你的电脑互相连接").unwrap();
+        app.wait_for("Laptop ↔ Windows").unwrap();
+        app.press("互相连接").unwrap();
+        let commands = INTRODUCED.get().unwrap().lock().unwrap();
+        assert!(matches!(
+            commands.last(),
+            Some(Command::Introduce(a, b)) if a == "laptop-id" && b == "windows-id"
+        ));
+    }
+
+    #[component]
+    fn IncompatibleFixture() -> impl IntoElement {
+        let state = signal(Snapshot {
+            name: "Mac".into(),
+            ready: true,
+            language: LanguagePref::ZhHans,
+            devices: vec![Device {
+                jitter_ms: 0,
+                effective_hz: 0,
+                rtt_ms: None,
+                sharing: false,
+                controlling: false,
+                id: "peer-v2".into(),
+                name: "NewerPC".into(),
+                os: "windows".into(),
+                app_version: Some("2.0.0".into()),
+                edge: rikka_session::Edge::Right,
+                pos: None,
+                hidden: false,
+                displays: vec![],
+                trusted: false,
+                state: State::IncompatibleProtocol { local: 1, peer: 2 },
+            }],
+            ..Snapshot::default()
+        });
+        app_window()
+            .id("main")
+            .content(move || page(state, Arc::new(|_| {})))
+    }
+
+    #[test]
+    fn incompatible_protocol_peer_shows_update_hint_without_pair_button() {
+        let mut app =
+            Headless::start(EngineConfig::new(windowed_root::<IncompatibleFixture>())).unwrap();
+        app.wait_for("协议不兼容 · 请更新本机 Rikka · Windows · v2.0.0")
+            .unwrap();
+        assert!(!app.screen().texts().contains(&"配对"));
+    }
+
+    static WOKEN: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+
+    #[component]
+    fn OfflineWakeFixture() -> impl IntoElement {
+        let mut s = Snapshot {
+            name: "Win".into(),
+            ready: true,
+            language: LanguagePref::ZhHans,
+            devices: vec![Device {
+                jitter_ms: 0,
+                effective_hz: 0,
+                rtt_ms: None,
+                sharing: false,
+                controlling: false,
+                id: "mac-studio-id".into(),
+                name: "Mac Studio".into(),
+                os: "macos".into(),
+                app_version: None,
+                edge: rikka_session::Edge::Left,
+                pos: None,
+                hidden: false,
+                displays: vec![],
+                trusted: true,
+                state: State::Offline,
+            }],
+            ..Snapshot::default()
+        };
+        s.options
+            .wake_macs
+            .insert("mac-studio-id".into(), "10:22:33:44:55:66".into());
+        let state = signal(s);
+        let dispatch: Dispatcher = Arc::new(|cmd| {
+            WOKEN
+                .get_or_init(Default::default)
+                .lock()
+                .unwrap()
+                .push(cmd);
+        });
+        app_window()
+            .id("main")
+            .content(move || page(state, dispatch.clone()))
+    }
+
+    #[test]
+    fn offline_paired_device_with_cached_mac_shows_wake_button() {
+        let mut app =
+            Headless::start(EngineConfig::new(windowed_root::<OfflineWakeFixture>())).unwrap();
+        app.wait_for("唤醒").unwrap();
+        app.press("唤醒").unwrap();
+        let commands = WOKEN.get().unwrap().lock().unwrap();
+        assert!(matches!(
+            commands.last(),
+            Some(Command::WakePeer(id)) if id == "mac-studio-id"
         ));
     }
 }

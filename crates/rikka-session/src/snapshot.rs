@@ -10,6 +10,9 @@ pub struct Diagnostics {
     pub drop_zone: Option<rikka_core::topology::Rect>,
     pub files: bool,
     pub peer_blocks_input: bool,
+    pub peer_willing: bool,
+    pub peer_keyboard: bool,
+    pub peer_game: bool,
     pub generation: u64,
     pub game_ready: bool,
     pub playing: bool,
@@ -57,6 +60,8 @@ pub struct Snapshot {
     pub inferred_inputs: BTreeMap<String, Id>,
     pub local_displays: Vec<DisplayInfo>,
     pub devices: Vec<Device>,
+    /// Explicit placements each connected computer announced for its own peers.
+    pub neighbors: BTreeMap<Id, BTreeMap<Id, (i32, i32)>>,
     pub notice: String,
     pub permissions_unsaved: bool,
     pub review_permissions: bool,
@@ -108,6 +113,7 @@ impl Default for Snapshot {
             inferred_inputs: Default::default(),
             local_displays: Vec::new(),
             devices: Vec::new(),
+            neighbors: Default::default(),
             notice: String::new(),
             permissions_unsaved: false,
             review_permissions: false,
@@ -136,6 +142,7 @@ pub struct Device {
     pub id: Id,
     pub name: String,
     pub os: String,
+    pub app_version: Option<String>,
     pub edge: Edge,
     pub pos: Option<(i32, i32)>,
     pub hidden: bool,
@@ -151,6 +158,7 @@ pub enum State {
     Confirm(u64, String),
     Waiting(u64),
     Connected,
+    IncompatibleProtocol { local: u32, peer: u32 },
 }
 
 impl Hub {
@@ -193,7 +201,12 @@ impl Hub {
                     trusted
                         .map(|t| t.name.clone())
                         .unwrap_or_else(|| peer.name.clone()),
-                    if self.dialing.contains_key(id) {
+                    if peer.protocol_version != wire::PROTOCOL_VERSION {
+                        State::IncompatibleProtocol {
+                            local: wire::PROTOCOL_VERSION,
+                            peer: peer.protocol_version,
+                        }
+                    } else if self.dialing.contains_key(id) {
                         State::Connecting
                     } else {
                         State::Nearby
@@ -202,6 +215,12 @@ impl Hub {
             } else {
                 (trusted.unwrap().name.clone(), State::Offline)
             };
+            let app_version = self
+                .live
+                .get(id)
+                .map(|a| a.app_version.clone())
+                .filter(|s| !s.is_empty())
+                .or_else(|| self.found.get(id).and_then(|p| p.app_version.clone()));
             let os = self
                 .found
                 .get(id)
@@ -241,6 +260,7 @@ impl Hub {
                 id: id.clone(),
                 name,
                 os,
+                app_version,
                 edge,
                 pos,
                 hidden,
@@ -334,6 +354,9 @@ impl Hub {
                             drop_preview: a.direct.enabled && a.direct.preview,
                             files: a.files,
                             peer_blocks_input: a.blocks_input,
+                            peer_willing: a.willing,
+                            peer_keyboard: a.keyboard,
+                            peer_game: a.game,
                             generation: a.generation,
                             game_ready: self.shares.get(id).is_some_and(|s| {
                                 s.stop.game.load(std::sync::atomic::Ordering::Acquire)
@@ -381,6 +404,12 @@ impl Hub {
             os: std::env::consts::OS.to_owned(),
             local_displays,
             devices,
+            neighbors: self
+                .live
+                .iter()
+                .filter(|(_, a)| a.state == State::Connected && !a.neighbors.is_empty())
+                .map(|(id, a)| (id.clone(), a.neighbors.clone()))
+                .collect(),
             notice: self.notice.clone(),
             permissions_unsaved: self.protection.dirty,
             review_permissions: self.protection.review,

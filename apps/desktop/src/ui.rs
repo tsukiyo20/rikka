@@ -18,7 +18,7 @@ pub fn page_shell(content: View) -> impl IntoElement {
                 .w_full()
                 .max_w(px(760.))
                 .px(px(22.))
-                .pt(px(15.))
+                .pt(px(6.))
                 .pb(px(24.))
                 .flex_col()
                 .gap(px(20.)),
@@ -29,19 +29,16 @@ pub fn page_shell(content: View) -> impl IntoElement {
 pub fn page_title(label: &'static str) -> impl IntoElement {
     text(label)
         .text_color(theme::ink())
-        .text_size(px(22.))
-        .font_weight(FontWeight::BOLD)
+        .text_size(px(20.))
+        .font_weight(FontWeight::SEMIBOLD)
 }
 
-pub fn page_header(mark: &'static str, title: &'static str, subtitle: &'static str) -> View {
-    let mut copy = view().flex_1().flex_col().gap(px(2.)).child(
-        view()
-            .flex_row()
-            .items_center()
-            .gap(px(9.))
-            .child(glyph(mark, 20., theme::accent()))
-            .child(page_title(title)),
-    );
+pub fn page_header(_mark: &'static str, title: &'static str, subtitle: &'static str) -> View {
+    let mut copy = view()
+        .flex_1()
+        .flex_col()
+        .gap(px(2.))
+        .child(page_title(title));
     if !subtitle.is_empty() {
         copy = copy.child(caption(subtitle));
     }
@@ -127,7 +124,8 @@ pub fn toggle_switch(
                 .w(px(20.))
                 .h(px(20.))
                 .rounded(px(10.))
-                .bg(theme::primary_fg()),
+                .bg(theme::primary_fg())
+                .shadow_sm(),
         )
 }
 
@@ -225,26 +223,31 @@ pub fn action(label: &'static str, kind: Kind, press: impl Fn() + 'static) -> im
         Kind::Quiet => (theme::quiet_bg(), theme::ink()),
         Kind::Delete => (theme::delete_bg(), theme::delete_fg()),
     };
-    button()
+    let mut btn = button()
         .accessibility_label(label)
         .on_press(press)
         .flex_none()
-        .min_h(px(28.))
+        .min_h(px(30.))
         .px(px(13.))
-        .rounded(px(7.))
+        .rounded(px(8.))
         .items_center()
         .justify_center()
         .transition_colors()
-        .duration(120.)
+        .duration(130.)
         .bg(fill)
-        .hover(|s| s.opacity(0.86))
-        .active(|s| s.opacity(0.7))
+        .active(|s| s.opacity(0.76))
         .child(
             text(label)
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(px(12.5))
                 .text_color(fg),
-        )
+        );
+    btn = match kind {
+        Kind::Quiet => btn.hover(|s| s.bg(theme::quiet_hover_bg())),
+        Kind::Primary => btn.hover(|s| s.opacity(0.88)),
+        Kind::Delete => btn.hover(|s| s.opacity(0.86)),
+    };
+    btn
 }
 
 pub const BRAND: &str = include_str!("../Rikka-mark.svg");
@@ -271,6 +274,35 @@ pub fn pill(label: impl Into<SharedString>) -> View {
         )
 }
 
+/// Interactive dropdown trigger pill with primary ink contrast so pickers never
+/// appear disabled in dark mode.
+pub fn select_pill(label: impl Into<SharedString>) -> View {
+    view()
+        .px(px(10.))
+        .py(px(4.))
+        .rounded(px(7.))
+        .bg(theme::quiet_bg())
+        .border_1()
+        .border_color(theme::card_border())
+        .hover(|s| s.bg(theme::quiet_hover_bg()))
+        .child(
+            text(label.into())
+                .truncate()
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::ink()),
+        )
+}
+
+/// Opens a native popup menu detached from the caller's reactive owner so
+/// background `Snapshot` updates (e.g. DDC probe completion) cannot dispose
+/// `on_select` callbacks while the menu is open on screen.
+pub fn open_popup_menu(items: Vec<nsh_core::element::desktop::MenuItem>) {
+    nsh_core::element::Owner::detached().run(|| {
+        drop(nsh_core::element::desktop::popup_menu(items));
+    });
+}
+
 pub fn glyph(mark: &'static str, size: f32, fg: AdaptiveColor) -> Svg {
     svg(ImageSrc::svg_markup(mark))
         .w(px(size))
@@ -286,39 +318,135 @@ pub fn dot(online: bool) -> View {
     })
 }
 
+/// Smoothly glides an `AnimatedValue` to `target` with a critically-damped spring
+/// on the GPU compositor thread, exiting cleanly once settled (0% idle CPU).
+pub fn spring_to(val: AnimatedValue, token: Signal<u64>, current: Signal<f32>, target: f32) {
+    let run = token.get_untracked().wrapping_add(1);
+    token.set(run);
+    spawn(async move {
+        let mut pos = current.get_untracked();
+        let mut vel = 0.0_f32;
+        let mut last = std::time::Instant::now();
+        let omega = 22.0_f32;
+        while token.get_untracked() == run {
+            next_frame().await;
+            if token.get_untracked() != run {
+                break;
+            }
+            let now = std::time::Instant::now();
+            let dt = (now - last).as_secs_f32().clamp(0.001, 0.033);
+            last = now;
+            let disp = pos - target;
+            let acc = -omega * omega * disp - 2.0 * omega * vel;
+            vel += acc * dt;
+            pos += vel * dt;
+            if (pos - target).abs() < 0.2 && vel.abs() < 0.5 {
+                pos = target;
+                current.set(pos);
+                val.set(pos);
+                break;
+            }
+            current.set(pos);
+            val.set(pos);
+        }
+    });
+}
+
+/// Borderless, shadowless native macOS vibrancy sidebar selection pill.
+pub fn nav_frosted_pill() -> View {
+    view()
+        .w_full()
+        .h(px(34.))
+        .rounded(px(8.))
+        .bg(theme::nav_pill_bg())
+}
+
 pub fn nav(
     label: &'static str,
     mark: &'static str,
-    selected: impl Fn() -> bool + 'static,
+    selected: impl Fn() -> bool + Copy + 'static,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    button()
+    nav_item(label, mark, false, true, selected, press)
+}
+
+pub fn nav_badged(
+    label: &'static str,
+    mark: &'static str,
+    badge: bool,
+    selected: impl Fn() -> bool + Copy + 'static,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    nav_item(label, mark, badge, false, selected, press)
+}
+
+fn nav_item(
+    label: &'static str,
+    mark: &'static str,
+    badge: bool,
+    own_pill: bool,
+    selected: impl Fn() -> bool + Copy + 'static,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let mut btn = button()
         .accessibility_label(label)
         .on_press(press)
         .flex_row()
+        .w_full()
         .h(px(34.))
         .px(px(10.))
         .gap(px(9.))
         .items_center()
         .rounded(px(8.))
         .transition_colors()
-        .duration(120.)
+        .duration(130.)
         .bg(move || {
-            if selected() {
-                theme::nav_selected_bg()
+            if own_pill && selected() {
+                theme::nav_pill_bg()
             } else {
                 theme::sidebar_bg().opacity(0.)
             }
         })
-        .hover(|s| s.opacity(0.86))
-        .active(|s| s.opacity(0.72))
-        .child(glyph(mark, 17., theme::accent()))
+        .hover(move |s| {
+            if selected() {
+                s
+            } else {
+                s.bg(theme::quiet_bg())
+            }
+        })
+        .active(|s| s.opacity(0.78))
+        .child(dynamic(move || {
+            let fg = if selected() {
+                theme::accent()
+            } else {
+                theme::muted()
+            };
+            glyph(mark, 17., fg)
+        }))
         .child(
-            text(label)
-                .text_size(px(13.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme::ink()),
-        )
+            view().flex_1().child(
+                text(label)
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(move || {
+                        if selected() {
+                            theme::ink()
+                        } else {
+                            theme::muted()
+                        }
+                    }),
+            ),
+        );
+    if badge {
+        btn = btn.child(
+            view()
+                .w(px(7.))
+                .h(px(7.))
+                .rounded(px(4.))
+                .bg(theme::accent()),
+        );
+    }
+    btn
 }
 
 pub fn choice_menu<T: Copy + PartialEq + 'static, const N: usize>(
@@ -327,7 +455,7 @@ pub fn choice_menu<T: Copy + PartialEq + 'static, const N: usize>(
     value: T,
     select: impl Fn(T) + 'static,
 ) -> impl IntoElement {
-    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    use nsh_core::element::desktop::MenuItem;
     let label = choices
         .iter()
         .find(|(_, v)| *v == value)
@@ -345,7 +473,7 @@ pub fn choice_menu<T: Copy + PartialEq + 'static, const N: usize>(
                         .on_select(move || select(v))
                 })
                 .collect();
-            drop(popup_menu(menu))
+            open_popup_menu(menu)
         })
         .child(pill(format!("{label}  ⌄")))
 }
@@ -363,9 +491,11 @@ pub fn icon_button(
         .rounded(px(15.))
         .items_center()
         .justify_center()
+        .transition_colors()
+        .duration(120.)
         .bg(theme::quiet_bg())
-        .hover(|s| s.opacity(0.84))
-        .active(|s| s.opacity(0.7))
+        .hover(|s| s.bg(theme::quiet_hover_bg()))
+        .active(|s| s.opacity(0.74))
         .child(text(symbol).text_size(px(10.)).text_color(theme::ink()))
 }
 
@@ -393,18 +523,19 @@ pub fn modal(title: impl Into<SharedString>, body: View, actions: View) -> View 
     view()
         .absolute()
         .left(px(0.))
-        .top(px(0.))
-        .w_full()
-        .h_full()
+        .top(px(-38.))
+        .right(px(0.))
+        .bottom(px(0.))
+        .pt(px(38.))
         .items_center()
         .justify_center()
-        .bg(rgb(0x000000).alpha(0.32))
+        .bg(rgb(0x000000).alpha(0.36))
         .child(
             view()
-                .w(px(360.))
-                .max_w(px(420.))
+                .w(px(400.))
+                .max_w(px(440.))
                 .rounded(px(14.))
-                .bg(theme::surface())
+                .bg(theme::modal_bg())
                 .border_1()
                 .border_color(theme::card_border())
                 .shadow_lg()
@@ -417,7 +548,7 @@ pub fn modal(title: impl Into<SharedString>, body: View, actions: View) -> View 
                         .text_color(theme::ink())
                         .text_size(px(14.5)),
                 )
-                .child(body)
+                .child(scroll().max_h(px(380.)).child(body))
                 .child(
                     actions
                         .w_full()

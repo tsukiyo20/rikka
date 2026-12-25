@@ -28,6 +28,7 @@ mod store;
 mod switching;
 mod windows;
 mod wire;
+mod wol;
 
 pub use actor::Client;
 mod backup;
@@ -44,7 +45,7 @@ pub use files::{
     DragState, DragTicket, DropDestination, FileAction, FilePhase, FilePromise, Transfer,
 };
 use layout::Layout;
-pub use options::Options;
+pub use options::{DEFAULT_ISLAND_SHORTCUT, Options};
 pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
 use quality::Quality;
 use rikka_input::StopHandle;
@@ -122,6 +123,9 @@ struct Active {
     recovery: recovery::Recovery,
     generation: u64,
     name: String,
+    app_version: String,
+    introduced: BTreeSet<Id>,
+    neighbors: BTreeMap<Id, (i32, i32)>,
     conn: quinn::Connection,
     permit: Option<oneshot::Sender<()>>,
     state: State,
@@ -153,6 +157,10 @@ struct Hub {
     dialing: BTreeMap<Id, u64>,
     history: BTreeMap<Id, paths::History>,
     retry: BTreeMap<Id, Instant>,
+    /// True on startup or after an explicit Scan so offline trusted peers with
+    /// a cached MAC receive at most one Wake-on-LAN magic packet (never re-waking
+    /// a machine the user intentionally put to sleep later).
+    wol_armed: bool,
     notice: String,
     seq: u64,
     shares: BTreeMap<Id, ShareSession>,
@@ -193,6 +201,7 @@ impl Hub {
             dialing: BTreeMap::new(),
             history: BTreeMap::new(),
             retry: BTreeMap::new(),
+            wol_armed: true,
             notice: String::new(),
             seq: 0,
             shares: BTreeMap::new(),
@@ -273,10 +282,10 @@ impl Hub {
             Event::Dialed(id, n, manual, link) if self.dialing.get(&id) == Some(&n) => {
                 self.dialing.remove(&id);
                 self.retry
-                    .insert(id, Instant::now() + Duration::from_secs(6));
+                    .insert(id.clone(), Instant::now() + Duration::from_secs(6));
                 if let Some(link) = link {
                     self.attach(link, tasks)
-                } else if manual {
+                } else if manual && !self.vouched(&id) {
                     self.notice = "连接失败，请确认对方在线并允许局域网访问。".into()
                 }
             }
@@ -304,8 +313,19 @@ impl Hub {
                     self.live.remove(&id);
                     return;
                 }
+                let remote_addr = self.live[&id].conn.remote_address();
                 let a = self.live.get_mut(&id).unwrap();
                 a.state = State::Connected;
+                self.remember_endpoint(&id, remote_addr);
+                if let std::net::IpAddr::V4(ip) = remote_addr.ip()
+                    && !ip.is_loopback()
+                    && !self.vault.options.wake_macs.contains_key(&id)
+                {
+                    let peer_id = id.clone();
+                    tasks.spawn_blocking(move || {
+                        Event::PeerMac(peer_id, wol::lookup_mac(ip).map(wol::format_mac))
+                    });
+                }
                 // Backoff belongs to a failed attempt, never a confirmed link.
                 self.retry.remove(&id);
                 self.notice.clear();
@@ -327,6 +347,15 @@ impl Hub {
                 if self.shares.get(&id).is_some_and(|s| s.generation == n) =>
             {
                 self.share_ended(id, n, err, tasks);
+            }
+            Event::PeerMac(id, Some(mac)) => {
+                if self.vault.trusted.contains_key(&id)
+                    && self.vault.options.wake_macs.get(&id) != Some(&mac)
+                {
+                    let mut next = self.vault.clone();
+                    next.options.wake_macs.insert(id, mac);
+                    let _ = self.persist(next);
+                }
             }
             Event::RetryShare(id, n) => {
                 if let Some(a) = self.live.get_mut(&id)
@@ -356,6 +385,7 @@ enum Event {
     Closed(Id, u64),
     ShareEnded(Id, u64, InputFailure),
     RetryShare(Id, u64),
+    PeerMac(Id, Option<String>),
 }
 #[cfg(test)]
 mod tests;

@@ -54,6 +54,76 @@ fn status_line(s: &Snapshot, lang: i18n::Lang) -> String {
     }
 }
 
+fn ddc_port_label(code: u16) -> String {
+    match code {
+        15..=16 => format!("DP {}", code - 14),
+        17..=18 => format!("HDMI {}", code - 16),
+        27 => "USB-C".into(),
+        n => format!("VCP 0x{n:02X}"),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TrayDdcSwitch {
+    label: String,
+    peer: String,
+    screen: String,
+    generation: u64,
+}
+
+fn ready_ddc_switches(s: &Snapshot, t: &i18n::Strings) -> Vec<TrayDdcSwitch> {
+    let mut switches = Vec::new();
+    for screen in &s.local_displays {
+        for peer in s
+            .devices
+            .iter()
+            .filter(|d| d.trusted && d.state == State::Connected)
+        {
+            let Some(plan) = s.panels.get(&peer.id) else {
+                continue;
+            };
+            let Some(link) = plan.links.iter().find(|l| l.local == screen.id) else {
+                continue;
+            };
+            if link.elsewhere {
+                continue;
+            }
+            let Some(remote) = peer.displays.iter().find(|d| d.id == link.remote) else {
+                continue;
+            };
+            let mismatch = matches!(
+                (&screen.probe.fingerprint, &remote.probe.fingerprint),
+                (Some(a), Some(b)) if a != b
+            );
+            if mismatch {
+                continue;
+            }
+            let Some(generation) = s.diagnostics.get(&peer.id).map(|d| d.generation) else {
+                continue;
+            };
+            let (Some(here), Some(there)) = (link.wiring.here, link.wiring.there) else {
+                continue;
+            };
+            if s.grants.get(&(peer.id.clone(), link.local.clone())) != Some(&true) {
+                continue;
+            }
+            let (device, port) = if link.on_peer {
+                (t.panel_here, here)
+            } else {
+                (peer.name.as_str(), there)
+            };
+            switches.push(TrayDdcSwitch {
+                label: format!("{} {} · {}", t.switch_ddc, device, ddc_port_label(port)),
+                peer: peer.id.clone(),
+                screen: link.local.clone(),
+                generation,
+            });
+            break;
+        }
+    }
+    switches
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TrayKey {
     lang: i18n::Lang,
@@ -67,6 +137,7 @@ struct TrayKey {
     share_edge: Edge,
     share_hz: u32,
     pending_files: bool,
+    ddc_switches: Vec<TrayDdcSwitch>,
     presets: Vec<(String, bool, Option<u8>, usize)>,
     switch_pending: bool,
     window_busy: bool,
@@ -76,10 +147,17 @@ struct TrayKey {
     window_message: Option<String>,
     switch_message: Option<String>,
     conflicts: Vec<u8>,
+    island_open: bool,
+    island_shortcut: String,
 }
 
 impl TrayKey {
-    fn from_snapshot(s: &Snapshot, lang: i18n::Lang, conflicts: Vec<u8>) -> Self {
+    fn from_snapshot(
+        s: &Snapshot,
+        lang: i18n::Lang,
+        conflicts: Vec<u8>,
+        island_open: bool,
+    ) -> Self {
         let t = i18n::strings(lang);
         let pending_files = crate::pages::files::pending(s);
         let summary = if s.service_stopped {
@@ -117,6 +195,7 @@ impl TrayKey {
             share_edge: s.share_config.edge,
             share_hz: s.share_config.hz,
             pending_files,
+            ddc_switches: ready_ddc_switches(s, t),
             presets,
             switch_pending: s.switch_status == rikka_session::SwitchStatus::Pending,
             window_busy: s.window_status == rikka_session::WindowStatus::Busy,
@@ -126,6 +205,8 @@ impl TrayKey {
             window_message: window_message(s, t),
             switch_message: switch_message(s, t),
             conflicts,
+            island_open,
+            island_shortcut: s.options.island_shortcut.clone(),
         }
     }
 }
@@ -133,6 +214,7 @@ impl TrayKey {
 pub fn install(
     state: Signal<Snapshot>,
     dispatch: Dispatcher,
+    island: crate::pages::files::IslandController,
     open_window: impl Fn() + Clone + 'static,
     show_files: impl Fn() + Clone + 'static,
 ) {
@@ -176,7 +258,12 @@ pub fn install(
     // dismisses open tray menus and invalidates menu item callbacks on macOS/Windows.
     let tray_key = computed(move || {
         let s = state.get();
-        TrayKey::from_snapshot(&s, i18n::current(s.language), conflicts.get())
+        TrayKey::from_snapshot(
+            &s,
+            i18n::current(s.language),
+            conflicts.get(),
+            island.is_open(),
+        )
     });
 
     effect(move || {
@@ -251,6 +338,22 @@ pub fn install(
                 ],
             ),
             MenuItem::separator(),
+            {
+                let base = if key.island_open {
+                    t.island_hide
+                } else {
+                    t.island_show
+                };
+                let label = if key.island_shortcut.is_empty() {
+                    base.to_owned()
+                } else {
+                    format!(
+                        "{base} ({})",
+                        crate::pages::files::format_shortcut(&key.island_shortcut, s.os == "macos")
+                    )
+                };
+                MenuItem::new(label).on_select(move || island.toggle())
+            },
             MenuItem::new(if pending {
                 t.file_incoming
             } else {
@@ -263,6 +366,28 @@ pub fn install(
                 desktop::quit();
             }),
         ];
+        if !key.ddc_switches.is_empty() {
+            let busy = s.switch_status == rikka_session::SwitchStatus::Pending;
+            for item in key.ddc_switches.iter().rev() {
+                if let Some(plan) = s.panels.get(&item.peer).cloned() {
+                    let cmd = Command::Monitor {
+                        generation: item.generation,
+                        peer: item.peer.clone(),
+                        expected: plan,
+                        screen: item.screen.clone(),
+                        grant: None,
+                    };
+                    let send = dispatch.clone();
+                    menu.insert(
+                        3,
+                        MenuItem::new(item.label.clone())
+                            .disabled(busy)
+                            .on_select(move || send(cmd.clone())),
+                    );
+                }
+            }
+            menu.insert(3, MenuItem::separator());
+        }
         if !s.presets.is_empty() {
             menu.insert(
                 2,
@@ -318,7 +443,7 @@ mod tests {
             language: rikka_session::LanguagePref::En,
             ..Snapshot::default()
         };
-        let initial = TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]);
+        let initial = TrayKey::from_snapshot(&s, i18n::Lang::En, vec![], false);
 
         // High-frequency diagnostic updates should not rebuild the tray menu.
         s.diagnostics.insert(
@@ -329,7 +454,10 @@ mod tests {
                 ..Diagnostics::default()
             },
         );
-        assert_eq!(TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]), initial);
+        assert_eq!(
+            TrayKey::from_snapshot(&s, i18n::Lang::En, vec![], false),
+            initial
+        );
 
         // Ongoing file transfer progress should not rebuild the tray menu.
         s.transfers.insert(
@@ -344,16 +472,104 @@ mod tests {
                 ..Transfer::default()
             },
         );
-        let active = TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]);
+        let active = TrayKey::from_snapshot(&s, i18n::Lang::En, vec![], false);
         assert_eq!(active, initial);
         s.transfers.get_mut("peer-1").unwrap().done = 800;
-        assert_eq!(TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]), active);
+        assert_eq!(
+            TrayKey::from_snapshot(&s, i18n::Lang::En, vec![], false),
+            active
+        );
 
         // Visible tray state changes (e.g. pause or incoming offer) must update the key.
         s.transfers.get_mut("peer-1").unwrap().phase = FilePhase::Incoming;
-        assert_ne!(TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]), initial);
+        assert_ne!(
+            TrayKey::from_snapshot(&s, i18n::Lang::En, vec![], false),
+            initial
+        );
         s.transfers.clear();
         s.options.all_paused = true;
-        assert_ne!(TrayKey::from_snapshot(&s, i18n::Lang::En, vec![]), initial);
+        assert_ne!(
+            TrayKey::from_snapshot(&s, i18n::Lang::En, vec![], false),
+            initial
+        );
+    }
+
+    #[test]
+    fn tray_key_exposes_direct_ddc_switch_without_presets() {
+        let mut plan = rikka_session::PanelPlan::default();
+        plan.links.push(rikka_session::PanelLink {
+            local: "mac-1".into(),
+            remote: "win-1".into(),
+            on_peer: false,
+            elsewhere: false,
+            wiring: rikka_session::Wiring {
+                here: Some(17),
+                there: Some(15),
+            },
+            local_fingerprint: None,
+            remote_fingerprint: None,
+        });
+        let mut s = Snapshot {
+            ready: true,
+            language: rikka_session::LanguagePref::ZhHans,
+            local_displays: vec![rikka_session::DisplayInfo {
+                id: "mac-1".into(),
+                name: "TCL R32U81".into(),
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                scale: 2.0,
+                primary: true,
+                hidden: false,
+                probe: Default::default(),
+            }],
+            devices: vec![rikka_session::Device {
+                id: "peer-win".into(),
+                name: "Tsuki".into(),
+                os: "windows".into(),
+                app_version: None,
+                edge: Edge::Right,
+                pos: None,
+                hidden: false,
+                displays: vec![rikka_session::DisplayInfo {
+                    id: "win-1".into(),
+                    name: "TCL R32U81".into(),
+                    x: 0,
+                    y: 0,
+                    width: 3840,
+                    height: 2160,
+                    scale: 1.5,
+                    primary: true,
+                    hidden: false,
+                    probe: Default::default(),
+                }],
+                trusted: true,
+                state: State::Connected,
+                rtt_ms: None,
+                jitter_ms: 0,
+                effective_hz: 0,
+                sharing: false,
+                controlling: false,
+            }],
+            ..Snapshot::default()
+        };
+        s.panels.insert("peer-win".into(), plan);
+        s.diagnostics.insert(
+            "peer-win".into(),
+            Diagnostics {
+                generation: 3,
+                ..Diagnostics::default()
+            },
+        );
+        // Without bilateral grant, no switch item should appear.
+        let ungranted = TrayKey::from_snapshot(&s, i18n::Lang::ZhHans, vec![], false);
+        assert!(ungranted.ddc_switches.is_empty());
+
+        // With bilateral grant, direct DDC switch appears even with zero presets.
+        s.grants.insert(("peer-win".into(), "mac-1".into()), true);
+        let ready = TrayKey::from_snapshot(&s, i18n::Lang::ZhHans, vec![], false);
+        assert_eq!(ready.ddc_switches.len(), 1);
+        assert_eq!(ready.ddc_switches[0].label, "切换输入源至 Tsuki · DP 1");
     }
 }

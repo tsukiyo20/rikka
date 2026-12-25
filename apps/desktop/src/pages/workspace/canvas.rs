@@ -40,6 +40,7 @@ impl CanvasState {
         lang: i18n::Lang,
         dispatch: Dispatcher,
         details: Signal<bool>,
+        has_quick_bar: bool,
     ) -> View {
         let Self {
             canvas_width,
@@ -54,7 +55,8 @@ impl CanvasState {
             .filter(|d| !d.hidden && (!s.hide_offline || matches!(d.state, State::Connected)))
             .collect();
 
-        let height = (nsh_core::element::window().height.0 - 225.).max(232.);
+        let reserve = if has_quick_bar { 316. } else { 242. };
+        let height = (nsh_core::element::window().height.0 - reserve).max(196.);
         let (local_bounds, local_rects, placed_peers, tf) = compute_layout(
             &local_visible,
             &canvas_peers,
@@ -302,7 +304,7 @@ fn tile_menu(
     details: Signal<bool>,
     hide: Option<(Dispatcher, Command)>,
 ) -> View {
-    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    use nsh_core::element::desktop::MenuItem;
     let label = format!("{} · {}", disp.name, t.ws_details);
     let title = format!("{} · {}", disp.name, super::format_resolution(disp, os));
     let mut menu = vec![MenuItem::new(title).disabled(true)];
@@ -333,7 +335,7 @@ fn tile_menu(
     row.child(
         nsh_base::button()
             .accessibility_label(label)
-            .on_press(move || drop(popup_menu(menu.clone())))
+            .on_press(move || crate::ui::open_popup_menu(menu.clone()))
             .w(px(24.))
             .h(px(24.))
             .rounded(px(12.))

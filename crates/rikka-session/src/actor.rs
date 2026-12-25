@@ -182,10 +182,10 @@ impl Client {
             self.shutdown.notify_one();
         } else if cmd.control() {
             if self.control.send(cmd).is_err() {
-                eprintln!("Rikka session stopped");
+                tracing::warn!("Rikka session stopped; control command dropped");
             }
         } else if self.tx.try_send(cmd).is_err() {
-            eprintln!("Rikka command queue full");
+            tracing::warn!("Rikka command queue full; UI command dropped");
         }
     }
     pub fn stop(&self) {
@@ -204,11 +204,25 @@ impl Client {
         Self::with_startup(monitor_io, false)
     }
     pub fn with_startup(monitor_io: MonitorIo, after_update: bool) -> Self {
-        Self::launch(monitor_io, after_update, Vault::load, Vault::save)
+        Self::with_app_version(monitor_io, after_update, "")
+    }
+    pub fn with_app_version(
+        monitor_io: MonitorIo,
+        after_update: bool,
+        app_version: impl Into<String>,
+    ) -> Self {
+        Self::launch(
+            monitor_io,
+            after_update,
+            app_version.into(),
+            Vault::load,
+            Vault::save,
+        )
     }
     fn launch(
         monitor_io: MonitorIo,
         after_update: bool,
+        app_version: String,
         load: impl FnOnce() -> Result<(std::fs::File, Vault)> + Send + 'static,
         save: fn(&Vault) -> Result<()>,
     ) -> Self {
@@ -256,12 +270,13 @@ impl Client {
                         }
                     }
                     let name = wire::clean(&gethostname::gethostname().to_string_lossy());
-                    let local = Local::new(
+                    let local = Local::with_app_version(
                         if name.is_empty() {
                             "Rikka".into()
                         } else {
                             name
                         },
+                        app_version,
                         vault.key()?,
                     )?;
                     if !review {
@@ -292,7 +307,7 @@ impl Client {
                 })
             };
             if let Err(err) = run() {
-                eprintln!("Rikka: {err}");
+                tracing::error!(error = %err, "Rikka session stopped with error");
                 updates.send_modify(|s| {
                     s.ready = false;
                     s.recovery = false;
@@ -370,6 +385,7 @@ pub(super) async fn run_actor(
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut verify = Instant::now() + Duration::from_secs(15);
+    let mut last_wall = std::time::SystemTime::now();
     let mut hotplug = hotplug::Hotplug::default();
     loop {
         hub.observe_ready();
@@ -400,7 +416,7 @@ pub(super) async fn run_actor(
                 let Some(cmd) = cmd else { break };
                 if matches!(cmd, Command::Shutdown) { break }
                 if matches!(cmd, Command::Scan) {
-                    discovery.refresh(&local, &mut hub);
+                    discovery.on_wake(&local, &mut hub);
                     verify = Instant::now();
                 }
                 if let Some(cmd)=hotplug.filter(cmd){hub.command(cmd, &local, &mut tasks)}
@@ -424,12 +440,19 @@ pub(super) async fn run_actor(
                     if let Some(event) = hub.failed_worker(err.id()) {
                         hub.handle(event,&local,&mut tasks);
                     } else {
-                        eprintln!("session background task failed: {err}");
+                        tracing::error!(error = %err, "session background task failed");
                     }
                 }
             },
             _ = rules.tick(), if hub.watching() => hub.poll_rules(&mut tasks),
             _ = tick.tick() => {
+                let now_wall = std::time::SystemTime::now();
+                if sleep_detected(last_wall, now_wall) {
+                    tracing::info!("system wake detected; refreshing LAN discovery and peer reconnects");
+                    discovery.on_wake(&local, &mut hub);
+                    verify = Instant::now();
+                }
+                last_wall = now_wall;
                 discovery.tick(&local,&mut hub).await;
                 maintain(&mut hub, &local, &discovery, &mut verify, &mut tasks)
             },
@@ -530,12 +553,58 @@ fn maintain(
         .vault
         .trusted
         .keys()
-        .filter(|id| local.id < **id && hub.retry.get(*id).is_none_or(|at| *at <= now))
+        .filter(|id| {
+            let allow_direct =
+                local.id < **id || (!hub.found.contains_key(*id) && hub.cached_peer(id).is_some());
+            allow_direct && hub.retry.get(*id).is_none_or(|at| *at <= now)
+        })
         .cloned()
         .collect();
     for id in ids {
         hub.dial(local, id, false, tasks)
     }
+    for id in hub.introduced_dials(&local.id, now) {
+        hub.dial(local, id, true, tasks)
+    }
+    if hub.wol_armed && !hub.vault.options.all_paused {
+        hub.wol_armed = false;
+        let macs: Vec<[u8; 6]> = hub
+            .vault
+            .trusted
+            .keys()
+            .filter(|id| {
+                !hub.live.contains_key(*id)
+                    && !hub.dialing.contains_key(*id)
+                    && !hub.found.contains_key(*id)
+            })
+            .filter_map(|id| hub.vault.options.wake_macs.get(id))
+            .filter_map(|raw| wol::parse_mac(raw))
+            .collect();
+        if !macs.is_empty() {
+            tasks.spawn_blocking(move || {
+                for mac in macs {
+                    wol::send(mac);
+                }
+                Event::SceneWake
+            });
+        }
+    }
+}
+
+fn sleep_detected(previous: std::time::SystemTime, now: std::time::SystemTime) -> bool {
+    now.duration_since(previous)
+        .is_ok_and(|elapsed| elapsed >= Duration::from_secs(8))
+}
+
+#[cfg(test)]
+#[test]
+fn sleep_gap_detection_ignores_normal_ticks_and_clock_rollback() {
+    let base = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+    assert!(!sleep_detected(base, base + Duration::from_secs(2)));
+    assert!(!sleep_detected(base, base + Duration::from_secs(7)));
+    assert!(!sleep_detected(base, base - Duration::from_secs(60)));
+    assert!(sleep_detected(base, base + Duration::from_secs(8)));
+    assert!(sleep_detected(base, base + Duration::from_secs(3600)));
 }
 
 #[cfg(test)]
@@ -589,6 +658,7 @@ fn interrupted_client() -> Result<(Client, std::fs::File)> {
     let c = Client::launch(
         |_, _, _| false,
         false,
+        String::new(),
         move || Ok((guard, Vault::new()?)),
         |_| Ok(()),
     );

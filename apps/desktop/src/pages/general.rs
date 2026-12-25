@@ -13,6 +13,7 @@ pub fn page(
 ) -> impl IntoElement {
     let allowed = super::setup::access_state(dispatch.clone());
     let login = super::setup::Login::new();
+    let elevated = super::setup::ElevatedLogin::new();
     let diag_open = signal(false);
     let modal_dispatch = dispatch.clone();
     view()
@@ -31,7 +32,6 @@ pub fn page(
                 .iter()
                 .filter(|d| matches!(d.state, State::Connected))
                 .count();
-            let scan = dispatch.clone();
             let discovering =
                 s.discovery_running && !s.network_denied && s.lan_available != Some(false);
             let mut details = view().flex_col().gap(px(5.)).py(px(12.));
@@ -121,18 +121,21 @@ pub fn page(
                         .flex_col()
                         .gap(px(8.))
                         .child(section_label(t.gen_section_startup))
-                        .child(
-                            group()
-                                .child(login.row(t))
-                                .child(line())
-                                .child(setting_row(
-                                    t.gen_tray_title,
-                                    t.gen_tray_desc,
-                                    pill(t.gen_enabled),
-                                ))
-                                .child(line())
-                                .child(super::setup::permission(t, allowed, dispatch.clone())),
-                        ),
+                        .child({
+                            let mut startup = group().child(login.row(t));
+                            if let Some(elev_row) = elevated.row(t, login) {
+                                startup = startup.child(line()).child(elev_row);
+                            }
+                            startup.child(line()).child(super::setup::permission(
+                                t,
+                                allowed,
+                                dispatch.clone(),
+                            ))
+                        })
+                        .child(caption(format!(
+                            "{} · {}",
+                            t.gen_tray_title, t.gen_tray_desc
+                        ))),
                 )
                 .child(
                     group()
@@ -205,11 +208,7 @@ pub fn page(
                                         ShareState::Idle => t.share_status_idle,
                                         ShareState::Unavailable(_) => t.gen_attention,
                                     },
-                                    crate::ui::action(
-                                        t.dev_rescan,
-                                        crate::ui::Kind::Quiet,
-                                        move || scan(Command::Scan),
-                                    ),
+                                    dot(!matches!(s.share_state, ShareState::Unavailable(_))),
                                 ))
                                 .child(line())
                                 .child(details)
@@ -270,7 +269,7 @@ mod tests {
         app.wait_for("诊断日志").unwrap();
         let folder = tempfile::tempdir().unwrap();
         let output = folder.path().join("report.txt");
-        app.on_pick_save_path(Some(output.clone())).unwrap();
+        app.on_save_dialog(Some(output.clone())).unwrap();
         app.press("导出日志").unwrap();
         app.wait_for("诊断日志已保存").unwrap();
         let log = std::fs::read_to_string(output).unwrap();

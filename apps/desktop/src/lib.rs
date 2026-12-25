@@ -1,7 +1,10 @@
 mod diagnostics;
+pub mod elevated;
 mod i18n;
+pub mod logging;
 mod monitors;
 mod pages;
+mod power;
 mod theme;
 mod tray;
 mod ui;
@@ -27,13 +30,14 @@ use ui::*;
 static CLIENT: OnceLock<Client> = OnceLock::new();
 
 pub fn start_network() {
-    CLIENT.get_or_init(|| {
+    let client = CLIENT.get_or_init(|| {
         #[cfg(all(target_os = "macos", feature = "release-updates"))]
         let updated = updates::recovery::just_installed();
         #[cfg(not(all(target_os = "macos", feature = "release-updates")))]
         let updated = false;
-        Client::with_startup(monitors::ddc, updated)
+        Client::with_app_version(monitors::ddc, updated, env!("CARGO_PKG_VERSION"))
     });
+    power::init(client);
 }
 
 pub fn stop_network() {
@@ -55,6 +59,7 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
             Command::SetAllPaused(v) => s.options.all_paused = v,
             Command::SetShareEnabled(enabled) => s.share_enabled = enabled,
             Command::SetHideOffline(hide) => s.hide_offline = hide,
+            Command::SetIslandShortcut(shortcut) => s.options.island_shortcut = shortcut,
             _ => {}
         });
     })
@@ -78,6 +83,18 @@ enum Tab {
     Sharing,
     Files,
     General,
+}
+
+impl Tab {
+    fn top_index(self) -> Option<usize> {
+        match self {
+            Self::Workspace => Some(0),
+            Self::Devices => Some(1),
+            Self::Sharing => Some(2),
+            Self::Files => Some(3),
+            Self::General => None,
+        }
+    }
 }
 
 #[native_module("rikka/native")]
@@ -122,7 +139,21 @@ pub fn App() -> impl IntoElement {
             reopen_window();
         }
     };
-    tray::install(state, dispatch.clone(), reopen_window.clone(), show_files);
+    let show_devices = {
+        let reopen_window = reopen_window.clone();
+        move || {
+            active_tab.set(Tab::Devices);
+            reopen_window();
+        }
+    };
+    let island = pages::files::install_island(state, dispatch.clone(), show_devices);
+    tray::install(
+        state,
+        dispatch.clone(),
+        island,
+        reopen_window.clone(),
+        show_files,
+    );
     desktop::on_quit_request(|| {
         stop_network();
         desktop::quit();
@@ -254,24 +285,34 @@ pub fn App() -> impl IntoElement {
             let dispatch = dispatch.clone();
             let win = desktop::current_window();
             *main_window_content.borrow_mut() = Some(win.clone());
+            let last_ddc_refresh = std::cell::Cell::new(None::<std::time::Instant>);
             win.on_focus_change(move |focused| {
                 if focused
                     && state.with_untracked(|s| {
-                        s.local_displays.len() > 1
+                        !s.local_displays.is_empty()
                             && s.switch_status != rikka_session::SwitchStatus::Pending
                     })
                 {
-                    monitors::refresh();
+                    let now = std::time::Instant::now();
+                    let due = last_ddc_refresh.get().is_none_or(|prev| {
+                        now.duration_since(prev) >= std::time::Duration::from_secs(3)
+                    });
+                    if due {
+                        last_ddc_refresh.set(Some(now));
+                        monitors::refresh();
+                    }
                 }
             });
             let nav_key = computed(move || {
                 state.with(|s| (i18n::current(s.language), pages::files::pending(s)))
             });
             let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
+            let access_ok = pages::setup::access_state(dispatch.clone());
             let banner_key = computed(move || {
                 state.with(|s| {
                     (
                         i18n::current(s.language),
+                        s.ready,
                         s.service_stopped,
                         s.permissions_unsaved,
                         s.review_permissions,
@@ -280,6 +321,18 @@ pub fn App() -> impl IntoElement {
                 })
             });
             let banner = dispatch.clone();
+            let retry_perm_dispatch = dispatch.clone();
+            effect(move || {
+                let unsaved = state.with(|s| s.permissions_unsaved);
+                if unsaved {
+                    let send = retry_perm_dispatch.clone();
+                    set_timeout(std::time::Duration::from_secs(5), move || {
+                        if state.with_untracked(|s| s.permissions_unsaved) {
+                            send(Command::RetryPermissions);
+                        }
+                    });
+                }
+            });
             let content = dynamic(move || {
                 let _ = nsh_core::element::dark();
                 let dispatch = dispatch.clone();
@@ -296,6 +349,17 @@ pub fn App() -> impl IntoElement {
                             || {},
                         ));
                 }
+                let pill_y = animated_value(
+                    active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 37.,
+                );
+                let pill_pos =
+                    signal(active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 37.);
+                let pill_token = signal(0_u64);
+                effect(move || {
+                    if let Some(idx) = active_tab.get().top_index() {
+                        ui::spring_to(pill_y, pill_token, pill_pos, idx as f32 * 37.);
+                    }
+                });
                 let sidebar = view()
                     .w(px(192.))
                     .flex_none()
@@ -324,41 +388,62 @@ pub fn App() -> impl IntoElement {
                                             .text_color(theme::ink()),
                                     ),
                             )
-                            .child(dynamic(move || {
-                                let (lang, pending_files) = nav_key.get();
-                                let t = i18n::strings(lang);
+                            .child(
                                 view()
+                                    .relative()
                                     .flex_col()
-                                    .gap(px(3.))
-                                    .child(nav(
-                                        t.nav_workspace,
-                                        LAYOUT,
-                                        move || active_tab.get() == Tab::Workspace,
-                                        move || active_tab.set(Tab::Workspace),
-                                    ))
-                                    .child(nav(
-                                        t.nav_devices,
-                                        DEVICES,
-                                        move || active_tab.get() == Tab::Devices,
-                                        move || active_tab.set(Tab::Devices),
-                                    ))
-                                    .child(nav(
-                                        t.nav_sharing,
-                                        SHARING,
-                                        move || active_tab.get() == Tab::Sharing,
-                                        move || active_tab.set(Tab::Sharing),
-                                    ))
-                                    .child(nav(
-                                        if pending_files {
-                                            t.file_incoming
-                                        } else {
-                                            t.file_files
-                                        },
-                                        FILES,
-                                        move || active_tab.get() == Tab::Files,
-                                        move || active_tab.set(Tab::Files),
-                                    ))
-                            }))
+                                    .child(
+                                        ui::nav_frosted_pill()
+                                            .absolute()
+                                            .left(px(0.))
+                                            .top(px(0.))
+                                            .bind_translate_y(&pill_y)
+                                            .transition_opacity()
+                                            .duration(140.)
+                                            .opacity(move || {
+                                                if active_tab.get().top_index().is_some() {
+                                                    1.0_f32
+                                                } else {
+                                                    0.0_f32
+                                                }
+                                            }),
+                                    )
+                                    .child(dynamic(move || {
+                                        let (lang, pending_files) = nav_key.get();
+                                        let t = i18n::strings(lang);
+                                        view()
+                                            .flex_col()
+                                            .gap(px(3.))
+                                            .child(nav_badged(
+                                                t.nav_workspace,
+                                                LAYOUT,
+                                                false,
+                                                move || active_tab.get() == Tab::Workspace,
+                                                move || active_tab.set(Tab::Workspace),
+                                            ))
+                                            .child(nav_badged(
+                                                t.nav_devices,
+                                                DEVICES,
+                                                false,
+                                                move || active_tab.get() == Tab::Devices,
+                                                move || active_tab.set(Tab::Devices),
+                                            ))
+                                            .child(nav_badged(
+                                                t.nav_sharing,
+                                                SHARING,
+                                                false,
+                                                move || active_tab.get() == Tab::Sharing,
+                                                move || active_tab.set(Tab::Sharing),
+                                            ))
+                                            .child(nav_badged(
+                                                t.file_files,
+                                                FILES,
+                                                pending_files,
+                                                move || active_tab.get() == Tab::Files,
+                                                move || active_tab.set(Tab::Files),
+                                            ))
+                                    })),
+                            )
                             .child(view().flex_1())
                             .child(dynamic(move || {
                                 let t = i18n::strings(lang_key.get());
@@ -375,12 +460,11 @@ pub fn App() -> impl IntoElement {
                 let main_pane = view()
                     .flex_1()
                     .flex_col()
-                    .rounded(px(12.))
                     .overflow_hidden()
                     .bg(theme::main_pane_bg())
-                    .border_1()
+                    .border_l_1()
                     .border_color(theme::main_pane_border())
-                    .child(title_bar().h(px(22.)))
+                    .child(title_bar().h(px(38.)).flex_none())
                     .child(dynamic(move || {
                         if recovery.get() {
                             let s = state.get();
@@ -414,6 +498,7 @@ pub fn App() -> impl IntoElement {
                             Tab::Files => pages::files::page(
                                 state,
                                 dispatch.clone(),
+                                Some(island),
                                 open_devices,
                                 move || active_tab.set(Tab::Sharing),
                             )
@@ -445,11 +530,13 @@ pub fn App() -> impl IntoElement {
                 .child(dynamic(move || {
                     let (
                         lang,
+                        ready,
                         service_stopped,
                         permissions_unsaved,
                         review_permissions,
                         all_paused,
                     ) = banner_key.get();
+                    let missing_access = cfg!(target_os = "macos") && ready && !access_ok.get();
                     let t = i18n::strings(lang);
                     let dispatch = banner.clone();
                     let mut bar = view()
@@ -457,25 +544,32 @@ pub fn App() -> impl IntoElement {
                         .items_center()
                         .gap(px(12.))
                         .px(px(18.))
-                        .py(px(8.));
+                        .py(px(8.))
+                        .bg(theme::banner_bg())
+                        .border_t_1()
+                        .border_color(theme::divider());
                     let message = if service_stopped {
                         t.service_stopped
                     } else if permissions_unsaved {
                         t.unsaved_grants
                     } else if review_permissions {
                         t.review_grants
+                    } else if missing_access {
+                        t.access_hint
                     } else if all_paused {
                         t.paused_all
                     } else {
                         return view();
                     };
                     bar = bar.child(view().flex_1().child(caption(message)));
-                    if service_stopped || review_permissions {
+                    if service_stopped || review_permissions || permissions_unsaved {
                         bar
-                    } else if permissions_unsaved {
-                        bar.child(action(t.retry_save, Kind::Quiet, move || {
-                            dispatch(Command::RetryPermissions)
-                        }))
+                    } else if missing_access {
+                        bar.child(action(
+                            t.settings,
+                            Kind::Primary,
+                            pages::setup::open_access_settings,
+                        ))
                     } else {
                         bar.child(action(t.resume_all, Kind::Quiet, move || {
                             dispatch(Command::SetAllPaused(false))

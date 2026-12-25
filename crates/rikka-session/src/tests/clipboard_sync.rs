@@ -4,6 +4,8 @@ use super::*;
 async fn paired_clipboards_skip_existing_data_sync_once_and_revoke() -> Result<()> {
     let mut a = Node::new("A", Vault::new()?)?;
     let mut b = Node::new("B", Vault::new()?)?;
+    a.command(Command::SetAutoClipboard(false));
+    b.command(Command::SetAutoClipboard(false));
     a.open(&mut b, true).await?;
     let aid = a.local.id.clone();
     let bid = b.local.id.clone();
@@ -75,5 +77,27 @@ async fn paired_clipboards_skip_existing_data_sync_once_and_revoke() -> Result<(
     assert_eq!(b.state(), State::Connected);
     b.command(Command::Forget(aid));
     assert!(b.hub.vault.options.clipboard.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn pairing_enables_clipboard_by_default_and_respects_opt_out() -> Result<()> {
+    let defaults = Options::default();
+    assert!(defaults.corners);
+    assert!(defaults.auto_clipboard);
+
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    b.command(Command::SetAutoClipboard(false));
+    a.open(&mut b, true).await?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    assert!(a.hub.vault.options.clipboard.contains(&bid));
+    assert!(!b.hub.vault.options.clipboard.contains(&aid));
     Ok(())
 }

@@ -13,6 +13,14 @@ pub struct PanelLink {
     pub elsewhere: bool,
     #[serde(default)]
     pub wiring: Wiring,
+    /// Stable physical EDID fingerprint for the local display, used to
+    /// automatically migrate bindings if the OS reassigns display IDs after a
+    /// monitor input switch or hotplug.
+    #[serde(default)]
+    pub local_fingerprint: Option<String>,
+    /// Stable physical EDID fingerprint for the remote display.
+    #[serde(default)]
+    pub remote_fingerprint: Option<String>,
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,6 +90,10 @@ impl PanelPlan {
         let mut b = BTreeSet::new();
         let valid =
             |id: &str| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control);
+        let valid_fp = |fp: &Option<String>| {
+            fp.as_ref()
+                .is_none_or(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+        };
         self.version.0 < u64::MAX / 2 - 1
             && (self.version.0 != 0 || self == &Self::default())
             && self.links.len() <= 32
@@ -90,6 +102,8 @@ impl PanelPlan {
                     && l.wiring.valid()
                     && valid(&l.local)
                     && valid(&l.remote)
+                    && valid_fp(&l.local_fingerprint)
+                    && valid_fp(&l.remote_fingerprint)
                     && a.insert(&l.local)
                     && b.insert(&l.remote)
             })
@@ -99,6 +113,7 @@ impl PanelPlan {
         for l in &mut self.links {
             std::mem::swap(&mut l.wiring.here, &mut l.wiring.there);
             std::mem::swap(&mut l.local, &mut l.remote);
+            std::mem::swap(&mut l.local_fingerprint, &mut l.remote_fingerprint);
             l.on_peer = !l.elsewhere && !l.on_peer;
         }
         self.placement = self
@@ -361,6 +376,20 @@ impl Hub {
         let previous = plan.links.iter().find(|l| l.local == screen).cloned();
         plan.links.retain(|l| l.local != screen);
         if let Some((remote, on_peer)) = target {
+            // Automatically replace stale links to `remote` whose local display ID no longer exists.
+            plan.links.retain(|l| {
+                l.remote != remote || self.local_displays.iter().any(|d| d.id == l.local)
+            });
+            let local_fp = self
+                .local_displays
+                .iter()
+                .find(|d| d.id == screen)
+                .and_then(|d| d.probe.fingerprint.clone());
+            let remote_fp = dev
+                .displays
+                .iter()
+                .find(|d| d.id == remote)
+                .and_then(|d| d.probe.fingerprint.clone());
             if !self.local_displays.iter().any(|d| d.id == screen)
                 || !dev.displays.iter().any(|d| d.id == remote)
                 || plan.links.iter().any(|l| l.remote == remote)
@@ -369,6 +398,7 @@ impl Hub {
             }
             plan.links.push(PanelLink {
                 wiring: previous
+                    .as_ref()
                     .filter(|l| l.remote == remote)
                     .map(|l| l.wiring)
                     .unwrap_or(Wiring { here, there: None }),
@@ -376,6 +406,10 @@ impl Hub {
                 local: screen.clone(),
                 remote,
                 on_peer,
+                local_fingerprint: local_fp
+                    .or_else(|| previous.as_ref().and_then(|l| l.local_fingerprint.clone())),
+                remote_fingerprint: remote_fp
+                    .or_else(|| previous.as_ref().and_then(|l| l.remote_fingerprint.clone())),
             });
             next.local_hidden_displays.remove(&screen);
             next.propagate(local, peer, &screen, on_peer, None);

@@ -11,17 +11,34 @@ pub fn first_run(s: &Snapshot) -> bool {
     s.ready && !s.options.setup_done
 }
 
-pub(super) fn access_state(send: Dispatcher) -> Signal<bool> {
+pub(crate) fn access_state(send: Dispatcher) -> Signal<bool> {
     let allowed = signal(rikka_session::input_access());
     #[cfg(target_os = "macos")]
-    desktop::current_window().on_focus_change(move |focused| {
-        if focused {
-            refresh_access(allowed, &send, false);
+    {
+        let focus_send = send.clone();
+        desktop::current_window().on_focus_change(move |focused| {
+            if focused {
+                refresh_access(allowed, &focus_send, false);
+            }
+        });
+        #[cfg(not(test))]
+        if !allowed.get_untracked() {
+            poll_access(allowed, send);
         }
-    });
+    }
     #[cfg(not(target_os = "macos"))]
     let _ = send;
     allowed
+}
+
+#[cfg(all(target_os = "macos", not(test)))]
+fn poll_access(allowed: Signal<bool>, send: Dispatcher) {
+    set_timeout(std::time::Duration::from_secs(1), move || {
+        refresh_access(allowed, &send, false);
+        if !allowed.get_untracked() {
+            poll_access(allowed, send);
+        }
+    });
 }
 
 fn refresh_access(allowed: Signal<bool>, send: &Dispatcher, manual: bool) {
@@ -38,7 +55,7 @@ fn apply_access(allowed: Signal<bool>, send: &Dispatcher, manual: bool, granted:
     }
 }
 
-fn open_access_settings() {
+pub(crate) fn open_access_settings() {
     #[cfg(target_os = "macos")]
     rikka_session::request_input_access();
     std::thread::spawn(|| {
@@ -60,43 +77,13 @@ pub(super) fn open_network_settings() {
     });
 }
 
-#[cfg(target_os = "macos")]
-fn explain_access(t: &'static Strings) {
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    let app = exe
-        .ancestors()
-        .find(|p| p.extension().is_some_and(|ext| ext == "app"))
-        .unwrap_or(&exe);
-    let message = format!(
-        "{}\n\n{}\n{}",
-        t.access_repair,
-        app.display(),
-        rikka_session::application_id()
-    );
-    spawn(async move {
-        if crate::ui::confirm_dialog(
-            t.access.into(),
-            message,
-            t.settings,
-            Some(t.dev_cancel),
-            Kind::Primary,
-        )
-        .await
-        {
-            open_access_settings();
-        }
-    });
-}
-
-pub fn permission(t: &'static Strings, allowed: Signal<bool>, send: Dispatcher) -> View {
+pub fn permission(t: &'static Strings, allowed: Signal<bool>, _send: Dispatcher) -> View {
     let ok = allowed.get();
     let mut controls = view().flex_row().items_center().gap(px(8.)).child(dot(ok));
     if !ok && cfg!(target_os = "macos") {
-        controls = controls.child(action(t.settings, Kind::Primary, || {
-            open_access_settings();
-        }));
+        controls = controls.child(action(t.settings, Kind::Primary, open_access_settings));
+    } else if ok && cfg!(target_os = "macos") {
+        controls = controls.child(caption(t.access_allowed));
     }
     let hint = if cfg!(windows) {
         t.access_win
@@ -105,17 +92,7 @@ pub fn permission(t: &'static Strings, allowed: Signal<bool>, send: Dispatcher) 
     } else {
         t.access_hint
     };
-    setting_row(
-        t.access,
-        hint,
-        controls.child(action(t.retry, Kind::Quiet, move || {
-            refresh_access(allowed, &send, true);
-            #[cfg(target_os = "macos")]
-            if !allowed.get_untracked() {
-                explain_access(t);
-            }
-        })),
-    )
+    setting_row(t.access, hint, controls)
 }
 
 #[derive(Clone, Copy)]
@@ -170,6 +147,94 @@ impl Login {
         )
     }
 }
+#[derive(Clone, Copy)]
+pub(super) struct ElevatedLogin {
+    enabled: Signal<bool>,
+    notice: Signal<String>,
+}
+impl ElevatedLogin {
+    pub(super) fn new() -> Self {
+        let enabled = signal(false);
+        let notice = signal(String::new());
+        #[cfg(windows)]
+        spawn(async move {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(crate::elevated::task_installed());
+            });
+            loop {
+                match rx.try_recv() {
+                    Ok(installed) => {
+                        enabled.set(installed);
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        let _ = next_frame().await;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                }
+            }
+        });
+        Self { enabled, notice }
+    }
+    pub(super) fn row(self, t: &'static Strings, login: Login) -> Option<View> {
+        if !cfg!(windows) {
+            return None;
+        }
+        let Self { enabled, notice } = self;
+        let is_on = enabled.get();
+        let note = notice.get();
+        let subtitle = if note.is_empty() {
+            t.gen_elevated_desc.to_owned()
+        } else {
+            note
+        };
+        let fail_msg = t.gen_elevated_failed;
+        let mut controls = view().flex_row().items_center().gap(px(8.));
+        if is_on && !crate::elevated::is_elevated() {
+            controls = controls.child(action(t.gen_elevated_restart, Kind::Quiet, move || {
+                crate::stop_network();
+                if crate::elevated::launch_via_task() {
+                    std::process::exit(0);
+                }
+            }));
+        }
+        controls = controls.child(toggle_switch(t.gen_elevated_title, is_on, move |next| {
+            notice.set(String::new());
+            spawn(async move {
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let res = crate::elevated::set_enabled(next);
+                    let installed = crate::elevated::task_installed();
+                    let _ = tx.send((res, installed));
+                });
+                loop {
+                    match rx.try_recv() {
+                        Ok((res, installed)) => {
+                            enabled.set(installed);
+                            match res {
+                                Ok(()) if installed => {
+                                    // Avoid launching a second non-elevated instance at login.
+                                    let _ = desktop::set_launch_at_login(false).await;
+                                    login.login_enabled.set(desktop::launch_at_login().await);
+                                }
+                                Ok(()) => {}
+                                Err(_) => notice.set(fail_msg.into()),
+                            }
+                            break;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            let _ = next_frame().await;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                    }
+                }
+            });
+        }));
+        Some(setting_row(t.gen_elevated_title, subtitle, controls))
+    }
+}
+
 fn heading_step(n: u8, title: &'static str) -> View {
     view()
         .flex_row()
@@ -187,6 +252,7 @@ pub fn guide(
 ) -> impl IntoElement {
     let allowed = access_state(send.clone());
     let login = Login::new();
+    let elevated = ElevatedLogin::new();
     let pairing = signal(false);
     page_shell(view().child(dynamic(move || {
         let s = state.get();
@@ -197,6 +263,8 @@ pub fn guide(
         let access = send.clone();
         let keys = send.clone();
         let mouse = send.clone();
+        let clip = send.clone();
+        let corners = send.clone();
         let finish = send.clone();
         let header = view().flex_col().gap(px(20.)).child(
             view()
@@ -227,28 +295,46 @@ pub fn guide(
             }));
         }
         if !pairing.get() {
+            let mut prefs = group().child(login.row(t));
+            if let Some(elev_row) = elevated.row(t, login) {
+                prefs = prefs.child(line()).child(elev_row);
+            }
+            prefs = prefs
+                .child(line())
+                .child(setting_row(
+                    t.sharing_mouse_title,
+                    t.setup_motion,
+                    toggle_switch(t.sharing_mouse_title, s.share_enabled, move |v| {
+                        mouse(Command::SetShareEnabled(v))
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.sharing_kb_title,
+                    t.keyboard_hint,
+                    toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
+                        keys(Command::SetKeyboard(v))
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.clip,
+                    t.setup_clipboard_hint,
+                    toggle_switch(t.clip, s.options.auto_clipboard, move |v| {
+                        clip(Command::SetAutoClipboard(v))
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.corners,
+                    t.corners_hint,
+                    toggle_switch(t.corners, s.options.corners, move |v| {
+                        corners(Command::SetCorners(v))
+                    }),
+                ));
             return header
                 .child(heading_step(1, t.setup_preferences))
-                .child(
-                    group()
-                        .child(login.row(t))
-                        .child(line())
-                        .child(setting_row(
-                            t.sharing_mouse_title,
-                            t.setup_motion,
-                            toggle_switch(t.sharing_mouse_title, s.share_enabled, move |v| {
-                                mouse(Command::SetShareEnabled(v))
-                            }),
-                        ))
-                        .child(line())
-                        .child(setting_row(
-                            t.sharing_kb_title,
-                            t.keyboard_hint,
-                            toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
-                                keys(Command::SetKeyboard(v))
-                            }),
-                        )),
-                )
+                .child(prefs)
                 .child(
                     view()
                         .flex_row()
@@ -266,6 +352,7 @@ pub fn guide(
                         ))
                         .child(action(t.setup_next, Kind::Primary, move || {
                             refresh_access(allowed, &access, false);
+                            scan(Command::Scan);
                             pairing.set(true)
                         })),
                 );
@@ -274,6 +361,8 @@ pub fn guide(
             .child(heading_step(2, t.connect))
             .child(
                 group()
+                    .child(permission(t, allowed, send.clone()))
+                    .child(line())
                     .child(setting_row(
                         t.lan,
                         format!(
@@ -285,27 +374,15 @@ pub fn guide(
                                 .filter(|d| d.state != rikka_session::State::Offline)
                                 .count()
                         ),
-                        action(t.dev_rescan, Kind::Quiet, move || scan(Command::Scan)),
-                    ))
-                    .child(line())
-                    .child(permission(t, allowed, send.clone()))
-                    .child(line())
-                    .child(setting_row(
-                        t.connect,
-                        t.pair_hint,
-                        action(t.dev_pair, Kind::Quiet, move || {
-                            if first {
-                                finish(Command::SetupDone(true));
-                            }
-                            devices()
-                        }),
+                        dot(!s.network_denied && s.lan_available != Some(false)),
                     )),
             )
+            .child(caption(t.pair_hint))
             .child(
                 view()
                     .flex_row()
                     .items_center()
-                    .gap(px(16.))
+                    .gap(px(10.))
                     .child(view().flex_1().child(caption(if s.network_denied {
                         t.network_denied.to_owned()
                     } else if s.lan_available == Some(false) {
@@ -318,11 +395,17 @@ pub fn guide(
                     .child(action(t.setup_back, Kind::Quiet, move || {
                         pairing.set(false)
                     }))
-                    .child(action(t.setup_finish, Kind::Primary, move || {
+                    .child(action(t.setup_finish, Kind::Quiet, move || {
                         if first {
                             dismiss(Command::SetupDone(true));
                         }
                         close();
+                    }))
+                    .child(action(t.ws_go_pair, Kind::Primary, move || {
+                        if first {
+                            finish(Command::SetupDone(true));
+                        }
+                        devices()
                     })),
             )
     })))
@@ -330,13 +413,23 @@ pub fn guide(
 
 pub fn recovery(t: &'static Strings, send: Dispatcher) -> impl IntoElement {
     page_shell(
-        view()
-            .child(glyph(BRAND, 48., theme::ink()))
-            .child(page_title(t.recover))
-            .child(caption(t.recover_hint))
-            .child(action(t.resume_start, Kind::Primary, move || {
-                send(Command::ResumeStartup)
-            })),
+        view().w_full().items_center().pt(px(40.)).child(
+            group()
+                .max_w(px(440.))
+                .p(px(28.))
+                .items_center()
+                .gap(px(14.))
+                .child(glyph(BRAND, 40., theme::ink()))
+                .child(page_title(t.recover))
+                .child(caption(t.recover_hint))
+                .child(
+                    view()
+                        .pt(px(6.))
+                        .child(action(t.resume_start, Kind::Primary, move || {
+                            send(Command::ResumeStartup)
+                        })),
+                ),
+        ),
     )
 }
 
@@ -417,15 +510,18 @@ mod tests {
         app.wait_for("欢迎使用 Rikka").unwrap();
         app.wait_for("登录时自动启动").unwrap();
         app.press("键盘跟随鼠标").unwrap();
+        app.press("共享剪贴板").unwrap();
+        app.press("保护屏幕四角").unwrap();
         app.press("下一步").unwrap();
-        app.press("重新搜索").unwrap();
-        app.press("完成引导").unwrap();
+        app.press("稍后配对").unwrap();
         app.press("上一步").unwrap();
-        app.press("跳过引导").unwrap();
+        app.press("使用默认设置开始").unwrap();
         assert!(matches!(
             ACTIONS.lock().unwrap().as_slice(),
             [
                 Command::SetKeyboard(false),
+                Command::SetAutoClipboard(false),
+                Command::SetCorners(false),
                 Command::Scan,
                 Command::SetupDone(true),
                 Command::SetupDone(true)

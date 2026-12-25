@@ -5,10 +5,7 @@ use crate::{
     ui::{Kind, action, caption, group, line, setting_row, toggle_switch},
 };
 use nsh_core::{
-    element::{
-        blocking,
-        desktop::{MenuItem, popup_menu},
-    },
+    element::{blocking, desktop::MenuItem},
     prelude::*,
 };
 use rikka_session::{
@@ -80,7 +77,7 @@ fn add_menu(s: &Snapshot, t: &'static Strings, send: &Dispatcher) -> Vec<MenuIte
                     if choices.is_empty() {
                         choices.push(MenuItem::new(t.auto_none).disabled(true));
                     }
-                    drop(popup_menu(choices));
+                    crate::ui::open_popup_menu(choices);
                 });
             })
         };
@@ -154,9 +151,11 @@ fn rule_row(s: &Snapshot, t: &'static Strings, rule: &Rule, send: Dispatcher) ->
                 )
                 .child(caption(subtitle)),
         )
-        .child(action("•••", Kind::Quiet, move || {
-            drop(popup_menu(menu.clone()))
-        }))
+        .child(crate::ui::icon_button(
+            t.auto_title,
+            "•••",
+            move || crate::ui::open_popup_menu(menu.clone()),
+        ))
         .child(toggle_switch(t.auto_enabled, rule.enabled, move |on| {
             send(Command::Automation(Edit::Enable(rule.clone(), on)))
         }))
@@ -169,7 +168,7 @@ pub fn card(s: &Snapshot, t: &'static Strings, dispatch: Dispatcher) -> impl Int
         t.auto_title,
         t.auto_hint,
         action(t.auto_add, Kind::Quiet, move || {
-            drop(popup_menu(add_menu(&state, t, &send)))
+            crate::ui::open_popup_menu(add_menu(&state, t, &send))
         }),
     ));
     for rule in &s.options.rules {

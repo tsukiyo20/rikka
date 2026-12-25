@@ -1,10 +1,6 @@
 use super::devices::Dispatcher;
 use crate::{i18n::Strings, ui::*};
-use nsh_core::{
-    element::{pick_paths, pick_save_path},
-    file_dialog::{OpenDialog, SaveDialog},
-    prelude::*,
-};
+use nsh_core::{file_dialog::FileDialog, prelude::*};
 use rikka_session::{BackupStatus as Status, Command};
 
 pub fn row(t: &'static Strings, status: Status, send: Dispatcher) -> View {
@@ -25,7 +21,7 @@ pub fn row(t: &'static Strings, status: Status, send: Dispatcher) -> View {
                 let send = other.clone();
                 spawn(async move {
                     if let Ok(Some(path)) =
-                        pick_save_path(SaveDialog::new().file_name("Rikka.json")).await
+                        FileDialog::new().file_name("Rikka.json").save_file().await
                     {
                         send(Command::ExportSettings(path));
                     }
@@ -34,9 +30,7 @@ pub fn row(t: &'static Strings, status: Status, send: Dispatcher) -> View {
             .child(action(t.import, Kind::Quiet, move || {
                 let send = send.clone();
                 spawn(async move {
-                    if let Ok(Some(mut paths)) = pick_paths(OpenDialog::files()).await
-                        && let Some(path) = paths.pop()
-                    {
+                    if let Ok(Some(path)) = FileDialog::new().open_file().await {
                         send(Command::ImportSettings(path));
                     }
                 });

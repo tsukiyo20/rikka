@@ -8,10 +8,15 @@ use ring::signature::{self, Ed25519KeyPair, KeyPair};
 use std::{collections::HashMap, net::SocketAddr, sync::Arc, time::Duration};
 
 pub const SERVICE: &str = "_rikka._udp.local.";
+pub const PROTOCOL_VERSION: u32 = 1;
+/// Preferred QUIC UDP port so peers with cached addresses can reconnect
+/// directly even when mDNS is quiet during display/network sleep.
+pub const DEFAULT_PORT: u16 = 24810;
 pub(super) const DNS: &str = "desktop.rikka.invalid";
 pub struct Local {
     pub id: Id,
     pub name: String,
+    pub app_version: String,
     key: Ed25519KeyPair,
     pub ep: Endpoint,
     pub(super) cert: Vec<u8>,
@@ -21,6 +26,8 @@ pub struct Peer {
     pub id: Id,
     pub name: String,
     pub os: String,
+    pub protocol_version: u32,
+    pub app_version: Option<String>,
     pub service: String,
     pub addrs: Vec<SocketAddr>,
     pub cert: Vec<u8>,
@@ -38,7 +45,7 @@ pub struct Link {
 fn transport() -> Arc<quinn::TransportConfig> {
     let mut config = quinn::TransportConfig::default();
     config
-        .keep_alive_interval(Some(Duration::from_millis(500)))
+        .keep_alive_interval(Some(Duration::from_secs(1)))
         .max_idle_timeout(Some(Duration::from_secs(4).try_into().unwrap()))
         .max_concurrent_bidi_streams(4u32.into())
         .max_concurrent_uni_streams(6u32.into())
@@ -55,18 +62,32 @@ pub fn clean(name: &str) -> String {
         .to_owned()
 }
 impl Local {
+    #[cfg(test)]
     pub fn new(name: String, key: Ed25519KeyPair) -> Result<Self> {
+        Self::with_app_version(name, String::new(), key)
+    }
+    pub fn with_app_version(
+        name: String,
+        app_version: String,
+        key: Ed25519KeyPair,
+    ) -> Result<Self> {
         let cert = rcgen::generate_simple_self_signed(vec![DNS.into()])?;
         let tls = rustls::pki_types::PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der());
         let der = cert.cert.der().clone();
         let mut cfg = quinn::ServerConfig::with_single_cert(vec![der.clone()], tls.into())?;
         cfg.transport_config(transport());
-        let ep = Endpoint::server(cfg, ([0, 0, 0, 0], 0).into())?;
+        let ep = if cfg!(test) {
+            Endpoint::server(cfg, ([0, 0, 0, 0], 0).into())?
+        } else {
+            Endpoint::server(cfg.clone(), ([0, 0, 0, 0], DEFAULT_PORT).into())
+                .or_else(|_| Endpoint::server(cfg, ([0, 0, 0, 0], 0).into()))?
+        };
         Ok(Self {
             ep,
             id: hex::encode(key.public_key()),
             key,
             name,
+            app_version: clean(&app_version),
             cert: der.to_vec(),
         })
     }
@@ -76,8 +97,11 @@ impl Local {
             ("id".to_owned(), self.id.clone()),
             ("name".to_owned(), self.name.clone()),
             ("os".to_owned(), std::env::consts::OS.to_owned()),
-            ("v".to_owned(), "1".into()),
+            ("v".to_owned(), PROTOCOL_VERSION.to_string()),
         ]);
+        if !self.app_version.is_empty() {
+            props.insert("app".to_owned(), self.app_version.clone());
+        }
         for (i, chunk) in STANDARD
             .encode(&self.cert)
             .as_bytes()
@@ -188,16 +212,18 @@ impl Peer {
         let prop = |k: &str| info.get_property_val_str(k);
         let id = prop("id")?.to_owned();
         let name = clean(prop("name")?);
-        if prop("v")? != "1" || id.len() != 64 || hex::decode(&id).is_err() || name.is_empty() {
+        let protocol_version: u32 = prop("v")?.parse().ok()?;
+        if protocol_version == 0 || id.len() != 64 || hex::decode(&id).is_err() || name.is_empty() {
             return None;
         }
+        let app_version = prop("app").map(clean).filter(|s| !s.is_empty());
         let cert = STANDARD
             .decode(
                 (0..6)
                     .map_while(|i| prop(&format!("c{i}")))
                     .collect::<String>(),
             )
-            .ok()?;
+            .unwrap_or_default();
         let mut addrs: Vec<_> = info
             .get_addresses_v4()
             .into_iter()
@@ -206,13 +232,15 @@ impl Peer {
             .collect();
         addrs.sort();
         addrs.truncate(8);
-        if addrs.is_empty() || cert.is_empty() {
+        if protocol_version == PROTOCOL_VERSION && (addrs.is_empty() || cert.is_empty()) {
             return None;
         }
         Some(Self {
             id,
             name,
             os: prop("os").unwrap_or_default().to_owned(),
+            protocol_version,
+            app_version,
             service: info.fullname.clone(),
             cert,
             addrs,

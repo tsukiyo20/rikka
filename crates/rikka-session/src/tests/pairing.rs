@@ -235,3 +235,118 @@ async fn failed_forget_still_revokes_this_session() -> Result<()> {
     assert!(!safety::pending(&mut marker)?);
     Ok(())
 }
+
+#[tokio::test]
+async fn cached_endpoint_reconnects_without_mdns_and_clears_on_forget() -> Result<()> {
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    let (aid, bid) = (a.local.id.clone(), b.local.id.clone());
+
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+
+    // Both sides should have persisted each other's reachable endpoint and cert.
+    assert!(a.hub.vault.options.last_endpoints.contains_key(&bid));
+    assert!(b.hub.vault.options.last_endpoints.contains_key(&aid));
+
+    // Disconnect and wipe mDNS discovery state on `b` (simulating `a` asleep / mDNS silent).
+    a.command(Command::Disconnect);
+    b.command(Command::Disconnect);
+    b.hub.found.clear();
+    b.hub.retry.clear();
+    assert!(b.hub.cached_peer(&aid).is_some());
+
+    // `b` dials `a` directly using only its cached endpoint, with zero mDNS entry.
+    b.hub.dial(&b.local, aid.clone(), false, &mut b.tasks);
+    let node = a.local.clone();
+    a.tasks.spawn(async move {
+        let incoming = node.ep.accept().await.unwrap().await.unwrap();
+        Event::Inbound(Some(node.identify(incoming, None).await.unwrap()))
+    });
+    tokio::try_join!(
+        b.until(|h| h
+            .live
+            .get(&aid)
+            .is_some_and(|l| l.state == State::Connected)),
+        a.until(|h| h
+            .live
+            .get(&bid)
+            .is_some_and(|l| l.state == State::Connected)),
+    )?;
+
+    // Forgetting the peer removes the cached endpoint as well.
+    b.command(Command::Forget(aid.clone()));
+    assert!(!b.hub.vault.options.last_endpoints.contains_key(&aid));
+    Ok(())
+}
+
+#[tokio::test]
+async fn introduced_computers_pair_without_codes_and_forgetting_revokes_the_introduction()
+-> Result<()> {
+    let mut a = Node::new("Studio", Vault::new()?)?;
+    let mut b = Node::new("Laptop", Vault::new()?)?;
+    let mut c = Node::new("Windows", Vault::new()?)?;
+    for peer in [&mut b, &mut c] {
+        a.open(peer, true).await?;
+        a.command(Command::Allow(peer.local.id.clone(), a.confirm().0));
+        peer.command(Command::Allow(a.local.id.clone(), peer.confirm().0));
+        tokio::try_join!(a.step(), peer.step())?;
+        tokio::try_join!(a.step(), peer.step())?;
+    }
+    let (aid, bid, cid) = (a.local.id.clone(), b.local.id.clone(), c.local.id.clone());
+    a.until(|h| h.live.values().all(|l| l.state == State::Connected))
+        .await?;
+    // Nothing is vouched until the user of the introducer says so.
+    assert!(!b.hub.vouched(&cid) && !c.hub.vouched(&bid));
+    a.command(Command::Introduce(bid.clone(), cid.clone()));
+    assert!(a.hub.vault.options.introductions[&bid].contains(&cid));
+    assert!(a.hub.vault.options.introductions[&cid].contains(&bid));
+    // Both computers learn about it over their authenticated links to the introducer.
+    tokio::try_join!(b.until(|h| h.vouched(&cid)), c.until(|h| h.vouched(&bid)),)?;
+    // The lower ID is the only side that dials.
+    assert_eq!(
+        b.hub.introduced_dials(&bid, Instant::now()),
+        Vec::<Id>::new()
+    );
+    let (lo, hi) = if bid < cid {
+        (&mut b, &mut c)
+    } else {
+        (&mut c, &mut b)
+    };
+    let (lo_id, hi_id) = (lo.local.id.clone(), hi.local.id.clone());
+    lo.hub.found.insert(hi_id.clone(), hi.peer()?);
+    hi.hub.found.insert(lo_id.clone(), lo.peer()?);
+    assert_eq!(
+        lo.hub.introduced_dials(&lo_id, Instant::now()),
+        vec![hi_id.clone()]
+    );
+    assert!(hi.hub.introduced_dials(&hi_id, Instant::now()).is_empty());
+    lo.hub.dial(&lo.local, hi_id.clone(), true, &mut lo.tasks);
+    let node = hi.local.clone();
+    hi.tasks.spawn(async move {
+        let incoming = node.ep.accept().await.unwrap().await.unwrap();
+        Event::Inbound(Some(node.identify(incoming, None).await.unwrap()))
+    });
+    // No Allow command anywhere: the introduction replaces the confirmation code.
+    tokio::try_join!(
+        lo.until(|h| h
+            .live
+            .get(&hi_id)
+            .is_some_and(|l| l.state == State::Connected)),
+        hi.until(|h| h
+            .live
+            .get(&lo_id)
+            .is_some_and(|l| l.state == State::Connected)),
+    )?;
+    assert!(lo.hub.vault.trusted.contains_key(&hi_id));
+    assert!(hi.hub.vault.trusted.contains_key(&lo_id));
+    // Forgetting the introducer's peer removes the symmetrical entries.
+    a.command(Command::Forget(bid.clone()));
+    assert!(!a.hub.vault.options.introductions.contains_key(&bid));
+    assert!(!a.hub.vault.options.introductions.contains_key(&cid));
+    let _ = aid;
+    Ok(())
+}

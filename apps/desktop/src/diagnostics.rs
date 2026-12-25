@@ -4,8 +4,8 @@ use crate::{
     ui::{Kind, action, setting_row},
 };
 use nsh_core::{
-    element::{Owner, blocking, global, pick_save_path},
-    file_dialog::SaveDialog,
+    element::{Owner, blocking, global},
+    file_dialog::FileDialog,
     prelude::*,
 };
 use rikka_session::{FilePhase, ShareState, Snapshot, State};
@@ -162,6 +162,7 @@ pub fn observe(s: &Snapshot) {
 }
 #[cfg(feature = "release-updates")]
 pub fn update(stage: &'static str) {
+    tracing::info!(stage, "updater stage");
     LOG.lock().unwrap().record(format!("update {stage}"));
 }
 
@@ -203,26 +204,29 @@ pub fn row(t: &'static Strings, state: Signal<Snapshot>) -> View {
                 return;
             }
             status.set(Export::Busy);
-            let report = LOG.lock().unwrap().report(&state.get_untracked());
+            let mut report = LOG.lock().unwrap().report(&state.get_untracked());
+            let recent = crate::logging::recent_tail(16 * 1024);
+            if !recent.is_empty() {
+                report.push_str("\n--- recent log ---\n");
+                report.push_str(&recent);
+            }
             Owner::detached().run(|| {
                 spawn(async move {
-                    let result =
-                        match pick_save_path(SaveDialog::new().file_name("Rikka-diagnostics.txt"))
-                            .await
-                        {
-                            Ok(Some(path)) => {
-                                if matches!(
-                                    blocking(move || save(&path, &report)).await,
-                                    Ok(Ok(()))
-                                ) {
-                                    Export::Saved
-                                } else {
-                                    Export::Failed
-                                }
+                    let result = match FileDialog::new()
+                        .file_name("Rikka-diagnostics.txt")
+                        .save_file()
+                        .await
+                    {
+                        Ok(Some(path)) => {
+                            if matches!(blocking(move || save(&path, &report)).await, Ok(Ok(()))) {
+                                Export::Saved
+                            } else {
+                                Export::Failed
                             }
-                            Ok(None) => Export::Idle,
-                            Err(_) => Export::Failed,
-                        };
+                        }
+                        Ok(None) => Export::Idle,
+                        Err(_) => Export::Failed,
+                    };
                     status.set(result);
                 })
             });

@@ -20,6 +20,10 @@ pub(super) struct Layout {
     pub ddc: switching::Signal,
     #[serde(default)]
     pub plan: PanelPlan,
+    /// Computers the sender's user explicitly introduced to the receiver. They
+    /// may pair without a confirmation code because a trusted peer vouched.
+    #[serde(default)]
+    pub introduced: BTreeSet<Id>,
     pub displays: Vec<DisplayInfo>,
     #[serde(default)]
     pub keyboard: bool,
@@ -35,6 +39,13 @@ pub(super) struct Layout {
     pub extended_keys: bool,
     #[serde(default)]
     pub relay: bool,
+    #[serde(default)]
+    pub app_version: String,
+    /// Placements the sender's user chose explicitly for its other computers,
+    /// relative to the sender's own desktop. Lets a third computer reconstruct
+    /// a consistent N-device arrangement without a second manual layout.
+    #[serde(default)]
+    pub neighbors: BTreeMap<Id, (i32, i32)>,
     pub enabled: bool,
 }
 
@@ -85,7 +96,24 @@ pub fn bounds(list: &[DisplayInfo]) -> Option<Rect> {
 
 impl Layout {
     pub fn valid(&self) -> bool {
-        self.plan.valid() && self.ddc.valid(&self.plan) && valid_displays(&self.displays)
+        self.plan.valid()
+            && self.ddc.valid(&self.plan)
+            && valid_displays(&self.displays)
+            && self.introduced.len() <= 32
+            && self
+                .introduced
+                .iter()
+                .all(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+            && self.app_version.len() <= 32
+            && !self.app_version.chars().any(char::is_control)
+            && self.neighbors.len() <= 32
+            && self.neighbors.iter().all(|(id, (x, y))| {
+                !id.is_empty()
+                    && id.len() <= 128
+                    && !id.chars().any(char::is_control)
+                    && x.unsigned_abs() <= 262144
+                    && y.unsigned_abs() <= 262144
+            })
     }
 }
 
@@ -174,7 +202,12 @@ impl Snapshot {
                 d.trusted && !d.hidden && (!self.hide_offline || d.state == State::Connected)
             })
             .collect();
-        peers.sort_by_key(|d| (d.state != State::Connected, d.pos.is_none()));
+        // A computer positioned only through a sibling's announcement is placed
+        // after the computers that can anchor it.
+        let derivable =
+            |d: &Device| d.pos.is_none() && self.neighbors.values().any(|m| m.contains_key(&d.id));
+        peers.sort_by_key(|d| (d.state != State::Connected, d.pos.is_none(), derivable(d)));
+        let mut anchors = BTreeSet::new();
         for d in peers {
             if !d.displays.is_empty() && d.displays.iter().all(|d| d.hidden) {
                 result.insert(d.id.clone(), (0, 0));
@@ -194,12 +227,31 @@ impl Snapshot {
             };
             // A previously touching pair can be separated by the width of
             // an excluded output. Re-anchor that seam without saving a new offset.
-            let (x, y) = d
+            let free =
+                |&(x, y): &(i32, i32)| !occupied.iter().any(|o| r.translated(x, y).intersects(*o));
+            let explicit = d
                 .pos
                 .map(|pos| reanchor(&self.local_displays, &d.displays, local, r, pos))
-                .filter(|&(x, y)| !occupied.iter().any(|o| r.translated(x, y).intersects(*o)))
+                .filter(free);
+            // Never persisted: the user's own drag always wins over a sibling's hint.
+            let hinted = || {
+                if d.pos.is_some() {
+                    return None;
+                }
+                anchors
+                    .iter()
+                    .find_map(|b: &Id| {
+                        let (bx, by): (i32, i32) = *result.get(b)?;
+                        let (cx, cy): (i32, i32) = *self.neighbors.get(b)?.get(&d.id)?;
+                        Some((bx.checked_add(cx)?, by.checked_add(cy)?))
+                    })
+                    .filter(free)
+            };
+            let (x, y) = explicit
+                .or_else(hinted)
                 .unwrap_or_else(|| auto_place((r.width, r.height), side, local, &occupied));
             result.insert(d.id.clone(), (x, y));
+            anchors.insert(d.id.clone());
             occupied.push(r.translated(x, y));
         }
         result
@@ -265,13 +317,7 @@ impl Snapshot {
                 .filter(|v| v.hidden)
                 .map(DisplayInfo::rect)
                 .collect(),
-            guard: bounds(&self.local_displays).is_some()
-                && self
-                    .devices
-                    .iter()
-                    .filter(|p| p.state == State::Connected && !p.hidden)
-                    .count()
-                    == 1,
+            guard: bounds(&self.local_displays).is_some(),
             origin: (desktop.x, desktop.y),
             local: self
                 .local_displays
@@ -381,7 +427,9 @@ impl Hub {
         a.blocks_input = layout.blocks_input;
         a.handoff = layout.handoff;
         a.extended_keys = layout.extended_keys;
+        a.introduced.clone_from(&layout.introduced);
         a.relay = layout.relay && layout.handoff;
+        a.neighbors.clone_from(&layout.neighbors);
         self.apply_layout(id, layout, local);
     }
 
@@ -406,6 +454,9 @@ impl Hub {
         let a = self.live.get_mut(&id).unwrap();
         a.pending_layout = None;
         a.willing = false;
+        if !layout.app_version.is_empty() {
+            a.app_version = wire::clean(&layout.app_version);
+        }
         let newer =
             layout.plan.version > self.vault.panels.get(&id).map_or((0, false), |p| p.version);
         if self
@@ -461,11 +512,12 @@ impl Hub {
                 self.notice.clear();
             }
         }
+        self.reconcile_panels_from_probes(&local.id);
     }
 }
 
 impl Hub {
-    pub(super) fn refresh_probes(&mut self, results: Vec<(String, Probe)>) {
+    pub(super) fn refresh_probes(&mut self, local: &Id, results: Vec<(String, Probe)>) {
         // A failed scan must not leave an old input source on screen.
         for d in &mut self.local_displays {
             d.probe = results
@@ -475,17 +527,168 @@ impl Hub {
                 .unwrap_or_default();
             d.resolve_name();
         }
+        self.reconcile_panels_from_probes(local);
     }
 
-    pub(super) fn report_displays(&mut self, mut displays: Vec<DisplayInfo>) {
+    /// Automatically migrates stale `PanelLink` display IDs using stable EDID
+    /// fingerprints and reconciles `on_peer` ownership when live DDC input
+    /// readings prove which computer is currently driving the monitor.
+    fn reconcile_panels_from_probes(&mut self, local: &Id) {
+        if self.switch_job.is_some() || self.scene.is_some() {
+            return;
+        }
+        let mut next = self.vault.clone();
+        let mut changed_peers: Vec<Id> = Vec::new();
+        let mut propagations: Vec<(Id, String, bool)> = Vec::new();
+        let mut unhide_locals: Vec<String> = Vec::new();
+        let peer_ids: Vec<Id> = next.panels.keys().cloned().collect();
+
+        for peer_id in peer_ids {
+            let remote_connected = self
+                .live
+                .get(&peer_id)
+                .is_some_and(|a| a.state == State::Connected);
+            let remote_displays: Vec<DisplayInfo> = if remote_connected {
+                next.trusted
+                    .get(&peer_id)
+                    .map(|d| d.displays.clone())
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let Some(plan) = next.panels.get_mut(&peer_id) else {
+                continue;
+            };
+            let mut peer_changed = false;
+            let linked_locals: BTreeSet<String> =
+                plan.links.iter().map(|l| l.local.clone()).collect();
+
+            for link in &mut plan.links {
+                // 1. If `link.local` disappeared (e.g. OS reassigned display ID after
+                // switching monitor inputs), match by saved EDID fingerprint and migrate.
+                if !self.local_displays.iter().any(|d| d.id == link.local) {
+                    let target_fp = link
+                        .local_fingerprint
+                        .as_deref()
+                        .or(link.remote_fingerprint.as_deref());
+                    if let Some(fp) = target_fp {
+                        let mut matches = self.local_displays.iter().filter(|d| {
+                            d.probe.fingerprint.as_deref() == Some(fp)
+                                && !linked_locals.contains(&d.id)
+                        });
+                        if let Some(found) = matches.next()
+                            && matches.next().is_none()
+                        {
+                            let old_id = std::mem::replace(&mut link.local, found.id.clone());
+                            link.local_fingerprint = found.probe.fingerprint.clone();
+                            if let Some(grants) = next.options.ddc_grants.get_mut(&peer_id)
+                                && let Some(grant) = grants.remove(&old_id)
+                            {
+                                grants.insert(found.id.clone(), grant);
+                            }
+                            tracing::info!(
+                                old_screen = %old_id,
+                                new_screen = %found.id,
+                                "auto-migrated shared monitor link via EDID fingerprint"
+                            );
+                            peer_changed = true;
+                        }
+                    }
+                }
+
+                // 2. Backfill missing EDID fingerprint on active links and reconcile
+                // `on_peer` against live physical DDC input readings (preferring local
+                // readings, falling back to the connected peer's live DDC reading when
+                // the local connector is inactive/NoReply).
+                if let Some(display) = self.local_displays.iter().find(|d| d.id == link.local) {
+                    if link.local_fingerprint.is_none() && display.probe.fingerprint.is_some() {
+                        link.local_fingerprint = display.probe.fingerprint.clone();
+                        peer_changed = true;
+                    }
+                    let local_port = match display.probe.input {
+                        InputStatus::Source(p) if p != 0 => Some(p),
+                        _ => None,
+                    };
+                    let remote_port = remote_displays
+                        .iter()
+                        .find(|d| d.id == link.remote)
+                        .and_then(|d| match d.probe.input {
+                            InputStatus::Source(p) if p != 0 => Some(p),
+                            _ => None,
+                        });
+                    if let Some(port) = local_port.or(remote_port) {
+                        if link.wiring.here == Some(port) && (link.on_peer || link.elsewhere) {
+                            link.on_peer = false;
+                            link.elsewhere = false;
+                            unhide_locals.push(link.local.clone());
+                            propagations.push((peer_id.clone(), link.local.clone(), false));
+                            tracing::info!(
+                                screen = %link.local,
+                                port,
+                                from_peer = local_port.is_none(),
+                                "reconciled shared monitor owner to local from live DDC reading"
+                            );
+                            peer_changed = true;
+                        } else if link.wiring.there == Some(port)
+                            && !link.on_peer
+                            && !link.elsewhere
+                            && self
+                                .local_displays
+                                .iter()
+                                .filter(|d| !d.hidden && d.id != link.local)
+                                .count()
+                                > 0
+                        {
+                            link.on_peer = true;
+                            propagations.push((peer_id.clone(), link.local.clone(), true));
+                            tracing::info!(
+                                screen = %link.local,
+                                port,
+                                from_peer = local_port.is_none(),
+                                "reconciled shared monitor owner to peer from live DDC reading"
+                            );
+                            peer_changed = true;
+                        }
+                    }
+                }
+            }
+
+            if peer_changed {
+                changed_peers.push(peer_id);
+            }
+        }
+
+        if changed_peers.is_empty() {
+            return;
+        }
+        for screen in unhide_locals {
+            next.local_hidden_displays.remove(&screen);
+        }
+        for (peer_id, screen, on_peer) in propagations {
+            next.propagate(local, &peer_id, &screen, on_peer, None);
+        }
+        for peer_id in changed_peers {
+            if next.trusted.contains_key(&peer_id) {
+                next.revise(local, &peer_id);
+            }
+        }
+        if next.wiring_valid() {
+            let _ = self.persist(next);
+        }
+    }
+
+    pub(super) fn report_displays(&mut self, local: &Id, mut displays: Vec<DisplayInfo>) {
         for d in &mut displays {
             if let Some(old) = self.local_displays.iter().find(|old| old.id == d.id) {
-                d.probe = old.probe.clone();
+                if d.probe == Probe::default() {
+                    d.probe = old.probe.clone();
+                }
                 d.resolve_name();
             }
         }
         if valid_displays(&displays) {
             self.local_displays = displays;
+            self.reconcile_panels_from_probes(local);
         }
     }
 }

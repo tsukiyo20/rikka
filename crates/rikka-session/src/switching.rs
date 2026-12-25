@@ -68,7 +68,7 @@ pub(super) struct Job {
     stage: Stage,
     reader: Option<Arc<()>>,
 }
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Stage {
     Request,
     Writing,
@@ -134,22 +134,77 @@ impl Hub {
             || self.vault.panels.get(&id) != Some(&plan)
             || !eligible(l, &self.local_displays, &self.vault.trusted[&id].displays)
         {
+            tracing::warn!(
+                stage = "preflight",
+                busy = self.switch_job.is_some(),
+                on_peer = l.on_peer,
+                expected = ?l.wiring.here,
+                target = ?l.wiring.there,
+                result = "rejected",
+                "DDC switch preflight failed"
+            );
             if self.switch_job.is_none() {
                 self.switch_status = SwitchStatus::Failed
             }
             return;
         }
         if let Some(enable) = grant {
+            let remote = l.remote.clone();
+            let wiring = l.wiring;
             if enable {
-                a.ddc.allowed.insert(screen, (l.remote.clone(), l.wiring));
+                a.ddc
+                    .allowed
+                    .insert(screen.clone(), (remote.clone(), wiring));
             } else {
                 a.ddc.allowed.remove(&screen);
             }
+            tracing::info!(
+                stage = "grant",
+                enabled = enable,
+                expected = ?wiring.here,
+                target = ?wiring.there,
+                "DDC permission updated"
+            );
+            let mut next = self.vault.clone();
+            if enable {
+                if let Some(blocked) = next.options.ddc_blocked.get_mut(&id) {
+                    blocked.remove(&screen);
+                    if blocked.is_empty() {
+                        next.options.ddc_blocked.remove(&id);
+                    }
+                }
+                next.options
+                    .ddc_grants
+                    .entry(id.clone())
+                    .or_default()
+                    .insert(screen, (remote, wiring));
+            } else {
+                next.options
+                    .ddc_blocked
+                    .entry(id.clone())
+                    .or_default()
+                    .insert(screen.clone());
+                if let Some(map) = next.options.ddc_grants.get_mut(&id) {
+                    map.remove(&screen);
+                    if map.is_empty() {
+                        next.options.ddc_grants.remove(&id);
+                    }
+                }
+            }
+            let _ = self.commit(next, !enable);
             self.switch_status = SwitchStatus::Idle;
         } else if a.ddc.ready(&plan, l) {
             self.seq += 1;
             self.begin(id, l.clone(), self.seq, tasks);
         } else {
+            tracing::warn!(
+                stage = "preflight",
+                on_peer = l.on_peer,
+                expected = ?l.wiring.here,
+                target = ?l.wiring.there,
+                result = "not_ready",
+                "DDC switch rejected: bilateral grant or wiring not ready"
+            );
             self.switch_status = SwitchStatus::Failed
         }
     }
@@ -175,6 +230,13 @@ impl Hub {
             });
             Stage::Writing
         };
+        tracing::info!(
+            stage = ?stage,
+            on_peer = l.on_peer,
+            expected = ?l.wiring.here,
+            target = ?l.wiring.there,
+            "DDC switch started"
+        );
         self.switch_job = Some(Job {
             peer: id.clone(),
             generation: a.generation,
@@ -194,6 +256,23 @@ impl Hub {
         let Some(j) = self.switch_job.take() else {
             return;
         };
+        if status == SwitchStatus::Verified {
+            tracing::info!(
+                stage = ?j.stage,
+                expected = ?j.link.wiring.here,
+                target = ?j.link.wiring.there,
+                result = ?status,
+                "DDC switch finished"
+            );
+        } else {
+            tracing::warn!(
+                stage = ?j.stage,
+                expected = ?j.link.wiring.here,
+                target = ?j.link.wiring.there,
+                result = ?status,
+                "DDC switch finished without verification"
+            );
+        }
         self.switch_status = status;
         if let Some(a) = self
             .live
@@ -239,6 +318,13 @@ impl Hub {
         };
         match c {
             Completion::Written(true) if j.stage == Stage::Writing => {
+                tracing::info!(
+                    stage = "writing",
+                    expected = ?j.link.wiring.here,
+                    target = ?j.link.wiring.there,
+                    result = true,
+                    "DDC write succeeded; awaiting peer verification"
+                );
                 j.stage = Stage::Waiting;
                 if let Some(a) = self
                     .live
@@ -249,9 +335,23 @@ impl Hub {
                 }
             }
             Completion::Written(false) if j.stage == Stage::Writing => {
+                tracing::warn!(
+                    stage = "writing",
+                    expected = ?j.link.wiring.here,
+                    target = ?j.link.wiring.there,
+                    result = false,
+                    "DDC write failed"
+                );
                 self.finish_switch(SwitchStatus::Failed)
             }
             Completion::Read(true) if j.stage == Stage::Reading => {
+                tracing::info!(
+                    stage = "reading",
+                    expected = ?j.link.wiring.here,
+                    target = ?j.link.wiring.there,
+                    result = true,
+                    "DDC peer verify read succeeded"
+                );
                 j.stage = Stage::Ack;
                 if let Some(a) = self
                     .live
@@ -262,6 +362,13 @@ impl Hub {
                 }
             }
             Completion::Read(false) if j.stage == Stage::Reading => {
+                tracing::warn!(
+                    stage = "reading",
+                    expected = ?j.link.wiring.here,
+                    target = ?j.link.wiring.there,
+                    result = false,
+                    "DDC peer verify read timed out without matching input"
+                );
                 // The writer needs the monitor bus to restore this input.
                 // Wait for its terminal signal before compensating earlier steps.
                 j.reader = None;
@@ -274,15 +381,40 @@ impl Hub {
                     a.ddc.outgoing.action = Some((j.link.local.clone(), j.token, Phase::Failed));
                 }
             }
-            Completion::Timeout if j.stage == Stage::Waiting => self.restore(tasks),
+            Completion::Timeout if j.stage == Stage::Waiting => {
+                tracing::warn!(
+                    stage = "waiting",
+                    expected = ?j.link.wiring.here,
+                    target = ?j.link.wiring.there,
+                    result = "timeout",
+                    "DDC switch verification timed out; attempting restore"
+                );
+                self.restore(tasks)
+            }
             Completion::Timeout if j.stage != Stage::Restoring => {
+                tracing::warn!(
+                    stage = ?j.stage,
+                    expected = ?j.link.wiring.here,
+                    target = ?j.link.wiring.there,
+                    result = "timeout",
+                    "DDC switch timed out"
+                );
                 self.finish_switch(SwitchStatus::CheckMonitor)
             }
-            Completion::Restored(ok) if j.stage == Stage::Restoring => self.finish_switch(if ok {
-                SwitchStatus::Restored
-            } else {
-                SwitchStatus::CheckMonitor
-            }),
+            Completion::Restored(ok) if j.stage == Stage::Restoring => {
+                tracing::warn!(
+                    stage = "restoring",
+                    expected = ?j.link.wiring.here,
+                    target = ?j.link.wiring.there,
+                    result = ok,
+                    "DDC restore attempt completed"
+                );
+                self.finish_switch(if ok {
+                    SwitchStatus::Restored
+                } else {
+                    SwitchStatus::CheckMonitor
+                })
+            }
             _ => {}
         }
     }
@@ -298,6 +430,18 @@ impl Hub {
                 *ch = Channel::default();
                 continue;
             };
+            // Automatically enable DDC switching for eligible linked monitors
+            // unless the user explicitly opted out for this screen.
+            let blocked = self.vault.options.ddc_blocked.get(id);
+            for l in &p.links {
+                if blocked.is_some_and(|set| set.contains(&l.local)) {
+                    ch.allowed.remove(&l.local);
+                } else if eligible(l, &self.local_displays, &self.vault.trusted[id].displays) {
+                    ch.allowed
+                        .entry(l.local.clone())
+                        .or_insert_with(|| (l.remote.clone(), l.wiring));
+                }
+            }
             ch.allowed.retain(|s, (remote, w)| {
                 p.links.iter().any(|l| {
                     l.local == *s

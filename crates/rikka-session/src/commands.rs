@@ -19,6 +19,9 @@ pub enum Command {
         grant: Option<bool>,
     },
     Pair(Id),
+    WakePeer(Id),
+    /// Let two paired, connected computers connect to each other without a code.
+    Introduce(Id, Id),
     Allow(Id, u64),
     Cancel(Id, u64),
     Forget(Id),
@@ -34,6 +37,7 @@ pub enum Command {
     DeletePreset(String),
     SetCorners(bool),
     SetFullscreen(bool),
+    SetAutoClipboard(bool),
     SetSendInput(Id, bool),
     SetReceiveInput(Id, bool),
     SetSpeed(Id, u16),
@@ -41,6 +45,7 @@ pub enum Command {
     SetClipboard(Id, bool),
     SetDropDestination(Id, DropDestination),
     SetDirectFiles(Id, bool),
+    SetIslandShortcut(String),
     SetKeyboard(bool),
     SetMacShortcuts(bool),
     SetShareEnabled(bool),
@@ -204,6 +209,26 @@ impl Hub {
                 }
             }
             Command::Pair(id) => self.dial(local, id, true, tasks),
+            Command::WakePeer(id) => {
+                if let Some(mac) = self
+                    .vault
+                    .options
+                    .wake_macs
+                    .get(&id)
+                    .and_then(|raw| wol::parse_mac(raw))
+                {
+                    self.retry.remove(&id);
+                    tasks.spawn_blocking(move || {
+                        wol::send(mac);
+                        Event::SceneWake
+                    });
+                }
+            }
+            Command::Introduce(a, b) => {
+                if self.introduce(&a, &b).is_err() {
+                    self.notice = "无法互相连接，请确认两台电脑都已配对并在线。".into();
+                }
+            }
             Command::Allow(id, n) => {
                 if let Some(a) = self.live.get_mut(&id).filter(|a| a.generation == n)
                     && let Some(tx) = a.permit.take()
@@ -281,12 +306,14 @@ impl Hub {
             cmd @ (Command::SetupDone(_)
             | Command::SetCorners(_)
             | Command::SetFullscreen(_)
+            | Command::SetAutoClipboard(_)
             | Command::SetSendInput(..)
             | Command::SetReceiveInput(..)
             | Command::SetSpeed(..)
             | Command::SetGame(..)
             | Command::SetDropDestination(..)
             | Command::SetDirectFiles(..)
+            | Command::SetIslandShortcut(_)
             | Command::SetClipboard(..)) => {
                 if !self.update_options(cmd) {
                     return;
@@ -411,8 +438,8 @@ impl Hub {
                     self.notice = "无法关联，请检查屏幕和端口是否重复。".into();
                 }
             }
-            Command::ProbeResults(results) => self.refresh_probes(results),
-            Command::ReportLocalDisplays(displays) => self.report_displays(displays),
+            Command::ProbeResults(results) => self.refresh_probes(&local.id, results),
+            Command::ReportLocalDisplays(displays) => self.report_displays(&local.id, displays),
             Command::SetBetaUpdates(enabled) => {
                 let mut next = self.vault.clone();
                 next.beta_updates = enabled;
@@ -448,7 +475,10 @@ impl Hub {
                     self.notice = "重置布局失败。".into();
                 }
             }
-            Command::Scan => self.retry.clear(),
+            Command::Scan => {
+                self.retry.clear();
+                self.wol_armed = true;
+            }
             Command::Shutdown => {
                 self.stop_share();
                 return;

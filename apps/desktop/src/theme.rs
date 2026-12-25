@@ -1,4 +1,4 @@
-//! Centralized semantic color tokens for the Apple-style desktop UI.
+//! Centralized semantic color tokens for authentic native macOS frosted desktop UI.
 use nsh_core::prelude::*;
 
 fn adaptive(light: u32, dark: u32) -> AdaptiveColor {
@@ -8,32 +8,52 @@ fn adaptive(light: u32, dark: u32) -> AdaptiveColor {
     }
 }
 
+fn adaptive_alpha(light: u32, light_a: f32, dark: u32, dark_a: f32) -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgb(light).alpha(light_a).into(),
+        dark: rgb(dark).alpha(dark_a).into(),
+    }
+}
+
 pub fn window_bg() -> AdaptiveColor {
     adaptive(0xf5f5f7, 0x1e1e1e)
 }
 
+/// Let macOS native `Backdrop::Sidebar` vibrancy shine through unobstructed.
 pub fn sidebar_bg() -> AdaptiveColor {
-    adaptive(0xffffff, 0x1c1c1e).opacity(0.22)
+    adaptive_alpha(0xffffff, 0.0, 0x000000, 0.0)
 }
 
+/// Clean native SplitView content surface with subtle translucency.
 pub fn main_pane_bg() -> AdaptiveColor {
-    adaptive(0xffffff, 0x1e1e1e).opacity(0.93)
+    adaptive_alpha(0xf6f6f8, 0.90, 0x1e1e20, 0.90)
 }
 
 pub fn main_pane_border() -> AdaptiveColor {
-    adaptive(0x000000, 0xffffff).opacity(0.08)
+    adaptive_alpha(0x000000, 0.08, 0xffffff, 0.08)
 }
 
+/// Native macOS System Settings grouped inset surface (flat, crisp, no web drop-shadows).
 pub fn surface() -> AdaptiveColor {
-    adaptive(0xffffff, 0x28282a)
+    adaptive_alpha(0xffffff, 0.72, 0xffffff, 0.055)
+}
+
+/// Opaque surface for modals and floating overlays so underlying text never bleeds through.
+pub fn modal_bg() -> AdaptiveColor {
+    adaptive(0xffffff, 0x26262a)
+}
+
+/// High-opacity surface for bottom status and updater banners.
+pub fn banner_bg() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.96, 0x26262a, 0.96)
 }
 
 pub fn card_border() -> AdaptiveColor {
-    adaptive(0xe5e5ea, 0x3a3a3c)
+    adaptive_alpha(0x000000, 0.075, 0xffffff, 0.085)
 }
 
 pub fn divider() -> AdaptiveColor {
-    adaptive(0xe5e5ea, 0x38383a)
+    adaptive_alpha(0x000000, 0.065, 0xffffff, 0.07)
 }
 
 pub fn ink() -> AdaptiveColor {
@@ -49,7 +69,7 @@ pub fn accent() -> AdaptiveColor {
 }
 
 pub fn accent_tint() -> AdaptiveColor {
-    adaptive(0xe9f3ff, 0x1e354d)
+    adaptive_alpha(0x007aff, 0.11, 0x0a84ff, 0.17)
 }
 
 pub fn primary_bg() -> AdaptiveColor {
@@ -61,23 +81,28 @@ pub fn primary_fg() -> AdaptiveColor {
 }
 
 pub fn quiet_bg() -> AdaptiveColor {
-    adaptive(0xececef, 0x363638)
+    adaptive_alpha(0x000000, 0.055, 0xffffff, 0.09)
+}
+
+pub fn quiet_hover_bg() -> AdaptiveColor {
+    adaptive_alpha(0x000000, 0.095, 0xffffff, 0.14)
 }
 
 pub fn delete_bg() -> AdaptiveColor {
-    adaptive(0xffefee, 0x492729)
+    adaptive_alpha(0xff3b30, 0.11, 0xff453a, 0.17)
 }
 
 pub fn delete_fg() -> AdaptiveColor {
     adaptive(0xd70015, 0xff6961)
 }
 
-pub fn nav_selected_bg() -> AdaptiveColor {
-    adaptive(0x007aff, 0x0a84ff).opacity(0.18)
+/// Native macOS vibrancy sidebar selection pill: borderless, shadowless, soft translucent tint.
+pub fn nav_pill_bg() -> AdaptiveColor {
+    adaptive_alpha(0x000000, 0.075, 0xffffff, 0.12)
 }
 
 pub fn status_online() -> AdaptiveColor {
-    adaptive(0x34c759, 0x30d158)
+    adaptive(0x28c840, 0x30d158)
 }
 
 pub fn status_offline() -> AdaptiveColor {
@@ -93,26 +118,45 @@ pub fn seam_glow() -> AdaptiveColor {
 }
 
 pub fn switch_off() -> AdaptiveColor {
-    adaptive(0xd2d3d8, 0x48484a)
+    adaptive_alpha(0x000000, 0.16, 0xffffff, 0.18)
 }
 
 pub fn segment_track() -> AdaptiveColor {
-    adaptive(0xe5e5ea, 0x2c2c2e)
+    adaptive_alpha(0x000000, 0.06, 0xffffff, 0.08)
 }
 
 pub fn segment_thumb() -> AdaptiveColor {
-    adaptive(0xffffff, 0x48484a)
+    adaptive_alpha(0xffffff, 0.90, 0xffffff, 0.16)
 }
 
 pub fn pin_bg() -> AdaptiveColor {
-    adaptive(0xf2f2f7, 0x2c2c2e)
+    adaptive_alpha(0x000000, 0.045, 0xffffff, 0.07)
 }
 
-/// Quiet solid surface for content cards and grouped settings.
+/// Clean native macOS grouped card surface without heavy web shadows.
 pub fn sheet() -> View {
     view()
-        .rounded(px(12.))
+        .rounded(px(10.))
         .bg(surface())
         .border_1()
         .border_color(card_border())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modal_and_banner_surfaces_stay_opaque_in_light_and_dark_modes() {
+        let modal = modal_bg();
+        assert!(
+            modal.light.a >= 0.99 && modal.dark.a >= 0.99,
+            "modal_bg must be opaque so underlying text never bleeds through"
+        );
+        let banner = banner_bg();
+        assert!(
+            banner.light.a >= 0.95 && banner.dark.a >= 0.95,
+            "banner_bg must remain high-opacity for legibility"
+        );
+    }
 }

@@ -80,6 +80,7 @@ fn MultiDisplayFixture() -> impl IntoElement {
                 id: "peer-mac-2".into(),
                 name: "MacBook".into(),
                 os: "macos".into(),
+                app_version: None,
                 edge: Edge::Right,
                 pos: Some((4000, 540)),
                 hidden: false,
@@ -96,6 +97,7 @@ fn MultiDisplayFixture() -> impl IntoElement {
                 id: "peer-lin-1".into(),
                 name: "DevBox".into(),
                 os: "linux".into(),
+                app_version: None,
                 edge: Edge::Top,
                 pos: None,
                 hidden: false,
@@ -233,6 +235,7 @@ fn SharedMonitorUnlinkedFixture() -> impl IntoElement {
             id: "peer-win".into(),
             name: "Tsuki".into(),
             os: "windows".into(),
+            app_version: None,
             edge: Edge::Right,
             pos: None,
             hidden: false,
@@ -282,6 +285,8 @@ fn SharedMonitorLinkedFixture() -> impl IntoElement {
             here: Some(17),
             there: Some(15),
         },
+        local_fingerprint: None,
+        remote_fingerprint: None,
     });
     let mut panels = std::collections::BTreeMap::new();
     panels.insert("peer-win".into(), plan);
@@ -326,6 +331,7 @@ fn SharedMonitorLinkedFixture() -> impl IntoElement {
             id: "peer-win".into(),
             name: "Tsuki".into(),
             os: "windows".into(),
+            app_version: None,
             edge: Edge::Right,
             pos: None,
             hidden: false,
@@ -369,10 +375,22 @@ fn unlinked_shared_monitor_banner_opens_modal_and_links_recommended_peer() {
     let mut app = Headless::start({
         let mut config = EngineConfig::new(windowed_root::<SharedMonitorUnlinkedFixture>());
         config.environment.os = nsh_core::platform::Os::MacOs;
+        config.environment.window = size(px(820.), px(580.));
         config
     })
     .unwrap();
     app.wait_for("去配置").unwrap();
+    for selector in ["当前布局", "去配置", "键鼠共享"] {
+        let layout = app
+            .screen()
+            .layout(selector)
+            .unwrap()
+            .unwrap_or_else(|| panic!("missing layout for {selector}"));
+        assert!(
+            !layout.hidden && !layout.clipped,
+            "element `{selector}` is clipped or hidden at 820×580: {layout:?}"
+        );
+    }
     let texts = app.screen().texts();
     assert!(
         texts.iter().any(|s| s.contains("检测到共享显示器")),
@@ -380,6 +398,11 @@ fn unlinked_shared_monitor_banner_opens_modal_and_links_recommended_peer() {
     );
     app.press("去配置").unwrap();
     app.wait_for("共享显示器设置").unwrap();
+    let modal_title = app.screen().layout("共享显示器设置").unwrap().unwrap();
+    assert!(
+        !modal_title.hidden && !modal_title.clipped,
+        "modal title clipped: {modal_title:?}"
+    );
     app.press("对应的对端屏幕").unwrap();
     app.choose_menu_item("推荐匹配 · Tsuki · TCL R32U81 (3840×2160)")
         .unwrap();
@@ -413,6 +436,13 @@ fn linked_shared_monitor_surfaces_one_click_ddc_switch_and_noreply_hint() {
         texts.iter().any(|s| s.contains("无响应")),
         "expected NoReply explanation in modal: {texts:?}"
     );
+    for sel in ["对应的对端屏幕", "HDMI 1  ⌄", "DP 1  ⌄"] {
+        let lay = app.screen().layout(sel).unwrap();
+        assert!(
+            lay.as_ref().is_some_and(|l| !l.hidden && !l.clipped),
+            "modal control `{sel}` hidden or clipped: {lay:?}"
+        );
+    }
     app.press("解除共享关联").unwrap();
 
     let commands = SHARED_LINKED_RECORDED.get().unwrap().lock().unwrap();
@@ -436,4 +466,247 @@ fn linked_shared_monitor_surfaces_one_click_ddc_switch_and_noreply_hint() {
             && unlink_peer == "peer-win"
             && unlink_screen == "mac-tcl"
     ));
+}
+
+static REBIND_RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+
+#[component]
+fn StaleLinkRebindFixture() -> impl IntoElement {
+    let log = REBIND_RECORDED.get_or_init(|| Mutex::new(Vec::new()));
+    log.lock().unwrap().clear();
+    let mut plan = rikka_session::PanelPlan::default();
+    // Simulate win-tcl still linked to a stale/other local display ID.
+    plan.links.push(rikka_session::PanelLink {
+        local: "mac-stale-id".into(),
+        remote: "win-tcl".into(),
+        on_peer: false,
+        elsewhere: false,
+        wiring: Default::default(),
+        local_fingerprint: None,
+        remote_fingerprint: None,
+    });
+    let mut panels = std::collections::BTreeMap::new();
+    panels.insert("peer-win".into(), plan);
+    let state = signal(Snapshot {
+        name: "MacStudio".into(),
+        os: "macos".into(),
+        ready: true,
+        language: LanguagePref::ZhHans,
+        local_displays: vec![DisplayInfo {
+            probe: rikka_session::Probe {
+                mm: Some((702, 389)),
+                fingerprint: Some("84122b88".into()),
+                input: rikka_session::InputStatus::Source(16),
+                ..Default::default()
+            },
+            id: "mac-tcl".into(),
+            name: "TCL R32U81".into(),
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 2.0,
+            primary: true,
+            hidden: false,
+        }],
+        devices: vec![Device {
+            jitter_ms: 0,
+            effective_hz: 0,
+            rtt_ms: None,
+            sharing: false,
+            controlling: false,
+            id: "peer-win".into(),
+            name: "Tsuki".into(),
+            os: "windows".into(),
+            app_version: None,
+            edge: Edge::Right,
+            pos: None,
+            hidden: false,
+            displays: vec![DisplayInfo {
+                probe: rikka_session::Probe {
+                    mm: Some((698, 393)),
+                    fingerprint: Some("84122b88".into()),
+                    input: rikka_session::InputStatus::Source(15),
+                    ..Default::default()
+                },
+                id: "win-tcl".into(),
+                name: "TCL R32U81".into(),
+                x: 0,
+                y: 0,
+                width: 3840,
+                height: 2160,
+                scale: 1.5,
+                primary: true,
+                hidden: false,
+            }],
+            trusted: true,
+            state: State::Connected,
+        }],
+        panels,
+        ..Snapshot::default()
+    });
+    let dispatch: Dispatcher = Arc::new(|cmd| {
+        if let Some(log) = REBIND_RECORDED.get() {
+            log.lock().unwrap().push(cmd);
+        }
+    });
+    app_window()
+        .id("rebind-stale")
+        .content(move || page(state, dispatch.clone(), || {}))
+}
+
+#[test]
+fn stale_or_other_local_link_still_allows_rebinding_peer_display() {
+    let mut app = Headless::start({
+        let mut config = EngineConfig::new(windowed_root::<StaleLinkRebindFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config
+    })
+    .unwrap();
+    app.wait_for("去配置").unwrap();
+    app.press("去配置").unwrap();
+    app.wait_for("共享显示器设置").unwrap();
+    app.press("对应的对端屏幕").unwrap();
+    app.choose_menu_item("推荐匹配 · Tsuki · TCL R32U81 (3840×2160)")
+        .unwrap();
+
+    let commands = REBIND_RECORDED.get().unwrap().lock().unwrap();
+    assert!(matches!(
+        commands.as_slice(),
+        [
+            Command::ConfigurePanel {
+                peer: old_peer,
+                screen: old_screen,
+                target: None,
+            },
+            Command::ConfigurePanel {
+                peer,
+                screen,
+                target: Some((remote, false)),
+            }
+        ] if old_peer == "peer-win"
+            && old_screen == "mac-stale-id"
+            && peer == "peer-win"
+            && screen == "mac-tcl"
+            && remote == "win-tcl"
+    ));
+}
+
+#[test]
+fn popup_menu_callback_survives_mid_menu_snapshot_update() {
+    static MID_MENU_COMMANDS: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+
+    #[component]
+    fn MidMenuRedrawFixture() -> impl IntoElement {
+        let log = MID_MENU_COMMANDS.get_or_init(|| Mutex::new(Vec::new()));
+        log.lock().unwrap().clear();
+        let state = signal(Snapshot {
+            name: "MacStudio".into(),
+            os: "macos".into(),
+            ready: true,
+            language: LanguagePref::ZhHans,
+            local_displays: vec![DisplayInfo {
+                probe: rikka_session::Probe {
+                    mm: Some((702, 389)),
+                    fingerprint: Some("84122b88".into()),
+                    input: rikka_session::InputStatus::Source(16),
+                    ..Default::default()
+                },
+                id: "mac-tcl".into(),
+                name: "TCL R32U81".into(),
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                scale: 2.0,
+                primary: true,
+                hidden: false,
+            }],
+            devices: vec![Device {
+                jitter_ms: 0,
+                effective_hz: 0,
+                rtt_ms: None,
+                sharing: false,
+                controlling: false,
+                id: "peer-win".into(),
+                name: "Tsuki".into(),
+                os: "windows".into(),
+                app_version: None,
+                edge: Edge::Right,
+                pos: None,
+                hidden: false,
+                displays: vec![DisplayInfo {
+                    probe: rikka_session::Probe {
+                        mm: Some((698, 393)),
+                        fingerprint: Some("84122b88".into()),
+                        input: rikka_session::InputStatus::Source(15),
+                        ..Default::default()
+                    },
+                    id: "win-tcl".into(),
+                    name: "TCL R32U81".into(),
+                    x: 0,
+                    y: 0,
+                    width: 3840,
+                    height: 2160,
+                    scale: 1.5,
+                    primary: true,
+                    hidden: false,
+                }],
+                trusted: true,
+                state: State::Connected,
+            }],
+            ..Snapshot::default()
+        });
+        let dispatch: Dispatcher = Arc::new(move |cmd| {
+            if let Some(log) = MID_MENU_COMMANDS.get() {
+                log.lock().unwrap().push(cmd);
+            }
+        });
+        app_window().id("mid-menu").content(move || {
+            view()
+                .flex_1()
+                .relative()
+                .child(page(state, dispatch.clone(), || {}))
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(4.))
+                        .right(px(4.))
+                        .child(crate::ui::action(
+                            "模拟DDC刷新",
+                            crate::ui::Kind::Quiet,
+                            move || {
+                                state.update(|s| {
+                                    s.local_displays[0].probe.input =
+                                        rikka_session::InputStatus::Source(17);
+                                });
+                            },
+                        )),
+                )
+        })
+    }
+
+    let mut app = Headless::start({
+        let mut config = EngineConfig::new(windowed_root::<MidMenuRedrawFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config
+    })
+    .unwrap();
+    app.wait_for("去配置").unwrap();
+    app.press("去配置").unwrap();
+    app.wait_for("共享显示器设置").unwrap();
+    app.press("对应的对端屏幕").unwrap();
+    // Force workspace dynamic() to re-run while the popup menu is still open.
+    app.press("模拟DDC刷新").unwrap();
+    app.choose_menu_item("推荐匹配 · Tsuki · TCL R32U81 (3840×2160)")
+        .unwrap();
+    let commands = MID_MENU_COMMANDS.get().unwrap().lock().unwrap();
+    assert!(commands.iter().any(|c| matches!(
+        c,
+        Command::ConfigurePanel {
+            peer,
+            screen,
+            target: Some((remote, false)),
+        } if peer == "peer-win" && screen == "mac-tcl" && remote == "win-tcl"
+    )));
 }

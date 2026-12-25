@@ -90,6 +90,21 @@ pub fn page(
         if !s.notice.is_empty() {
             messages = messages.child(caption(s.notice.clone()));
         }
+        let connected_trusted: Vec<_> = trusted
+            .iter()
+            .filter(|d| matches!(d.state, rikka_session::State::Connected))
+            .collect();
+        if s.share_enabled
+            && !s.options.all_paused
+            && !connected_trusted.is_empty()
+            && connected_trusted.iter().all(|d| {
+                s.diagnostics
+                    .get(&d.id)
+                    .is_some_and(|diag| !diag.peer_willing)
+            })
+        {
+            messages = messages.child(caption(t.peer_share_paused));
+        }
         if !details.get() {
             let count = trusted
                 .iter()
@@ -109,7 +124,6 @@ pub fn page(
                 ));
             let mut content = view()
                 .flex_col()
-                .flex_1()
                 .w_full()
                 .px(px(24.))
                 .pt(px(6.))
@@ -123,7 +137,12 @@ pub fn page(
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .pt(px(10.))
+                .px(px(14.))
+                .py(px(8.))
+                .rounded(px(10.))
+                .bg(theme::surface())
+                .border_1()
+                .border_color(theme::card_border())
                 .child(
                     nsh_base::button()
                         .accessibility_label(t.nav_devices)
@@ -147,11 +166,8 @@ pub fn page(
                     view()
                         .flex_row()
                         .items_center()
-                        .gap(px(10.))
+                        .gap(px(8.))
                         .child(caption(t.paused_all))
-                        .child(action(t.resume_all, Kind::Quiet, move || {
-                            send(Command::SetAllPaused(false))
-                        }))
                 } else {
                     view()
                         .flex_row()
@@ -162,28 +178,30 @@ pub fn page(
                             send(Command::SetShareEnabled(enabled))
                         }))
                 });
-            content = content.child(canvas.card(&s, &trusted, lang, dispatch.clone(), details));
+            let quick_bar = if trusted.is_empty() {
+                None
+            } else {
+                panels::quick_bar(&s, t, dispatch.clone(), panel_editor)
+            };
+            content = content.child(canvas.card(
+                &s,
+                &trusted,
+                lang,
+                dispatch.clone(),
+                details,
+                quick_bar.is_some(),
+            ));
             if trusted.is_empty() {
                 content = content.child(action(t.ws_go_pair, Kind::Primary, open_devices.clone()));
             } else {
                 content = content.child(caption(t.ws_subtitle));
-                if let Some(bar) = panels::quick_bar(&s, t, dispatch.clone(), panel_editor) {
+                if let Some(bar) = quick_bar {
                     content = content.child(bar);
                 }
             }
-            content = content.child(view().flex_1()).child(status);
+            content = content.child(status);
             if let ShareState::Unavailable(stage) = &s.share_state {
-                let retry = dispatch.clone();
-                content = content.child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(caption(t.input_issue(stage)))
-                        .child(action(t.retry, Kind::Quiet, move || {
-                            retry(Command::RetryInput)
-                        })),
-                );
+                content = content.child(caption(t.input_issue(stage)));
             }
             let mut root = view()
                 .relative()
