@@ -69,6 +69,11 @@ impl Discovery {
         d
     }
 
+    pub fn on_wake(&mut self, local: &Local, hub: &mut Hub) {
+        self.warmup = 0;
+        self.refresh(local, hub);
+    }
+
     pub fn refresh(&mut self, local: &Local, hub: &mut Hub) {
         hub.lan_available = paths::lan_available();
         // Keep a functioning browser if the replacement fails to bind.
@@ -175,6 +180,9 @@ fn empty_lan_retries_are_bounded() {
     }
     assert_eq!(d.next_warmup(now), None);
     assert_eq!(d.next_warmup(now), None);
+    // Waking from sleep restarts the bounded warmup sequence.
+    d.warmup = 0;
+    assert_eq!(d.next_warmup(now), Some(now + Duration::from_secs(4)));
 }
 
 #[tokio::test]
