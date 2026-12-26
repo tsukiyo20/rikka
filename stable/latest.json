@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.6",
-  "notes": "## What's Changed in v1.2.6\n\n### Changed\n- **NSH 0.11.1 Upgrade**: Upgraded all NSH UI framework crates from `0.11.0` to `0.11.1`, improving macOS/Windows memory footprint and rendering responsiveness.\n\n### Fixed\n- **macOS Dock Reopen Black Window & Dropped Scrollbar Clicks**: Keeps the unshown borderless host window hidden when reopening Rikka from the Dock, restores minimized windows properly, prevents duplicate Dock icons on macOS auto-update restart, and fixes dropped clicks beside macOS overlay scrollbars (such as the Check for Updates button).\n- **Windows Center Cursor Flash**: Registers a real 32\u00d732 transparent blank `HCURSOR` on `RikkaCursorAnchor`'s `WNDCLASSW.hCursor` paired with `ShowCursor(FALSE/TRUE)` so Win32k switches the hardware cursor sprite to blank atomically on `SetCursorPos` without stealing foreground focus.\n",
+  "version": "1.2.8",
+  "notes": "## What's Changed in v1.2.8\n\n### Changed\n- **Full `.log` Diagnostics Export**: Diagnostics export now saves as `Rikka-diagnostics.log` and includes the complete bounded rolling logs (`rikka.prev.log` + `rikka.log`) read on a background thread without 16 KB truncation.\n\n### Fixed\n- **Windows Smooth Dual-Window Cursor Hiding & Zero Edge Stutter**: Replaced single-window edge-to-center hider transitions with dual 64\u00d764 edge + center hider windows and message-loop `GetCursorInfo` warp confirmation outside `WH_MOUSE_LL`, eliminating both center cursor flashes and DWM edge stutter on fast flicks.\n- **Windows Elevated-Window Return Teleport**: Added a 50ms post-return guard in both the SYSTEM input worker and local mouse hook to swallow stale in-flight kernel `WM_MOUSEMOVE` packets still anchored at the center after `SetCursorPos(back)`, and deferred premature cursor reveal until SYSTEM `SetCursorPos(back)` completes.\n- **Windows SYSTEM Input Service Reconnect Deadlock**: Called `CancelIoEx` on synchronous Named Pipe event handles before joining worker threads and disconnecting pipes so `RikkaInputService` reconnects cleanly after peer restarts or updates.\n- **Dropped UI Button Clicks Under Live Telemetry**: Decoupled 2-second RTT/jitter telemetry updates from structural UI snapshots so native buttons on macOS and Windows (e.g. Check for Updates, More, Done) are never rebuilt mid-click.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.6/Rikka-1.2.6-macos-aarch64.tar.gz",
-      "sha256": "0220164d9b75f29127d556f02c5ad00c77dd81db1b3233ac769cbb3f6ec37b91",
-      "size": 14630865
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8/Rikka-1.2.8-macos-aarch64.tar.gz",
+      "sha256": "97f97de2b7b890480c38331bf24a5ceeee3399ac9cb27ad96cfea96b88d96b10",
+      "size": 14636544
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.6/Rikka-1.2.6-macos-x86_64.tar.gz",
-      "sha256": "1f41fe232ce3e43d796fa8f3e2d0e7f0401422a65f366a119414e96e7f2d84e8",
-      "size": 16008287
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8/Rikka-1.2.8-macos-x86_64.tar.gz",
+      "sha256": "a1bf8bb8597346ceedcb6e1e6f2b9a7e8a4001e7b1f8a89be15c4540941a2a07",
+      "size": 16009714
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.6/Rikka-1.2.6-windows-x86_64.zip",
-      "sha256": "cac188d2654602d44c21835a826b7da50768c04f70a1635e5beaa71afab76238",
-      "size": 35133451
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8/Rikka-1.2.8-windows-x86_64.zip",
+      "sha256": "c62f8e43122e75f639224c6813a0f024cba1bcfacb647e2a5f5d6aabcb708390",
+      "size": 35148378
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.6/Rikka-1.2.6-windows-x86_64.msi",
-      "sha256": "9be323731378b940e62f08a722a1c47223032d2b9a57f5e3242353aee2b12740",
-      "size": 40373248
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8/Rikka-1.2.8-windows-x86_64.msi",
+      "sha256": "343d7824e1c54bf7e86b707e33cdf867482e59785a61cadbbe1444c02c5df752",
+      "size": 40392192
     }
   }
 }

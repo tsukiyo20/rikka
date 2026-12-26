@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.8-beta.5",
-  "notes": "### Beta 1.2.8-beta.5\n- Fix Windows elevated-window return teleport caused by stale in-flight kernel `WM_MOUSEMOVE` packets still anchored at `(1920, 1080)` arriving ~0.4ms after SYSTEM `SetCursorPos(back)`\n- Fix premature `cursor.show()` during `flush()` before SYSTEM `SetCursorPos(back)` completes over elevated windows\n",
+  "version": "1.2.8",
+  "notes": "## What's Changed in v1.2.8\n\n### Changed\n- **Full `.log` Diagnostics Export**: Diagnostics export now saves as `Rikka-diagnostics.log` and includes the complete bounded rolling logs (`rikka.prev.log` + `rikka.log`) read on a background thread without 16 KB truncation.\n\n### Fixed\n- **Windows Smooth Dual-Window Cursor Hiding & Zero Edge Stutter**: Replaced single-window edge-to-center hider transitions with dual 64\u00d764 edge + center hider windows and message-loop `GetCursorInfo` warp confirmation outside `WH_MOUSE_LL`, eliminating both center cursor flashes and DWM edge stutter on fast flicks.\n- **Windows Elevated-Window Return Teleport**: Added a 50ms post-return guard in both the SYSTEM input worker and local mouse hook to swallow stale in-flight kernel `WM_MOUSEMOVE` packets still anchored at the center after `SetCursorPos(back)`, and deferred premature cursor reveal until SYSTEM `SetCursorPos(back)` completes.\n- **Windows SYSTEM Input Service Reconnect Deadlock**: Called `CancelIoEx` on synchronous Named Pipe event handles before joining worker threads and disconnecting pipes so `RikkaInputService` reconnects cleanly after peer restarts or updates.\n- **Dropped UI Button Clicks Under Live Telemetry**: Decoupled 2-second RTT/jitter telemetry updates from structural UI snapshots so native buttons on macOS and Windows (e.g. Check for Updates, More, Done) are never rebuilt mid-click.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.5/Rikka-1.2.8-beta.5-macos-aarch64.tar.gz",
-      "sha256": "ab8cc03139ebea7d2f34b2c1c91c160fe8282fce054362c84cdf5bfc54f67310",
-      "size": 14637440
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8/Rikka-1.2.8-macos-aarch64.tar.gz",
+      "sha256": "97f97de2b7b890480c38331bf24a5ceeee3399ac9cb27ad96cfea96b88d96b10",
+      "size": 14636544
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.5/Rikka-1.2.8-beta.5-macos-x86_64.tar.gz",
-      "sha256": "f5f46c883c80adc0280175ed706cb2cd7e62426606f4221c2b11764b23b6f323",
-      "size": 16010447
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8/Rikka-1.2.8-macos-x86_64.tar.gz",
+      "sha256": "a1bf8bb8597346ceedcb6e1e6f2b9a7e8a4001e7b1f8a89be15c4540941a2a07",
+      "size": 16009714
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.5/Rikka-1.2.8-beta.5-windows-x86_64.zip",
-      "sha256": "7f0bbd60ec5a76d3c42015ff159d9e71392cc4b9e086aa3a2accaabb3fd69825",
-      "size": 35148121
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8/Rikka-1.2.8-windows-x86_64.zip",
+      "sha256": "c62f8e43122e75f639224c6813a0f024cba1bcfacb647e2a5f5d6aabcb708390",
+      "size": 35148378
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.5/Rikka-1.2.8-beta.5-windows-x86_64.msi",
-      "sha256": "4d21ba670c516dbd0dfd27ea5114cbf42268b67723cf630dfd01b6c70330432b",
-      "size": 40391680
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8/Rikka-1.2.8-windows-x86_64.msi",
+      "sha256": "343d7824e1c54bf7e86b707e33cdf867482e59785a61cadbbe1444c02c5df752",
+      "size": 40392192
     }
   }
 }
