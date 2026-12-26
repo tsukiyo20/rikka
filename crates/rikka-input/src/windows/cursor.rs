@@ -279,7 +279,7 @@ impl Hider {
                 WarpPoll::BlockedByUipi
             };
         }
-        if Instant::now() >= pending.deadline {
+        if (pending.polls >= 2 && !before.2) || Instant::now() >= pending.deadline {
             self.pending_warp = None;
             if crate::verbose_diagnostics() {
                 tracing::info!(
@@ -290,7 +290,7 @@ impl Hider {
                     polls = pending.polls,
                     elapsed_us = pending.started_at.elapsed().as_micros() as u64,
                     before = ?before,
-                    "beta cursor deferred warp timed out (kept at edge)"
+                    "beta cursor deferred warp aborted (occluded or timed out)"
                 );
             }
             return WarpPoll::TimedOut;

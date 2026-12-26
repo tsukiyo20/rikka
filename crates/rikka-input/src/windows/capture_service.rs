@@ -46,6 +46,7 @@ use windows_sys::Win32::{
         WriteFile,
     },
     System::{
+        IO::CancelIoEx,
         Pipes::{
             ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_MESSAGE,
             PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT,
@@ -569,11 +570,9 @@ pub fn run_capture_pipe_server() {
                     break;
                 }
             }
-            // SAFETY: the instance lives until this writer joins. Signal EOF
-            // even if a queue failure occurred while the control pipe was idle.
-            unsafe {
-                DisconnectNamedPipe(h);
-            }
+            // The server main loop owns `DisconnectNamedPipe(evt_pipe)` after
+            // `writer_thread.join()` so two threads never serialize concurrently
+            // on the same synchronous pipe handle.
         });
 
         // Read CaptureControl commands on the inbound control pipe until EOF.
@@ -664,14 +663,18 @@ pub fn run_capture_pipe_server() {
                 let _ = PostThreadMessageW(hook_tid, WM_QUIT, 0, 0);
             }
         }
-        // Disconnect the outbound events pipe first so any blocked WriteFile unblocks.
+        // Cancel any blocked synchronous WriteFile on evt_pipe BEFORE joining
+        // writer_thread, then disconnect both pipes only after all I/O threads
+        // have exited (calling DisconnectNamedPipe concurrently with a blocked
+        // synchronous WriteFile deadlocks on Win32 Named Pipes).
         unsafe {
-            let _ = DisconnectNamedPipe(evt_pipe);
+            let _ = CancelIoEx(evt_pipe, null_mut());
         }
         let _ = writer_thread.join();
         let _ = hook_thread.join();
-        // SAFETY: reset control pipe for next client connection.
+        // SAFETY: both worker threads have exited; reset both pipes for next client.
         unsafe {
+            let _ = DisconnectNamedPipe(evt_pipe);
             let _ = DisconnectNamedPipe(ctl_pipe);
         }
     }
