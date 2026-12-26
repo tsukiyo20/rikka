@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.7] - 2026-12-27
+
+### Fixed
+- **Windows Center Cursor Flash (Two-Phase Confirmed Hide)**: Expand `RikkaCursorAnchor` over both the departure edge and center anchor on crossing, wait for `GetCursorInfo()` to confirm the global cursor is hidden (deferring SYSTEM `pin_cursor` warp as well), and only then execute `SetCursorPos(anchor)` and shrink the cover to 16×16 — eliminating visible center cursor flashes without stealing foreground focus or delaying remote pointer motion.
+
 ## [1.2.6] - 2026-12-27
 
 ### Changed
