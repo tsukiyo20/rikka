@@ -26,6 +26,20 @@ pub use session::{ShareEvent, run_bidirectional};
 
 static PHYSICAL_LBUTTON_DOWN: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+static VERBOSE_DIAGNOSTICS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Enable verbose input/cursor timing logs (automatically enabled on `-beta.`
+/// builds and disabled on stable releases to keep production logs compact).
+pub fn set_verbose_diagnostics(enabled: bool) {
+    VERBOSE_DIAGNOSTICS.store(enabled, std::sync::atomic::Ordering::Release);
+}
+
+#[cfg(windows)]
+#[inline]
+pub(crate) fn verbose_diagnostics() -> bool {
+    VERBOSE_DIAGNOSTICS.load(std::sync::atomic::Ordering::Acquire)
+}
 
 /// Records the true hardware left mouse button state observed by our low-level
 /// input hook before any event suppression. On Windows, swallowing `WM_LBUTTONDOWN`

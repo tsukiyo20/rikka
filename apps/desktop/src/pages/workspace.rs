@@ -60,16 +60,8 @@ pub fn page(
     dispatch: Dispatcher,
     open_devices: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
-    // Link samples must not recreate the native pan recognizer during a drag.
-    let state = computed(move || {
-        let mut s = state.get();
-        for d in &mut s.devices {
-            d.rtt_ms = None;
-            d.jitter_ms = 0;
-            d.effective_hz = 0;
-        }
-        s
-    });
+    // Link telemetry ticks must not tear down native buttons or pan recognizers.
+    let state = computed(move || state.with(Snapshot::without_live_telemetry));
     let canvas = canvas::CanvasState::new();
     let picker = presets::Picker::new();
     let panel_editor = panels::PanelEditor::new();

@@ -346,9 +346,10 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         }
     });
 
+    let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
     let header_dispatch = dispatch.clone();
     let header = dynamic(move || {
-        let s = state.get();
+        let s = stable_state.get();
         let t = i18n::strings(i18n::current(s.language));
         let rescan = header_dispatch.clone();
         view()
@@ -364,7 +365,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
 
     let connect_dispatch = dispatch.clone();
     let manual_connect_card = dynamic(move || {
-        let s = state.get();
+        let s = stable_state.get();
         if !s.ready {
             return view();
         }

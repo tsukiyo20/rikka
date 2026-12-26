@@ -43,8 +43,9 @@ pub fn page(
     open_sharing: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     let recording = signal(false);
+    let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
     page_shell(view().child(dynamic(move || {
-        let s = state.get();
+        let s = stable_state.get();
         let t = crate::i18n::strings(crate::i18n::current(s.language));
         let island_subtitle = if island.as_ref().is_some_and(|i| i.has_conflict()) {
             t.island_shortcut_conflict

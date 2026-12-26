@@ -26,8 +26,9 @@ pub(super) fn exchange_hint<'a>(
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     let switch_recording = signal(false);
+    let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
     page_shell(view().child(dynamic(move || {
-        let s = state.get();
+        let s = stable_state.get();
         let lang = i18n::current(s.language);
         let t = i18n::strings(lang);
         let cfg = s.share_config;

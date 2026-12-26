@@ -25,7 +25,7 @@ mod scenes;
 mod sharing;
 pub use recovery::{Disconnect, SessionIncident};
 pub use rikka_input::InputFailure;
-pub use rikka_input::physical_left_button_down;
+pub use rikka_input::{physical_left_button_down, set_verbose_diagnostics};
 mod snapshot;
 mod store;
 mod switching;

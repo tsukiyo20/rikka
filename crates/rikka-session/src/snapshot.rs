@@ -85,6 +85,26 @@ impl Snapshot {
             && ((self.os == "windows" && peer.os == "macos")
                 || (self.os == "macos" && peer.os == "windows"))
     }
+
+    /// Return a clone with high-frequency link telemetry zeroed out so UI pages
+    /// that do not render live RTT/jitter do not tear down and recreate native
+    /// buttons on every 2-second telemetry tick (which drops in-flight clicks).
+    pub fn without_live_telemetry(&self) -> Self {
+        let mut s = self.clone();
+        for d in &mut s.devices {
+            d.rtt_ms = None;
+            d.jitter_ms = 0;
+            d.effective_hz = 0;
+            d.controlling = false;
+        }
+        for diag in s.diagnostics.values_mut() {
+            diag.loss_permille = 0;
+            diag.peak_inject_us = 0;
+            diag.drop_zone = None;
+            diag.drop_preview = false;
+        }
+        s
+    }
 }
 impl Default for Snapshot {
     fn default() -> Self {
