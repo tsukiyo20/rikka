@@ -198,6 +198,7 @@ fn start_connection() -> Option<Arc<Connection>> {
 
     if !matches!((super::pipe_auth::peer(ctl,false),super::pipe_auth::peer(evt,false)),(Some(a),Some(b)) if a==b)
     {
+        tracing::warn!("Windows SYSTEM capture proxy peer authentication failed");
         // SAFETY: no threads own these handles yet.
         unsafe {
             CloseHandle(ctl);

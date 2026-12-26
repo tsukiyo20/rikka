@@ -663,6 +663,9 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
                     PostThreadMessageW(thread, WM_NULL, 0, 0);
                 }
             }) {
+                tracing::info!(
+                    "Windows capture upgraded from local hook to SYSTEM proxy (RikkaInputService)"
+                );
                 // SAFETY: remove local hooks before consuming proxy events.
                 unsafe {
                     if !keyboard.is_null() {

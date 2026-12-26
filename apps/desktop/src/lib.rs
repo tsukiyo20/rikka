@@ -285,23 +285,26 @@ pub fn App() -> impl IntoElement {
                     reopen_window();
                 }
                 let mut new_incoming = false;
-                seen_incoming.retain(|id, _| {
+                seen_incoming.retain(|id, n| {
                     value.transfers.get(id).is_some_and(|f| {
-                        matches!(
-                            f.phase,
-                            rikka_session::FilePhase::Incoming
-                                | rikka_session::FilePhase::Receiving
-                        )
+                        f.number == *n
+                            && (matches!(
+                                f.phase,
+                                rikka_session::FilePhase::Incoming
+                                    | rikka_session::FilePhase::Receiving
+                            ) || (f.phase == rikka_session::FilePhase::Done
+                                && !f.received.is_empty()))
                     })
                 });
                 for (id, f) in &value.transfers {
                     if !f.native_drop
                         && !f.incoming_copy
-                        && matches!(
+                        && (matches!(
                             f.phase,
                             rikka_session::FilePhase::Incoming
                                 | rikka_session::FilePhase::Receiving
-                        )
+                        ) || (f.phase == rikka_session::FilePhase::Done
+                            && !f.received.is_empty()))
                         && seen_incoming.get(id) != Some(&f.number)
                     {
                         seen_incoming.insert(id.clone(), f.number);
