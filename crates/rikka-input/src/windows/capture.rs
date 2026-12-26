@@ -168,6 +168,22 @@ impl WinCapture {
         if moved_back {
             self.cursor.show();
         }
+        if crate::verbose_diagnostics() {
+            let mut cur = windows_sys::Win32::Foundation::POINT::default();
+            let cur_ok = unsafe { GetCursorPos(&raw mut cur) != 0 };
+            tracing::info!(
+                back_x = self.back.0,
+                back_y = self.back.1,
+                anchor_x = self.anchor.0,
+                anchor_y = self.anchor.1,
+                moved_back,
+                cur_ok,
+                cur_x = cur.x,
+                cur_y = cur.y,
+                hidden = self.cursor.is_hidden(),
+                "beta restore finished"
+            );
+        }
         self.reset_target();
         self.last_local = None;
         self.settle_until = None;
@@ -635,6 +651,7 @@ fn run_proxy_loop(
     let mut was_pinned = false;
     let mut wait_epoch: Option<u32> = None;
     let mut reveal_deadline: Option<Instant> = None;
+    let mut trace_local_after_return: u8 = 0;
     let exit = loop {
         // Clear wakeup latch before draining so any packet arriving after the
         // queue empties is guaranteed to post a fresh wake message.
@@ -662,6 +679,26 @@ fn run_proxy_loop(
                             state.cursor.hide(Some(state.anchor));
                             state.cursor.flush_hide();
                         }
+                    }
+                    if !state.remote
+                        && trace_local_after_return > 0
+                        && crate::verbose_diagnostics()
+                        && let crate::windows_ipc::CaptureEvent::MouseMove { x, y, epoch } = ev
+                    {
+                        trace_local_after_return -= 1;
+                        let mut cur = windows_sys::Win32::Foundation::POINT::default();
+                        let cur_ok = unsafe { GetCursorPos(&raw mut cur) != 0 };
+                        tracing::info!(
+                            ev_x = x,
+                            ev_y = y,
+                            epoch,
+                            cur_ok,
+                            cur_x = cur.x,
+                            cur_y = cur.y,
+                            back_x = state.back.0,
+                            back_y = state.back.1,
+                            "beta proxy local move after return"
+                        );
                     }
                     let before_remote = state.remote;
                     state.handle_proxy_event(ev);
@@ -719,6 +756,23 @@ fn run_proxy_loop(
         if was_remote && !state.remote {
             // Move cursor back to the exit seam via SYSTEM privileges BEFORE
             // releasing interception so it cannot flash at the center anchor.
+            if crate::verbose_diagnostics() {
+                let mut cur = windows_sys::Win32::Foundation::POINT::default();
+                let cur_ok = unsafe { GetCursorPos(&raw mut cur) != 0 };
+                tracing::info!(
+                    back_x = state.back.0,
+                    back_y = state.back.1,
+                    anchor_x = state.anchor.0,
+                    anchor_y = state.anchor.1,
+                    cur_ok,
+                    cur_x = cur.x,
+                    cur_y = cur.y,
+                    was_pinned,
+                    hidden = state.cursor.is_hidden(),
+                    "beta proxy return set_cursor_pos"
+                );
+                trace_local_after_return = 3;
+            }
             proxy.set_cursor_pos(state.back.0, state.back.1);
             if state.cursor.is_hidden() {
                 reveal_deadline = Some(now + Duration::from_millis(30));
@@ -747,9 +801,23 @@ fn run_proxy_loop(
         }
         if !state.remote && state.cursor.is_hidden() {
             let mut pt = windows_sys::Win32::Foundation::POINT::default();
-            let left_anchor = unsafe { GetCursorPos(&mut pt) != 0 }
+            let cur_ok = unsafe { GetCursorPos(&mut pt) != 0 };
+            let left_anchor = cur_ok
                 && ((pt.x - state.anchor.0).abs() > 16 || (pt.y - state.anchor.1).abs() > 16);
-            if left_anchor || reveal_deadline.is_none_or(|d| now >= d) {
+            let timed_out = reveal_deadline.is_none_or(|d| now >= d);
+            if left_anchor || timed_out {
+                if crate::verbose_diagnostics() {
+                    tracing::info!(
+                        back_x = state.back.0,
+                        back_y = state.back.1,
+                        cur_ok,
+                        cur_x = pt.x,
+                        cur_y = pt.y,
+                        left_anchor,
+                        timed_out,
+                        "beta proxy return cursor revealed"
+                    );
+                }
                 state.cursor.show();
                 reveal_deadline = None;
             }

@@ -167,21 +167,21 @@ pub fn update(stage: &'static str) {
     LOG.lock().unwrap().record(format!("update {stage}"));
 }
 
-fn ensure_txt_extension(path: &Path) -> std::path::PathBuf {
+fn ensure_log_extension(path: &Path) -> std::path::PathBuf {
     if path
         .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+        .is_some_and(|e| e.eq_ignore_ascii_case("log"))
     {
         path.to_path_buf()
     } else {
         let mut os = path.as_os_str().to_os_string();
-        os.push(".txt");
+        os.push(".log");
         std::path::PathBuf::from(os)
     }
 }
 
 fn save(path: &Path, report: &str) -> io::Result<()> {
-    let target = ensure_txt_extension(path);
+    let target = ensure_log_extension(path);
     let mut tmp =
         tempfile::NamedTempFile::new_in(target.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
     tmp.write_all(report.as_bytes())?;
@@ -214,19 +214,23 @@ pub fn row(t: &'static Strings, state: Signal<Snapshot>) -> View {
             }
             status.set(Export::Busy);
             let mut report = LOG.lock().unwrap().report(&state.get_untracked());
-            let recent = crate::logging::recent_tail(16 * 1024);
-            if !recent.is_empty() {
-                report.push_str("\n--- recent log ---\n");
-                report.push_str(&recent);
-            }
             Owner::detached().run(|| {
                 spawn(async move {
                     let result = match FileDialog::new()
-                        .file_name("Rikka-diagnostics.txt")
+                        .file_name("Rikka-diagnostics.log")
                         .save_file()
                         .await
                     {
-                        Ok(Some(path)) => match blocking(move || save(&path, &report)).await {
+                        Ok(Some(path)) => match blocking(move || {
+                            let full = crate::logging::full_logs();
+                            if !full.is_empty() {
+                                report.push_str("\n--- full log ---\n");
+                                report.push_str(&full);
+                            }
+                            save(&path, &report)
+                        })
+                        .await
+                        {
                             Ok(Ok(())) => Export::Saved,
                             Ok(Err(err)) => {
                                 tracing::warn!(error = %err, "failed to write diagnostics report");
@@ -287,22 +291,22 @@ fn reports_exclude_identifiers_free_text_and_file_names() {
     let out = log.report(&s);
     assert!(!out.contains("PRIVATE") && !out.contains("192.168"));
     let dir = tempfile::tempdir().unwrap();
-    // Extensionless names (common in Windows save dialogs) auto-append `.txt`.
+    // Extensionless names (common in Windows save dialogs) auto-append `.log`.
     let no_ext = dir.path().join("Rikka-diagnostics");
     save(&no_ext, &out).unwrap();
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("Rikka-diagnostics.txt")).unwrap(),
+        std::fs::read_to_string(dir.path().join("Rikka-diagnostics.log")).unwrap(),
         out
     );
-    // Non-.txt extensions never overwrite the original path; they append `.txt`.
+    // Non-.log extensions never overwrite the original path; they append `.log`.
     let other = dir.path().join("data.sqlite");
     save(&other, &out).unwrap();
     assert!(!other.exists());
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("data.sqlite.txt")).unwrap(),
+        std::fs::read_to_string(dir.path().join("data.sqlite.log")).unwrap(),
         out
     );
-    let file = dir.path().join("log.txt");
+    let file = dir.path().join("rikka.log");
     save(&file, &out).unwrap();
     assert_eq!(std::fs::read_to_string(file).unwrap(), out);
 }
