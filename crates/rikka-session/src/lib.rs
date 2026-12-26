@@ -15,6 +15,7 @@ mod lock;
 mod options;
 mod pairing;
 mod panels;
+mod paste_file;
 mod paths;
 mod presets;
 mod quality;
@@ -80,6 +81,7 @@ pub use files::{
 use layout::Layout;
 pub use options::{DEFAULT_ISLAND_SHORTCUT, Options};
 pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
+pub use paste_file::{clipboard_to_file_on_pasteboard, paste_clipboard_as_file};
 use quality::Quality;
 use rikka_input::StopHandle;
 pub use rikka_input::{Edge, KeyRemap, RemapKey, ShareConfig};

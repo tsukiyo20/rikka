@@ -371,6 +371,13 @@ pub fn install(
                 };
                 MenuItem::new(label).on_select(move || island.toggle())
             },
+            MenuItem::new(t.tray_paste_as_file).on_select(|| {
+                std::thread::spawn(|| {
+                    if let Err(err) = rikka_session::clipboard_to_file_on_pasteboard() {
+                        tracing::info!(error = %err, "paste clipboard as file skipped");
+                    }
+                });
+            }),
             MenuItem::new(if pending {
                 t.file_incoming
             } else {
