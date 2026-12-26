@@ -223,16 +223,11 @@ pub fn install_island(
         if !is_open {
             return;
         }
-        let elevated_extra = if cfg!(windows) && crate::elevated::is_elevated() {
-            44.0_f32
-        } else {
-            0.0_f32
-        };
         let (width, height) = match bucket {
             0 => (340.0_f32, 112.0_f32),
-            1 => (400.0_f32, 148.0_f32 + elevated_extra),
-            2 => (520.0_f32, 154.0_f32 + elevated_extra),
-            _ => (640.0_f32, 154.0_f32 + elevated_extra),
+            1 => (400.0_f32, 148.0_f32),
+            2 => (520.0_f32, 154.0_f32),
+            _ => (640.0_f32, 154.0_f32),
         };
         let position = desktop::displays()
             .into_iter()
@@ -395,23 +390,13 @@ pub(super) fn island_surface(
                     } else {
                         slots.flex_1().into_element()
                     };
-                    let mut outer = view()
+                    view()
                         .flex_1()
                         .min_h(px(0.))
                         .flex_col()
                         .gap(px(8.))
                         .child(header)
-                        .child(body);
-                    if cfg!(windows) && crate::elevated::is_elevated() {
-                        outer = outer.child(
-                            text(t.island_elevated_hint)
-                                .w_full()
-                                .flex_shrink_0()
-                                .text_size(px(11.5))
-                                .text_color(theme::muted()),
-                        );
-                    }
-                    outer
+                        .child(body)
                 })),
         )
 }
