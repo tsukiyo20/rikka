@@ -312,6 +312,10 @@ impl Capture {
                     if down != (self.held & (1 << i) != 0) {
                         self.held ^= 1 << i;
                         self.ordered(if down { DOWN } else { UP }, i)?;
+                    } else if t == 2 {
+                        // Never swallow an unmatched local LeftMouseUp (e.g. an active
+                        // Finder drag that started locally on macOS).
+                        return Ok(false);
                     }
                 }
             }

@@ -24,6 +24,47 @@ pub(super) fn track(ticket: DragTicket, paths: Vec<PathBuf>) {
     }
 }
 
+pub(super) fn is_left_button_held() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) < 0 }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        objc2_app_kit::NSEvent::pressedMouseButtons() & 1 != 0
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        false
+    }
+}
+
+pub(super) fn handoff(paths: Vec<PathBuf>) {
+    #[cfg(windows)]
+    start(paths);
+    #[cfg(target_os = "macos")]
+    {
+        if paths.is_empty()
+            || paths.iter().any(|p| {
+                !p.is_absolute()
+                    || !p
+                        .symlink_metadata()
+                        .is_ok_and(|m| m.is_file() || m.is_dir())
+            })
+        {
+            return;
+        }
+        dispatch2::DispatchQueue::main().exec_async(move || {
+            if let Some(mtm) = objc2::MainThreadMarker::new() {
+                mac::handoff(mtm, &paths);
+            }
+        });
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = paths;
+}
+
 pub(super) fn start(paths: Vec<PathBuf>) {
     if paths.is_empty()
         || paths.iter().any(|p| {
@@ -74,7 +115,7 @@ mod mac {
     use objc2_foundation::{NSPoint, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSTimer};
     struct ActiveDrag {
         seq: isize,
-        ticket: DragTicket,
+        ticket: Option<DragTicket>,
         helper: Option<Retained<NSWindow>>,
     }
     thread_local! {
@@ -98,8 +139,10 @@ mod mac {
                         if let Some(w) = active.helper {
                             w.orderOut(None);
                         }
-                        if op.is_empty() {
-                            active.ticket.cancel();
+                        if op.is_empty()
+                            && let Some(ticket) = active.ticket
+                        {
+                            ticket.cancel();
                         }
                     }
                 });
@@ -176,6 +219,26 @@ mod mac {
         window
     }
 
+    pub(super) fn handoff(mtm: MainThreadMarker, paths: &[PathBuf]) {
+        if ACTIVE.with_borrow(Option::is_some) {
+            tracing::warn!("macOS handoff drag skipped: session already active");
+            return;
+        }
+        if NSEvent::pressedMouseButtons() & 1 == 0 {
+            return;
+        }
+        let helper = make_helper_window(mtm);
+        let Some(event) = mouse(&helper, NSEventType::LeftMouseDragged) else {
+            helper.orderOut(None);
+            return;
+        };
+        tracing::info!(
+            paths = paths.len(),
+            "starting macOS handoff NSDraggingSession"
+        );
+        launch(mtm, paths, event, None, Some(helper));
+    }
+
     pub(super) fn remote(mtm: MainThreadMarker, ticket: DragTicket, paths: &[PathBuf]) {
         let mut guard = CancelOnDrop(Some(ticket));
         if ACTIVE.with_borrow(Option::is_some) {
@@ -208,7 +271,7 @@ mod mac {
     fn track_remote(
         mtm: MainThreadMarker,
         window: Retained<NSWindow>,
-        ticket: DragTicket,
+        ticket: Option<DragTicket>,
         seq: isize,
         helper: Option<Retained<NSWindow>>,
     ) {
@@ -226,17 +289,26 @@ mod mac {
                 timer.invalidate();
                 return;
             }
-            let event = match ticket.state() {
-                DragState::Held => mouse(&window, NSEventType::LeftMouseDragged),
-                DragState::Released => {
+            let event = match ticket.as_ref().map(DragTicket::state) {
+                Some(DragState::Held) => mouse(&window, NSEventType::LeftMouseDragged),
+                Some(DragState::Released) => {
                     timer.invalidate();
                     mouse(&window, NSEventType::LeftMouseUp)
                 }
-                DragState::Cancelled => {
+                Some(DragState::Cancelled) => {
                     timer.invalidate();
                     let esc = NSString::from_str("\u{1b}");
                     NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
                         NSEventType::KeyDown,window.mouseLocationOutsideOfEventStream(),NSEventModifierFlags::empty(),NSProcessInfo::processInfo().systemUptime(),window.windowNumber(),None,&esc,&esc,false,53)
+                }
+                None => {
+                    // Local handoff drag: track the hardware mouse button directly.
+                    if NSEvent::pressedMouseButtons() & 1 != 0 {
+                        mouse(&window, NSEventType::LeftMouseDragged)
+                    } else {
+                        timer.invalidate();
+                        mouse(&window, NSEventType::LeftMouseUp)
+                    }
                 }
             };
             if let Some(event) = event {
@@ -314,16 +386,17 @@ mod mac {
                 &event,
                 ProtocolObject::from_ref(&**source),
             );
-            if let Some(window) = view.window()
-                && let Some(ticket) = guard.0.take()
-            {
-                track_remote(
-                    mtm,
-                    window,
-                    ticket,
-                    session.draggingSequenceNumber(),
-                    helper,
-                );
+            if let Some(window) = view.window() {
+                let ticket = guard.0.take();
+                if ticket.is_some() || helper.is_some() {
+                    track_remote(
+                        mtm,
+                        window,
+                        ticket,
+                        session.draggingSequenceNumber(),
+                        helper,
+                    );
+                }
             } else if let Some(w) = helper {
                 w.orderOut(None);
             }
