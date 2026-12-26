@@ -29,7 +29,7 @@
 </picture>
 
 <p align="center">
-  <a href="docs/media/Rikka-en.mp4">▶ Watch the 30-second tour</a>　·　
+  <a href="https://github.com/user-attachments/assets/93f48941-886b-4676-b7a7-392930e31b1b">▶ Watch the 30-second tour</a>　·　
   <a href="https://rikka.tsukiyooo.com/#demo">Try the interactive demo</a>　·　
   <a href="https://rikka.tsukiyooo.com/#top">Get the Mac or Windows installer</a>
 </p>

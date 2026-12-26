@@ -29,7 +29,7 @@
 </picture>
 
 <p align="center">
-  <a href="docs/media/Rikka-zh.mp4">▶ 观看 30 秒演示</a>　·　
+  <a href="https://github.com/user-attachments/assets/9b0f909d-d40e-4d50-8a3c-badc99383b09">▶ 观看 30 秒演示</a>　·　
   <a href="https://rikka.tsukiyooo.com/zh-CN/#demo">在浏览器里试一试</a>　·　
   <a href="https://rikka.tsukiyooo.com/zh-CN/#top">从官网下载 Mac / Windows 版</a>
 </p>
