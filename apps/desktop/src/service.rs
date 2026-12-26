@@ -105,7 +105,9 @@ pub fn install_direct() -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .to_string_lossy()
         .into_owned();
-    let bin_path = wide(&build_service_binary_path(&exe));
+    let bin_str = build_service_binary_path(&exe);
+    tracing::info!(bin_path = %bin_str, "installing Windows RikkaInputService");
+    let bin_path = wide(&bin_str);
     let svc_name = wide(rikka_session::WINDOWS_INPUT_SERVICE_NAME);
     let display_name = wide("Rikka Input Service");
     let mut description = wide(
@@ -180,8 +182,13 @@ pub fn install_direct() -> Result<(), String> {
         CloseServiceHandle(scm);
 
         if !started {
+            tracing::warn!(
+                win32_err = start_err,
+                "StartServiceW for RikkaInputService failed"
+            );
             return Err(format!("StartServiceW failed ({start_err})"));
         }
+        tracing::info!("RikkaInputService installed and started");
         // Keep `SERVICE_NO_CHANGE` referenced so unused-import lints stay clean.
         let _ = SERVICE_NO_CHANGE;
     }

@@ -185,6 +185,12 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                 .on_file_drop(move |ev: &FileDropEvent| event(Act::EdgeDrop(n, ev.uris.clone())))
         }));
         if let Some(w) = opened {
+            tracing::info!(
+                peer = %target.id,
+                has_zone = target.zone.is_some(),
+                dest = ?target.dest,
+                "opened edge file drop overlay"
+            );
             if let Some(n) = target.ready {
                 shown.set(n);
                 let toast = w.clone();
