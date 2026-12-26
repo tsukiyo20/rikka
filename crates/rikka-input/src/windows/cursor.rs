@@ -96,6 +96,43 @@ impl Hider {
             }
         }
     }
+    /// Hide the hardware cursor in place at its current edge position BEFORE
+    /// warping to `anchor`, so `SetCursorPos(anchor)` moves an already-invisible
+    /// cursor sprite and never flashes a frame at screen center.
+    /// Returns `true` when `SetCursorPos(anchor)` succeeded.
+    pub(crate) fn hide_and_warp(&mut self, anchor: (i32, i32)) -> bool {
+        // SAFETY: `self.window` and the message loop belong to this thread.
+        unsafe {
+            let mut cur = windows_sys::Win32::Foundation::POINT::default();
+            let has_cur = GetCursorPos(&raw mut cur) != 0;
+            let already_at_anchor = has_cur && cur.x == anchor.0 && cur.y == anchor.1;
+            if has_cur && !already_at_anchor {
+                // Phase 1: cover the cursor right where it currently rests (e.g.
+                // screen edge) and nudge 1px vertically so Windows immediately
+                // hits RikkaCursorAnchor and hides the sprite before warping.
+                self.hide(Some((cur.x, cur.y)));
+                let nudge_y = if cur.y > 0 { cur.y - 1 } else { cur.y + 1 };
+                let _ = SetCursorPos(cur.x, nudge_y);
+                let _ = SetCursorPos(cur.x, cur.y);
+                self.flush_hide();
+            }
+
+            // Phase 2: move the anchor window to the center anchor and warp the
+            // already-hidden cursor there.
+            self.hide(Some(anchor));
+            if already_at_anchor {
+                let _ = SetCursorPos(anchor.0.saturating_add(1), anchor.1);
+            }
+            let warped = SetCursorPos(anchor.0, anchor.1) != 0;
+            if !warped && has_cur && !already_at_anchor {
+                // UIPI blocked warping to center; keep the hider over the live
+                // cursor position so it does not remain visible at the edge.
+                self.hide(Some((cur.x, cur.y)));
+            }
+            self.flush_hide();
+            warped
+        }
+    }
     /// Synchronously drain pending messages (notably `WM_SETCURSOR`) for the
     /// anchor window right after `SetCursorPos(anchor)` so Windows hides the
     /// cursor sprite immediately instead of flashing one frame at screen center.

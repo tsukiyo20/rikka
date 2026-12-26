@@ -514,8 +514,9 @@ pub fn run_capture_pipe_server() {
                 } = ev
                 {
                     let st = state();
-                    let pinned =
-                        st.remote.load(Ordering::Acquire) && st.pin_cursor.load(Ordering::Acquire);
+                    let pinned = st.remote.load(Ordering::Acquire)
+                        && st.pin_cursor.load(Ordering::Acquire)
+                        && st.epoch.load(Ordering::Acquire) == epoch;
                     let ax = st.anchor_x.load(Ordering::Acquire);
                     let ay = st.anchor_y.load(Ordering::Acquire);
                     while let Ok(next) = rx.try_recv() {
@@ -526,8 +527,19 @@ pub fn run_capture_pipe_server() {
                                 epoch: ne,
                             } if ne == epoch => {
                                 if pinned {
-                                    *x = x.saturating_add(nx.saturating_sub(ax));
-                                    *y = y.saturating_add(ny.saturating_sub(ay));
+                                    // Only accumulate relative deltas when both samples
+                                    // are post-warp near the anchor; never subtract
+                                    // `ax/ay` from a stale pre-warp edge coordinate.
+                                    let cur_near = (*x - ax).abs() <= 250 && (*y - ay).abs() <= 250;
+                                    let next_near =
+                                        (nx - ax).abs() <= 250 && (ny - ay).abs() <= 250;
+                                    if cur_near && next_near {
+                                        *x = x.saturating_add(nx.saturating_sub(ax));
+                                        *y = y.saturating_add(ny.saturating_sub(ay));
+                                    } else if next_near {
+                                        *x = nx;
+                                        *y = ny;
+                                    }
                                 } else {
                                     *x = nx;
                                     *y = ny;
@@ -617,10 +629,18 @@ pub fn run_capture_pipe_server() {
                         if remote && pin_cursor {
                             // SAFETY: position cursor at anchor as SYSTEM before
                             // publishing `epoch` so any MouseMove tagged with the
-                            // new epoch is guaranteed to be post-warp.
+                            // new epoch is guaranteed to be post-warp. Skip the
+                            // redundant cross-process warp if the desktop process
+                            // already centered the cursor to avoid a second flash.
                             unsafe {
-                                let _ = SetCursorPos(anchor_x.saturating_add(1), anchor_y);
-                                let _ = SetCursorPos(anchor_x, anchor_y);
+                                let mut cur = windows_sys::Win32::Foundation::POINT::default();
+                                let already_at_anchor = GetCursorPos(&raw mut cur) != 0
+                                    && (cur.x - anchor_x).abs() <= 2
+                                    && (cur.y - anchor_y).abs() <= 2;
+                                if !already_at_anchor {
+                                    let _ = SetCursorPos(anchor_x.saturating_add(1), anchor_y);
+                                    let _ = SetCursorPos(anchor_x, anchor_y);
+                                }
                             }
                         }
                         st.epoch.store(epoch, Ordering::Release);

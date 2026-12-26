@@ -67,17 +67,16 @@ impl WinCapture {
         self.native = true;
         // SAFETY: moves cursor to the center anchor so subsequent deltas stay unclamped.
         // A 1px nudge inside the 16x16 anchor guarantees Windows dispatches WM_SETCURSOR
-        // to RikkaCursorAnchor even if the cursor was already resting at self.anchor.
+        // Hide the cursor in place at the edge before warping to self.anchor so
+        // SetCursorPos never flashes a visible arrow at screen center.
         unsafe {
             if !self.dragging {
-                self.cursor.hide(Some(self.anchor));
-                SetCursorPos(self.anchor.0 + 1, self.anchor.1);
-                if SetCursorPos(self.anchor.0, self.anchor.1) == 0 {
+                self.settle_until = Some(Instant::now() + Duration::from_millis(50));
+                if !self.cursor.hide_and_warp(self.anchor) {
                     tracing::warn!(
                         "Windows SetCursorPos blocked by UIPI; using live cursor position as anchor"
                     );
                 }
-                self.cursor.flush_hide();
             }
             // Wake GetMessage immediately to arm the negotiated keyboard hook.
             PostMessageW(null_mut(), WM_NULL, 0, 0);
@@ -119,23 +118,16 @@ impl WinCapture {
         self.native = true;
         unsafe {
             if !self.dragging {
-                self.cursor.hide(Some(self.anchor));
-                SetCursorPos(self.anchor.0 + 1, self.anchor.1);
-                let _ = SetCursorPos(self.anchor.0, self.anchor.1);
-                self.cursor.flush_hide();
+                self.settle_until = Some(Instant::now() + Duration::from_millis(50));
+                let _ = self.cursor.hide_and_warp(self.anchor);
             }
             PostMessageW(null_mut(), WM_NULL, 0, 0);
         }
         Ok(true)
     }
     pub(crate) fn resume_anchor(&mut self) {
-        self.cursor.hide(Some(self.anchor));
-        // SAFETY: the capture still owns the pointer and the original UP has been delivered.
-        unsafe {
-            SetCursorPos(self.anchor.0 + 1, self.anchor.1);
-            SetCursorPos(self.anchor.0, self.anchor.1);
-            self.cursor.flush_hide();
-        }
+        self.settle_until = Some(Instant::now() + Duration::from_millis(50));
+        let _ = self.cursor.hide_and_warp(self.anchor);
     }
     pub(crate) fn restore(&mut self) {
         let mut moved_back = true;
@@ -159,6 +151,7 @@ impl WinCapture {
         }
         self.reset_target();
         self.last_local = None;
+        self.settle_until = None;
     }
     fn handle_event(&mut self, msg: u32, info: &MSLLHOOKSTRUCT) -> Result<bool> {
         if info.dwExtraInfo == INJECTED_TAG as usize || info.flags & LLMHF_INJECTED != 0 {
@@ -250,6 +243,15 @@ impl WinCapture {
                 };
                 let dx = info.pt.x - anchor.0;
                 let dy = info.pt.y - anchor.1;
+                if let Some(deadline) = self.settle_until {
+                    if Instant::now() < deadline && (dx.abs() > 250 || dy.abs() > 250) {
+                        // Drop stale pre-warp edge coordinates queued before
+                        // SetCursorPos(anchor) took effect so they cannot teleport
+                        // the remote pointer to mid-screen or bounce back to Windows.
+                        return Ok(true);
+                    }
+                    self.settle_until = None;
+                }
                 if dx != 0 || dy != 0 {
                     if self.relative.active() {
                         if (dx, dy) != (0, 0) {
@@ -604,6 +606,11 @@ fn run_proxy_loop(
                             continue;
                         }
                         wait_epoch = None;
+                        if state.remote && !state.dragging && state.close_drop.is_none() {
+                            state.settle_until = Some(Instant::now() + Duration::from_millis(50));
+                            state.cursor.hide(Some(state.anchor));
+                            state.cursor.flush_hide();
+                        }
                     }
                     let before_remote = state.remote;
                     state.handle_proxy_event(ev);
