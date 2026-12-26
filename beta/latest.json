@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.8-beta.2",
-  "notes": "## What's Changed in v1.2.8-beta.2 (Beta)\n\n### Fixed\n- **Prevent Remote Pointer Fly-Off During 3ms Deferred Warp**: Holds `WM_MOUSEMOVE` deltas during the brief (~2\u20135ms) deferred hide-before-warp window, keeps the 50ms post-warp `>250px` settle guard active for its full duration (no longer cleared early on a zero-delta packet), and avoids moving `RikkaCursorAnchor` prematurely on `wait_epoch` clear while warp is still pending.\n- **Zero Windows Center Cursor Flash** (verified `before=(0,0,true) -> after=(0,0,true)` in 2\u20135ms).\n",
+  "version": "1.2.8-beta.3",
+  "notes": "## What's Changed in v1.2.8-beta.3 (Beta)\n\n### Fixed\n- **Dual 64\u00d764 Edge + Center Hider Windows**: Eliminates both occasional 120ms edge timeouts on fast flicks (`from_x > 8` escaping the old 16\u00d716 window) and the 50\u00b5s gap where moving a single hider from edge to center let Desktop restore `IDC_ARROW` before `SetCursorPos(anchor)` landed. Tracks live `GetCursorPos()` in `poll_warp`, caps confirm timeout at 25ms, and aborts immediately when occluded by an elevated topmost window.\n- **SYSTEM Capture Proxy Reconnect Deadlock**: Uses `CancelIoEx` on both client and server `evt_pipe` handles before joining worker threads and disconnecting pipes, so `RikkaInputService` reconnects cleanly after peer restarts and elevated windows remain crossable.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.2/Rikka-1.2.8-beta.2-macos-aarch64.tar.gz",
-      "sha256": "ff0b377ae5fce54552cd29a55d5c2d679f58034dd183b589e3b7061ca00ec481",
-      "size": 14656822
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.3/Rikka-1.2.8-beta.3-macos-aarch64.tar.gz",
+      "sha256": "86dabd692b2eab0b76e72b11eaab42e3e8340d3ce7eac1af5e2f026a53313d34",
+      "size": 14655074
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.2/Rikka-1.2.8-beta.2-macos-x86_64.tar.gz",
-      "sha256": "2c4b2f8ded9c1c3f82a8c98ec1673898a6128e29b5890d86621405dea1947006",
-      "size": 16032895
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.3/Rikka-1.2.8-beta.3-macos-x86_64.tar.gz",
+      "sha256": "946388288bece34bc8d071b935053ea85757714d890f90bdb4bbe4e5745fa35f",
+      "size": 16033366
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.2/Rikka-1.2.8-beta.2-windows-x86_64.zip",
-      "sha256": "816702d907019e4c5510f3c4183468062ed2e48bc7e03121343ccdd227cb54b6",
-      "size": 35140690
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.3/Rikka-1.2.8-beta.3-windows-x86_64.zip",
+      "sha256": "699772756c9847a0e6440715ce7d28275899c5247b2d0a909a999504eea06209",
+      "size": 35143406
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.2/Rikka-1.2.8-beta.2-windows-x86_64.msi",
-      "sha256": "57f16686f15dd29dc70e90b465dc28b3c95f0daf451dfd9637794f13134b3d89",
-      "size": 40387072
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.3/Rikka-1.2.8-beta.3-windows-x86_64.msi",
+      "sha256": "f1567218996529a219b69870a843537c6e2a937b5335bb8864123c43806a19cc",
+      "size": 40389120
     }
   }
 }
