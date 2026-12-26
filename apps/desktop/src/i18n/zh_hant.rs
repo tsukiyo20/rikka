@@ -86,7 +86,7 @@ pub(super) const STRINGS: Strings = Strings {
     resume_all: "恢復共享",
     paused_all: "全部共享已暫停",
     paused_hint: "中斷所有裝置並暫停自動化。恢復時保留原有權限。",
-    grant_hint: "配對後會自動重新連線。預設允許雙方控制鍵鼠，可在「共享」調整。",
+    grant_hint: "配對後會自動重新連線。預設允許雙方控制鍵鼠，可在「協同」調整。",
     unsaved_grants: "權限變更尚未儲存，重新啟動可能恢復舊權限。請檢查磁碟或在對端解除配對。",
     review_grants: "上次權限變更可能未儲存。請先檢查配對裝置與權限，再恢復。",
     service_stopped: "背景服務已停止，請重新開啟 Rikka。",

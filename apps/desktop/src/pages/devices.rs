@@ -57,7 +57,7 @@ fn device_row(
         (None, true) if d.effective_hz > 0 => Some(format!("{} Hz", d.effective_hz)),
         _ => None,
     };
-    if metric.is_none() && d.sharing {
+    if metric.is_none() && d.sharing && d.effective_hz > 0 {
         detail.push_str(&format!(" · {} Hz", d.effective_hz));
     }
     let summary = view()
@@ -542,7 +542,7 @@ mod tests {
         })
         .unwrap();
         app.wait_for("验证码一致").unwrap();
-        app.wait_for("配对后会自动重连。默认允许双方控制键鼠，可在「共享」中调整。")
+        app.wait_for("配对后会自动重连。默认允许双方控制键鼠，可在「协同」中调整。")
             .unwrap();
         let texts = app.screen().texts();
         for digit in ["1", "5", "6", "3", "8", "2"] {

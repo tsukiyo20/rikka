@@ -390,17 +390,17 @@ pub fn install(
         }
         if !s.presets.is_empty() {
             menu.insert(
-                2,
+                3,
                 MenuItem::submenu(t.window_positions, window_items(&s, t, dispatch.clone())),
             );
             menu.insert(
-                2,
+                3,
                 MenuItem::submenu(t.scene_apply, scene_items(&s, t, dispatch.clone()))
                     .disabled(s.switch_status == rikka_session::SwitchStatus::Pending),
             );
         }
         if !s.options.rules.is_empty() {
-            menu.insert(2, crate::pages::automation::pause(&s, t, &dispatch));
+            menu.insert(3, crate::pages::automation::pause(&s, t, &dispatch));
             if let Some(message) = crate::pages::automation::message(&s, t) {
                 menu.insert(1, MenuItem::new(message).disabled(true));
             }
