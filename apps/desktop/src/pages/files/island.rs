@@ -446,7 +446,9 @@ fn peer_drop_slot(
                         ),
                 );
 
-            if let Some(f) = transfer.clone() {
+            if active && can_drop {
+                content = content.child(caption(t.island_release_to));
+            } else if let Some(f) = transfer.clone() {
                 let n = f.number;
                 let send = send_act.clone();
                 let pid = slot_id.clone();
@@ -502,7 +504,19 @@ fn peer_drop_slot(
                             ),
                     );
                 } else if !f.received.is_empty() {
-                    content = content.child(drag_handle(t, f.received));
+                    let dismiss_send = send.clone();
+                    let dismiss_pid = pid.clone();
+                    content = content.child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(6.))
+                            .child(drag_handle(t, f.received))
+                            .child(crate::ui::icon_button(t.file_dismiss, "✕", move || {
+                                dismiss_send(Command::File(dismiss_pid.clone(), Act::Cancel(n)))
+                            })),
+                    );
                 } else {
                     let phase = if f.disk_full {
                         t.disk_full
@@ -517,27 +531,48 @@ fn peer_drop_slot(
                     let dismissible =
                         matches!(f.phase, Phase::Done | Phase::Failed | Phase::Copied);
                     if dismissible {
+                        let paste_send = send.clone();
+                        let paste_pid = pid.clone();
+                        let mut controls = view().flex_row().items_center().gap(px(4.));
+                        if can_drop {
+                            controls =
+                                controls.child(action(t.file_paste, Kind::Quiet, move || {
+                                    paste_send(Command::File(paste_pid.clone(), Act::Paste))
+                                }));
+                        }
+                        controls = controls.child(crate::ui::icon_button(
+                            t.file_dismiss,
+                            "✕",
+                            move || send(Command::File(pid.clone(), Act::Cancel(n))),
+                        ));
                         content = content.child(
                             view()
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
                                 .gap(px(6.))
-                                .child(caption(phase))
-                                .child(crate::ui::icon_button(t.file_dismiss, "✕", move || {
-                                    send(Command::File(pid.clone(), Act::Cancel(n)))
-                                })),
+                                .child(caption(format!("{phase} · {}", t.island_drop_to)))
+                                .child(controls),
                         );
                     } else {
                         content = content.child(caption(phase));
                     }
                 }
             } else {
-                content = content.child(caption(if active {
-                    t.island_release_to
-                } else {
-                    t.island_drop_to
-                }));
+                let paste_send = send_act.clone();
+                let paste_pid = slot_id.clone();
+                let mut idle = view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(6.))
+                    .child(caption(t.island_drop_to));
+                if can_drop {
+                    idle = idle.child(action(t.file_paste, Kind::Quiet, move || {
+                        paste_send(Command::File(paste_pid.clone(), Act::Paste))
+                    }));
+                }
+                content = content.child(idle);
             }
 
             view()
