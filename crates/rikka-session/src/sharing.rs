@@ -199,6 +199,10 @@ impl Hub {
             });
             permissions(&session.stop);
             session.stop.set_fullscreen(s.options.fullscreen);
+            session
+                .stop
+                .peer_drag
+                .store(a.direct.preview, std::sync::atomic::Ordering::Release);
             session.stop.forward_gestures.store(
                 s.options.forward_gestures,
                 std::sync::atomic::Ordering::Release,
