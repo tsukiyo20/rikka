@@ -7,8 +7,8 @@
 <key>CFBundleExecutable</key><string>Rikka</string>
 <key>CFBundleIconFile</key><string>Rikka.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.2.1</string>
-<key>CFBundleVersion</key><string>30</string>
+<key>CFBundleShortVersionString</key><string>1.2.2</string>
+<key>CFBundleVersion</key><string>31</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSDesktopFolderUsageDescription</key><string>Rikka saves files received from paired computers to your Desktop when selected.</string>
 <key>NSDownloadsFolderUsageDescription</key><string>Rikka saves received files to your Downloads folder so you can view or drag them into apps.</string>
