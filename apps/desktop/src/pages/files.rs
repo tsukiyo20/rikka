@@ -574,9 +574,9 @@ mod tests {
         app.drop_files("Desktop Studio", vec!["file:///tmp/hello.txt".into()])
             .unwrap();
         app.press("发送剪贴板文件").unwrap();
-        app.press("收到文件后的处理方式 >> nth=1").unwrap();
+        app.press("跨屏拖放的落点 >> nth=1").unwrap();
         app.choose_menu_item("保存到「桌面」").unwrap();
-        app.press("收到文件后的处理方式 >> nth=1").unwrap();
+        app.press("跨屏拖放的落点 >> nth=1").unwrap();
         app.choose_menu_item("连续跨屏拖放").unwrap();
         app.press("接收").unwrap();
         app.press("接收文件前需要确认 >> nth=0").unwrap();
