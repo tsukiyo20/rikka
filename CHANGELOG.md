@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.8] - 2026-12-27
+
+### Changed
+- **Full `.log` Diagnostics Export**: Diagnostics export now saves as `Rikka-diagnostics.log` and includes the complete bounded rolling logs (`rikka.prev.log` + `rikka.log`) read on a background thread without 16 KB truncation.
+
+### Fixed
+- **Windows Smooth Dual-Window Cursor Hiding & Zero Edge Stutter**: Replaced single-window edge-to-center hider transitions with dual 64×64 edge + center hider windows (`edge_window` + `window`) and message-loop `GetCursorInfo` warp confirmation outside `WH_MOUSE_LL`, eliminating both center cursor flashes and DWM edge stutter on fast flicks.
+- **Windows Elevated-Window Return Teleport**: Added a 50ms post-return guard in both the SYSTEM input worker and local mouse hook to swallow stale in-flight kernel `WM_MOUSEMOVE` packets still anchored at the center after `SetCursorPos(back)`, and deferred premature cursor reveal until SYSTEM `SetCursorPos(back)` completes.
+- **Windows SYSTEM Input Service Reconnect Deadlock**: Called `CancelIoEx` on synchronous Named Pipe event handles before joining worker threads and disconnecting pipes so `RikkaInputService` reconnects cleanly after peer restarts or updates.
+- **Dropped UI Button Clicks Under Live Telemetry**: Decoupled 2-second RTT/jitter telemetry updates from structural UI snapshots (`Snapshot::without_live_telemetry`) so native buttons on macOS and Windows (e.g. Check for Updates, More, Done) are never rebuilt mid-click.
+
 ## [1.2.6] - 2026-12-27
 
 ### Changed
