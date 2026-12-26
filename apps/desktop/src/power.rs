@@ -151,7 +151,7 @@ pub fn init(client: &Client) {
                     ..Default::default()
                 };
                 RegisterClassW(&wc);
-                let Ok(hwnd) = CreateWindowExW(
+                let hwnd = match CreateWindowExW(
                     WINDOW_EX_STYLE(0),
                     class,
                     w!(""),
@@ -164,10 +164,17 @@ pub fn init(client: &Client) {
                     None,
                     None,
                     None,
-                ) else {
-                    return;
+                ) {
+                    Ok(hwnd) => hwnd,
+                    Err(err) => {
+                        tracing::warn!(error = %err, "Windows power listener CreateWindowExW failed");
+                        return;
+                    }
                 };
-                let _ = WTSRegisterSessionNotification(hwnd.0, NOTIFY_FOR_THIS_SESSION);
+                if WTSRegisterSessionNotification(hwnd.0, NOTIFY_FOR_THIS_SESSION) == 0 {
+                    let err = std::io::Error::last_os_error();
+                    tracing::warn!(error = %err, "Windows WTSRegisterSessionNotification failed");
+                }
                 let mut msg = MSG::default();
                 while GetMessageW(&raw mut msg, None, 0, 0).as_bool() {
                     let _ = TranslateMessage(&msg);

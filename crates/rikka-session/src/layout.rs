@@ -9,6 +9,10 @@ pub(super) struct Layout {
     #[serde(default)]
     pub lazy_files: bool,
     #[serde(default)]
+    pub lazy_clip: bool,
+    #[serde(default)]
+    pub edge_drop: Option<bool>,
+    #[serde(default)]
     pub continuous: bool,
     #[serde(default)]
     pub direct: bool,
@@ -355,7 +359,14 @@ pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id
             timeout(Duration::from_secs(5), rx.read_exact(&mut first)).await??;
             if matches!(
                 first[0],
-                files::OFFER | files::REPLY | files::COPY | files::DROP | files::DRAG | files::LAZY
+                files::OFFER
+                    | files::REPLY
+                    | files::COPY
+                    | files::DROP
+                    | files::DRAG
+                    | files::LAZY
+                    | files::CLIP_LAZY
+                    | files::CLIP_REPLY
             ) {
                 let mut token = [0; 8];
                 timeout(Duration::from_secs(5), rx.read_exact(&mut token)).await??;
@@ -377,7 +388,8 @@ pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id
         };
         match read.await {
             Ok(event) => event,
-            Err(_) => {
+            Err(err) => {
+                tracing::warn!(peer = %id, error = %err, "display/control stream closed");
                 conn.close(1u32.into(), b"display channel closed");
                 Event::Closed(id, n)
             }
@@ -402,7 +414,8 @@ pub(super) fn announce(
             }
             Ok::<_, Error>(())
         };
-        if write.await.is_err() {
+        if let Err(err) = write.await {
+            tracing::warn!(peer = %id, error = %err, "display layout announce failed");
             conn.close(1u32.into(), b"display channel closed");
         }
         Event::Closed(id, n)
@@ -425,6 +438,8 @@ impl Hub {
         layout::listen(tasks, a.conn.clone(), id.clone(), n);
         a.received_displays = false;
         a.direct.lazy_files = layout.lazy_files;
+        a.direct.lazy_clip = layout.lazy_clip;
+        a.direct.edge_drop = layout.edge_drop;
         a.direct.continuous = layout.continuous;
         a.direct.remote = layout.direct;
         a.direct.preview = layout.drag;

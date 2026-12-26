@@ -181,6 +181,7 @@ struct Hub {
     drop_changed: Arc<tokio::sync::Notify>,
     staged: files::Staged,
     files: BTreeMap<Id, files::Job>,
+    lazy_clips: BTreeMap<Id, files::LazyClipJob>,
     downloads: Option<std::path::PathBuf>,
     automation: automation::Engine,
     monitor_io: MonitorIo,
@@ -230,6 +231,7 @@ impl Hub {
             drop_changed: Default::default(),
             staged: Default::default(),
             files: Default::default(),
+            lazy_clips: Default::default(),
             downloads: None,
             monitor_io: |_, _, _| false,
             windows: Default::default(),
@@ -272,11 +274,21 @@ impl Hub {
         });
         if revoke {
             self.protection.dirty = true;
-            let _ = self.protection.mark(true);
+            if let Err(err) = self.protection.mark(true) {
+                tracing::warn!(error = %err, "failed to write pending revocation marker");
+            }
         }
         let saved = (self.save)(&next);
+        if let Err(err) = &saved {
+            tracing::warn!(error = %err, revoke, "failed to persist vault state");
+        }
         if saved.is_ok() && self.protection.dirty {
-            self.protection.dirty = self.protection.mark(self.protection.review).is_err();
+            if let Err(err) = self.protection.mark(self.protection.review) {
+                tracing::warn!(error = %err, "failed to clear revocation protection marker");
+                self.protection.dirty = true;
+            } else {
+                self.protection.dirty = false;
+            }
         }
         if saved.is_err() && !revoke {
             return saved;
@@ -298,7 +310,10 @@ impl Hub {
                         BackupStatus::Confirm
                     }
                     Ok(None) => BackupStatus::Saved,
-                    Err(_) => BackupStatus::Failed,
+                    Err(err) => {
+                        tracing::warn!(error = %err, "settings backup/import failed");
+                        BackupStatus::Failed
+                    }
                 };
                 return;
             }

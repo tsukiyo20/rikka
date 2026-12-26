@@ -2182,7 +2182,7 @@ dependencies = [
 
 [[package]]
 name = "nsh-app-rikka"
-version = "1.1.1"
+version = "1.2.0"
 dependencies = [
  "block2",
  "dirs",
@@ -3330,6 +3330,7 @@ dependencies = [
  "mdns-sd",
  "objc2",
  "objc2-app-kit",
+ "objc2-foundation",
  "quinn",
  "rcgen",
  "rikka-core",

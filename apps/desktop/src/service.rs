@@ -57,7 +57,7 @@ pub fn status() -> (bool, bool) {
     use std::ptr::null;
     use windows_sys::Win32::System::Services::{
         CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
-        SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_STATUS,
+        SERVICE_QUERY_STATUS, SERVICE_STATUS,
     };
 
     let svc_name = wide(rikka_session::WINDOWS_INPUT_SERVICE_NAME);
@@ -74,8 +74,7 @@ pub fn status() -> (bool, bool) {
         }
         let mut st: SERVICE_STATUS = std::mem::zeroed();
         let running = QueryServiceStatus(svc, &raw mut st) != 0
-            && st.dwCurrentState == SERVICE_RUNNING
-            && rikka_session::windows_input_helper_available();
+            && st.dwCurrentState != windows_sys::Win32::System::Services::SERVICE_STOPPED;
         CloseServiceHandle(svc);
         CloseServiceHandle(scm);
         (true, running)
@@ -277,6 +276,11 @@ pub fn set_enabled(enable: bool) -> Result<(), String> {
         };
     }
 
+    elevated_command(if enable { FLAG_INSTALL } else { FLAG_UNINSTALL })
+}
+
+#[cfg(windows)]
+fn elevated_command(action: &str) -> Result<(), String> {
     use windows::Win32::{
         Foundation::{CloseHandle, WAIT_OBJECT_0},
         System::Threading::{GetExitCodeProcess, WaitForSingleObject},
@@ -293,7 +297,7 @@ pub fn set_enabled(enable: bool) -> Result<(), String> {
         .into_owned();
     let verb = wide("runas");
     let file = wide(&exe);
-    let args = wide(if enable { FLAG_INSTALL } else { FLAG_UNINSTALL });
+    let args = wide(action);
 
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -307,7 +311,7 @@ pub fn set_enabled(enable: bool) -> Result<(), String> {
     // SAFETY: wide buffers outlive `ShellExecuteExW`, and `hProcess` is closed.
     unsafe {
         if let Err(e) = ShellExecuteExW(&raw mut info) {
-            tracing::warn!(enable, error = %e, "ShellExecuteExW for input service failed");
+            tracing::warn!(action, error = %e, "ShellExecuteExW for input service failed");
             return Err(e.to_string());
         }
         if !info.hProcess.is_invalid() {
@@ -316,12 +320,12 @@ pub fn set_enabled(enable: bool) -> Result<(), String> {
             let got_code = GetExitCodeProcess(info.hProcess, &raw mut exit_code).is_ok();
             let _ = CloseHandle(info.hProcess);
             if wait != WAIT_OBJECT_0 || !got_code || exit_code != 0 {
-                tracing::warn!(enable, exit_code, "elevated service toggle failed");
+                tracing::warn!(action, exit_code, "elevated service toggle failed");
                 return Err(format!("service update failed (exit {exit_code})"));
             }
         }
     }
-    tracing::info!(enable, "updated Windows RikkaInputService");
+    tracing::info!(action, "updated Windows RikkaInputService");
     Ok(())
 }
 
@@ -435,39 +439,13 @@ pub fn stop_for_update() {
             return;
         }
         if crate::elevated::is_elevated() {
-            let _ = stop_direct();
+            if let Err(error) = stop_direct() {
+                tracing::warn!(%error, "could not stop Windows input service directly for update");
+            }
             return;
         }
-        use windows::Win32::{
-            Foundation::CloseHandle,
-            System::Threading::WaitForSingleObject,
-            UI::{
-                Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
-                WindowsAndMessaging::SW_HIDE,
-            },
-        };
-        use windows::core::PCWSTR;
-        let Ok(exe) = std::env::current_exe() else {
-            return;
-        };
-        let verb = wide("runas");
-        let file = wide(&exe.to_string_lossy());
-        let args = wide(FLAG_STOP);
-        let mut info = SHELLEXECUTEINFOW {
-            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-            fMask: SEE_MASK_NOCLOSEPROCESS,
-            lpVerb: PCWSTR(verb.as_ptr()),
-            lpFile: PCWSTR(file.as_ptr()),
-            lpParameters: PCWSTR(args.as_ptr()),
-            nShow: SW_HIDE.0,
-            ..Default::default()
-        };
-        // SAFETY: wide buffers outlive `ShellExecuteExW` and `hProcess` is closed.
-        unsafe {
-            if ShellExecuteExW(&raw mut info).is_ok() && !info.hProcess.is_invalid() {
-                let _ = WaitForSingleObject(info.hProcess, 15_000);
-                let _ = CloseHandle(info.hProcess);
-            }
+        if let Err(error) = elevated_command(FLAG_STOP) {
+            tracing::warn!(%error,"could not stop Windows input service for update");
         }
     }
 }
@@ -478,8 +456,17 @@ pub fn ensure_running_if_installed() {
     #[cfg(windows)]
     std::thread::spawn(|| {
         let (installed, running) = status();
-        if installed && !running {
-            let _ = start_direct();
+        if installed
+            && !running
+            && let Err(error) = start_direct()
+        {
+            tracing::warn!(%error,"could not directly restart the Windows input service");
+            if !crate::elevated::is_elevated()
+                && status() == (true, false)
+                && let Err(error) = elevated_command(FLAG_START)
+            {
+                tracing::warn!(%error,"input service restart declined or failed");
+            }
         }
     });
 }

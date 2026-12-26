@@ -14,10 +14,11 @@ Paired computers communicate directly over encrypted QUIC. Peer traffic does not
 | --- | --- |
 | Mouse and keyboard | New pairings allow control in both directions by default. The computer with input focus can receive pointer movements, clicks and keystrokes. Check the target before typing passwords. On macOS, Accessibility also enables interaction with windows. |
 | Workspace | Paired devices exchange display information and their relative placement. Each pair synchronizes its own arrangement. Rikka does not stream the desktop image. Switching physical monitor inputs needs compatible hardware and permission from both computers for the session. |
-| Shared clipboard | Enabled by default for newly paired devices when **Auto-clipboard** is on (and both sides allow it); can be disabled globally or per device in **Sharing**. New text, HTML, RTF and images transfer automatically, including sensitive items without exclusion markers. Imported contents can replace the local clipboard. Rikka keeps no clipboard history. Other apps may keep copies. |
-| File transfer | Paired computers auto-receive verified files into Downloads by default (SHA-256 checked, non-overwriting, never auto-executed). Enable **Confirm before receiving** per device in **File transfer** to require manual acceptance before writing to disk. |
-| Direct copy and drop | Off by default. Both computers select each other. Copying files can send their contents **before you paste**. Edge drops can save automatically to the configured destination. File clipboard staging is temporary. Paste before quitting. |
-| Continuous drag | With this experimental mode enabled on both ends, crossing the edge sends file details and may send contents **before you release**. Cancelling cannot recall data already sent. |
+| Shared clipboard | On by default for new pairings. Change existing permissions per device in **Sharing**. New text, HTML, RTF and images sync automatically, including sensitive items without exclusion markers. Incoming copies can replace your clipboard. Other apps can retain copies. Rikka keeps no clipboard history. |
+| Files on the clipboard | The same switch covers files and folders on compatible devices. Copying announces the item count. When an app requests the files, Rikka transfers and stages them temporarily without a separate acceptance prompt. A clipboard manager can request them before you paste. Only enable sharing with devices you trust. |
+| Manual file transfers | Paired computers auto-receive verified files into Downloads by default (SHA-256 checked, non-overwriting, never auto-executed). Enable **Confirm before receiving** per device in **File transfer** to require manual acceptance before writing to disk. |
+| Upgrading | Rikka removes the old per-device auto-send permission. Use manual file transfer with older versions. |
+| Edge drops | Enable edge drops on both computers. Files released at the edge use the chosen drop destination and respect **Confirm before receiving**. Continuous drags skip that prompt and can send file data before you release the mouse. Cancelling cannot recall data already sent. |
 
 ## What stays local
 

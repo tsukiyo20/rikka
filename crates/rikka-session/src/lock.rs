@@ -27,10 +27,12 @@ pub(crate) fn lock_local_screen() {
                 }
             }
         };
-        if !locked {
-            let _ = std::process::Command::new("/usr/bin/pmset")
+        if !locked
+            && let Err(err) = std::process::Command::new("/usr/bin/pmset")
                 .arg("displaysleepnow")
-                .status();
+                .status()
+        {
+            tracing::warn!(error = %err, "macOS fallback pmset displaysleepnow failed");
         }
     }
 
@@ -38,15 +40,19 @@ pub(crate) fn lock_local_screen() {
     {
         use windows_sys::Win32::System::Shutdown::LockWorkStation;
         // SAFETY: standard Win32 call to lock the interactive workstation desktop.
-        unsafe {
-            let _ = LockWorkStation();
+        if unsafe { LockWorkStation() } == 0 {
+            let err = std::io::Error::last_os_error();
+            tracing::warn!(error = %err, "Windows LockWorkStation failed");
         }
     }
 
     #[cfg(target_os = "linux")]
     {
-        let _ = std::process::Command::new("loginctl")
+        if let Err(err) = std::process::Command::new("loginctl")
             .arg("lock-session")
-            .status();
+            .status()
+        {
+            tracing::warn!(error = %err, "Linux loginctl lock-session failed");
+        }
     }
 }

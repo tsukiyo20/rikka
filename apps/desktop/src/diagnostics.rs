@@ -166,18 +166,26 @@ pub fn update(stage: &'static str) {
     LOG.lock().unwrap().record(format!("update {stage}"));
 }
 
-fn save(path: &Path, report: &str) -> io::Result<()> {
-    if !path
+fn ensure_txt_extension(path: &Path) -> std::path::PathBuf {
+    if path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
     {
-        return Err(io::ErrorKind::InvalidInput.into());
+        path.to_path_buf()
+    } else {
+        let mut os = path.as_os_str().to_os_string();
+        os.push(".txt");
+        std::path::PathBuf::from(os)
     }
+}
+
+fn save(path: &Path, report: &str) -> io::Result<()> {
+    let target = ensure_txt_extension(path);
     let mut tmp =
-        tempfile::NamedTempFile::new_in(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+        tempfile::NamedTempFile::new_in(target.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
     tmp.write_all(report.as_bytes())?;
     tmp.as_file().sync_all()?;
-    tmp.persist(path)?;
+    tmp.persist(&target)?;
     Ok(())
 }
 #[derive(Clone, Default)]
@@ -217,15 +225,22 @@ pub fn row(t: &'static Strings, state: Signal<Snapshot>) -> View {
                         .save_file()
                         .await
                     {
-                        Ok(Some(path)) => {
-                            if matches!(blocking(move || save(&path, &report)).await, Ok(Ok(()))) {
-                                Export::Saved
-                            } else {
+                        Ok(Some(path)) => match blocking(move || save(&path, &report)).await {
+                            Ok(Ok(())) => Export::Saved,
+                            Ok(Err(err)) => {
+                                tracing::warn!(error = %err, "failed to write diagnostics report");
                                 Export::Failed
                             }
-                        }
+                            Err(err) => {
+                                tracing::warn!(error = ?err, "diagnostics export worker failed");
+                                Export::Failed
+                            }
+                        },
                         Ok(None) => Export::Idle,
-                        Err(_) => Export::Failed,
+                        Err(err) => {
+                            tracing::warn!(error = ?err, "diagnostics save dialog failed");
+                            Export::Failed
+                        }
                     };
                     status.set(result);
                 })
@@ -271,7 +286,21 @@ fn reports_exclude_identifiers_free_text_and_file_names() {
     let out = log.report(&s);
     assert!(!out.contains("PRIVATE") && !out.contains("192.168"));
     let dir = tempfile::tempdir().unwrap();
-    assert!(save(&dir.path().join("data.sqlite"), &out).is_err());
+    // Extensionless names (common in Windows save dialogs) auto-append `.txt`.
+    let no_ext = dir.path().join("Rikka-diagnostics");
+    save(&no_ext, &out).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("Rikka-diagnostics.txt")).unwrap(),
+        out
+    );
+    // Non-.txt extensions never overwrite the original path; they append `.txt`.
+    let other = dir.path().join("data.sqlite");
+    save(&other, &out).unwrap();
+    assert!(!other.exists());
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("data.sqlite.txt")).unwrap(),
+        out
+    );
     let file = dir.path().join("log.txt");
     save(&file, &out).unwrap();
     assert_eq!(std::fs::read_to_string(file).unwrap(), out);

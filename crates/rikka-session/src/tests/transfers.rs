@@ -160,6 +160,13 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
         tokio::try_join!(a.step(), b.step())?;
     }
     b.command(Command::SetConfirmFiles(aid.clone(), true));
+    // Disable clipboard sync so this test exercises the legacy eager direct-files path.
+    a.command(Command::SetClipboard(bid.clone(), false));
+    b.command(Command::SetClipboard(aid.clone(), false));
+    // Drain the Layout + cancelled watch_files events triggered by SetClipboard(false).
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
     let left = Arc::new(std::sync::Mutex::new(clipboard::Simulated {
         rev: 1,
         files: vec![path.clone()],
@@ -232,6 +239,9 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
     a.command(drop_command(generation));
     b.step().await?;
     b.step().await?;
+    let offer = file_state(&b, &aid, FilePhase::Incoming).await?;
+    assert!(std::fs::read_dir(dest.path())?.next().is_none());
+    b.command(Command::File(aid.clone(), FileAction::Accept(offer.number)));
     a.step().await?;
     let dropped = file_state(&b, &aid, FilePhase::Done).await?;
     file_state(&a, &bid, FilePhase::Done).await?;
@@ -240,6 +250,8 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
         std::fs::read(&path)?
     );
     assert!(right.lock().unwrap().files.is_empty());
+    // Exercise automatic acceptance for the other edge destinations.
+    b.command(Command::SetConfirmFiles(aid.clone(), false));
     let custom = tempfile::tempdir()?;
     b.command(Command::SetDropDestination(
         aid.clone(),
@@ -515,5 +527,164 @@ async fn continuous_large_file_requires_commit_and_native_demand() -> Result<()>
             assert!(file.write_to(&target).is_err());
         }
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn lazy_clipboard_transfers_zero_bytes_until_paste_demand() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    let source = tempfile::tempdir()?;
+    let path = source.path().join("lazy-copy.txt");
+    let payload = b"transferred only when user actually pastes";
+    std::fs::write(&path, payload)?;
+
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+
+    let left = Arc::new(std::sync::Mutex::new(clipboard::Simulated {
+        rev: 1,
+        files: vec![path.clone()],
+        ..Default::default()
+    }));
+    a.hub.live.get_mut(&bid).unwrap().clip.board.simulated = Some(left.clone());
+    // Re-sync watcher with the simulated board and drain the superseded watcher event.
+    a.hub.live.get_mut(&bid).unwrap().direct.watch = false;
+    a.hub.sync_direct(&mut a.tasks);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    while a.tasks.try_join_next().is_some() {}
+
+    // Trigger a new copy on A.
+    left.lock().unwrap().rev += 1;
+
+    // Drive A and B until B registers the native lazy clipboard promise
+    // without creating any File Drop Island / Transfer entry.
+    let promise = timeout(Duration::from_secs(4), async {
+        loop {
+            if let Some(p) = clipboard::lazy::take_test_promise() {
+                return p;
+            }
+            tokio::select! {
+                _ = a.step() => {}
+                _ = b.step() => {}
+                _ = tokio::time::sleep(Duration::from_millis(20)) => {}
+            }
+        }
+    })
+    .await?;
+    assert_eq!(promise.count(), 1);
+    assert!(b.hub.files.is_empty());
+
+    // Now simulate the user clicking Right-click -> Paste (or Ctrl+V / Cmd+V) on B.
+    let mut mat = tokio::task::spawn_blocking(move || promise.materialize());
+    let paths = timeout(Duration::from_secs(4), async {
+        loop {
+            tokio::select! {
+                res = &mut mat => return Ok::<_, crate::Error>(res?),
+                _ = a.step() => {}
+                _ = b.step() => {}
+            }
+        }
+    })
+    .await??
+    .expect("paste demand should materialize copied file");
+    assert_eq!(paths.len(), 1);
+    assert_eq!(std::fs::read(&paths[0])?, payload);
+    Ok(())
+}
+
+#[tokio::test]
+async fn review_remote_clipboard_off_no_offer() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    b.command(Command::SetClipboard(aid.clone(), false));
+    timeout(Duration::from_secs(2), async {
+        while a.hub.live[&bid].clip.remote != 0 {
+            a.step().await?;
+        }
+        Ok::<_, crate::Error>(())
+    })
+    .await??;
+    assert!(a.hub.live[&bid].direct.lazy_clip);
+    assert!(a.hub.vault.options.clipboard.contains(&bid));
+    a.hub.sync_direct(&mut a.tasks);
+    assert!(
+        !a.hub.live[&bid].direct.watch,
+        "watching files after peer disabled clipboard"
+    );
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn edge_folder_is_independent_of_legacy_copy_and_honors_confirmation() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    let source = tempfile::tempdir()?;
+    let folder = tempfile::tempdir()?;
+    let downloads = tempfile::tempdir()?;
+    b.hub.downloads = Some(downloads.path().into());
+    let path = source.path().join("test.txt");
+    std::fs::write(&path, b"edge")?;
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    assert!(!a.hub.live[&bid].direct.enabled);
+    b.command(Command::SetConfirmFiles(aid.clone(), true));
+    b.command(Command::SetDropDestination(
+        aid.clone(),
+        DropDestination::Folder(folder.path().into()),
+    ));
+    a.step().await?;
+    let n = a.hub.live[&bid].generation;
+    let stop = a.hub.shares[&bid].stop.clone();
+    let edge = if a.hub.vault.trusted[&bid].edge == Edge::Right {
+        1919
+    } else {
+        0
+    };
+    stop.drag_point(Some((edge, 450)));
+    let drop_file = || {
+        Command::File(
+            bid.clone(),
+            FileAction::EdgeDrop(
+                n,
+                vec![url::Url::from_file_path(&path).unwrap().to_string()],
+            ),
+        )
+    };
+    a.command(drop_file());
+    b.step().await?;
+    let offer = file_state(&b, &aid, FilePhase::Incoming).await?;
+    assert!(!folder.path().join("test.txt").exists());
+    b.command(Command::File(aid.clone(), FileAction::Accept(offer.number)));
+    a.step().await?;
+    file_state(&b, &aid, FilePhase::Done).await?;
+    file_state(&a, &bid, FilePhase::Done).await?;
+    assert_eq!(std::fs::read(folder.path().join("test.txt"))?, b"edge");
+    assert_eq!(std::fs::read_dir(downloads.path())?.count(), 0);
+    b.command(Command::SetEdgeDragDrop(false));
+    a.step().await?;
+    a.command(drop_file());
+    assert!(!a.hub.files[&bid].running());
     Ok(())
 }

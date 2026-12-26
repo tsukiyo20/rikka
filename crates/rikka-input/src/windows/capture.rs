@@ -280,6 +280,139 @@ impl WinCapture {
         }
         Ok(true)
     }
+
+    fn handle_key_raw(&mut self, scan_code: u32, vk_code: u32, flags: u32, down: bool) -> bool {
+        if self.receiving.load(Ordering::Acquire)
+            && flags & LLKHF_INJECTED == 0
+            && self.control.take_back(&self.out).is_err()
+        {
+            self.failed = true;
+        }
+        if self.key_active() && flags & LLKHF_INJECTED == 0 {
+            let scan = if scan_code > 0xff {
+                0
+            } else {
+                scan_code as i32 | if flags & LLKHF_EXTENDED != 0 { 256 } else { 0 }
+            };
+            if let Some(scan) = crate::keys::windows_scan(
+                scan,
+                vk_code as u16,
+                self.control.peer_mac,
+                self.control.extended_keys,
+            ) && let Some(scan) = self.captured.windows_key(
+                scan,
+                down,
+                self.control.mac_shortcuts.load(Ordering::Acquire),
+            ) {
+                let scan = self
+                    .control
+                    .key_remaps
+                    .read()
+                    .ok()
+                    .map_or(scan, |r| self.captured.apply_custom_remap(scan, down, &r));
+                let kind = if down { KEY_DOWN } else { KEY_UP };
+                if !matches!(
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                        || self.ordered(kind, scan)
+                    )),
+                    Ok(Ok(()))
+                ) {
+                    self.failed = true;
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    fn handle_proxy_event(&mut self, ev: crate::windows_ipc::CaptureEvent) {
+        use crate::windows_ipc::CaptureEvent;
+        match ev {
+            CaptureEvent::MouseMove { x, y } => {
+                let info = MSLLHOOKSTRUCT {
+                    pt: windows_sys::Win32::Foundation::POINT { x, y },
+                    mouseData: 0,
+                    flags: 0,
+                    time: 0,
+                    dwExtraInfo: 0,
+                };
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.handle_event(WM_MOUSEMOVE, &info)
+                })) {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(err)) => {
+                        tracing::warn!(error = %err, "Windows capture proxy MouseMove failed");
+                        self.failed = true;
+                    }
+                    Err(_) => {
+                        tracing::error!("Windows capture proxy MouseMove panicked");
+                        self.failed = true;
+                    }
+                }
+            }
+            CaptureEvent::MouseButton { button, down } => {
+                let (msg, mouse_data) = match (button, down) {
+                    (0, true) => (WM_LBUTTONDOWN, 0),
+                    (0, false) => (WM_LBUTTONUP, 0),
+                    (1, true) => (WM_RBUTTONDOWN, 0),
+                    (1, false) => (WM_RBUTTONUP, 0),
+                    (2, true) => (WM_MBUTTONDOWN, 0),
+                    (2, false) => (WM_MBUTTONUP, 0),
+                    (3, true) => (WM_XBUTTONDOWN, 1u32 << 16),
+                    (3, false) => (WM_XBUTTONUP, 1u32 << 16),
+                    (4, true) => (WM_XBUTTONDOWN, 2u32 << 16),
+                    (4, false) => (WM_XBUTTONUP, 2u32 << 16),
+                    _ => return,
+                };
+                let info = MSLLHOOKSTRUCT {
+                    pt: windows_sys::Win32::Foundation::POINT::default(),
+                    mouseData: mouse_data,
+                    flags: 0,
+                    time: 0,
+                    dwExtraInfo: 0,
+                };
+                if !matches!(
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        self.handle_event(msg, &info)
+                    })),
+                    Ok(Ok(_))
+                ) {
+                    self.failed = true;
+                }
+            }
+            CaptureEvent::MouseWheel { horizontal, delta } => {
+                let msg = if horizontal {
+                    WM_MOUSEHWHEEL
+                } else {
+                    WM_MOUSEWHEEL
+                };
+                let mouse_data = u32::from(delta as i16 as u16) << 16;
+                let info = MSLLHOOKSTRUCT {
+                    pt: windows_sys::Win32::Foundation::POINT::default(),
+                    mouseData: mouse_data,
+                    flags: 0,
+                    time: 0,
+                    dwExtraInfo: 0,
+                };
+                if !matches!(
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        self.handle_event(msg, &info)
+                    })),
+                    Ok(Ok(_))
+                ) {
+                    self.failed = true;
+                }
+            }
+            CaptureEvent::Key {
+                scan,
+                vk,
+                flags,
+                down,
+            } => {
+                let _ = self.handle_key_raw(u32::from(scan), u32::from(vk), flags, down);
+            }
+        }
+    }
 }
 
 unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -294,7 +427,13 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
             })) {
                 Ok(Ok(true)) => return 1,
                 Ok(Ok(false)) => {}
-                _ => {
+                Ok(Err(err)) => {
+                    tracing::warn!(msg = wparam as u32, error = %err, "Windows WH_MOUSE_LL handler failed");
+                    state.failed = true;
+                    return 1;
+                }
+                Err(_) => {
+                    tracing::error!(msg = wparam as u32, "Windows WH_MOUSE_LL handler panicked");
                     state.failed = true;
                     return 1;
                 }
@@ -329,6 +468,151 @@ pub fn run_capture(
         )
     };
 
+    // Prefer the SYSTEM capture proxy when RikkaInputService is running so the
+    // desktop GUI stays at standard (Medium) integrity while still crossing
+    // elevated windows, UAC prompts, and the Lock Screen seamlessly.
+    {
+        let mut init_msg: MSG = unsafe { std::mem::zeroed() };
+        // SAFETY: ensures this thread's Win32 message queue exists before the
+        // proxy reader thread can call PostThreadMessageW.
+        unsafe {
+            let _ = PeekMessageW(&raw mut init_msg, null_mut(), 0, 0, PM_NOREMOVE);
+        }
+        let thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+        if let Some(proxy) = super::capture_proxy::ProxySubscription::subscribe(move || unsafe {
+            PostThreadMessageW(thread, WM_NULL, 0, 0);
+        }) {
+            tracing::info!("Windows capture using SYSTEM proxy (RikkaInputService)");
+            match run_proxy_loop(&mut state, &stop, proxy, thread) {
+                ProxyExit::Done(res) => return res,
+                ProxyExit::Fallback => {
+                    tracing::warn!(
+                        "Windows SYSTEM capture proxy disconnected; falling back to local hook"
+                    );
+                    if state.remote {
+                        state.held = 0;
+                        state.restore();
+                    }
+                }
+            }
+        }
+    }
+
+    run_local_hook_loop(state, stop)
+}
+
+enum ProxyExit {
+    Done(Result<()>),
+    Fallback,
+}
+
+fn run_proxy_loop(
+    state: &mut WinCapture,
+    stop: &StopHandle,
+    mut proxy: super::capture_proxy::ProxySubscription,
+    thread: u32,
+) -> ProxyExit {
+    use super::capture_proxy::PeerProxyState;
+    let mut interval = state.poll_ms(true);
+    let mut timer = unsafe { SetTimer(null_mut(), 0, interval, None) };
+    if timer == 0 {
+        return ProxyExit::Fallback;
+    }
+    let _wake = stop.wake.register(move || unsafe {
+        PostThreadMessageW(thread, WM_NULL, 0, 0);
+    });
+    stop.mark_ready();
+    let mut msg: MSG = unsafe { std::mem::zeroed() };
+    let mut was_remote = false;
+    let exit = loop {
+        // Drain all queued events from the SYSTEM capture worker.
+        for _ in 0..512 {
+            match proxy.rx.try_recv() {
+                Ok(ev) => state.handle_proxy_event(ev),
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    break;
+                }
+            }
+            if state.failed {
+                break;
+            }
+        }
+        let now = Instant::now();
+        if state.failed {
+            break ProxyExit::Done(Err("capture proxy or transport stopped".into()));
+        }
+        if stop.is_stopped()
+            || state
+                .home
+                .as_ref()
+                .map_or(&state.conn, |h| &h.0)
+                .close_reason()
+                .is_some()
+        {
+            break ProxyExit::Done(Ok(()));
+        }
+        if !proxy.is_alive() {
+            break ProxyExit::Done(Err("SYSTEM capture stopped; restarting input".into()));
+        }
+        if state.remote && state.home.is_some() && state.conn.close_reason().is_some() {
+            state.held = 0;
+            state.restore();
+        }
+        if let Err(err) = state.flush(now) {
+            break ProxyExit::Done(Err(err));
+        }
+        if !state.remote
+            && state.control.force_enter.swap(false, Ordering::AcqRel)
+            && let Err(err) = state.enter_forced()
+        {
+            break ProxyExit::Done(Err(err));
+        }
+
+        // Sync interception state to the SYSTEM worker.
+        proxy.update_state(PeerProxyState {
+            remote: state.remote,
+            grab_keyboard: state.key_active(),
+            pass_release: state.dragging,
+            pin_cursor: state.remote && !state.dragging && state.close_drop.is_none(),
+            watch_local_keys: !state.remote && state.receiving.load(Ordering::Acquire),
+            anchor_x: state.anchor.0,
+            anchor_y: state.anchor.1,
+        });
+        if was_remote && !state.remote {
+            // Ensure cursor returns to the exit seam via SYSTEM privileges even
+            // if an elevated window sits under the desktop.
+            proxy.set_cursor_pos(state.back.0, state.back.1);
+        }
+        was_remote = state.remote;
+
+        let next = state.poll_ms(true);
+        if next != interval {
+            let replacement = unsafe { SetTimer(null_mut(), timer, next, None) };
+            if replacement == 0 {
+                break ProxyExit::Done(Err("cannot update input timer".into()));
+            }
+            timer = replacement;
+            interval = next;
+        }
+        let status = unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) };
+        if status <= 0 {
+            break ProxyExit::Done(Ok(()));
+        }
+        unsafe {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    };
+    unsafe {
+        if timer != 0 {
+            KillTimer(null_mut(), timer);
+        }
+    }
+    exit
+}
+
+fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
     HOOK_STATE.with(|slot| slot.set(&raw mut state));
     struct ClearHook;
     impl Drop for ClearHook {
@@ -364,8 +648,36 @@ pub fn run_capture(
     stop.mark_ready();
     let mut keyboard: HHOOK = null_mut();
     let mut msg: MSG = unsafe { std::mem::zeroed() };
+    let mut retry_proxy = Instant::now() + Duration::from_secs(3);
     let result = loop {
         let now = Instant::now();
+        if now >= retry_proxy
+            && !state.remote
+            && !state.receiving.load(Ordering::Acquire)
+            && !state.dragging
+        {
+            retry_proxy = now + Duration::from_secs(3);
+            if let Some(proxy) = super::capture_proxy::ProxySubscription::subscribe(move || {
+                // SAFETY: the capture thread owns a message queue until the proxy drops.
+                unsafe {
+                    PostThreadMessageW(thread, WM_NULL, 0, 0);
+                }
+            }) {
+                // SAFETY: remove local hooks before consuming proxy events.
+                unsafe {
+                    if !keyboard.is_null() {
+                        UnhookWindowsHookEx(keyboard);
+                    }
+                    UnhookWindowsHookEx(hook);
+                    KillTimer(null_mut(), timer);
+                }
+                drop(_wake);
+                return match run_proxy_loop(&mut state, &stop, proxy, thread) {
+                    ProxyExit::Done(result) => result,
+                    ProxyExit::Fallback => Err("cannot initialize capture proxy timer".into()),
+                };
+            }
+        }
         if state.failed {
             break Err("mouse hook or transport stopped".into());
         }
@@ -449,51 +761,9 @@ unsafe extern "system" fn keyboard_hook(code: i32, w: WPARAM, l: LPARAM) -> LRES
         // SAFETY: this hook runs on the capture thread only while WinCapture lives.
         let state = unsafe { &mut *ptr };
         let info = unsafe { &*(l as *const KBDLLHOOKSTRUCT) };
-        if state.receiving.load(Ordering::Acquire)
-            && info.flags & LLKHF_INJECTED == 0
-            && state.control.take_back(&state.out).is_err()
-        {
-            state.failed = true;
-        }
-        if state.key_active() && info.flags & LLKHF_INJECTED == 0 {
-            let scan = if info.scanCode > 0xff {
-                0
-            } else {
-                info.scanCode as i32
-                    | if info.flags & LLKHF_EXTENDED != 0 {
-                        256
-                    } else {
-                        0
-                    }
-            };
-            let down = info.flags & LLKHF_UP == 0;
-            if let Some(scan) = crate::keys::windows_scan(
-                scan,
-                info.vkCode as u16,
-                state.control.peer_mac,
-                state.control.extended_keys,
-            ) && let Some(scan) = state.captured.windows_key(
-                scan,
-                down,
-                state.control.mac_shortcuts.load(Ordering::Acquire),
-            ) {
-                let scan = state
-                    .control
-                    .key_remaps
-                    .read()
-                    .ok()
-                    .map_or(scan, |r| state.captured.apply_custom_remap(scan, down, &r));
-                let kind = if down { KEY_DOWN } else { KEY_UP };
-                if !matches!(
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                        || state.ordered(kind, scan)
-                    )),
-                    Ok(Ok(()))
-                ) {
-                    state.failed = true;
-                }
-                return 1;
-            }
+        let down = info.flags & LLKHF_UP == 0;
+        if state.handle_key_raw(info.scanCode, info.vkCode, info.flags, down) {
+            return 1;
         }
     }
     unsafe { CallNextHookEx(null_mut(), code, w, l) }

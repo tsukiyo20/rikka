@@ -35,8 +35,8 @@ https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 
 - **多机并排，触手可及。** 拖动屏幕卡片还原你的真实桌面布局；将第三台电脑直接与主控机配对，即可跨三台设备无缝移动。
 - **高回报率与顺滑穿屏。** 支持自适应及最高 **1000 Hz** 稳定回报率，并提供实验性的 **2000 / 4000 / 8000 Hz** 超高回报率档位（适配高刷电竞鼠标），跨屏边缘保留移动动量，告别顿挫。
-- **跨设备剪贴板同步。** 在配对设备间共享纯文本、富文本笔记与图片（新配对设备默认开启，可在 **协同** 中按设备随时开关）。
-- **免共享盘传文件与文件夹。** 将文件或文件夹拖到设备卡片上即可发送，对端确认后接收；也可按需开启自动文件复制、边缘拖放，或体验实验性的跨屏连续拖拽。
+- **跨设备剪贴板同步。** 共享文字、富文本、图片、文件和文件夹。双方版本都支持时，文件内容在对方读取时才传输。新配对设备默认开启，可在 **协同** 中按设备开关。
+- **免共享盘传文件与文件夹。** 将文件或文件夹拖到设备卡片上发送，也可以跨屏拖放。可按设备设置是否在接收文件前确认。
 - **工作区布局与自动化。** 保存多套命名工作区并记住本机窗口位置；支持在设备连接、显示器变化或特定应用切到前台时自动触发预设布局。
 - **共享显示器信号源切换。** 在兼容 DDC/CI 的显示器上，将输入源与电脑绑定并在双方授权后即可联动切换；单独切换工作区布局不会误触硬件输入源。
 - **细粒度双向权限控制。** 独立控制每个方向的键鼠接管权限；可从系统托盘一键暂停键鼠（不影响文件传输），或暂停全部共享而不丢失配对关系。
@@ -63,8 +63,8 @@ https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 
 | 平台 | GitHub 下载 | 国内高速镜像（Cloudflare R2） |
 | --- | --- | --- |
-| macOS · Apple silicon 与 Intel | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [Rikka-Mac-universal.dmg](https://dl-rikka.tsukiyooo.com/v1.1.1/Rikka-Mac-universal.dmg) |
-| Windows x64 *（ARM64 暂未测试）* | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [MSI 安装包](https://dl-rikka.tsukiyooo.com/v1.1.1/Rikka-Windows-x64.msi) · [便携版 ZIP](https://dl-rikka.tsukiyooo.com/v1.1.1/Rikka-Windows-x64.zip) |
+| macOS · Apple silicon 与 Intel | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [Rikka-Mac-universal.dmg](https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-Mac-universal.dmg) |
+| Windows x64 *（ARM64 暂未测试）* | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [MSI 安装包](https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-Windows-x64.msi) · [便携版 ZIP](https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-Windows-x64.zip) |
 
 > [!NOTE]
 > **首次打开安全提示（当前未购买商业代码签名）：**

@@ -83,6 +83,8 @@ fn send_vk(vk: u16, down: bool) -> Result<()> {
         if err.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
             return Ok(());
         }
+        tracing::warn!(vk, down, error = %err, "Windows SendInput(vk) failed");
+        return Err("SendInput failed".into());
     }
     Ok(())
 }

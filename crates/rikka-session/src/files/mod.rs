@@ -19,9 +19,11 @@ pub use landing::DropDestination;
 mod direct;
 mod drag;
 mod lazy;
+mod lazy_clip;
 pub use lazy::FilePromise;
 pub(super) const LAZY: u8 = 0xf6;
 pub use drag::{DragState, DragTicket};
+pub(super) use lazy_clip::{CLIP_LAZY, CLIP_REPLY, LazyClipJob};
 pub(super) const DRAG: u8 = 0xf5;
 pub(super) use direct::{Direct, Staged};
 pub(super) const COPY: u8 = 0xf3;
@@ -206,7 +208,16 @@ impl Hub {
         {
             return;
         }
-        if mode != OFFER && !a.direct.enabled && !continuous_ok {
+        // A released edge drop has its own bilateral permission and destination.
+        // Never promote it to a clipboard grant or a generic Downloads offer.
+        let edge_ok = mode == DROP
+            && self.vault.options.edge_drag_drop
+            && a.direct.edge_drop == Some(true)
+            && self
+                .shares
+                .get(&id)
+                .is_some_and(|s| drag::permits(&s.stop, sending));
+        if mode != OFFER && !a.direct.enabled && !continuous_ok && !edge_ok {
             return;
         }
         if self.files.get(&id).is_some_and(|j| !j.task.is_finished()) {
@@ -284,14 +295,14 @@ impl Hub {
             if work.status.borrow().phase == FilePhase::Copied {
                 return;
             }
-            if result.is_err() {
+            if let Err(err) = &result {
+                let disk_full = err
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull);
+                tracing::warn!(error = %err, mode = work.mode, sending, disk_full, "file transfer failed");
                 work.status.send_modify(|s| {
                     s.flight = None;
-                    s.disk_full = result
-                        .as_ref()
-                        .err()
-                        .and_then(|e| e.downcast_ref::<std::io::Error>())
-                        .is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull);
+                    s.disk_full = disk_full;
                 });
             }
             let saved = work.status.borrow().folder.is_some();
@@ -303,7 +314,7 @@ impl Hub {
         });
         let mut accept = (!sending).then_some(accept);
         if !sending
-            && mode == OFFER
+            && matches!(mode, OFFER | DROP)
             && !self.vault.options.confirm_files.contains(&id)
             && let Some(tx) = accept.take()
         {
@@ -328,7 +339,67 @@ impl Hub {
             },
         );
     }
+    pub(super) fn start_lazy_clip(&mut self, id: Id, paths: Vec<PathBuf>, rev: u64) {
+        let Some(a) = self.live.get(&id).filter(|a| {
+            a.state == State::Connected
+                && a.files
+                && a.direct.lazy_clip
+                && a.clip.remote != 0
+                && self.vault.options.clipboard.contains(&id)
+                && self.vault.trusted.contains_key(&id)
+        }) else {
+            return;
+        };
+        if let Some(old) = self.lazy_clips.remove(&id) {
+            old.abort();
+        }
+        self.seq += 1;
+        let token = self.seq;
+        let job = lazy_clip::spawn_send(
+            a.conn.clone(),
+            token,
+            a.generation,
+            paths,
+            a.clip.board.clone(),
+            rev,
+        );
+        self.lazy_clips.insert(id, job);
+    }
+
     pub(super) fn file_stream(&mut self, id: Id, tag: u8, token: u64, stream: RecvStream) {
+        if tag == CLIP_LAZY {
+            let Some(a) = self.live.get(&id).filter(|a| {
+                a.state == State::Connected
+                    && a.files
+                    && a.direct.lazy_clip
+                    && a.clip.remote != 0
+                    && self.vault.trusted.contains_key(&id)
+                    && self.vault.options.clipboard.contains(&id)
+            }) else {
+                return;
+            };
+            if let Some(old) = self.lazy_clips.remove(&id) {
+                old.abort();
+            }
+            let job = lazy_clip::spawn_receive(
+                a.conn.clone(),
+                token,
+                a.generation,
+                stream,
+                self.staged.clone(),
+            );
+            self.lazy_clips.insert(id, job);
+            return;
+        }
+        if tag == CLIP_REPLY {
+            if let Some(job) = self.lazy_clips.get_mut(&id)
+                && job.token == token
+                && let Some(reply) = job.reply.take()
+            {
+                let _ = reply.send(stream);
+            }
+            return;
+        }
         if matches!(tag, OFFER | COPY | DROP | DRAG | LAZY) {
             self.start_file(id, Start::Receive(token, stream, tag));
         } else if let Some(job) = self.files.get_mut(&id)
@@ -376,6 +447,9 @@ impl Hub {
                         Ok(())
                     })
                     .await;
+                    if let Err(err) = &result {
+                        tracing::warn!(error = %err, "copying received files to clipboard failed");
+                    }
                     report.send_modify(|s| {
                         s.phase = if result.is_ok() {
                             FilePhase::Copied

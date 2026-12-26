@@ -76,6 +76,8 @@ fn sqlite_persists_identity_devices_2d_positions_displays_and_settings() -> Resu
     assert_eq!(reloaded.key()?.public_key().as_ref(), pubkey.as_slice());
     assert!(!reloaded.share_enabled);
     assert!(!reloaded.keyboard);
+    assert!(reloaded.options.direct_files.is_none());
+    vault.options.direct_files = None;
     assert_eq!(vault.options, reloaded.options);
     assert!(reloaded.mac_shortcuts);
     assert!(reloaded.hide_offline);

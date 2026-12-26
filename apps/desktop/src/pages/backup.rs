@@ -20,18 +20,34 @@ pub fn row(t: &'static Strings, status: Status, send: Dispatcher) -> View {
             .child(action(t.export, Kind::Quiet, move || {
                 let send = other.clone();
                 spawn(async move {
-                    if let Ok(Some(path)) =
-                        FileDialog::new().file_name("Rikka.json").save_file().await
-                    {
-                        send(Command::ExportSettings(path));
+                    match FileDialog::new().file_name("Rikka.json").save_file().await {
+                        Ok(Some(mut path)) => {
+                            if !path
+                                .extension()
+                                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+                            {
+                                let mut os = path.into_os_string();
+                                os.push(".json");
+                                path = std::path::PathBuf::from(os);
+                            }
+                            send(Command::ExportSettings(path));
+                        }
+                        Ok(None) => {}
+                        Err(err) => {
+                            tracing::warn!(error = ?err, "settings export save dialog failed");
+                        }
                     }
                 });
             }))
             .child(action(t.import, Kind::Quiet, move || {
                 let send = send.clone();
                 spawn(async move {
-                    if let Ok(Some(path)) = FileDialog::new().open_file().await {
-                        send(Command::ImportSettings(path));
+                    match FileDialog::new().open_file().await {
+                        Ok(Some(path)) => send(Command::ImportSettings(path)),
+                        Ok(None) => {}
+                        Err(err) => {
+                            tracing::warn!(error = ?err, "settings import open dialog failed");
+                        }
                     }
                 });
             })),

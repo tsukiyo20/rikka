@@ -12,7 +12,8 @@ pub(super) fn track(ticket: DragTicket, paths: Vec<PathBuf>) {
     });
     #[cfg(windows)]
     std::thread::spawn(move || {
-        if win::begin(&paths, Some(ticket.clone())).is_err() {
+        if let Err(error) = win::begin(&paths, Some(ticket.clone())) {
+            tracing::warn!(error = %error, "Windows continuous shell drag failed");
             ticket.cancel();
         }
     });

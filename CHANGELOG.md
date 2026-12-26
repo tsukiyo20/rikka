@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-26
+
+### Added
+- **Windows Dual-Process SYSTEM Input Proxy**: Moved Windows low-level mouse and keyboard capture (`WH_MOUSE_LL` / `WH_KEYBOARD_LL`) into the optional `RikkaInputService` SYSTEM worker over split local-only Named Pipes (`RikkaInputCaptureControl` & `RikkaInputCaptureEvents`, console-logon scoped, with a 600 ms heartbeat auto-release failsafe and transparent local-hook fallback). The desktop UI now stays permanently at standard (Medium) integrity so native Explorer drag-and-drop works identically to macOS while still crossing elevated windows (games, Task Manager), UAC prompts, and the Lock Screen seamlessly.
+- **Native On-Demand Lazy File Clipboard**: Copying files or folders (`Cmd+C` / `Ctrl+C`) now sends only a 2-byte item count with zero file bytes read and zero File Drop Island popups. The receiving OS registers a native delayed-rendering clipboard entry (`SetClipboardData(CF_HDROP, NULL)` / `WM_RENDERFORMAT` on Windows; `NSPasteboardItemDataProvider` / `NSPasteboardTypeFileURL` on macOS) so right-click **Paste** and `Ctrl+V` / `Cmd+V` light up immediately and stream verified files only when actually pasted.
+- **Mutual Edge-Drop Negotiation & Confirmation**: Cross-screen edge drops now negotiate `edge_drop` mutually and honor per-device **Confirm before receiving** on folder edge drops.
+- **Updated First-Run Onboarding**: Added the **Cross-screen file drag & drop** toggle to Onboarding Step 1 and updated Windows guidance to point directly to the unified **System input service**.
+
+### Changed
+- **Simplified File Transfer UI**: Removed the redundant per-device auto-send toggle and retired Windows Administrator-mode dual UI / File Drop Island hints; clarified copy distinguishing **Cross-screen file drag & drop** from **File Drop Island** across all 5 languages.
+
+### Fixed
+- **Windows Diagnostics & Backup Export Extensions**: Automatically append `.txt` (diagnostics) and `.json` (settings backup) when omitted in Windows save dialogs so exports succeed without manual extension typing.
+- **Comprehensive Error & Exception Logging**: Added structured `tracing::warn!` / `tracing::error!` logging across file transfers, lazy clipboard, vault persistence, QUIC handshakes/direct dial, display channels, input hooks, Windows power/service/proxy paths, native drag, updater, lock screen, and Wake-on-LAN.
+
 ## [1.1.1] - 2026-12-26
 
 ### Added

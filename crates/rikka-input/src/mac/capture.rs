@@ -462,7 +462,13 @@ unsafe extern "C" fn callback(_proxy: *mut c_void, t: u32, e: Event, info: *mut 
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| state.event(t, e))) {
         Ok(Ok(true)) => null_mut(),
         Ok(Ok(false)) => e,
-        _ => {
+        Ok(Err(err)) => {
+            tracing::warn!(event_type = t, error = %err, "macOS CGEventTap handler failed");
+            state.failed = true;
+            null_mut()
+        }
+        Err(_) => {
+            tracing::error!(event_type = t, "macOS CGEventTap handler panicked");
             state.failed = true;
             null_mut()
         }

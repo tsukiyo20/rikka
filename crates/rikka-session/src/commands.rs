@@ -303,16 +303,31 @@ impl Hub {
                 };
                 let local = local.clone();
                 tasks.spawn(async move {
-                    let link = timeout(Duration::from_secs(9), async {
-                        let mut addrs =
-                            tokio::net::lookup_host((host.as_str(), port)).await.ok()?;
+                    let link = match timeout(Duration::from_secs(9), async {
+                        let mut addrs = tokio::net::lookup_host((host.as_str(), port))
+                            .await
+                            .map_err(|err| format!("DNS lookup failed: {err}"))?;
                         // Prefer IPv4 since the QUIC socket binds 0.0.0.0.
-                        let target = addrs.find(|a| a.is_ipv4())?;
-                        local.dial_direct(target, None, true).await.ok()
+                        let target = addrs
+                            .find(|a| a.is_ipv4())
+                            .ok_or_else(|| "no IPv4 address resolved".to_owned())?;
+                        local
+                            .dial_direct(target, None, true)
+                            .await
+                            .map_err(|err| format!("QUIC direct dial failed: {err}"))
                     })
                     .await
-                    .ok()
-                    .flatten();
+                    {
+                        Ok(Ok(link)) => Some(link),
+                        Ok(Err(err)) => {
+                            tracing::warn!(host = %host, port, error = %err, "direct IP connect failed");
+                            None
+                        }
+                        Err(_) => {
+                            tracing::warn!(host = %host, port, "direct IP connect timed out");
+                            None
+                        }
+                    };
                     Event::DirectDialed(link)
                 });
             }
@@ -365,16 +380,20 @@ impl Hub {
                 self.file_hover(&id, n, on);
             }
             Command::File(id, action @ FileAction::EdgeDrop(n, _)) => {
-                if self
-                    .shares
-                    .get(&id)
-                    .is_some_and(|s| s.stop.drop_zone().is_some())
+                if self.live.get(&id).is_some_and(|a| a.generation == n)
+                    && self
+                        .shares
+                        .get(&id)
+                        .is_some_and(|s| s.stop.drop_zone().is_some())
                 {
                     if !self.finish_drag(&id, &action) {
-                        let direct_on = self.live.get(&id).is_some_and(|a| a.direct.enabled);
-                        if direct_on {
+                        let peer = &self.live[&id].direct;
+                        if peer.enabled
+                            || (self.vault.options.edge_drag_drop && peer.edge_drop == Some(true))
+                        {
                             self.file_action(id.clone(), action);
                         } else if self.vault.options.edge_drag_drop
+                            && peer.edge_drop.is_none()
                             && let FileAction::EdgeDrop(_, uris) = action
                         {
                             self.file_action(id.clone(), FileAction::Drop(uris));
