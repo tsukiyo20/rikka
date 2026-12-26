@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.7-beta.1",
-  "notes": "## What's Changed in v1.2.7-beta.1 (Beta)\n\n### Fixed\n- **Prevent Dropped Button Clicks Across All Pages (macOS & Windows)**: Filtered out volatile 2-second link telemetry (`rtt_ms`, `jitter_ms`, `effective_hz`, `loss_permille`, `peak_inject_us`, `controlling`, `drop_zone`) via `Snapshot::without_live_telemetry()` across Workspace, General, Files, Sharing, and Devices pages so native buttons (More, Done, Check for Updates, toggles) are never torn down mid-click.\n\n### Beta Diagnostics\n- **Windows Cursor Transition Trace**: Automatically enabled in `-beta.` builds to log `GetCursorInfo`, `WindowFromPoint`, and microsecond timing around `Hider::hide_and_warp` in exported diagnostic logs (zero overhead in stable builds).\n",
+  "version": "1.2.8-beta.1",
+  "notes": "## What's Changed in v1.2.8-beta.1 (Beta)\n\n### Fixed\n- **Windows Center Cursor Flash (16\u00d716 Deferred Hide-Before-Warp)**: Beta telemetry revealed that Windows never dispatches `WM_SETCURSOR` while inside `WH_MOUSE_LL`, leaving `IDC_ARROW` visible during synchronous `SetCursorPos(anchor)`. `RikkaCursorAnchor` now stays 16\u00d716 (zero DWM stall) at the departure edge until `WH_MOUSE_LL` returns, confirms via `GetCursorInfo()` on the message loop that the global cursor is hidden, and only then warps to the center anchor (with SYSTEM `pin_cursor` also deferred until confirmed).\n- **Includes all `v1.2.7-beta.1` fixes**: Full-page telemetry memoization fixing dropped clicks on macOS & Windows buttons.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.7-beta.1/Rikka-1.2.7-beta.1-macos-aarch64.tar.gz",
-      "sha256": "a1b49ce597dfb78b197fc4dcc84bdab1ba2bdf13c8df151aeb51aea462ed316d",
-      "size": 14655492
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.1/Rikka-1.2.8-beta.1-macos-aarch64.tar.gz",
+      "sha256": "6531abc525f358a0db30e25db023a714117ca0769bf9e8817b4475e33b36106a",
+      "size": 14655342
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.7-beta.1/Rikka-1.2.7-beta.1-macos-x86_64.tar.gz",
-      "sha256": "d8d91237d640699be89ac30a35e66308240951ae1b6f527f13893a670598da13",
-      "size": 16032992
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.1/Rikka-1.2.8-beta.1-macos-x86_64.tar.gz",
+      "sha256": "e121eed38f49dda2d30211af1837ced36de5aafccf70c5c4c4c52007fce1a4f9",
+      "size": 16033192
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.7-beta.1/Rikka-1.2.7-beta.1-windows-x86_64.zip",
-      "sha256": "89dcdf43a81c864c02868156e1feadfd81d6a3c83e751d1057db119f599a3007",
-      "size": 35143599
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.1/Rikka-1.2.8-beta.1-windows-x86_64.zip",
+      "sha256": "332b0351a960ab9269b211c2371b5873dd009696e4eadd06b9ab2c4dddfc3bd2",
+      "size": 35140161
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.7-beta.1/Rikka-1.2.7-beta.1-windows-x86_64.msi",
-      "sha256": "c6b5bfea971a8e549abc3f416c2900c82dd42a1130c0d23eb086dd869c90c0e6",
-      "size": 40376832
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.1/Rikka-1.2.8-beta.1-windows-x86_64.msi",
+      "sha256": "8ce26d5eb4bb5b2be9e247f8353357bf3d046892525fc01cdf31e7c648baddd4",
+      "size": 40393728
     }
   }
 }
