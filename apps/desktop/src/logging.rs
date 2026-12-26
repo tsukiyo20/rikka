@@ -211,13 +211,19 @@ fn install_panic_hook() {
     }));
 }
 
-fn read_tail_from_dir(dir: &Path, max_bytes: usize) -> String {
+fn read_all_from_dir(dir: &Path) -> String {
     let mut combined = String::new();
     for name in [PREV_LOG, ACTIVE_LOG] {
         if let Ok(content) = fs::read_to_string(dir.join(name)) {
             combined.push_str(&content);
         }
     }
+    combined
+}
+
+#[cfg(test)]
+fn read_tail_from_dir(dir: &Path, max_bytes: usize) -> String {
+    let combined = read_all_from_dir(dir);
     if combined.len() <= max_bytes {
         return combined;
     }
@@ -231,8 +237,9 @@ fn read_tail_from_dir(dir: &Path, max_bytes: usize) -> String {
     combined[start..].to_owned()
 }
 
-/// Return up to `max_bytes` of recent rolling log lines for diagnostics export.
-pub fn recent_tail(max_bytes: usize) -> String {
+/// Return the full bounded rolling log contents (`rikka.prev.log` + `rikka.log`)
+/// for diagnostics export.
+pub fn full_logs() -> String {
     let Some(dir) = LOG_DIR.get() else {
         return String::new();
     };
@@ -241,7 +248,7 @@ pub fn recent_tail(max_bytes: usize) -> String {
     {
         let _ = guard.flush_file();
     }
-    read_tail_from_dir(dir, max_bytes)
+    read_all_from_dir(dir)
 }
 
 #[cfg(test)]
