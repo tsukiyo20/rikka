@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-12-27
+
+### Fixed
+- **Reverse Continuous Cross-Screen File Drag Handoff (Mac ↔ Win)**: Track hardware `LeftMouseDown` / `LeftMouseUp` directly inside our low-level hooks (`PHYSICAL_LBUTTON_DOWN`) before `WH_MOUSE_LL` / `CGEventTap` suppression so Windows handoff drags (`SHDoDragDrop`) reliably detect held physical mouse buttons even after `WM_LBUTTONDOWN` was swallowed while remote.
+- **Win → Mac Entry Center Cursor Flash**: Synchronously drain `WM_SETCURSOR` on `RikkaCursorAnchor` right after `SetCursorPos(anchor)` in `enter()`, `enter_forced()`, and `resume_anchor()` to eliminate the 1-frame center cursor flash on crossing into macOS.
+- **3-Device Local Hook Watchdog False Positives**: Skip local `WH_MOUSE_LL` eviction checks whenever another peer is actively in remote mode.
+- **Clean Downloads During Continuous Drag**: Stage `mode == DRAG` continuous cross-screen transfers in `std::env::temp_dir()` so `Downloads/` never accumulates `Rikka-xxxxxx/` staging folders.
+
 ## [1.2.3] - 2026-12-26
 
 ### Added

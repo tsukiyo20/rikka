@@ -137,6 +137,14 @@ impl Focus {
             *guard = Some(owner.clone());
         }
     }
+    #[cfg(windows)]
+    pub(crate) fn any_remote(&self) -> bool {
+        self.owner
+            .try_lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|h| h.engaged.load(Ordering::Acquire)))
+            .unwrap_or(false)
+    }
     /// Release any active outgoing or incoming focus (e.g. before OS sleep/lock)
     /// so held keys are drained, `EXIT` is sent, and the local cursor is restored.
     pub fn release_all(&self) {

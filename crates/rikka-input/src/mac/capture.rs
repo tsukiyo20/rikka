@@ -176,6 +176,13 @@ impl Capture {
         };
         let field = |id| unsafe { CGEventGetIntegerValueField(e, id) } as i32;
         let source_pid = field(Field::EVENT_SOURCE_UNIX_PROCESS_ID);
+        if source_pid == 0 {
+            if t == 1 {
+                crate::set_physical_left_button(true);
+            } else if t == 2 {
+                crate::set_physical_left_button(false);
+            }
+        }
         if !self.remote
             && self.control.focus.parked_by(&self.control)
             && is_physical_reclaim_event(

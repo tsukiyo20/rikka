@@ -96,6 +96,24 @@ impl Hider {
             }
         }
     }
+    /// Synchronously drain pending messages (notably `WM_SETCURSOR`) for the
+    /// anchor window right after `SetCursorPos(anchor)` so Windows hides the
+    /// cursor sprite immediately instead of flashing one frame at screen center.
+    pub(crate) fn flush_hide(&self) {
+        if !self.visible || self.window.is_null() {
+            return;
+        }
+        unsafe {
+            let mut msg: MSG = std::mem::zeroed();
+            for _ in 0..16 {
+                if PeekMessageW(&raw mut msg, self.window, 0, 0, PM_REMOVE) == 0 {
+                    break;
+                }
+                DispatchMessageW(&msg);
+            }
+            SetCursor(null_mut());
+        }
+    }
     pub(crate) fn is_hidden(&self) -> bool {
         self.visible
     }
