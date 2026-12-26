@@ -10,6 +10,10 @@ pub const FLAG_WORKER: &str = "--input-worker";
 pub const FLAG_INSTALL: &str = "--install-service";
 #[cfg(any(windows, test))]
 pub const FLAG_UNINSTALL: &str = "--uninstall-service";
+#[cfg(any(windows, test))]
+pub const FLAG_STOP: &str = "--stop-service";
+#[cfg(any(windows, test))]
+pub const FLAG_START: &str = "--start-service";
 
 #[cfg(any(windows, test))]
 fn build_service_binary_path(exe: &str) -> String {
@@ -29,6 +33,8 @@ pub fn handle_cli_args() -> Option<i32> {
             FLAG_WORKER => return Some(rikka_session::run_windows_input_worker()),
             FLAG_INSTALL => return Some(if install_direct().is_ok() { 0 } else { 1 }),
             FLAG_UNINSTALL => return Some(if uninstall_direct().is_ok() { 0 } else { 1 }),
+            FLAG_STOP => return Some(if stop_direct().is_ok() { 0 } else { 1 }),
+            FLAG_START => return Some(if start_direct().is_ok() { 0 } else { 1 }),
             _ => {}
         }
     }
@@ -315,6 +321,160 @@ pub fn set_enabled(enable: bool) -> Result<(), String> {
 #[cfg(not(windows))]
 pub fn set_enabled(_enable: bool) -> Result<(), String> {
     Err("Windows only".into())
+}
+
+#[cfg(windows)]
+pub fn stop_direct() -> Result<(), String> {
+    use std::ptr::null;
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::{
+        Foundation::{ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_NOT_ACTIVE, GetLastError},
+        System::Services::{
+            CloseServiceHandle, ControlService, OpenSCManagerW, OpenServiceW, QueryServiceStatus,
+            SC_MANAGER_CONNECT, SERVICE_CONTROL_STOP, SERVICE_QUERY_STATUS, SERVICE_STATUS,
+            SERVICE_STOP, SERVICE_STOPPED,
+        },
+    };
+    let svc_name = wide(rikka_session::WINDOWS_INPUT_SERVICE_NAME);
+    // SAFETY: stops our registered service and waits up to 5s for it to release Rikka.exe.
+    unsafe {
+        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT);
+        if scm.is_null() {
+            return Err(format!("OpenSCManagerW failed ({})", GetLastError()));
+        }
+        let svc = OpenServiceW(scm, svc_name.as_ptr(), SERVICE_STOP | SERVICE_QUERY_STATUS);
+        if svc.is_null() {
+            let err = GetLastError();
+            CloseServiceHandle(scm);
+            if err == ERROR_SERVICE_DOES_NOT_EXIST {
+                return Ok(());
+            }
+            return Err(format!("OpenServiceW failed ({err})"));
+        }
+        let mut st: SERVICE_STATUS = std::mem::zeroed();
+        let stopped = ControlService(svc, SERVICE_CONTROL_STOP, &raw mut st) != 0
+            || GetLastError() == ERROR_SERVICE_NOT_ACTIVE;
+        if stopped {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                if QueryServiceStatus(svc, &raw mut st) != 0 && st.dwCurrentState == SERVICE_STOPPED
+                {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        CloseServiceHandle(svc);
+        CloseServiceHandle(scm);
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn stop_direct() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn start_direct() -> Result<(), String> {
+    use std::ptr::null;
+    use windows_sys::Win32::{
+        Foundation::{ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_DOES_NOT_EXIST, GetLastError},
+        System::Services::{
+            CloseServiceHandle, OpenSCManagerW, OpenServiceW, SC_MANAGER_CONNECT, SERVICE_START,
+            StartServiceW,
+        },
+    };
+    let svc_name = wide(rikka_session::WINDOWS_INPUT_SERVICE_NAME);
+    // SAFETY: starts our already-registered service if stopped.
+    unsafe {
+        let scm = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT);
+        if scm.is_null() {
+            return Err(format!("OpenSCManagerW failed ({})", GetLastError()));
+        }
+        let svc = OpenServiceW(scm, svc_name.as_ptr(), SERVICE_START);
+        if svc.is_null() {
+            let err = GetLastError();
+            CloseServiceHandle(scm);
+            if err == ERROR_SERVICE_DOES_NOT_EXIST {
+                return Ok(());
+            }
+            return Err(format!("OpenServiceW failed ({err})"));
+        }
+        let ok =
+            StartServiceW(svc, 0, null()) != 0 || GetLastError() == ERROR_SERVICE_ALREADY_RUNNING;
+        let err = if ok { 0 } else { GetLastError() };
+        CloseServiceHandle(svc);
+        CloseServiceHandle(scm);
+        if !ok {
+            return Err(format!("StartServiceW failed ({err})"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn start_direct() -> Result<(), String> {
+    Ok(())
+}
+
+/// Gracefully stop `RikkaInputService` before an in-place MSI upgrade so
+/// Windows Installer can replace `Rikka.exe` without requiring a system reboot.
+pub fn stop_for_update() {
+    #[cfg(windows)]
+    {
+        let (installed, running) = status();
+        if !installed || !running {
+            return;
+        }
+        if crate::elevated::is_elevated() {
+            let _ = stop_direct();
+            return;
+        }
+        use windows::Win32::{
+            Foundation::CloseHandle,
+            System::Threading::WaitForSingleObject,
+            UI::{
+                Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+                WindowsAndMessaging::SW_HIDE,
+            },
+        };
+        use windows::core::PCWSTR;
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let verb = wide("runas");
+        let file = wide(&exe.to_string_lossy());
+        let args = wide(FLAG_STOP);
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOCLOSEPROCESS,
+            lpVerb: PCWSTR(verb.as_ptr()),
+            lpFile: PCWSTR(file.as_ptr()),
+            lpParameters: PCWSTR(args.as_ptr()),
+            nShow: SW_HIDE.0,
+            ..Default::default()
+        };
+        // SAFETY: wide buffers outlive `ShellExecuteExW` and `hProcess` is closed.
+        unsafe {
+            if ShellExecuteExW(&raw mut info).is_ok() && !info.hProcess.is_invalid() {
+                let _ = WaitForSingleObject(info.hProcess, 15_000);
+                let _ = CloseHandle(info.hProcess);
+            }
+        }
+    }
+}
+
+/// On startup, if `RikkaInputService` is installed (e.g. stopped briefly during
+/// an online update) and not currently running, restart it if we have permission.
+pub fn ensure_running_if_installed() {
+    #[cfg(windows)]
+    std::thread::spawn(|| {
+        let (installed, running) = status();
+        if installed && !running {
+            let _ = start_direct();
+        }
+    });
 }
 
 #[cfg(test)]
