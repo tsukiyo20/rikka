@@ -294,6 +294,8 @@ pub(super) const STRINGS: Strings = Strings {
     corners_hint: "모서리에서 실수로 넘어가지 않도록 합니다.",
     fullscreen: "전체 화면에서 잠금",
     fullscreen_hint: "전체 화면 앱에서 다른 기기로 이동하지 않습니다.",
+    gestures_title: "트랙패드 멀티터치 제스처 전달",
+    gestures_desc: "핀치 줌 및 여러 손가락 스와이프를 원격 컴퓨터의 확대/축소, 데스크톱 전환, 작업 보기로 전달합니다.",
     speed: "원격 포인터 속도",
     clip: "클립보드 공유",
     clip_hint: "양쪽에서 켜면 새 텍스트, 서식 있는 텍스트 및 이미지를 동기화합니다.",

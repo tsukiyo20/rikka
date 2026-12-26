@@ -248,6 +248,15 @@ impl Capture {
         }
         let dx = field(Field::MOUSE_EVENT_DELTA_X);
         let dy = field(Field::MOUSE_EVENT_DELTA_Y);
+        if matches!(t, 29..=32) {
+            if !self.remote
+                || !self.control.extended_gestures
+                || !self.control.forward_gestures.load(Ordering::Acquire)
+            {
+                return Ok(false);
+            }
+            return self.handle_gesture(t, e);
+        }
         if t == 2 && self.release_drag() {
             return Ok(false);
         }
@@ -320,6 +329,75 @@ impl Capture {
             _ => {}
         }
         Ok(true)
+    }
+
+    fn handle_gesture(&mut self, t: u32, e: Event) -> Result<bool> {
+        objc2::rc::autoreleasepool(|_| {
+            // SAFETY: `e` is a valid non-null `CGEventRef` delivered to our tap callback.
+            let ns = unsafe { objc2_app_kit::NSEvent::eventWithCGEvent(&*e.cast()) };
+            match t {
+                30 => {
+                    // NSEventTypeMagnify: accumulate pinch deltas into discrete steps.
+                    if let Some(ev) = ns {
+                        self.pinch_accum += ev.magnification();
+                        const STEP: f64 = 0.08;
+                        while self.pinch_accum >= STEP {
+                            self.pinch_accum -= STEP;
+                            self.ordered(GESTURE, GESTURE_PINCH_OUT)?;
+                        }
+                        while self.pinch_accum <= -STEP {
+                            self.pinch_accum += STEP;
+                            self.ordered(GESTURE, GESTURE_PINCH_IN)?;
+                        }
+                    }
+                    Ok(true)
+                }
+                31 => {
+                    // NSEventTypeSwipe: discrete 3/4-finger swipe with debounce.
+                    if let Some(ev) = ns {
+                        let now = Instant::now();
+                        let ready = self.last_swipe.is_none_or(|prev| {
+                            now.duration_since(prev) >= Duration::from_millis(250)
+                        });
+                        if ready {
+                            let dx = ev.deltaX();
+                            let dy = ev.deltaY();
+                            let code = if dx.abs() >= dy.abs() {
+                                if dx < -0.1 {
+                                    Some(GESTURE_SWIPE_LEFT)
+                                } else if dx > 0.1 {
+                                    Some(GESTURE_SWIPE_RIGHT)
+                                } else {
+                                    None
+                                }
+                            } else if dy > 0.1 {
+                                Some(GESTURE_SWIPE_UP)
+                            } else if dy < -0.1 {
+                                Some(GESTURE_SWIPE_DOWN)
+                            } else {
+                                None
+                            };
+                            if let Some(g) = code {
+                                self.last_swipe = Some(now);
+                                self.ordered(GESTURE, g)?;
+                            }
+                        }
+                    }
+                    Ok(true)
+                }
+                32 => {
+                    // NSEventTypeSmartMagnify: two-finger double tap.
+                    self.ordered(GESTURE, GESTURE_SMART_ZOOM)?;
+                    Ok(true)
+                }
+                _ => {
+                    // NSEventTypeGesture (29): suppress local fluid gesture while on remote screen
+                    // and reset pinch accumulator cleanly between gestures.
+                    self.pinch_accum = 0.0;
+                    Ok(true)
+                }
+            }
+        })
     }
 }
 
@@ -410,7 +488,11 @@ pub fn run_capture(
         E::OtherMouseDragged,
     ]
     .iter()
-    .fold(0u64, |m, e| m | (1 << (*e as u32)));
+    .fold(0u64, |m, e| m | (1 << (*e as u32)))
+        | (1u64 << 29)
+        | (1u64 << 30)
+        | (1u64 << 31)
+        | (1u64 << 32);
     let mut mouse_ctx = Box::new(TapCtx {
         state: &raw mut state,
         port: null_mut(),

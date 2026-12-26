@@ -18,6 +18,36 @@ unsafe extern "C" {
 }
 
 /// Wake a sleeping macOS display when a remote pointer enters this desktop.
+fn post_key_chord(keycode: u16, flags: u64) -> Result<()> {
+    // SAFETY: creating synthetic keydown/keyup CGEvents with explicit modifier flags.
+    let down = unsafe { CGEventCreateKeyboardEvent(null_mut(), keycode, true) };
+    if !down.is_null() {
+        unsafe { CGEventSetFlags(down, flags) };
+    }
+    post_tagged(down)?;
+    let up = unsafe { CGEventCreateKeyboardEvent(null_mut(), keycode, false) };
+    if !up.is_null() {
+        unsafe { CGEventSetFlags(up, flags) };
+    }
+    post_tagged(up)?;
+    Ok(())
+}
+
+fn inject_gesture(gesture: i32) -> Result<()> {
+    const CMD: u64 = 1 << 20; // kCGEventFlagMaskCommand
+    const CTRL: u64 = 1 << 18; // kCGEventFlagMaskControl
+    match gesture {
+        GESTURE_PINCH_OUT => post_key_chord(0x18, CMD), // Cmd + '='
+        GESTURE_PINCH_IN => post_key_chord(0x1B, CMD),  // Cmd + '-'
+        GESTURE_SWIPE_LEFT => post_key_chord(0x7C, CTRL), // Ctrl + Right
+        GESTURE_SWIPE_RIGHT => post_key_chord(0x7B, CTRL), // Ctrl + Left
+        GESTURE_SWIPE_UP => post_key_chord(0x7E, CTRL), // Ctrl + Up (Mission Control)
+        GESTURE_SWIPE_DOWN => post_key_chord(0x7D, CTRL), // Ctrl + Down (App Expose)
+        GESTURE_SMART_ZOOM => post_key_chord(0x1D, CMD), // Cmd + '0'
+        _ => Ok(()),
+    }
+}
+
 fn wake_display() {
     use core_foundation::string::CFString;
     let reason = CFString::from_static_string("Rikka remote pointer entered");
@@ -217,6 +247,7 @@ impl MouseSink for MacMouse {
                         post_tagged(ev)?;
                     }
                 }
+                GESTURE => inject_gesture(f.value)?,
                 _ => {}
             }
             Ok(())

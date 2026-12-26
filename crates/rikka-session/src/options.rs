@@ -44,6 +44,8 @@ pub struct Options {
     /// peers, and this computer honors incoming lock signals from paired peers.
     pub sync_lock: bool,
     #[serde(default = "default_true")]
+    pub forward_gestures: bool,
+    #[serde(default = "default_true")]
     pub auto_clipboard: bool,
     pub speed: BTreeMap<Id, u16>,
     pub game: BTreeSet<Id>,
@@ -79,6 +81,7 @@ impl Default for Options {
             fullscreen: false,
             cursor_locked: false,
             sync_lock: false,
+            forward_gestures: true,
             auto_clipboard: true,
             speed: BTreeMap::new(),
             game: BTreeSet::new(),
@@ -105,6 +108,7 @@ impl Hub {
             Command::SetFullscreen(v) => next.options.fullscreen = v,
             Command::SetCursorLock(v) => next.options.cursor_locked = v,
             Command::SetSyncLock(v) => next.options.sync_lock = v,
+            Command::SetForwardGestures(v) => next.options.forward_gestures = v,
             Command::SetAutoClipboard(v) => next.options.auto_clipboard = v,
             Command::SetSendInput(id, enabled) if next.trusted.contains_key(&id) => {
                 if enabled {

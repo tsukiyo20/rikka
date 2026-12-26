@@ -46,6 +46,7 @@ pub enum Command {
     LocalScreenLocked,
     /// Immediately lock all connected peers (that opted into sync lock) and this computer.
     LockAllPeers,
+    SetForwardGestures(bool),
     SetAutoClipboard(bool),
     SetSendInput(Id, bool),
     SetReceiveInput(Id, bool),
@@ -412,6 +413,7 @@ impl Hub {
             | Command::SetFullscreen(_)
             | Command::SetCursorLock(_)
             | Command::SetSyncLock(_)
+            | Command::SetForwardGestures(_)
             | Command::SetAutoClipboard(_)
             | Command::SetSendInput(..)
             | Command::SetReceiveInput(..)

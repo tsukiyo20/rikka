@@ -290,6 +290,8 @@ pub(super) const STRINGS: Strings = Strings {
     corners_hint: "画面の隅で誤って移動するのを防ぎます。",
     fullscreen: "全画面でロック",
     fullscreen_hint: "全画面時に他の端末への移動を防ぎます。",
+    gestures_title: "トラックパッドのマルチタッチジェスチャー転送",
+    gestures_desc: "ピンチズームや複数本指スワイプをリモート先のズーム、デスクトップ切替、タスクビューに転送します。",
     speed: "リモートのポインタ速度",
     clip: "クリップボード共有",
     clip_hint: "両方で有効にすると新しいテキスト、リッチテキスト、画像を同期します。",

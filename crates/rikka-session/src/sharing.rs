@@ -48,6 +48,7 @@ impl Hub {
                 handoff: true,
                 extended_keys: true,
                 extended_mouse: true,
+                extended_gestures: true,
                 relay,
                 app_version: local.app_version.clone(),
                 neighbors: s
@@ -156,6 +157,7 @@ impl Hub {
                 stop.handoff = a.handoff;
                 stop.extended_keys = a.extended_keys;
                 stop.extended_mouse = a.extended_mouse;
+                stop.extended_gestures = a.extended_gestures;
                 stop.peer_mac = d.os == "macos";
                 *stop.routes.write().unwrap() = Some(routes.clone());
                 let runner = self.run_share;
@@ -191,6 +193,10 @@ impl Hub {
             });
             permissions(&session.stop);
             session.stop.set_fullscreen(s.options.fullscreen);
+            session.stop.forward_gestures.store(
+                s.options.forward_gestures,
+                std::sync::atomic::Ordering::Release,
+            );
             session.stop.mac_shortcuts.store(
                 s.mac_shortcuts && s.can_map_mac(d),
                 std::sync::atomic::Ordering::Release,

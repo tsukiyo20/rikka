@@ -290,6 +290,8 @@ pub(super) const STRINGS: Strings = Strings {
     corners_hint: "在屏幕角落停留时避免误穿屏。",
     fullscreen: "全屏时锁定鼠标",
     fullscreen_hint: "前台应用全屏时，阻止从本机穿出。",
+    gestures_title: "转发触控板多指手势",
+    gestures_desc: "将双指缩放与多指轻扫同步到远端电脑（缩放、切换桌面、任务视图 / 调度中心）。",
     speed: "远端指针速度",
     clip: "共享剪贴板",
     clip_hint: "双方开启后自动同步新复制的文字、富文本和图片。",
