@@ -1,16 +1,61 @@
 //! The window under the pointer owns WM_SETCURSOR. A small non-activating
 //! window at the hook anchor keeps other apps from restoring their cursor.
-//! No global cursor replacement or persistent change to the system scheme.
+//! Using a real 32x32 transparent blank HCURSOR on the window class (instead of
+//! NULL) lets Win32k switch the hardware cursor sprite atomically on SetCursorPos
+//! without flashing one frame of the previous window's arrow at screen center.
 use super::*;
-use windows_sys::Win32::{Foundation::HWND, System::LibraryLoader::GetModuleHandleW};
+use std::sync::OnceLock;
+use windows_sys::Win32::{
+    Foundation::HWND,
+    System::LibraryLoader::GetModuleHandleW,
+    UI::WindowsAndMessaging::{CreateCursor, HCURSOR, ShowCursor},
+};
 
 const ANCHOR_SIZE: i32 = 16;
 const ANCHOR_HALF: i32 = ANCHOR_SIZE / 2;
+
+static BLANK_CURSOR: OnceLock<usize> = OnceLock::new();
+
+fn blank_cursor() -> HCURSOR {
+    *BLANK_CURSOR.get_or_init(|| {
+        // 32x32 monochrome cursor: AND=0xFF, XOR=0x00 => 100% transparent.
+        // Kept alive for the process lifetime because the shared window class
+        // `RikkaCursorAnchor` references this handle across peer threads.
+        let and_mask = [0xFFu8; 128];
+        let xor_mask = [0x00u8; 128];
+        // SAFETY: valid 128-byte (32x32 1bpp) masks and module instance.
+        unsafe {
+            let instance = GetModuleHandleW(null_mut());
+            CreateCursor(
+                instance,
+                0,
+                0,
+                32,
+                32,
+                and_mask.as_ptr().cast(),
+                xor_mask.as_ptr().cast(),
+            ) as usize
+        }
+    }) as HCURSOR
+}
+
+fn set_thread_cursor_visible(visible: bool) {
+    // SAFETY: adjusts only this capture thread's cursor display counter.
+    unsafe {
+        for _ in 0..8 {
+            let count = ShowCursor(i32::from(visible));
+            if visible && count >= 0 || !visible && count < 0 {
+                break;
+            }
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Hider {
     window: HWND,
     visible: bool,
+    cursor_suppressed: bool,
     pos: Option<(i32, i32)>,
 }
 
@@ -18,7 +63,7 @@ unsafe extern "system" fn cursor_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
     // SAFETY: no userdata, callbacks run on the hook's message thread.
     unsafe {
         if msg == WM_SETCURSOR {
-            SetCursor(null_mut());
+            SetCursor(blank_cursor());
             return 1;
         }
         DefWindowProcW(hwnd, msg, w, l)
@@ -28,12 +73,14 @@ unsafe extern "system" fn cursor_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
 impl Hider {
     pub(crate) fn prepare(&mut self) -> Result<()> {
         let class = windows_sys::w!("RikkaCursorAnchor");
+        let blank = blank_cursor();
         // SAFETY: static class name and procedure. Other peer threads may
         // already have registered this class in the same executable.
         unsafe {
             let instance = GetModuleHandleW(null_mut());
             RegisterClassW(&WNDCLASSW {
                 hInstance: instance,
+                hCursor: blank,
                 lpfnWndProc: Some(cursor_proc),
                 lpszClassName: class,
                 ..Default::default()
@@ -81,6 +128,10 @@ impl Hider {
             if self.visible && anchor.is_none() && self.pos == Some((x, y)) {
                 return;
             }
+            if !self.cursor_suppressed {
+                set_thread_cursor_visible(false);
+                self.cursor_suppressed = true;
+            }
             self.visible = SetWindowPos(
                 self.window,
                 HWND_TOPMOST,
@@ -92,7 +143,7 @@ impl Hider {
             ) != 0;
             if self.visible {
                 self.pos = Some((x, y));
-                SetCursor(null_mut());
+                SetCursor(blank_cursor());
             }
         }
     }
@@ -148,7 +199,7 @@ impl Hider {
                 }
                 DispatchMessageW(&msg);
             }
-            SetCursor(null_mut());
+            SetCursor(blank_cursor());
         }
     }
     pub(crate) fn is_hidden(&self) -> bool {
@@ -163,6 +214,9 @@ impl Hider {
             unsafe {
                 ShowWindow(self.window, SW_HIDE);
             }
+        }
+        if std::mem::take(&mut self.cursor_suppressed) {
+            set_thread_cursor_visible(true);
         }
     }
 }
