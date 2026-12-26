@@ -39,6 +39,38 @@ pub fn input_access() -> bool {
     rikka_input::session::preflight().is_ok()
 }
 
+pub use rikka_input::windows_ipc::SERVICE_NAME as WINDOWS_INPUT_SERVICE_NAME;
+
+#[cfg(windows)]
+pub fn run_windows_input_service() -> i32 {
+    rikka_input::windows::service::run_service()
+}
+
+#[cfg(not(windows))]
+pub fn run_windows_input_service() -> i32 {
+    1
+}
+
+#[cfg(windows)]
+pub fn run_windows_input_worker() -> i32 {
+    rikka_input::windows::service::run_worker()
+}
+
+#[cfg(not(windows))]
+pub fn run_windows_input_worker() -> i32 {
+    1
+}
+
+#[cfg(windows)]
+pub fn windows_input_helper_available() -> bool {
+    rikka_input::windows::service::helper_available()
+}
+
+#[cfg(not(windows))]
+pub fn windows_input_helper_available() -> bool {
+    false
+}
+
 pub use automation::{AppIdentity, AutomationEdit, AutomationStatus, Desktop, Rule, Trigger};
 pub use commands::Command;
 pub use files::{

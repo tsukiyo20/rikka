@@ -20,6 +20,14 @@ const RELEASE: [(u32, i32); 5] = [
 const ERROR_ACCESS_DENIED: i32 = 5;
 
 fn send(flags: u32, dx: i32, dy: i32, data: i32) -> Result<()> {
+    if super::service::send_packet(crate::windows_ipc::HelperPacket::Mouse {
+        flags,
+        dx,
+        dy,
+        data,
+    }) {
+        return Ok(());
+    }
     let input = INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
@@ -55,6 +63,7 @@ struct Mouse {
 
 fn wake_display() {
     use windows_sys::Win32::System::Power::{ES_DISPLAY_REQUIRED, SetThreadExecutionState};
+    let _ = super::service::send_packet(crate::windows_ipc::HelperPacket::WakeDisplay);
     // SAFETY: notifies Windows power management of remote user activity to wake the display.
     unsafe {
         SetThreadExecutionState(ES_DISPLAY_REQUIRED);
@@ -159,12 +168,21 @@ impl Keyboard {
         if !down {
             flags |= KEYEVENTF_KEYUP;
         }
+        let w_vk = vk.unwrap_or(0);
+        let w_scan = if vk.is_some() { 0 } else { (key & 255) as u16 };
+        if super::service::send_packet(crate::windows_ipc::HelperPacket::Keyboard {
+            vk: w_vk,
+            scan: w_scan,
+            flags,
+        }) {
+            return Ok(());
+        }
         let event = INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 {
                 ki: KEYBDINPUT {
-                    wVk: vk.unwrap_or(0),
-                    wScan: if vk.is_some() { 0 } else { (key & 255) as u16 },
+                    wVk: w_vk,
+                    wScan: w_scan,
                     dwFlags: flags,
                     time: 0,
                     dwExtraInfo: INJECTED_TAG as usize,

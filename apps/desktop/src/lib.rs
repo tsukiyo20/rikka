@@ -5,6 +5,7 @@ pub mod logging;
 mod monitors;
 mod pages;
 mod power;
+pub mod service;
 mod theme;
 mod tray;
 mod ui;
