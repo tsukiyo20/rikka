@@ -16,11 +16,14 @@ pub fn page(
     let input_service = super::setup::InputServiceToggle::new();
     let diag_open = signal(false);
     let modal_dispatch = dispatch.clone();
+    // Ignore 2-second RTT/jitter/loss telemetry ticks for the main General page
+    // so buttons (Check for Updates, Export Logs, toggles) are never torn down mid-click.
+    let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
     view()
         .relative()
         .flex_1()
         .child(page_shell(view().child(dynamic(move || {
-            let s = state.get();
+            let s = stable_state.get();
             let lang = i18n::current(s.language);
             let t = i18n::strings(lang);
             let theme_dispatch = dispatch.clone();
@@ -34,35 +37,39 @@ pub fn page(
                 .count();
             let discovering =
                 s.discovery_running && !s.network_denied && s.lan_available != Some(false);
-            let mut details = view().flex_col().gap(px(5.)).py(px(12.));
-            for d in &s.devices {
-                if let (Some(rtt), Some(diag)) = (d.rtt_ms, s.diagnostics.get(&d.id)) {
-                    details = details.child(caption(format!(
-                        "{} · {} · RTT {} ms · ±{} ms · {} {:.1}%",
-                        d.name,
-                        diag.path,
-                        rtt,
-                        d.jitter_ms,
-                        t.loss,
-                        diag.loss_permille as f32 / 10.
-                    )));
+            let details = dynamic(move || {
+                let s = state.get();
+                let mut rows = view().flex_col().gap(px(5.)).py(px(12.));
+                for d in &s.devices {
+                    if let (Some(rtt), Some(diag)) = (d.rtt_ms, s.diagnostics.get(&d.id)) {
+                        rows = rows.child(caption(format!(
+                            "{} · {} · RTT {} ms · ±{} ms · {} {:.1}%",
+                            d.name,
+                            diag.path,
+                            rtt,
+                            d.jitter_ms,
+                            t.loss,
+                            diag.loss_permille as f32 / 10.
+                        )));
+                    }
                 }
-            }
-            if online_count == 0 {
-                details = details.child(caption(if s.network_denied {
-                    t.network_denied
-                } else if s.lan_available == Some(false) {
-                    t.no_route
-                } else {
-                    t.troubleshoot
-                }));
-            }
-            if let ShareState::Unavailable(msg) = &s.share_state {
-                details = details.child(caption(t.input_issue(msg)));
-            }
-            if !s.notice.is_empty() {
-                details = details.child(caption(s.notice.clone()));
-            }
+                if online_count == 0 {
+                    rows = rows.child(caption(if s.network_denied {
+                        t.network_denied
+                    } else if s.lan_available == Some(false) {
+                        t.no_route
+                    } else {
+                        t.troubleshoot
+                    }));
+                }
+                if let ShareState::Unavailable(msg) = &s.share_state {
+                    rows = rows.child(caption(t.input_issue(msg)));
+                }
+                if !s.notice.is_empty() {
+                    rows = rows.child(caption(s.notice.clone()));
+                }
+                rows
+            });
             let local_name = if s.name.is_empty() {
                 "Rikka".to_owned()
             } else {
@@ -226,7 +233,7 @@ pub fn page(
                 )
         }))))
         .child(dynamic(move || {
-            let s = state.get();
+            let s = stable_state.get();
             let t = i18n::strings(i18n::current(s.language));
             super::backup::confirm_modal(t, s.backup_status, modal_dispatch.clone())
                 .unwrap_or_else(view)

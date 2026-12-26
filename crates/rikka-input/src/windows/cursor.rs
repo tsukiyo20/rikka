@@ -8,7 +8,9 @@ use std::sync::OnceLock;
 use windows_sys::Win32::{
     Foundation::HWND,
     System::LibraryLoader::GetModuleHandleW,
-    UI::WindowsAndMessaging::{CreateCursor, HCURSOR, ShowCursor},
+    UI::WindowsAndMessaging::{
+        CURSORINFO, CreateCursor, GetCursorInfo, HCURSOR, ShowCursor, WindowFromPoint,
+    },
 };
 
 const ANCHOR_SIZE: i32 = 16;
@@ -37,6 +39,23 @@ fn blank_cursor() -> HCURSOR {
             ) as usize
         }
     }) as HCURSOR
+}
+
+fn cursor_snapshot(hider: HWND, pt: (i32, i32)) -> (u32, usize, bool) {
+    let mut info = CURSORINFO {
+        cbSize: std::mem::size_of::<CURSORINFO>() as u32,
+        flags: 0,
+        hCursor: null_mut(),
+        ptScreenPos: windows_sys::Win32::Foundation::POINT::default(),
+    };
+    let (flags, hcur) = if unsafe { GetCursorInfo(&raw mut info) } != 0 {
+        (info.flags, info.hCursor as usize)
+    } else {
+        (u32::MAX, 0)
+    };
+    let under =
+        unsafe { WindowFromPoint(windows_sys::Win32::Foundation::POINT { x: pt.0, y: pt.1 }) };
+    (flags, hcur, under == hider)
 }
 
 fn set_thread_cursor_visible(visible: bool) {
@@ -152,11 +171,14 @@ impl Hider {
     /// cursor sprite and never flashes a frame at screen center.
     /// Returns `true` when `SetCursorPos(anchor)` succeeded.
     pub(crate) fn hide_and_warp(&mut self, anchor: (i32, i32)) -> bool {
+        let verbose = crate::verbose_diagnostics();
+        let t0 = verbose.then(std::time::Instant::now);
         // SAFETY: `self.window` and the message loop belong to this thread.
         unsafe {
             let mut cur = windows_sys::Win32::Foundation::POINT::default();
             let has_cur = GetCursorPos(&raw mut cur) != 0;
             let already_at_anchor = has_cur && cur.x == anchor.0 && cur.y == anchor.1;
+            let pre = verbose.then(|| cursor_snapshot(self.window, (cur.x, cur.y)));
             if has_cur && !already_at_anchor {
                 // Phase 1: cover the cursor right where it currently rests (e.g.
                 // screen edge) and nudge 1px vertically so Windows immediately
@@ -167,6 +189,7 @@ impl Hider {
                 let _ = SetCursorPos(cur.x, cur.y);
                 self.flush_hide();
             }
+            let after_p1 = verbose.then(|| cursor_snapshot(self.window, (cur.x, cur.y)));
 
             // Phase 2: move the anchor window to the center anchor and warp the
             // already-hidden cursor there.
@@ -181,6 +204,24 @@ impl Hider {
                 self.hide(Some((cur.x, cur.y)));
             }
             self.flush_hide();
+            if verbose {
+                let after_p2 = cursor_snapshot(self.window, anchor);
+                let blank = blank_cursor() as usize;
+                let elapsed_us = t0.map_or(0, |t| t.elapsed().as_micros() as u64);
+                tracing::info!(
+                    from_x = cur.x,
+                    from_y = cur.y,
+                    anchor_x = anchor.0,
+                    anchor_y = anchor.1,
+                    warped,
+                    elapsed_us,
+                    blank_hcur = blank,
+                    pre = ?pre,
+                    after_p1 = ?after_p1,
+                    after_p2 = ?after_p2,
+                    "beta cursor hide_and_warp trace"
+                );
+            }
             warped
         }
     }

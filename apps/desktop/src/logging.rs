@@ -169,11 +169,15 @@ pub fn init() {
     }
 
     install_panic_hook();
+    let verbose_input = env!("CARGO_PKG_VERSION").contains("-beta.")
+        || std::env::var_os("RIKKA_VERBOSE_INPUT").is_some();
+    rikka_session::set_verbose_diagnostics(verbose_input);
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         os = std::env::consts::OS,
         arch = std::env::consts::ARCH,
         elevated = crate::elevated::is_elevated(),
+        verbose_input,
         "Rikka desktop starting"
     );
 }
