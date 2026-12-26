@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.4",
-  "notes": "### What's New in v1.2.4\n\n- **Reverse Continuous Cross-Screen File Drag Handoff (Mac \u2194 Win)**: Track hardware `LeftMouseDown` / `LeftMouseUp` directly inside our low-level hooks (`PHYSICAL_LBUTTON_DOWN`) before `WH_MOUSE_LL` / `CGEventTap` suppression so Windows handoff drags (`SHDoDragDrop`) reliably detect held physical mouse buttons even after `WM_LBUTTONDOWN` was swallowed while remote.\n- **Win \u2192 Mac Entry Center Cursor Flash**: Synchronously drain `WM_SETCURSOR` on `RikkaCursorAnchor` right after `SetCursorPos(anchor)` in `enter()`, `enter_forced()`, and `resume_anchor()` to eliminate the 1-frame center cursor flash on crossing into macOS.\n- **3-Device Local Hook Watchdog False Positives**: Skip local `WH_MOUSE_LL` eviction checks whenever another peer is actively in remote mode.\n- **Clean Downloads During Continuous Drag**: Stage `mode == DRAG` continuous cross-screen transfers in `std::env::temp_dir()` so `Downloads/` never accumulates `Rikka-xxxxxx/` staging folders.\n",
+  "version": "1.2.5",
+  "notes": "## What's Changed in v1.2.5\n\n### Added\n- **Automatic Stale Temp Staging Cleanup**: Prunes `Rikka-*` temporary staging directories older than 24 hours asynchronously on startup so continuous drag and clipboard staging never accumulates on disk.\n\n### Fixed\n- **Windows Center Cursor Flash (Single & Dual Process)**: Hides the Windows hardware cursor in place at the screen edge via `Hider::hide_and_warp` before calling `SetCursorPos(anchor)`, skips redundant cross-process SYSTEM warps when already centered, and re-flushes `RikkaCursorAnchor` after SYSTEM warp completion.\n- **Dual-Process Crossing Teleport & Elevated Window Snap-Back**: Guards the post-warp settle window (`50ms`, cleared immediately on the first near-anchor move) against stale pre-warp edge coordinates (`>250px`) and tightens SYSTEM `writer_thread` coalescing to prevent mid-screen macOS teleports and immediate bounce-backs over elevated windows.\n- **No Duplicate `Downloads/` Copy on Reverse Continuous Drag**: Stages `mode == DROP && dest == DropDestination::Continuous` payloads inside `temp_dir()/Rikka-*` so reverse Mac \u2192 Win continuous drag handoffs only write to the drop target.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.4/Rikka-1.2.4-macos-aarch64.tar.gz",
-      "sha256": "8ef208562a1508a4763fe3a69d6e92a03c3694c040a944b7aa793e0f362ac908",
-      "size": 14415586
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.5/Rikka-1.2.5-macos-aarch64.tar.gz",
+      "sha256": "60eb14a0193d51f3841ff49fba8776f73f457b0ad76b189d7e69d30dc474c5ca",
+      "size": 14431872
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.4/Rikka-1.2.4-macos-x86_64.tar.gz",
-      "sha256": "c161ff451e9223f723e717e291b93bd00c53b8c52bac030fb5561d7dcf9526fc",
-      "size": 15749490
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.5/Rikka-1.2.5-macos-x86_64.tar.gz",
+      "sha256": "b40b221720fb3fe8dfcfa2ea10861f009a4b1810ec98ffe2dbc81a3aa583526c",
+      "size": 15752770
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.4/Rikka-1.2.4-windows-x86_64.zip",
-      "sha256": "7d4c43061b879e44b7cb2fbe6272a97d2afeda90349a947642c8400ac708d978",
-      "size": 34356093
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.5/Rikka-1.2.5-windows-x86_64.zip",
+      "sha256": "6db6c53f604d5cb7f20e4b2e4fca40973d6bd63ffa496c1a5603d2feb62aa65b",
+      "size": 34349480
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.4/Rikka-1.2.4-windows-x86_64.msi",
-      "sha256": "1e816d80e2a6981c1ac49e1fed0c1bd8162d9d4240970a64d8406b8d4941828a",
-      "size": 39508480
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.5/Rikka-1.2.5-windows-x86_64.msi",
+      "sha256": "42560691c015bdf3366016c4e88b8d5b60898164c5c4b54903af980789116086",
+      "size": 39515648
     }
   }
 }
