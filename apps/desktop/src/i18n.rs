@@ -412,6 +412,8 @@ pub struct Strings {
     pub sharing_rate_desc: &'static str,
     pub mac_shortcuts_title: &'static str,
     pub mac_shortcuts_desc: &'static str,
+    pub switch_shortcut_title: &'static str,
+    pub switch_shortcut_desc: &'static str,
     pub sharing_kb_title: &'static str,
 
     // General page

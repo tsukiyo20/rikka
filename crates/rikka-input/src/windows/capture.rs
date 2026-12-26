@@ -82,6 +82,49 @@ impl WinCapture {
         }
         Ok(true)
     }
+    pub(crate) fn enter_forced(&mut self) -> Result<bool> {
+        if self.remote || !self.control.can_send() {
+            return Ok(false);
+        }
+        let current = self.control.routes.try_read().ok();
+        let routes = current
+            .as_deref()
+            .and_then(|r| r.as_ref())
+            .unwrap_or(&self.routes);
+        let Some(r) = routes.remote.first().copied() else {
+            return Ok(false);
+        };
+        let entry = (r.x + r.width / 2, r.y + r.height / 2);
+        let back = routes
+            .local
+            .first()
+            .map(|l| (l.x + l.width / 2, l.y + l.height / 2))
+            .unwrap_or((0, 0));
+        let Some(lease) = self.control.focus.acquire_for(&self.control) else {
+            return Ok(false);
+        };
+        if let Some(l) = routes.local.first() {
+            self.anchor = (l.x + l.width / 2, l.y + l.height / 2);
+        }
+        self.motion = crate::routing::Motion::start(routes, back);
+        self.routes = routes.clone();
+        drop(current);
+        self.lease = Some(lease);
+        self.back = back;
+        if !self.begin(entry)? {
+            return Ok(false);
+        }
+        self.native = true;
+        unsafe {
+            if !self.dragging {
+                self.cursor.hide(Some(self.anchor));
+                SetCursorPos(self.anchor.0 + 1, self.anchor.1);
+                let _ = SetCursorPos(self.anchor.0, self.anchor.1);
+            }
+            PostMessageW(null_mut(), WM_NULL, 0, 0);
+        }
+        Ok(true)
+    }
     pub(crate) fn resume_anchor(&mut self) {
         self.cursor.hide(Some(self.anchor));
         // SAFETY: the capture still owns the pointer and the original UP has been delivered.
@@ -343,6 +386,12 @@ pub fn run_capture(
             state.restore();
         }
         if let Err(err) = state.flush(now) {
+            break Err(err);
+        }
+        if !state.remote
+            && state.control.force_enter.swap(false, Ordering::AcqRel)
+            && let Err(err) = state.enter_forced()
+        {
             break Err(err);
         }
         if state.key_monitor() && keyboard.is_null() {

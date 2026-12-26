@@ -345,6 +345,8 @@ pub(super) const STRINGS: Strings = Strings {
     sharing_rate_desc: "500 Hz 兼顾无线稳定性与跟手度，支持按需调整",
     mac_shortcuts_title: "Mac 键盘自动映射",
     mac_shortcuts_desc: "控制 Mac 时，Ctrl 对应 ⌘，Win 对应 ⌃。",
+    switch_shortcut_title: "快捷键切换设备",
+    switch_shortcut_desc: "按下快捷键直接将键鼠焦点切到下一台在线电脑（再次按下返回本机）。",
 
     gen_subtitle: "外观、语言、启动项与局域网诊断",
     gen_section_appearance: "外观与语言",

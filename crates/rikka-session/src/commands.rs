@@ -51,6 +51,8 @@ pub enum Command {
     SetDirectFiles(Id, bool),
     SetConfirmFiles(Id, bool),
     SetIslandShortcut(String),
+    SetSwitchShortcut(String),
+    SwitchNextPeer,
     SetKeyboard(bool),
     SetMacShortcuts(bool),
     SetShareEnabled(bool),
@@ -156,6 +158,39 @@ impl Hub {
             }
             Command::ReleaseFocus => {
                 self.focus.release_all();
+                return;
+            }
+            Command::SwitchNextPeer => {
+                if self
+                    .shares
+                    .values()
+                    .any(|s| s.stop.engaged.load(std::sync::atomic::Ordering::Acquire))
+                {
+                    self.focus.release_all();
+                    return;
+                }
+                let eligible: Vec<Id> = self
+                    .shares
+                    .iter()
+                    .filter(|(_, s)| {
+                        s.stop.can_send() && s.stop.ready.load(std::sync::atomic::Ordering::Acquire)
+                    })
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                if eligible.is_empty() {
+                    return;
+                }
+                let next_idx = self
+                    .last_switched
+                    .as_ref()
+                    .and_then(|last| eligible.iter().position(|id| id == last))
+                    .map(|i| (i + 1) % eligible.len())
+                    .unwrap_or(0);
+                let target = eligible[next_idx].clone();
+                self.last_switched = Some(target.clone());
+                if let Some(session) = self.shares.get(&target) {
+                    session.stop.trigger_enter();
+                }
                 return;
             }
             Command::ExportSettings(path) => {
@@ -349,6 +384,7 @@ impl Hub {
             | Command::SetDirectFiles(..)
             | Command::SetConfirmFiles(..)
             | Command::SetIslandShortcut(_)
+            | Command::SetSwitchShortcut(_)
             | Command::SetClipboard(..)) => {
                 if !self.update_options(cmd) {
                     return;

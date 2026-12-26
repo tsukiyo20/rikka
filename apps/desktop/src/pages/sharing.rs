@@ -25,6 +25,7 @@ pub(super) fn exchange_hint<'a>(
 }
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
+    let switch_recording = signal(false);
     page_shell(view().child(dynamic(move || {
         let s = state.get();
         let lang = i18n::current(s.language);
@@ -239,6 +240,20 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         } else {
             input
         };
+
+        let switch_send = dispatch.clone();
+        let input = input.child(line()).child(setting_row(
+            t.switch_shortcut_title,
+            t.switch_shortcut_desc,
+            crate::pages::files::shortcut_recorder_with(
+                switch_recording,
+                s.options.switch_shortcut.clone(),
+                s.os == "macos",
+                t.switch_shortcut_title,
+                t,
+                move |combo| switch_send(Command::SetSwitchShortcut(combo)),
+            ),
+        ));
 
         view()
             .flex_col()

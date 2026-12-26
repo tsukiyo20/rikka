@@ -8,7 +8,7 @@ use crate::{
     ui::{Kind, action, caption, group, page_shell},
 };
 pub use edges::install_edges;
-pub use island::{IslandController, format_shortcut, install_island};
+pub use island::{IslandController, format_shortcut, install_island, shortcut_recorder_with};
 use nsh_base::button;
 use nsh_core::{
     element::{desktop::MenuItem, reveal_path},

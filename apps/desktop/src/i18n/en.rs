@@ -345,6 +345,8 @@ pub(super) const STRINGS: Strings = Strings {
     sharing_rate_desc: "500 Hz balances Wi-Fi stability and responsiveness",
     mac_shortcuts_title: "Mac keyboard mapping",
     mac_shortcuts_desc: "On a Mac, Ctrl sends Command and Win sends Control.",
+    switch_shortcut_title: "Switch computer shortcut",
+    switch_shortcut_desc: "Jump pointer and keyboard focus to the next connected computer (or back).",
 
     gen_subtitle: "Appearance, language, startup & diagnostics",
     gen_section_appearance: "Appearance & Language",

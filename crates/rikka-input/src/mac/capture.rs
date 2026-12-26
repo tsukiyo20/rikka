@@ -88,6 +88,47 @@ impl Capture {
         self.idle_cursor(true);
         Ok(true)
     }
+    pub(crate) fn enter_forced(&mut self) -> Result<bool> {
+        if self.remote || !self.control.can_send() {
+            return Ok(false);
+        }
+        let current = self
+            .control
+            .routes
+            .read()
+            .map_err(|_| "routing unavailable")?;
+        let routes = current.as_ref().unwrap_or(&self.routes);
+        let Some(r) = routes.remote.first().copied() else {
+            return Ok(false);
+        };
+        let entry = (r.x + r.width / 2, r.y + r.height / 2);
+        let back = routes
+            .local
+            .first()
+            .map(|l| (l.x + l.width / 2, l.y + l.height / 2))
+            .unwrap_or((0, 0));
+        let Some(lease) = self.control.focus.acquire_for(&self.control) else {
+            return Ok(false);
+        };
+        self.motion = crate::routing::Motion::start(routes, back);
+        self.routes = routes.clone();
+        drop(current);
+        self.lease = Some(lease);
+        self.back = back;
+        if !self.begin(entry)? {
+            return Ok(false);
+        }
+        self.native = true;
+        self.detached = CGDisplay::associate_mouse_and_mouse_cursor_position(false).is_ok();
+        if !self.dragging
+            && let Some(point) = park_point(&self.routes)
+        {
+            let _ =
+                CGDisplay::warp_mouse_cursor_position(CGPoint::new(point.0.into(), point.1.into()));
+        }
+        self.idle_cursor(true);
+        Ok(true)
+    }
     pub(crate) fn restore(&mut self) {
         if self.remote {
             self.captured = Default::default();
@@ -454,6 +495,12 @@ pub fn run_capture(
             check = now + poll;
         }
         if let Err(err) = state.flush(now) {
+            break Err(err);
+        }
+        if !state.remote
+            && state.control.force_enter.swap(false, Ordering::AcqRel)
+            && let Err(err) = state.enter_forced()
+        {
             break Err(err);
         }
         if state.key_monitor() && keyboard.is_none() {
