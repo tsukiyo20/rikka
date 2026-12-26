@@ -102,6 +102,7 @@ pub struct StopHandle {
     pub(crate) reclaim: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) returning: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) preempt: Arc<AtomicBool>,
+    pub(crate) force_enter: Arc<AtomicBool>,
     pub engaged: Arc<AtomicBool>,
 }
 
@@ -112,6 +113,13 @@ impl StopHandle {
 
     pub fn can_send(&self) -> bool {
         !self.is_stopped() && !self.block_send.load(Ordering::Acquire)
+    }
+    /// Programmatically hand off focus to this peer (e.g. via a global switch hotkey).
+    pub fn trigger_enter(&self) {
+        if self.can_send() && self.ready.load(Ordering::Acquire) {
+            self.force_enter.store(true, Ordering::Release);
+            self.wake.signal();
+        }
     }
     pub(crate) fn reply(&self) -> Result<tokio::sync::mpsc::Sender<crate::Frame>> {
         if !self.handoff {

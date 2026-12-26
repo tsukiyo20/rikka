@@ -580,20 +580,21 @@ fn peer_drop_slot(
     slot
 }
 
-/// Live shortcut recorder control for the File Transfer page.
-pub(super) fn shortcut_recorder(
+/// Live shortcut recorder control for any customizable global shortcut.
+pub fn shortcut_recorder_with(
     recording: Signal<bool>,
     current: String,
     mac: bool,
+    a11y_label: &'static str,
     t: &'static Strings,
-    dispatch: Dispatcher,
+    on_change: impl Fn(String) + Clone + 'static,
 ) -> impl IntoElement {
     let label = if current.is_empty() {
         t.island_shortcut_none.to_owned()
     } else {
         format_shortcut(&current, mac)
     };
-    let send = dispatch.clone();
+    let send = on_change;
     view()
         .capture_keys(move || {
             if recording.get() {
@@ -610,19 +611,19 @@ pub(super) fn shortcut_recorder(
                 "Escape" => recording.set(false),
                 "Backspace" | "Delete" => {
                     recording.set(false);
-                    send(Command::SetIslandShortcut(String::new()));
+                    send(String::new());
                 }
                 _ => {
                     if let Some(combo) = capture_key_event(ev) {
                         recording.set(false);
-                        send(Command::SetIslandShortcut(combo));
+                        send(combo);
                     }
                 }
             }
         })
         .child(
             button()
-                .accessibility_label(t.island_shortcut_label)
+                .accessibility_label(a11y_label)
                 .on_press(move || recording.update(|v| *v = !*v))
                 .child(dynamic(move || {
                     if recording.get() {
@@ -644,6 +645,24 @@ pub(super) fn shortcut_recorder(
                     }
                 })),
         )
+}
+
+/// Live shortcut recorder control for the File Transfer page.
+pub(super) fn shortcut_recorder(
+    recording: Signal<bool>,
+    current: String,
+    mac: bool,
+    t: &'static Strings,
+    dispatch: Dispatcher,
+) -> impl IntoElement {
+    shortcut_recorder_with(
+        recording,
+        current,
+        mac,
+        t.island_shortcut_label,
+        t,
+        move |v| dispatch(Command::SetIslandShortcut(v)),
+    )
 }
 
 #[cfg(test)]

@@ -345,6 +345,8 @@ pub(super) const STRINGS: Strings = Strings {
     sharing_rate_desc: "500 Hz は Wi-Fi 安定性と応答性のバランスに優れます",
     mac_shortcuts_title: "Mac キーの自動変換",
     mac_shortcuts_desc: "Mac 操作時に Ctrl を ⌘、Win を ⌃ に変換します。",
+    switch_shortcut_title: "デバイス切替ショートカット",
+    switch_shortcut_desc: "ショートカットで次の接続済み PC へフォーカスを移動します（再押下で戻ります）。",
 
     gen_subtitle: "外観・言語・起動設定とリンク診断",
     gen_section_appearance: "外観と言語",

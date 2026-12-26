@@ -32,6 +32,8 @@ pub struct Options {
     pub direct_files: Option<Id>,
     #[serde(default = "default_island_shortcut")]
     pub island_shortcut: String,
+    /// Optional global shortcut to switch pointer/keyboard focus to the next computer.
+    pub switch_shortcut: String,
     pub rules: Vec<Rule>,
     pub automation_paused: bool,
     #[serde(default = "default_true")]
@@ -67,6 +69,7 @@ impl Default for Options {
             drop_destinations: BTreeMap::new(),
             direct_files: None,
             island_shortcut: default_island_shortcut(),
+            switch_shortcut: String::new(),
             rules: Vec::new(),
             automation_paused: false,
             corners: true,
@@ -154,6 +157,17 @@ impl Hub {
                     return false;
                 }
                 next.options.island_shortcut = cleaned;
+            }
+            Command::SetSwitchShortcut(raw) => {
+                let cleaned = raw.trim().to_ascii_lowercase();
+                if cleaned.len() > 48
+                    || cleaned
+                        .chars()
+                        .any(|c| !c.is_ascii() || c.is_ascii_control())
+                {
+                    return false;
+                }
+                next.options.switch_shortcut = cleaned;
             }
             Command::SetClipboard(id, true) if next.trusted.contains_key(&id) => {
                 next.options.clipboard.insert(id);
