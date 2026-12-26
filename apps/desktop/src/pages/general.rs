@@ -151,6 +151,14 @@ pub fn page(
                             t,
                             s.beta_updates,
                             dispatch.clone(),
+                        ))
+                        .child(line())
+                        .child(setting_row(
+                            t.gen_github_title,
+                            t.gen_github_desc,
+                            crate::ui::action(t.gen_github_open, crate::ui::Kind::Quiet, || {
+                                drop(open_url("https://github.com/tsukiyolab/rikka"));
+                            }),
                         )),
                 )
                 .child(

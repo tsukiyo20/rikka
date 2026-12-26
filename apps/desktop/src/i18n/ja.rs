@@ -382,4 +382,7 @@ pub(super) const STRINGS: Strings = Strings {
     gen_devices_title: "接続デバイス状況",
     gen_perm_title: "入力権限と共有チャネル",
     gen_attention: "要確認",
+    gen_github_title: "オープンソース",
+    gen_github_desc: "Rikka を気に入っていただけたら、GitHub で Star をいただけると励みになります。",
+    gen_github_open: "GitHub を開く",
 };
