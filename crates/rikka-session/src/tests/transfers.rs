@@ -357,6 +357,9 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
     b.command(Command::SetDirectFiles(aid.clone(), false));
     a.step().await?;
     assert!(!a.hub.live[&bid].direct.enabled && !b.hub.live[&aid].direct.enabled);
+    // Edge drag & drop remains active by default until explicitly disabled.
+    assert!(stop.drop_zone().is_some());
+    a.command(Command::SetEdgeDragDrop(false));
     assert!(stop.drop_zone().is_none());
     a.command(drop_command(generation));
     assert!(!a.hub.files[&bid].running());

@@ -226,6 +226,8 @@ pub(super) const STRINGS: Strings = Strings {
     file_direct: "화면 경계 드롭 및 자동 전송",
     file_confirm_title: "파일 수신 전 확인",
     file_confirm_desc: "페어링된 기기는 기본적으로 자동 수신 후 검증·저장됩니다. 켜면 수동 승인 후 저장합니다.",
+    file_edge_drop_title: "화면 가장자리 크로스 스크린 드래그 앤 드롭",
+    file_edge_drop_desc: "연결된 컴퓨터의 화면 가장자리로 파일을 드래그해 놓으면 즉시 전송됩니다.",
     file_permission: "양쪽에서 켜면 복사하거나 화면 경계에 놓은 파일이 이 기기로 자동 전송됩니다(한 대만 가능).",
     file_wait_peer: "상대 컴퓨터에서도 이 기기의 '화면 경계 드롭 및 자동 전송'을 켜세요.",
     file_active: "활성화됨: 복사하거나 화면 경계에 놓은 파일이 자동 전송됩니다.",
