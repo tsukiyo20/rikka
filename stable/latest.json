@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.0",
-  "notes": "## Rikka v1.2.0\n\n### Highlights\n- **Windows Dual-Process Architecture (Standard-Integrity UI + SYSTEM Input Service)**: Moved Windows low-level input capture into `RikkaInputService` over split local-only Named Pipes with a 600 ms heartbeat failsafe and seamless local fallback. `Rikka.exe` stays at standard (Medium) integrity permanently so native Windows Explorer drag-and-drop works identically to macOS\u2014no more Administrator-mode UIPI blocks\u2014while still controlling elevated apps (games, Task Manager), UAC prompts, and the Lock Screen.\n- **Native On-Demand Lazy File Clipboard**: Copying files (`Cmd+C` / `Ctrl+C`) transfers zero bytes and never pops up the File Drop Island. Native right-click **Paste** and `Ctrl+V` / `Cmd+V` light up immediately on the other computer (`CF_HDROP` / `WM_RENDERFORMAT` on Windows; `NSPasteboardItemDataProvider` on macOS), streaming verified files only when you actually paste.\n- **Simplified File Transfer UI & Updated Onboarding**: Removed the redundant per-device auto-send switch and Windows admin-mode dual UI, added mutual edge-drop negotiation and confirmation support, clarified copy across all 5 languages, and updated Onboarding Step 1.\n\n### Fixed\n- **Windows Log & Backup Export**: Automatically append `.txt` / `.json` when omitted in Windows save dialogs.\n- **Comprehensive Diagnostic Logging**: Added structured error/exception logs across file transfer, lazy clipboard, vault persistence, QUIC handshakes/direct dial, input hooks, Windows service/proxy, native drag, updater, screen lock, and Wake-on-LAN.\n",
+  "version": "1.2.1",
+  "notes": "## Rikka v1.2.1\n\n### Fixed\n- **Cross-Screen Edge File Drag & Drop (Windows & macOS)**: Fixed an issue where moving the cursor along the shared edge recreated the edge drop overlay hundreds of times per second, preventing `DragEnter` / `Drop` from firing. The receiver strip is now opened once per drag with a stable `320px` height.\n- **Windows Layered Overlay Hit-Testing**: Fixed `alpha == 0` drop-through on Windows so dragging files to the screen edge reliably activates the cross-screen drop zone.\n- **Windows File Drop Island After Upgrades**: Automatically de-elevates `Rikka.exe` via `explorer.exe` and removes legacy `RikkaElevatedAutostart` tasks on startup so Windows Explorer OLE drag-and-drop into the File Drop Island and screen edges is never blocked by UIPI.\n- **Drop & Privilege Diagnostics**: Added `elevated=true/false` to diagnostics reports and `DragEnter` / `Drop` tracing logs for both the edge overlay and File Drop Island.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-1.2.0-macos-aarch64.tar.gz",
-      "sha256": "9f55d3d53caf844257d205055b2be66dbf70aa210d5252d63e828671b9aa6457",
-      "size": 14424187
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.1/Rikka-1.2.1-macos-aarch64.tar.gz",
+      "sha256": "81a7a3347f6d423c584fa392f5d72048a4e545d11d250c18ab1ec7862affe496",
+      "size": 14422913
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-1.2.0-macos-x86_64.tar.gz",
-      "sha256": "9ea154d17405dcee051e83151ea1fa7e37b131971416d08398394348424fd381",
-      "size": 15739920
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.1/Rikka-1.2.1-macos-x86_64.tar.gz",
+      "sha256": "83cdd15e1ab18955719c4bc5841f6134a684d4f50eecd9b3c510783371edab33",
+      "size": 15740052
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-1.2.0-windows-x86_64.zip",
-      "sha256": "db8fad5a7917a7e93c7b8b33889dc09763025a078dc2dc1e143b5ac46cae1f64",
-      "size": 34285459
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.1/Rikka-1.2.1-windows-x86_64.zip",
+      "sha256": "f40c0618b2d1535b361d8c2625904d59f334466c1caceef0bc1f73c38e2ca479",
+      "size": 34282754
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-1.2.0-windows-x86_64.msi",
-      "sha256": "a44dc443ea6c6a4a71b69b018b82ecd03c61c7f62c017428b98686e335775d9c",
-      "size": 39439360
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.1/Rikka-1.2.1-windows-x86_64.msi",
+      "sha256": "b9ccdbe02fde062f7a83b3ec5c8a240e087c78af0b660d184ea34039104fad7c",
+      "size": 39460864
     }
   }
 }
