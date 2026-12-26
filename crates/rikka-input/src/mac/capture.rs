@@ -129,6 +129,13 @@ impl Capture {
         self.idle_cursor(true);
         Ok(true)
     }
+    pub(crate) fn resume_anchor(&mut self) {
+        if let Some(point) = park_point(&self.routes) {
+            let _ =
+                CGDisplay::warp_mouse_cursor_position(CGPoint::new(point.0.into(), point.1.into()));
+        }
+        self.idle_cursor(true);
+    }
     pub(crate) fn restore(&mut self) {
         if self.remote {
             self.captured = Default::default();
@@ -236,6 +243,22 @@ impl Capture {
             } else {
                 t == 10
             };
+            if down
+                && self
+                    .control
+                    .switch_chord
+                    .read()
+                    .ok()
+                    .and_then(|g| *g)
+                    .is_some_and(|c| self.captured.matches_switch(scan, true, c))
+            {
+                for held in self.captured.drain_pressed() {
+                    let _ = self.ordered(KEY_UP, held);
+                }
+                let _ = self.ordered(EXIT, 0);
+                self.restore();
+                return Ok(true);
+            }
             let remap =
                 !self.control.peer_mac && self.control.mac_shortcuts.load(Ordering::Acquire);
             let Some(scan) = self.captured.mac_key(
@@ -312,6 +335,10 @@ impl Capture {
                     if down != (self.held & (1 << i) != 0) {
                         self.held ^= 1 << i;
                         self.ordered(if down { DOWN } else { UP }, i)?;
+                    } else if t == 2 {
+                        // Never swallow an unmatched local LeftMouseUp (e.g. an active
+                        // Finder drag that started locally on macOS).
+                        return Ok(false);
                     }
                 }
             }

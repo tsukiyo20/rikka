@@ -136,11 +136,12 @@ impl Work {
                 }
             }
             let halt = self.halt.clone();
+            let keep_in_place = pending.is_some();
             let (folder, paths) = tokio::task::spawn_blocking(move || {
                 if halt.load(Ordering::Acquire) {
                     return Err("cancelled".into());
                 }
-                dest.publish(dir, roots)
+                dest.publish(dir, roots, keep_in_place)
             })
             .await??;
             if let Some(ticket) = pending {

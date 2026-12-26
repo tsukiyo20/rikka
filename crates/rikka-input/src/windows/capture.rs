@@ -3,6 +3,7 @@ use super::*;
 
 thread_local! {
     static HOOK_STATE: Cell<*mut WinCapture> = const { Cell::new(null_mut()) };
+    static LAST_LOCAL_HOOK_MOVE: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 impl WinCapture {
@@ -134,6 +135,7 @@ impl WinCapture {
         }
     }
     pub(crate) fn restore(&mut self) {
+        let mut moved_back = true;
         if self.remote {
             self.captured = Default::default();
             self.relative.set(false, 0);
@@ -143,12 +145,15 @@ impl WinCapture {
             if std::mem::take(&mut self.native) {
                 let (x, y) = self.back;
                 // SAFETY: return to the selected monitor in desktop coordinates.
-                unsafe {
-                    SetCursorPos(x, y);
-                }
+                moved_back = unsafe { SetCursorPos(x, y) != 0 };
             }
         }
-        self.cursor.show();
+        // Only reveal the cursor immediately when SetCursorPos succeeded; if UIPI
+        // blocked it over an elevated window, keep the center hider active until
+        // the SYSTEM worker moves the cursor back to `self.back`.
+        if moved_back {
+            self.cursor.show();
+        }
         self.reset_target();
         self.last_local = None;
     }
@@ -264,6 +269,11 @@ impl WinCapture {
                 if down != (self.held & (1 << idx) != 0) {
                     self.held ^= 1 << idx;
                     self.ordered(if down { DOWN } else { UP }, idx)?;
+                } else if !down {
+                    // Never swallow an unmatched mouse-button release that originated
+                    // locally on Windows (e.g. an active Explorer OLE drag); swallowing
+                    // it can wedge Windows Explorer drag-and-drop until Esc/reboot.
+                    return Ok(false);
                 }
             }
             WM_XBUTTONDOWN | WM_XBUTTONUP if self.control.extended_mouse => {
@@ -277,6 +287,11 @@ impl WinCapture {
                 if down != (self.held & (1 << idx) != 0) {
                     self.held ^= 1 << idx;
                     self.ordered(if down { DOWN } else { UP }, idx)?;
+                } else if !down {
+                    // Never swallow an unmatched mouse-button release that originated
+                    // locally on Windows (e.g. an active Explorer OLE drag); swallowing
+                    // it can wedge Windows Explorer drag-and-drop until Esc/reboot.
+                    return Ok(false);
                 }
             }
             WM_MOUSEWHEEL => {
@@ -314,27 +329,45 @@ impl WinCapture {
                 vk_code as u16,
                 self.control.peer_mac,
                 self.control.extended_keys,
-            ) && let Some(scan) = self.captured.windows_key(
-                scan,
-                down,
-                self.control.mac_shortcuts.load(Ordering::Acquire),
             ) {
-                let scan = self
-                    .control
-                    .key_remaps
-                    .read()
-                    .ok()
-                    .map_or(scan, |r| self.captured.apply_custom_remap(scan, down, &r));
-                let kind = if down { KEY_DOWN } else { KEY_UP };
-                if !matches!(
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                        || self.ordered(kind, scan)
-                    )),
-                    Ok(Ok(()))
-                ) {
-                    self.failed = true;
+                if down
+                    && self
+                        .control
+                        .switch_chord
+                        .read()
+                        .ok()
+                        .and_then(|g| *g)
+                        .is_some_and(|c| self.captured.matches_switch(scan, true, c))
+                {
+                    for held in self.captured.drain_pressed() {
+                        let _ = self.ordered(KEY_UP, held);
+                    }
+                    let _ = self.ordered(EXIT, 0);
+                    self.restore();
+                    return true;
                 }
-                return true;
+                if let Some(scan) = self.captured.windows_key(
+                    scan,
+                    down,
+                    self.control.mac_shortcuts.load(Ordering::Acquire),
+                ) {
+                    let scan = self
+                        .control
+                        .key_remaps
+                        .read()
+                        .ok()
+                        .map_or(scan, |r| self.captured.apply_custom_remap(scan, down, &r));
+                    let kind = if down { KEY_DOWN } else { KEY_UP };
+                    if !matches!(
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                            || self.ordered(kind, scan)
+                        )),
+                        Ok(Ok(()))
+                    ) {
+                        self.failed = true;
+                    }
+                    return true;
+                }
             }
         }
         false
@@ -432,6 +465,9 @@ impl WinCapture {
 
 unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
+        if wparam as u32 == WM_MOUSEMOVE {
+            LAST_LOCAL_HOOK_MOVE.with(|c| c.set(Some(Instant::now())));
+        }
         let ptr = HOOK_STATE.with(Cell::get);
         if !ptr.is_null() {
             // SAFETY: `run_capture` owns `WinCapture` for the full lifetime of this hook.
@@ -541,6 +577,7 @@ fn run_proxy_loop(
     let mut was_remote = false;
     let mut was_pinned = false;
     let mut wait_epoch: Option<u32> = None;
+    let mut reveal_deadline: Option<Instant> = None;
     let exit = loop {
         // Clear wakeup latch before draining so any packet arriving after the
         // queue empties is guaranteed to post a fresh wake message.
@@ -550,10 +587,9 @@ fn run_proxy_loop(
             match proxy.rx.try_recv() {
                 Ok(ev) => {
                     // Drop any pre-warp MouseMove packets stamped with an older
-                    // state epoch so queued local-edge coordinates cannot compute
-                    // a huge bogus delta against the newly-centered `anchor`.
-                    if state.remote
-                        && let Some(target) = wait_epoch
+                    // state epoch so queued local-edge or center-anchor coordinates
+                    // cannot compute a bogus delta across a mode transition.
+                    if let Some(target) = wait_epoch
                         && let crate::windows_ipc::CaptureEvent::MouseMove { epoch, .. } = ev
                     {
                         if (epoch.wrapping_sub(target) as i32) < 0 {
@@ -563,10 +599,10 @@ fn run_proxy_loop(
                     }
                     let before_remote = state.remote;
                     state.handle_proxy_event(ev);
-                    if !before_remote && state.remote {
-                        // Immediately break to push `SetState { remote: true, epoch }`
-                        // to the SYSTEM worker before consuming more queued pipe packets,
-                        // and re-wake immediately so any buffered button/key is not delayed.
+                    if before_remote != state.remote {
+                        // Immediately break to push the new `SetState` (and `SetCursorPos`
+                        // on exit) to the SYSTEM worker before consuming more queued
+                        // pipe packets, and re-wake immediately for any buffered clicks.
                         unsafe {
                             PostThreadMessageW(thread, WM_NULL, 0, 0);
                         }
@@ -613,12 +649,20 @@ fn run_proxy_loop(
             break ProxyExit::Done(Err(err));
         }
 
+        if was_remote && !state.remote {
+            // Move cursor back to the exit seam via SYSTEM privileges BEFORE
+            // releasing interception so it cannot flash at the center anchor.
+            proxy.set_cursor_pos(state.back.0, state.back.1);
+            if state.cursor.is_hidden() {
+                reveal_deadline = Some(now + Duration::from_millis(30));
+            }
+        }
         // Sync interception state to the SYSTEM worker.
         let pin_cursor = state.remote && !state.dragging && state.close_drop.is_none();
         let epoch = proxy.update_state(PeerProxyState {
             remote: state.remote,
             grab_keyboard: state.key_active(),
-            pass_release: state.dragging,
+            pass_release: state.dragging || (state.held & 1 == 0),
             pin_cursor,
             watch_local_keys: !state.remote && state.receiving.load(Ordering::Acquire),
             anchor_x: state.anchor.0,
@@ -626,13 +670,18 @@ fn run_proxy_loop(
         });
         if state.remote && (!was_remote || (!was_pinned && pin_cursor)) {
             wait_epoch = Some(epoch);
-        } else if !state.remote {
-            wait_epoch = None;
+            reveal_deadline = None;
+        } else if was_remote && !state.remote {
+            wait_epoch = Some(epoch);
         }
-        if was_remote && !state.remote {
-            // Ensure cursor returns to the exit seam via SYSTEM privileges even
-            // if an elevated window sits under the desktop.
-            proxy.set_cursor_pos(state.back.0, state.back.1);
+        if !state.remote && state.cursor.is_hidden() {
+            let mut pt = windows_sys::Win32::Foundation::POINT::default();
+            let left_anchor = unsafe { GetCursorPos(&mut pt) != 0 }
+                && ((pt.x - state.anchor.0).abs() > 16 || (pt.y - state.anchor.1).abs() > 16);
+            if left_anchor || reveal_deadline.is_none_or(|d| now >= d) {
+                state.cursor.show();
+                reveal_deadline = None;
+            }
         }
         was_remote = state.remote;
         was_pinned = pin_cursor;
@@ -674,12 +723,16 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
     let _clear = ClearHook;
 
     // SAFETY: installs a thread-bound low-level mouse hook serviced by GetMessageW below.
-    let hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), null_mut(), 0) };
+    let mut hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), null_mut(), 0) };
     if hook.is_null() {
         let err = std::io::Error::last_os_error();
         tracing::warn!(error = %err, "Windows SetWindowsHookExW(WH_MOUSE_LL) failed");
         return Err("SetWindowsHookExW failed".into());
     }
+    LAST_LOCAL_HOOK_MOVE.with(|c| c.set(Some(Instant::now())));
+    let mut last_watch_pos = windows_sys::Win32::Foundation::POINT::default();
+    let _ = unsafe { GetCursorPos(&raw mut last_watch_pos) };
+    let mut next_hook_watch = Instant::now() + Duration::from_secs(3);
     // enter() posts WM_NULL immediately on a local crossing.
     let mut interval = state.poll_ms(true);
     let mut timer = unsafe { SetTimer(null_mut(), 0, interval, None) };
@@ -702,6 +755,31 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
     let mut retry_proxy = Instant::now() + Duration::from_secs(3);
     let result = loop {
         let now = Instant::now();
+        if now >= next_hook_watch && !state.remote {
+            next_hook_watch = now + Duration::from_secs(3);
+            let mut pt = windows_sys::Win32::Foundation::POINT::default();
+            if unsafe { GetCursorPos(&raw mut pt) != 0 } {
+                let moved =
+                    (pt.x - last_watch_pos.x).abs() > 20 || (pt.y - last_watch_pos.y).abs() > 20;
+                let stale = LAST_LOCAL_HOOK_MOVE
+                    .with(Cell::get)
+                    .is_some_and(|t| now.saturating_duration_since(t) > Duration::from_secs(2));
+                if moved && stale {
+                    tracing::warn!(
+                        "Windows local WH_MOUSE_LL appears silently evicted; reinstalling hook"
+                    );
+                    unsafe {
+                        let _ = UnhookWindowsHookEx(hook);
+                        hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), null_mut(), 0);
+                    }
+                    if hook.is_null() {
+                        break Err("WH_MOUSE_LL reinstall failed".into());
+                    }
+                    LAST_LOCAL_HOOK_MOVE.with(|c| c.set(Some(now)));
+                }
+                last_watch_pos = pt;
+            }
+        }
         if now >= retry_proxy
             && !state.remote
             && !state.receiving.load(Ordering::Acquire)

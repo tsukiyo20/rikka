@@ -137,16 +137,37 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             let bounds = display.bounds;
             let sx = bounds.size.width.0 / screen.width as f32;
             let sy = bounds.size.height.0 / screen.height as f32;
-            let w_px = (z.width as f32 * sx).max(24.0);
-            let h_px = (z.height as f32 * sy).clamp(320.0, bounds.size.height.0);
-            let raw_x = bounds.origin.x.0 + (z.x - screen.x) as f32 * sx;
+            let (w_px, h_px) = if z.height >= z.width {
+                (
+                    (z.width as f32 * sx).max(24.0),
+                    (z.height as f32 * sy).clamp(320.0, bounds.size.height.0),
+                )
+            } else {
+                (
+                    (z.width as f32 * sx).clamp(320.0, bounds.size.width.0),
+                    (z.height as f32 * sy).max(24.0),
+                )
+            };
+            let center_x =
+                bounds.origin.x.0 + ((z.x - screen.x) as f32 + z.width as f32 * 0.5) * sx;
             let center_y =
                 bounds.origin.y.0 + ((z.y - screen.y) as f32 + z.height as f32 * 0.5) * sy;
+            let (raw_x, raw_y) = if z.height >= z.width {
+                (
+                    bounds.origin.x.0 + (z.x - screen.x) as f32 * sx,
+                    center_y - h_px * 0.5,
+                )
+            } else {
+                (
+                    center_x - w_px * 0.5,
+                    bounds.origin.y.0 + (z.y - screen.y) as f32 * sy,
+                )
+            };
             let x = raw_x.clamp(
                 bounds.origin.x.0,
                 bounds.origin.x.0 + bounds.size.width.0 - w_px,
             );
-            let y = (center_y - h_px * 0.5).clamp(
+            let y = raw_y.clamp(
                 bounds.origin.y.0,
                 bounds.origin.y.0 + bounds.size.height.0 - h_px,
             );
@@ -210,6 +231,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             let leave = event.clone();
             let file_hover = signal(false);
             let card_name = key.name.clone();
+            let continuous = key.dest == Dest::Continuous;
             view()
                 .flex_1()
                 // 1/255 alpha is visually invisible while keeping Windows layered
@@ -240,7 +262,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                     event(Act::EdgeDrop(n, ev.uris.clone()));
                 })
                 .child(dynamic(move || {
-                    if !file_hover.get() {
+                    if !file_hover.get() || continuous {
                         return view().flex_1();
                     }
                     view()
@@ -307,16 +329,20 @@ fn install_card(state: Signal<Snapshot>) {
         if let Some(old) = current.borrow_mut().take() {
             old.close();
         }
-        #[cfg(windows)]
-        {
-            use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
-            // If the user crossed back from a remote peer while still holding the
-            // physical left mouse button, hand off immediately to native OLE DoDragDrop.
-            if unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } < 0 {
-                shown.set(number);
-                native_drag::start(paths);
-                return;
-            }
+        // If the user crossed back from a remote peer while still holding the
+        // physical left mouse button, hand off immediately to the native OS drag
+        // session on either macOS or Windows.
+        let held = native_drag::is_left_button_held();
+        tracing::info!(
+            number,
+            paths = paths.len(),
+            lbutton_held = held,
+            "received native_drop file"
+        );
+        if held {
+            shown.set(number);
+            native_drag::handoff(paths);
+            return;
         }
         let t = crate::i18n::strings(crate::i18n::current(language));
         let name = format!("{file_name} · {} {}", paths.len(), t.file_items);

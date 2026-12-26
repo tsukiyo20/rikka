@@ -54,11 +54,12 @@ use windows_sys::Win32::{
         Threading::GetCurrentThreadId,
     },
     UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLKHF_UP,
-        LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PostThreadMessageW, SetCursorPos, SetWindowsHookExW,
-        TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_LBUTTONDOWN,
-        WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-        WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
+        CallNextHookEx, DispatchMessageW, GetCursorPos, GetMessageW, KBDLLHOOKSTRUCT, KillTimer,
+        LLKHF_INJECTED, LLKHF_UP, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PostThreadMessageW,
+        SetCursorPos, SetTimer, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx,
+        WH_KEYBOARD_LL, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+        WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP,
+        WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP,
     },
 };
 
@@ -74,6 +75,8 @@ struct SharedState {
     anchor_x: AtomicI32,
     anchor_y: AtomicI32,
     epoch: AtomicU32,
+    remote_keys: [AtomicU64; 4],
+    last_mouse_hook_ms: AtomicU64,
     last_heartbeat_ms: AtomicU64,
     events_tx: Mutex<Option<SyncSender<CaptureEvent>>>,
 }
@@ -90,6 +93,13 @@ impl SharedState {
             anchor_x: AtomicI32::new(0),
             anchor_y: AtomicI32::new(0),
             epoch: AtomicU32::new(0),
+            remote_keys: [
+                AtomicU64::new(0),
+                AtomicU64::new(0),
+                AtomicU64::new(0),
+                AtomicU64::new(0),
+            ],
+            last_mouse_hook_ms: AtomicU64::new(0),
             last_heartbeat_ms: AtomicU64::new(0),
             events_tx: Mutex::new(None),
         }
@@ -146,6 +156,9 @@ impl SharedState {
         self.grab_keyboard.store(false, Ordering::Release);
         self.watch_local_keys.store(false, Ordering::Release);
         self.epoch.store(0, Ordering::Release);
+        for slot in &self.remote_keys {
+            slot.store(0, Ordering::Release);
+        }
         if let Ok(mut guard) = self.events_tx.lock() {
             *guard = None;
         }
@@ -174,11 +187,15 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
             if st.connected.load(Ordering::Acquire) {
                 let msg = wparam as u32;
                 let event = match msg {
-                    WM_MOUSEMOVE => Some(CaptureEvent::MouseMove {
-                        x: info.pt.x,
-                        y: info.pt.y,
-                        epoch: st.epoch.load(Ordering::Acquire),
-                    }),
+                    WM_MOUSEMOVE => {
+                        st.last_mouse_hook_ms
+                            .store(unsafe { GetTickCount64() }, Ordering::Release);
+                        Some(CaptureEvent::MouseMove {
+                            x: info.pt.x,
+                            y: info.pt.y,
+                            epoch: st.epoch.load(Ordering::Acquire),
+                        })
+                    }
                     WM_LBUTTONDOWN => Some(CaptureEvent::MouseButton {
                         button: 0,
                         down: true,
@@ -247,15 +264,30 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
             if st.connected.load(Ordering::Acquire) {
                 let remote_grab = st.is_remote_active() && st.grab_keyboard.load(Ordering::Acquire);
                 let watch_local = !remote_grab && st.watch_local_keys.load(Ordering::Acquire);
-                if remote_grab || watch_local {
+                let down = info.flags & LLKHF_UP == 0;
+                let vk = (info.vkCode & 0xFF) as usize;
+                let mask = 1u64 << (vk % 64);
+                let swallow = if remote_grab && st.connected.load(Ordering::Acquire) {
+                    if down {
+                        st.remote_keys[vk / 64].fetch_or(mask, Ordering::AcqRel);
+                        true
+                    } else {
+                        // Only swallow KEYUP for keys that were pressed while remote;
+                        // unmatched KEYUPs belong to Windows (e.g. modifiers held before crossing).
+                        st.remote_keys[vk / 64].fetch_and(!mask, Ordering::AcqRel) & mask != 0
+                    }
+                } else {
+                    false
+                };
+                if swallow || watch_local {
                     st.emit(CaptureEvent::Key {
                         scan: info.scanCode as u16,
                         vk: info.vkCode as u16,
                         flags: info.flags,
-                        down: info.flags & LLKHF_UP == 0,
+                        down,
                     });
                 }
-                if remote_grab && st.connected.load(Ordering::Acquire) {
+                if swallow {
                     return 1;
                 }
             }
@@ -376,16 +408,63 @@ pub fn run_capture_pipe_server() {
         let hook_thread = std::thread::spawn(move || {
             // SAFETY: thread-local low-level hooks serviced by GetMessageW below.
             unsafe {
-                let m_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), null_mut(), 0);
-                let k_hook =
+                let mut m_hook =
+                    SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), null_mut(), 0);
+                let mut k_hook =
                     SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), null_mut(), 0);
                 let mut msg: MSG = std::mem::zeroed();
                 super::PeekMessageW(&mut msg, null_mut(), 0, 0, super::PM_NOREMOVE);
                 let ready = !m_hook.is_null() && !k_hook.is_null();
                 let _ = tid_tx.send(if ready { GetCurrentThreadId() } else { 0 });
+                let watch_timer = if ready {
+                    SetTimer(null_mut(), 0, 3000, None)
+                } else {
+                    0
+                };
+                let mut last_pos = windows_sys::Win32::Foundation::POINT::default();
+                let _ = GetCursorPos(&raw mut last_pos);
+                state()
+                    .last_mouse_hook_ms
+                    .store(GetTickCount64(), Ordering::Release);
                 while ready && GetMessageW(&raw mut msg, null_mut(), 0, 0) > 0 {
+                    if msg.message == WM_TIMER {
+                        let st = state();
+                        let mut pt = windows_sys::Win32::Foundation::POINT::default();
+                        if !st.remote.load(Ordering::Acquire) && GetCursorPos(&raw mut pt) != 0 {
+                            let moved =
+                                (pt.x - last_pos.x).abs() > 20 || (pt.y - last_pos.y).abs() > 20;
+                            let now_ms = GetTickCount64();
+                            let stale = now_ms
+                                .saturating_sub(st.last_mouse_hook_ms.load(Ordering::Acquire))
+                                > 2000;
+                            if moved && stale {
+                                tracing::warn!(
+                                    "Windows SYSTEM WH_MOUSE_LL appears silently evicted; reinstalling hooks"
+                                );
+                                let _ = UnhookWindowsHookEx(m_hook);
+                                let _ = UnhookWindowsHookEx(k_hook);
+                                m_hook = SetWindowsHookExW(
+                                    WH_MOUSE_LL,
+                                    Some(mouse_hook_proc),
+                                    null_mut(),
+                                    0,
+                                );
+                                k_hook = SetWindowsHookExW(
+                                    WH_KEYBOARD_LL,
+                                    Some(keyboard_hook_proc),
+                                    null_mut(),
+                                    0,
+                                );
+                                st.last_mouse_hook_ms.store(now_ms, Ordering::Release);
+                            }
+                            last_pos = pt;
+                        }
+                    }
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
+                }
+                if watch_timer != 0 {
+                    let _ = KillTimer(null_mut(), watch_timer);
                 }
                 if !k_hook.is_null() {
                     let _ = UnhookWindowsHookEx(k_hook);
@@ -530,6 +609,11 @@ pub fn run_capture_pipe_server() {
                         st.watch_local_keys
                             .store(watch_local_keys, Ordering::Release);
                         st.remote.store(remote, Ordering::Release);
+                        if !remote || !grab_keyboard {
+                            for slot in &st.remote_keys {
+                                slot.store(0, Ordering::Release);
+                            }
+                        }
                         if remote && pin_cursor {
                             // SAFETY: position cursor at anchor as SYSTEM before
                             // publishing `epoch` so any MouseMove tagged with the

@@ -382,4 +382,7 @@ pub(super) const STRINGS: Strings = Strings {
     gen_devices_title: "设备连接概览",
     gen_perm_title: "输入权限与共享通道",
     gen_attention: "需处理",
+    gen_github_title: "开源主页",
+    gen_github_desc: "如果 Rikka 帮到了你，欢迎前往 GitHub 点个 Star 支持一下。",
+    gen_github_open: "访问 GitHub",
 };

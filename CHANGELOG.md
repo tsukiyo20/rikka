@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-26
+
+### Added
+- **Open Source Link in General Settings**: Added a clean GitHub homepage entry (`tsukiyolab/rikka`) next to the version row in General settings across all 5 languages.
+
+### Changed
+- **Direct Unwrapped File Saving**: Removed extra `Rikka-xxxxxx/` wrapper folders when saving received files across File Drop Island, Downloads, Desktop, and custom folders (auto-renaming `name (2).ext` on collisions).
+- **Slim Seamless Edge Drag Strip**: Narrowed edge file drag zones to `36px` flush against shared seams (adapting long-axis length for Top/Bottom layouts) and kept `Continuous` mode visually seamless without a large hover popup.
+
+### Fixed
+- **Full 4-Way Symmetric Cross-Screen File Drag**: Fixed reverse Peer → Host continuous drag handoff on both Windows (`AsyncLeftButton` hardware `GetAsyncKeyState` + `AttachThreadInput`) and macOS (hardware `CGEventSourceButtonState` + helper `NSWindow` handoff), and defaulted both `DRAG` and `DROP` to `Continuous` when enabled.
+- **Windows Center Cursor Flash**: Removed premature `SetCursor(IDC_ARROW)` in `Hider::show()`, ordered SYSTEM `SetCursorPos(back)` before releasing interception, and extended the `epoch` fence to exit transitions.
+- **Unmatched Mouse & Keyboard Release Safety**: Prevented Windows (`WH_MOUSE_LL`, `capture_service` `WH_KEYBOARD_LL`) and macOS (`CGEventTap`) from swallowing unmatched local button/key releases that can wedge Explorer drag-and-drop or stick modifier keys; fixed `Captured::drain_pressed()` for custom key remaps and cleared `self.held` on 3-device relay hops.
+- **macOS Lazy File Clipboard Multi-File & Retry Recovery**: Only cancel shared `ClipPromise` when `NSPasteboard.changeCount` actually changes, fixing multi-file `Cmd+C → Cmd+V` and >2s timeout retries, and wrapped installation in `autoreleasepool`.
+- **Trackpad Gestures Over Elevated Windows Apps**: Routed `send_vk()` in Windows gesture injection through `RikkaInputService` so pinch-zoom and swipe gestures work over elevated windows.
+- **Global Switch Shortcut Return & Hook Eviction Watchdog**: Added `SwitchChord` matching during active remote capture so the switch shortcut pulls focus back cleanly, and added a 3-second Windows `WH_MOUSE_LL` silent-eviction auto-reinstall watchdog.
+
 ## [1.2.2] - 2026-12-26
 
 ### Added

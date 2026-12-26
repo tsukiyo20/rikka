@@ -65,6 +65,13 @@ struct Mouse {
 
 fn send_vk(vk: u16, down: bool) -> Result<()> {
     let flags = if down { 0 } else { KEYEVENTF_KEYUP };
+    if super::service::send_packet(crate::windows_ipc::HelperPacket::Keyboard {
+        vk,
+        scan: 0,
+        flags,
+    }) {
+        return Ok(());
+    }
     let event = INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {

@@ -787,19 +787,31 @@ impl Routes {
                 .copied()
                 .unwrap_or(1.)
                 .clamp(1., 4.);
-            let w = ((172. * scale) as i32).min(l.width);
-            let h = ((68. * scale) as i32).min(l.height);
+            let strip = ((36. * scale) as i32).min(l.width).min(l.height);
+            let span = ((240. * scale) as i32).min(l.width).min(l.height);
             for (ri, &r) in self.remote.iter().enumerate() {
                 let Some(s) = shared_seam(l, move_by(r, self.offset), 0) else {
                     continue;
                 };
-                let (edge, delta, gap) = match s.side {
-                    Side::Left => ((l.x, p.1), (-1, 0), p.0 - l.x),
-                    Side::Right => ((l.right() - 1, p.1), (1, 0), l.right() - 1 - p.0),
-                    Side::Top => ((p.0, l.y), (0, -1), p.1 - l.y),
-                    Side::Bottom => ((p.0, l.bottom() - 1), (0, 1), l.bottom() - 1 - p.1),
+                let (edge, delta, gap, w, h) = match s.side {
+                    Side::Left => ((l.x, p.1), (-1, 0), p.0 - l.x, strip, span),
+                    Side::Right => (
+                        (l.right() - 1, p.1),
+                        (1, 0),
+                        l.right() - 1 - p.0,
+                        strip,
+                        span,
+                    ),
+                    Side::Top => ((p.0, l.y), (0, -1), p.1 - l.y, span, strip),
+                    Side::Bottom => (
+                        (p.0, l.bottom() - 1),
+                        (0, 1),
+                        l.bottom() - 1 - p.1,
+                        span,
+                        strip,
+                    ),
                 };
-                if gap > (180. * scale) as i32
+                if gap > (160. * scale) as i32
                     || self.entry_on(scale, l, ri, r, edge, delta).is_none()
                 {
                     continue;

@@ -451,6 +451,9 @@ pub struct Strings {
     pub gen_devices_title: &'static str,
     pub gen_perm_title: &'static str,
     pub gen_attention: &'static str,
+    pub gen_github_title: &'static str,
+    pub gen_github_desc: &'static str,
+    pub gen_github_open: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {

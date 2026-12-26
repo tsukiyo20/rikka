@@ -386,4 +386,7 @@ pub(super) const STRINGS: Strings = Strings {
     gen_devices_title: "연결된 기기",
     gen_perm_title: "입력 권한 및 공유 채널",
     gen_attention: "확인 필요",
+    gen_github_title: "오픈 소스",
+    gen_github_desc: "Rikka가 마음에 드셨다면 GitHub에서 Star로 응원해 주세요.",
+    gen_github_open: "GitHub 열기",
 };

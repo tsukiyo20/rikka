@@ -25,36 +25,48 @@ impl DropDestination {
         .ok_or_else(|| "drop destination unavailable".into())
     }
 
-    // Keep multi-selection atomic as one folder. Export only manifest roots,
-    // never enumerate the user's destination for a subsequent copy or drag.
+    // Move every received root directly into the target directory (never wrap
+    // in an extra generated subfolder), auto-renaming on name collisions.
+    // When `keep_in_place` is true (an active continuous OS drag is still
+    // holding the staged paths), keep the staging directory intact so the
+    // receiving app can read the exact URLs on drop.
     pub(super) fn publish(
         &self,
         dir: tempfile::TempDir,
         roots: Vec<PathBuf>,
+        keep_in_place: bool,
     ) -> Result<(PathBuf, Vec<PathBuf>)> {
-        if matches!(self, Self::Desktop | Self::Folder(_))
-            && let [root] = roots.as_slice()
-        {
+        #[cfg(any(windows, target_os = "macos"))]
+        if !keep_in_place {
             let base = dir.path().parent().ok_or("invalid destination")?.to_owned();
-            let src = dir.path().join(root);
-            let stem = root.file_stem().ok_or("missing name")?.to_string_lossy();
-            let ext = root
-                .extension()
-                .map(|e| format!(".{}", e.to_string_lossy()))
-                .unwrap_or_default();
-            for i in 1..=1000 {
-                let path = if i == 1 {
-                    base.join(root)
-                } else {
-                    base.join(format!("{stem} ({i}){ext}"))
-                };
-                match move_new(&src, &path) {
-                    Ok(()) => return Ok((base, vec![path])),
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                    Err(e) => return Err(e.into()),
+            let mut published = Vec::with_capacity(roots.len());
+            for root in &roots {
+                let src = dir.path().join(root);
+                let stem = root.file_stem().ok_or("missing name")?.to_string_lossy();
+                let ext = root
+                    .extension()
+                    .map(|e| format!(".{}", e.to_string_lossy()))
+                    .unwrap_or_default();
+                let mut placed = None;
+                for i in 1..=1000 {
+                    let path = if i == 1 {
+                        base.join(root)
+                    } else {
+                        base.join(format!("{stem} ({i}){ext}"))
+                    };
+                    match move_new(&src, &path) {
+                        Ok(()) => {
+                            placed = Some(path);
+                            break;
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                        Err(e) => return Err(e.into()),
+                    }
                 }
+                published.push(placed.ok_or("too many name conflicts")?);
             }
-            return Err("too many name conflicts".into());
+            drop(dir);
+            return Ok((base, published));
         }
         let folder = dir.keep();
         let paths = roots.iter().map(|r| folder.join(r)).collect();
@@ -107,14 +119,17 @@ mod tests {
         std::fs::write(stage.path().join("project/data"), "inside")?;
         std::fs::write(stage.path().join("photo.png"), "photo")?;
         std::fs::write(stage.path().join(".DS_Store"), "local metadata")?;
-        let (folder, paths) = DropDestination::Folder(base.path().into())
-            .publish(stage, vec!["project".into(), "photo.png".into()])?;
+        let (folder, paths) = DropDestination::Folder(base.path().into()).publish(
+            stage,
+            vec!["project".into(), "photo.png".into()],
+            false,
+        )?;
         assert_eq!(
             paths,
-            vec![folder.join("project"), folder.join("photo.png")]
+            vec![base.path().join("project"), base.path().join("photo.png")]
         );
         assert_eq!(std::fs::read(paths[0].join("data"))?, b"inside");
-        assert_eq!(folder.parent(), Some(base.path()));
+        assert_eq!(folder, base.path());
         Ok(())
     }
 
@@ -125,7 +140,7 @@ mod tests {
         std::fs::write(&original, "existing")?;
         let stage = tempfile::tempdir_in(base.path())?;
         std::fs::write(stage.path().join("a.txt"), "new")?;
-        let (_, paths) = DropDestination::Desktop.publish(stage, vec!["a.txt".into()])?;
+        let (_, paths) = DropDestination::Desktop.publish(stage, vec!["a.txt".into()], false)?;
         assert_eq!(paths, vec![base.path().join("a (2).txt")]);
         assert_eq!(std::fs::read(original)?, b"existing");
         assert_eq!(std::fs::read(&paths[0])?, b"new");
