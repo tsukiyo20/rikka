@@ -251,6 +251,7 @@ impl Client {
                     .enable_all()
                     .build()?;
                 runtime.block_on(async {
+                    tokio::task::spawn_blocking(files::prune_stale_staging_dirs);
                     let mut displays = None;
                     let mut probes = None;
                     if interrupted {
