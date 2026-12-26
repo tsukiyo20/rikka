@@ -67,15 +67,18 @@ impl WinCapture {
         self.native = true;
         // SAFETY: moves cursor to the center anchor so subsequent deltas stay unclamped.
         // A 1px nudge inside the 16x16 anchor guarantees Windows dispatches WM_SETCURSOR
-        // Cover both the departure edge and center anchor without warping yet;
-        // `poll_cursor_warp()` warps to `self.anchor` only after `GetCursorInfo`
-        // confirms the global cursor is hidden so no frame flashes at center.
+        // Hide the cursor in place at the edge before warping to self.anchor so
+        // SetCursorPos never flashes a visible arrow at screen center.
         unsafe {
             if !self.dragging {
                 self.settle_until = Some(Instant::now() + Duration::from_millis(50));
-                let _ = self.cursor.begin_hide_for_warp(self.anchor);
+                if !self.cursor.hide_and_warp(self.anchor) {
+                    tracing::warn!(
+                        "Windows SetCursorPos blocked by UIPI; using live cursor position as anchor"
+                    );
+                }
             }
-            // Wake GetMessage immediately to process WM_SETCURSOR and arm keyboard hook.
+            // Wake GetMessage immediately to arm the negotiated keyboard hook.
             PostMessageW(null_mut(), WM_NULL, 0, 0);
         }
         Ok(true)
@@ -116,7 +119,7 @@ impl WinCapture {
         unsafe {
             if !self.dragging {
                 self.settle_until = Some(Instant::now() + Duration::from_millis(50));
-                let _ = self.cursor.begin_hide_for_warp(self.anchor);
+                let _ = self.cursor.hide_and_warp(self.anchor);
             }
             PostMessageW(null_mut(), WM_NULL, 0, 0);
         }
@@ -124,29 +127,7 @@ impl WinCapture {
     }
     pub(crate) fn resume_anchor(&mut self) {
         self.settle_until = Some(Instant::now() + Duration::from_millis(50));
-        let _ = self.cursor.begin_hide_for_warp(self.anchor);
-        unsafe {
-            PostMessageW(null_mut(), WM_NULL, 0, 0);
-        }
-    }
-    pub(crate) fn poll_cursor_warp(&mut self) {
-        if !self.remote || self.dragging || self.close_drop.is_some() {
-            return;
-        }
-        match self.cursor.poll_warp() {
-            super::cursor::WarpPoll::Warped => {
-                self.settle_until = Some(Instant::now() + Duration::from_millis(50));
-            }
-            super::cursor::WarpPoll::BlockedByUipi => {
-                self.settle_until = Some(Instant::now() + Duration::from_millis(50));
-                tracing::warn!(
-                    "Windows SetCursorPos blocked by UIPI; using live cursor position as anchor"
-                );
-            }
-            super::cursor::WarpPoll::Idle
-            | super::cursor::WarpPoll::Waiting
-            | super::cursor::WarpPoll::TimedOut => {}
-        }
+        let _ = self.cursor.hide_and_warp(self.anchor);
     }
     pub(crate) fn restore(&mut self) {
         let mut moved_back = true;
@@ -676,7 +657,6 @@ fn run_proxy_loop(
         if let Err(err) = state.flush(now) {
             break ProxyExit::Done(Err(err));
         }
-        state.poll_cursor_warp();
         if !state.remote
             && state.control.force_enter.swap(false, Ordering::AcqRel)
             && let Err(err) = state.enter_forced()
@@ -692,12 +672,8 @@ fn run_proxy_loop(
                 reveal_deadline = Some(now + Duration::from_millis(30));
             }
         }
-        // Sync interception state to the SYSTEM worker. Defer SYSTEM-side
-        // `pin_cursor` warp until the local cover confirms the cursor is hidden.
-        let pin_cursor = state.remote
-            && !state.dragging
-            && state.close_drop.is_none()
-            && !state.cursor.is_warp_pending();
+        // Sync interception state to the SYSTEM worker.
+        let pin_cursor = state.remote && !state.dragging && state.close_drop.is_none();
         let epoch = proxy.update_state(PeerProxyState {
             remote: state.remote,
             grab_keyboard: state.key_active(),
@@ -871,7 +847,6 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
         if let Err(err) = state.flush(now) {
             break Err(err);
         }
-        state.poll_cursor_warp();
         if !state.remote
             && state.control.force_enter.swap(false, Ordering::AcqRel)
             && let Err(err) = state.enter_forced()
