@@ -325,10 +325,20 @@ impl Capture {
         let m = self.source.snapshot().motion;
         let at = (m.x as i32, m.y as i32);
         let delta = self.motion.scale(&self.routes, at, (dx, dy));
-        let held = self.held != 0 || (self.key_active() && self.captured.held());
+        let peer_dragging_file = self.control.peer_drag.load(Ordering::Acquire);
+        let held = if peer_dragging_file {
+            // Remote edge drop target confirmed a real file drag; allow crossing
+            // back to the local desktop while the physical mouse button stays held.
+            false
+        } else {
+            self.held != 0 || (self.key_active() && self.captured.held())
+        };
         match self.routes.step(at, delta, held) {
             Step::Return(back) => {
                 self.back = back;
+                if peer_dragging_file && self.held != 0 {
+                    self.held = 0;
+                }
                 self.ordered(EXIT, 0)?;
                 self.restore();
             }
