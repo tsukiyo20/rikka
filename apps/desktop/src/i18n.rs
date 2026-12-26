@@ -290,6 +290,8 @@ pub struct Strings {
     pub file_direct: &'static str,
     pub file_confirm_title: &'static str,
     pub file_confirm_desc: &'static str,
+    pub file_edge_drop_title: &'static str,
+    pub file_edge_drop_desc: &'static str,
     pub file_permission: &'static str,
     pub file_wait_peer: &'static str,
     pub file_active: &'static str,

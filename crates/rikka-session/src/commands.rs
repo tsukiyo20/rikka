@@ -55,6 +55,7 @@ pub enum Command {
     SetClipboard(Id, bool),
     SetDropDestination(Id, DropDestination),
     SetDirectFiles(Id, bool),
+    SetEdgeDragDrop(bool),
     SetConfirmFiles(Id, bool),
     SetIslandShortcut(String),
     SetSwitchShortcut(String),
@@ -369,7 +370,14 @@ impl Hub {
                     .is_some_and(|s| s.stop.drop_zone().is_some())
                 {
                     if !self.finish_drag(&id, &action) {
-                        self.file_action(id.clone(), action);
+                        let direct_on = self.live.get(&id).is_some_and(|a| a.direct.enabled);
+                        if direct_on {
+                            self.file_action(id.clone(), action);
+                        } else if self.vault.options.edge_drag_drop
+                            && let FileAction::EdgeDrop(_, uris) = action
+                        {
+                            self.file_action(id.clone(), FileAction::Drop(uris));
+                        }
                     }
                     self.file_hover(&id, n, false);
                 }
@@ -421,6 +429,7 @@ impl Hub {
             | Command::SetGame(..)
             | Command::SetDropDestination(..)
             | Command::SetDirectFiles(..)
+            | Command::SetEdgeDragDrop(_)
             | Command::SetConfirmFiles(..)
             | Command::SetIslandShortcut(_)
             | Command::SetSwitchShortcut(_)

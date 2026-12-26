@@ -225,6 +225,8 @@ pub(super) const STRINGS: Strings = Strings {
     file_direct: "Auto-send & edge drop",
     file_confirm_title: "Confirm before receiving",
     file_confirm_desc: "Ask before saving files from this computer. Off by default for paired devices.",
+    file_edge_drop_title: "Cross-screen edge drag & drop",
+    file_edge_drop_desc: "Drag files to any connected computer's screen edge to send them directly across screens.",
     file_permission: "When enabled on both devices, copied files and edge drops send automatically to this device (one at a time).",
     file_wait_peer: "Enable Auto-send & edge drop for this device on the other computer.",
     file_active: "Active: copied files and edge drops send automatically.",

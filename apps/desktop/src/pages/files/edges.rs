@@ -49,18 +49,15 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                         f.incoming_copy && f.phase == Phase::Copied && f.number > shown.get()
                     })
                     .map(|f| f.number);
-                (info.direct_files
-                    && (info.drop_zone.is_some() || info.drop_preview || ready.is_some()))
+                let edge_enabled = info.direct_files || (s.options.edge_drag_drop && info.files);
+                ((edge_enabled && (info.drop_zone.is_some() || info.drop_preview))
+                    || (info.direct_files && ready.is_some()))
                 .then(|| Target {
-                    dest: match s
-                        .options
-                        .drop_destinations
-                        .get(&d.id)
-                        .cloned()
-                        .unwrap_or_default()
-                    {
-                        Dest::Continuous if !info.continuous => Dest::Application,
-                        other => other,
+                    dest: match s.options.drop_destinations.get(&d.id).cloned() {
+                        Some(Dest::Continuous) if !info.continuous => Dest::Application,
+                        Some(other) => other,
+                        None if s.options.edge_drag_drop && info.continuous => Dest::Continuous,
+                        None => Dest::Downloads,
                     },
                     ready: if info.drop_zone.is_none() && !info.drop_preview {
                         ready

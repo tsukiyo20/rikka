@@ -51,10 +51,11 @@ fn watch_files(tasks: &mut JoinSet<Event>, id: Id, a: &Active, mut last: Option<
 }
 impl Hub {
     pub(crate) fn file_hover(&mut self, id: &Id, n: u64, on: bool) {
+        let edge_drag = self.vault.options.edge_drag_drop;
         if let Some(a) = self
             .live
             .get_mut(id)
-            .filter(|a| a.direct.enabled && a.generation == n)
+            .filter(|a| (a.direct.enabled || (edge_drag && a.files)) && a.generation == n)
             && let Some(share) = self.shares.get(id)
         {
             let active = on && share.stop.drop_zone().is_some();
@@ -87,13 +88,18 @@ impl Hub {
                 }
             }
         }
+        let edge_drag = self.vault.options.edge_drag_drop;
         self.files.retain(|id, job| {
             job.mode == OFFER
                 || !job.running()
-                || self
-                    .live
-                    .get(id)
-                    .is_some_and(|a| a.direct.enabled && a.generation == job.generation)
+                || self.live.get(id).is_some_and(|a| {
+                    a.generation == job.generation
+                        && (a.direct.enabled
+                            || (edge_drag
+                                && a.files
+                                && a.direct.continuous
+                                && matches!(job.mode, DRAG | LAZY)))
+                })
         });
     }
     pub(crate) fn copied_files(

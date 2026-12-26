@@ -225,6 +225,8 @@ pub(super) const STRINGS: Strings = Strings {
     file_direct: "跨螢幕拖放與自動傳送",
     file_confirm_title: "接收檔案前需要確認",
     file_confirm_desc: "已配對裝置預設自動接收並校驗儲存；開啟後需手動確認才會寫入本機。",
+    file_edge_drop_title: "跨螢幕邊緣拖放檔案",
+    file_edge_drop_desc: "將檔案拖到任意已連線電腦的共享螢幕邊緣即可直接傳送過去（預設對所有已配對裝置開啟）。",
     file_permission: "雙方開啟後，複製或拖到螢幕邊緣的檔案會自動傳送給此裝置（限一台）。",
     file_wait_peer: "請在另一台電腦上為本機開啟「跨螢幕拖放與自動傳送」。",
     file_active: "已生效：複製或拖到螢幕邊緣的檔案將自動傳送。",

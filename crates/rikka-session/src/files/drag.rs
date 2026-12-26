@@ -108,11 +108,17 @@ pub(super) fn permits(stop: &StopHandle, sending: bool) -> bool {
 impl Hub {
     pub(crate) fn sync_drags(&mut self) {
         let mut start = Vec::new();
+        let edge_drag = self.vault.options.edge_drag_drop;
         for (id, a) in &mut self.live {
-            let authorized = a.direct.enabled
+            let local_continuous = self
+                .vault
+                .options
+                .drop_destinations
+                .get(id)
+                .map_or(edge_drag, |d| *d == DropDestination::Continuous);
+            let authorized = (a.direct.enabled || (edge_drag && a.files))
                 && a.direct.continuous
-                && self.vault.options.drop_destinations.get(id)
-                    == Some(&DropDestination::Continuous)
+                && local_continuous
                 && self.shares.contains_key(id);
             if self.files.get(id).is_some_and(|job| {
                 matches!(job.mode, DRAG | LAZY)

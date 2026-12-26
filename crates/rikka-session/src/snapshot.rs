@@ -348,13 +348,22 @@ impl Hub {
                         Diagnostics {
                             lazy_files: a.direct.lazy_files
                                 && cfg!(any(windows, target_os = "macos")),
-                            continuous: a.direct.enabled
+                            continuous: (a.direct.enabled
+                                || (self.vault.options.edge_drag_drop && a.files))
                                 && a.direct.continuous
-                                && self.vault.options.drop_destinations.get(id)
-                                    == Some(&DropDestination::Continuous),
+                                && self
+                                    .vault
+                                    .options
+                                    .drop_destinations
+                                    .get(id)
+                                    .map_or(self.vault.options.edge_drag_drop, |d| {
+                                        *d == DropDestination::Continuous
+                                    }),
                             direct_files: a.direct.enabled,
                             drop_zone: self.shares.get(id).and_then(|s| s.stop.drop_zone()),
-                            drop_preview: a.direct.enabled && a.direct.preview,
+                            drop_preview: (a.direct.enabled
+                                || (self.vault.options.edge_drag_drop && a.files))
+                                && a.direct.preview,
                             files: a.files,
                             peer_blocks_input: a.blocks_input,
                             peer_willing: a.willing,

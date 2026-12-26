@@ -30,6 +30,8 @@ pub struct Options {
     pub all_paused: bool,
     pub drop_destinations: BTreeMap<Id, DropDestination>,
     pub direct_files: Option<Id>,
+    #[serde(default = "default_true")]
+    pub edge_drag_drop: bool,
     #[serde(default = "default_island_shortcut")]
     pub island_shortcut: String,
     /// Optional global shortcut to switch pointer/keyboard focus to the next computer.
@@ -73,6 +75,7 @@ impl Default for Options {
             all_paused: false,
             drop_destinations: BTreeMap::new(),
             direct_files: None,
+            edge_drag_drop: true,
             island_shortcut: default_island_shortcut(),
             switch_shortcut: String::new(),
             rules: Vec::new(),
@@ -156,6 +159,7 @@ impl Hub {
             Command::SetConfirmFiles(id, false) => {
                 next.options.confirm_files.remove(&id);
             }
+            Command::SetEdgeDragDrop(v) => next.options.edge_drag_drop = v,
             Command::SetIslandShortcut(raw) => {
                 let cleaned = raw.trim().to_ascii_lowercase();
                 if cleaned.len() > 48

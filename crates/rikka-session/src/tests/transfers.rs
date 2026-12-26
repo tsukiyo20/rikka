@@ -255,6 +255,10 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
             continue;
         }
         b.command(Command::SetDropDestination(aid.clone(), policy.clone()));
+        if policy == DropDestination::Application {
+            // Switching away from default Continuous emits a Layout update to `a`.
+            a.step().await?;
+        }
         a.command(hover(true));
         b.step().await?;
         a.command(drop_command(generation));
@@ -281,7 +285,6 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
         bid.clone(),
         DropDestination::Continuous,
     ));
-    b.step().await?;
     b.command(Command::SetDropDestination(
         aid.clone(),
         DropDestination::Continuous,
@@ -357,6 +360,9 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
     b.command(Command::SetDirectFiles(aid.clone(), false));
     a.step().await?;
     assert!(!a.hub.live[&bid].direct.enabled && !b.hub.live[&aid].direct.enabled);
+    // Edge drag & drop remains active by default until explicitly disabled.
+    assert!(stop.drop_zone().is_some());
+    a.command(Command::SetEdgeDragDrop(false));
     assert!(stop.drop_zone().is_none());
     a.command(drop_command(generation));
     assert!(!a.hub.files[&bid].running());
@@ -384,19 +390,11 @@ async fn continuous_large_file_requires_commit_and_native_demand() -> Result<()>
     b.command(Command::SetConfirmFiles(aid.clone(), true));
     a.hub.live.get_mut(&bid).unwrap().clip.board.simulated = Some(Default::default());
     b.hub.live.get_mut(&aid).unwrap().clip.board.simulated = Some(Default::default());
+    // Continuous cross-screen drag is enabled by default via `edge_drag_drop`.
+    assert!(a.hub.live[&bid].direct.continuous && b.hub.live[&aid].direct.continuous);
     a.command(Command::SetDirectFiles(bid.clone(), true));
     b.step().await?;
     b.command(Command::SetDirectFiles(aid.clone(), true));
-    a.step().await?;
-    a.command(Command::SetDropDestination(
-        bid.clone(),
-        DropDestination::Continuous,
-    ));
-    b.step().await?;
-    b.command(Command::SetDropDestination(
-        aid.clone(),
-        DropDestination::Continuous,
-    ));
     a.step().await?;
     let gen_id = a.hub.live[&bid].generation;
     let stop = a.hub.shares[&bid].stop.clone();

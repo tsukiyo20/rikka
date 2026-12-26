@@ -32,8 +32,13 @@ impl Hub {
             );
             let layout = Layout {
                 lazy_files: cfg!(any(windows, target_os = "macos")),
-                continuous: s.options.drop_destinations.get(id)
-                    == Some(&DropDestination::Continuous),
+                continuous: s
+                    .options
+                    .drop_destinations
+                    .get(id)
+                    .map_or(s.options.edge_drag_drop, |d| {
+                        *d == DropDestination::Continuous
+                    }),
                 direct: s.options.direct_files.as_ref() == Some(id),
                 drag: a.direct.hover
                     && self
@@ -136,8 +141,9 @@ impl Hub {
             };
             let permissions = |stop: &StopHandle| {
                 use std::sync::atomic::Ordering::Release;
+                let edge_drop_ready = a.direct.enabled || (s.options.edge_drag_drop && a.files);
                 stop.enable_file_drop(
-                    a.direct.enabled && !a.blocks_input && !s.options.block_send.contains(id),
+                    edge_drop_ready && !a.blocks_input && !s.options.block_send.contains(id),
                 );
                 stop.block_send.store(
                     a.blocks_input || s.options.cursor_locked || s.options.block_send.contains(id),
