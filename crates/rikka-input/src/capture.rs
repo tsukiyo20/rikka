@@ -168,11 +168,19 @@ impl Capture {
             }
             return Ok(());
         }
+        if kind == REST && self.out.capacity() == 0 {
+            return Ok(());
+        }
+        if kind == WHEEL && self.out.capacity() == 0 {
+            tracing::debug!("dropping excess scroll wheel frame under channel backpressure");
+            return Ok(());
+        }
         if kind != REST
             && (self.relative.active() || matches!(kind, GAME | KEY_DOWN | KEY_UP))
             && (self.dirty || self.rest.is_some())
+            && self.out.capacity() > 1
         {
-            self.out.try_send(self.frame(REST, 0))?;
+            let _ = self.out.try_send(self.frame(REST, 0));
         }
         let frame = self.frame(kind, value);
         if matches!(kind, GAME | DOWN | UP | WHEEL | HWHEEL | KEY_DOWN | KEY_UP) {

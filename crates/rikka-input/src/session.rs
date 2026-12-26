@@ -216,7 +216,7 @@ where
     };
 
     let receiving = Arc::new(AtomicBool::new(false));
-    let (out_tx, mut out_rx) = mpsc::channel::<Frame>(64);
+    let (out_tx, mut out_rx) = mpsc::channel::<Frame>(512);
 
     let _endpoint = stop.focus.register(crate::routing::Endpoint {
         control: stop.clone(),
