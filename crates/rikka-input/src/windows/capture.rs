@@ -77,6 +77,7 @@ impl WinCapture {
                         "Windows SetCursorPos blocked by UIPI; using live cursor position as anchor"
                     );
                 }
+                self.cursor.flush_hide();
             }
             // Wake GetMessage immediately to arm the negotiated keyboard hook.
             PostMessageW(null_mut(), WM_NULL, 0, 0);
@@ -121,6 +122,7 @@ impl WinCapture {
                 self.cursor.hide(Some(self.anchor));
                 SetCursorPos(self.anchor.0 + 1, self.anchor.1);
                 let _ = SetCursorPos(self.anchor.0, self.anchor.1);
+                self.cursor.flush_hide();
             }
             PostMessageW(null_mut(), WM_NULL, 0, 0);
         }
@@ -132,6 +134,7 @@ impl WinCapture {
         unsafe {
             SetCursorPos(self.anchor.0 + 1, self.anchor.1);
             SetCursorPos(self.anchor.0, self.anchor.1);
+            self.cursor.flush_hide();
         }
     }
     pub(crate) fn restore(&mut self) {
@@ -160,6 +163,11 @@ impl WinCapture {
     fn handle_event(&mut self, msg: u32, info: &MSLLHOOKSTRUCT) -> Result<bool> {
         if info.dwExtraInfo == INJECTED_TAG as usize || info.flags & LLMHF_INJECTED != 0 {
             return Ok(false);
+        }
+        if msg == WM_LBUTTONDOWN {
+            crate::set_physical_left_button(true);
+        } else if msg == WM_LBUTTONUP {
+            crate::set_physical_left_button(false);
         }
         if !self.remote && self.control.focus.parked_by(&self.control) {
             self.control.focus.unpark();
@@ -755,7 +763,7 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
     let mut retry_proxy = Instant::now() + Duration::from_secs(3);
     let result = loop {
         let now = Instant::now();
-        if now >= next_hook_watch && !state.remote {
+        if now >= next_hook_watch && !state.remote && !state.control.focus.any_remote() {
             next_hook_watch = now + Duration::from_secs(3);
             let mut pt = windows_sys::Win32::Foundation::POINT::default();
             if unsafe { GetCursorPos(&raw mut pt) != 0 } {

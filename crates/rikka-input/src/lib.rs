@@ -23,6 +23,24 @@ pub use config::{Edge, INJECTED_TAG, ShareConfig, StopHandle};
 pub use keys::{KeyRemap, RemapKey, SwitchChord};
 pub use protocol::{DOWN, ENTER, EXIT, Frame, Gate, LEN, MOVE, REST, Screen, UP, WHEEL};
 pub use session::{ShareEvent, run_bidirectional};
+
+static PHYSICAL_LBUTTON_DOWN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Records the true hardware left mouse button state observed by our low-level
+/// input hook before any event suppression. On Windows, swallowing `WM_LBUTTONDOWN`
+/// inside `WH_MOUSE_LL` prevents `GetAsyncKeyState(VK_LBUTTON)` from setting the
+/// pressed bit, so continuous drag handoffs must consult this atomic state.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) fn set_physical_left_button(down: bool) {
+    PHYSICAL_LBUTTON_DOWN.store(down, std::sync::atomic::Ordering::Release);
+}
+
+/// Returns whether our low-level hook currently observes the physical left mouse
+/// button held down.
+pub fn physical_left_button_down() -> bool {
+    PHYSICAL_LBUTTON_DOWN.load(std::sync::atomic::Ordering::Acquire)
+}
 #[cfg(any(windows, target_os = "macos"))]
 mod capture;
 pub mod routing;

@@ -39,6 +39,9 @@ fn mac_hid_left_button_held() -> bool {
 }
 
 pub(super) fn is_left_button_held() -> bool {
+    if rikka_session::physical_left_button_down() {
+        return true;
+    }
     #[cfg(windows)]
     {
         use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
@@ -238,7 +241,7 @@ mod mac {
             tracing::warn!("macOS handoff drag skipped: session already active");
             return;
         }
-        if !super::mac_hid_left_button_held() {
+        if !super::is_left_button_held() {
             return;
         }
         let helper = make_helper_window(mtm);
@@ -317,7 +320,7 @@ mod mac {
                 }
                 None => {
                     // Local handoff drag: track the hardware mouse button directly.
-                    if super::mac_hid_left_button_held() {
+                    if super::is_left_button_held() {
                         mouse(&window, NSEventType::LeftMouseDragged)
                     } else {
                         timer.invalidate();
@@ -429,10 +432,7 @@ mod win {
                 Com::IDataObject,
                 Ole::{DROPEFFECT_COPY, IDropSource, OleInitialize, OleUninitialize},
             },
-            UI::{
-                Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON},
-                Shell::*,
-            },
+            UI::Shell::*,
         },
         core::{HSTRING, Result},
     };
@@ -489,10 +489,10 @@ mod win {
             if escape.as_bool() {
                 return DRAGDROP_S_CANCEL;
             }
-            // Check hardware left-button state instead of thread-local `grfKeyState`:
-            // when dragging back from a remote peer, WM_LBUTTONDOWN was swallowed
-            // while remote so Windows' foreground thread believes LBUTTON is up.
-            if unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } < 0 {
+            // Check our low-level hook's hardware left-button state first: on
+            // Windows, swallowing WM_LBUTTONDOWN inside WH_MOUSE_LL prevents
+            // GetAsyncKeyState(VK_LBUTTON) from setting the pressed bit.
+            if super::is_left_button_held() {
                 S_OK
             } else {
                 DRAGDROP_S_DROP
@@ -601,7 +601,7 @@ mod win {
                 if effect != DROPEFFECT_COPY {
                     ticket.cancel();
                 }
-            } else if GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 {
+            } else if super::is_left_button_held() {
                 use windows::Win32::{
                     System::Threading::GetCurrentThreadId,
                     UI::WindowsAndMessaging::{GetCursorPos, PostThreadMessageW, WM_LBUTTONUP},
@@ -614,7 +614,7 @@ mod win {
                         rx.recv_timeout(std::time::Duration::from_millis(8)),
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout)
                     ) {
-                        if GetAsyncKeyState(i32::from(VK_LBUTTON.0)) >= 0 {
+                        if !super::is_left_button_held() {
                             let mut p = POINT::default();
                             let _ = GetCursorPos(&mut p);
                             let _ = PostThreadMessageW(
