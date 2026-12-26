@@ -335,6 +335,8 @@ impl Hub {
             a.state == State::Connected
                 && a.files
                 && a.direct.lazy_clip
+                && a.clip.remote != 0
+                && self.vault.options.clipboard.contains(&id)
                 && self.vault.trusted.contains_key(&id)
         }) else {
             return;
@@ -360,6 +362,8 @@ impl Hub {
             let Some(a) = self.live.get(&id).filter(|a| {
                 a.state == State::Connected
                     && a.files
+                    && a.direct.lazy_clip
+                    && a.clip.remote != 0
                     && self.vault.trusted.contains_key(&id)
                     && self.vault.options.clipboard.contains(&id)
             }) else {

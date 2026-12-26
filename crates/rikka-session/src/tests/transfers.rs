@@ -593,3 +593,33 @@ async fn lazy_clipboard_transfers_zero_bytes_until_paste_demand() -> Result<()> 
     assert_eq!(std::fs::read(&paths[0])?, payload);
     Ok(())
 }
+
+#[tokio::test]
+async fn review_remote_clipboard_off_no_offer() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    b.command(Command::SetClipboard(aid.clone(), false));
+    timeout(Duration::from_secs(2), async {
+        while a.hub.live[&bid].clip.remote != 0 {
+            a.step().await?;
+        }
+        Ok::<_, crate::Error>(())
+    })
+    .await??;
+    assert!(a.hub.live[&bid].direct.lazy_clip);
+    assert!(a.hub.vault.options.clipboard.contains(&bid));
+    a.hub.sync_direct(&mut a.tasks);
+    assert!(
+        !a.hub.live[&bid].direct.watch,
+        "watching files after peer disabled clipboard"
+    );
+    Ok(())
+}

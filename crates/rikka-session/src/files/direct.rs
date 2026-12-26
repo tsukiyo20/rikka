@@ -80,6 +80,7 @@ impl Hub {
                 && a.direct.remote
                 && self.vault.options.direct_files.as_ref() == Some(id);
             let lazy_watch = trusted_connected
+                && a.clip.remote != 0
                 && a.direct.lazy_clip
                 && self.vault.options.clipboard.contains(id);
             let watch = enabled || lazy_watch;
@@ -100,6 +101,8 @@ impl Hub {
                 a.generation == job.generation
                     && a.state == State::Connected
                     && a.files
+                    && a.clip.remote != 0
+                    && a.direct.lazy_clip
                     && self.vault.options.clipboard.contains(id)
             })
         });
@@ -133,7 +136,8 @@ impl Hub {
         else {
             return;
         };
-        let use_lazy = a.direct.lazy_clip && self.vault.options.clipboard.contains(&id);
+        let use_lazy =
+            a.clip.remote != 0 && a.direct.lazy_clip && self.vault.options.clipboard.contains(&id);
         let use_legacy = a.direct.enabled;
         if use_lazy {
             watch_files(tasks, id.clone(), a, Some(rev));

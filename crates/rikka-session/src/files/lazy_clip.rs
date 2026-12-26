@@ -183,7 +183,14 @@ async fn receive_lazy_clip(
     }
 
     let (promise, completion): (ClipPromise, ClipCompletion) = ClipPromise::pair(count);
-    tokio::task::spawn_blocking(move || install_lazy_files(promise)).await??;
+    let guard = halt.clone();
+    tokio::task::spawn_blocking(move || {
+        if guard.load(Ordering::Acquire) {
+            return Err(crate::Error::from("cancelled"));
+        }
+        install_lazy_files(promise)
+    })
+    .await??;
     tracing::debug!(count, "registered native lazy clipboard offer");
 
     // Wait passively until the user actually clicks Paste / presses Ctrl+V or Cmd+V,
@@ -244,6 +251,9 @@ async fn receive_lazy_clip(
         tokio::task::spawn_blocking(move || batch::unpack(std_file, &items, &base, &unpack_halt))
             .await??;
     let paths: Vec<PathBuf> = roots.iter().map(|r| dir.path().join(r)).collect();
+    if halt.load(Ordering::Acquire) || completion.is_cancelled() {
+        return Ok(());
+    }
     *staged.lock().unwrap() = Some(dir);
     completion.finish(Some(paths));
     let _ = timeout(IDLE, tx.write_all(&[DONE])).await;

@@ -72,7 +72,9 @@ impl ClipPromise {
     /// Signals that the user replaced the local clipboard, so the waiting
     /// remote offer can close cleanly without transferring any bytes.
     pub(crate) fn cancel(&self) {
+        let _guard = self.shared.result.lock().ok();
         self.shared.cancelled.store(true, Ordering::Release);
+        self.shared.changed.notify_all();
         self.shared.demand.notify_one();
     }
 
@@ -81,6 +83,9 @@ impl ClipPromise {
     /// finish downloading and verifying, caching the result for multi-item
     /// callbacks.
     pub(crate) fn materialize(&self) -> Option<Vec<PathBuf>> {
+        self.wait_for_files(Duration::from_secs(2))
+    }
+    fn wait_for_files(&self, budget: Duration) -> Option<Vec<PathBuf>> {
         if self.shared.cancelled.load(Ordering::Acquire) {
             return None;
         }
@@ -89,8 +94,13 @@ impl ClipPromise {
         let (result, _) = self
             .shared
             .changed
-            .wait_timeout_while(guard, Duration::from_secs(120), |r| r.is_none())
+            .wait_timeout_while(guard, budget, |r| {
+                r.is_none() && !self.shared.cancelled.load(Ordering::Acquire)
+            })
             .ok()?;
+        if self.shared.cancelled.load(Ordering::Acquire) {
+            return None;
+        }
         result.clone().flatten()
     }
 }
@@ -159,6 +169,14 @@ pub(crate) fn install_lazy_files(promise: ClipPromise) -> Result<u64> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn slow_render_returns_control_and_later_reads_reuse_download() {
+        let (p, c) = ClipPromise::pair(1);
+        assert!(p.wait_for_files(Duration::from_millis(5)).is_none());
+        let paths = vec![PathBuf::from("sample")];
+        c.finish(Some(paths.clone()));
+        assert_eq!(p.materialize(), Some(paths));
+    }
     #[test]
     fn promise_cancel_unblocks_and_returns_none() {
         let (promise, completion) = ClipPromise::pair(2);
