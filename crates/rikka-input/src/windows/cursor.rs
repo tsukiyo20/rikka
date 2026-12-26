@@ -1,10 +1,11 @@
-//! The window under the pointer owns WM_SETCURSOR. A small 16x16 non-activating
-//! window keeps other apps from restoring their cursor without DWM overhead.
+//! Two tiny 64x64 non-activating windows (`edge_window` + `center_window`) keep
+//! other apps from restoring their cursor with zero DWM allocation overhead.
 //! Because Windows does not dispatch `WM_SETCURSOR` while inside `WH_MOUSE_LL`,
-//! `begin_hide_at_edge` places the 16x16 cover at the departure edge and returns
-//! immediately; `poll_warp` then runs on the message loop (outside `WH_MOUSE_LL`),
-//! confirms via `GetCursorInfo` that the global cursor is hidden, and only then
-//! moves the 16x16 cover and warps to `anchor`.
+//! `begin_hide_at_edge` places `edge_window` at the departure edge and
+//! `center_window` at `anchor` simultaneously; `poll_warp` runs on the message
+//! loop (outside `WH_MOUSE_LL`), confirms via `GetCursorInfo` that the global
+//! cursor is hidden inside `edge_window`, warps directly into `center_window`
+//! (never uncovering the edge before the warp), and then hides `edge_window`.
 use super::*;
 use std::{
     sync::OnceLock,
@@ -19,9 +20,9 @@ use windows_sys::Win32::{
     },
 };
 
-const ANCHOR_SIZE: i32 = 16;
+const ANCHOR_SIZE: i32 = 64;
 const ANCHOR_HALF: i32 = ANCHOR_SIZE / 2;
-const WARP_CONFIRM_TIMEOUT: Duration = Duration::from_millis(120);
+const WARP_CONFIRM_TIMEOUT: Duration = Duration::from_millis(25);
 
 static BLANK_CURSOR: OnceLock<usize> = OnceLock::new();
 
@@ -102,7 +103,9 @@ pub(crate) enum WarpPoll {
 #[derive(Default)]
 pub(crate) struct Hider {
     window: HWND,
+    edge_window: HWND,
     visible: bool,
+    edge_visible: bool,
     cursor_suppressed: bool,
     pos: Option<(i32, i32)>,
     pending_warp: Option<PendingWarp>,
@@ -116,6 +119,37 @@ unsafe extern "system" fn cursor_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             return 1;
         }
         DefWindowProcW(hwnd, msg, w, l)
+    }
+}
+
+fn create_hider_window(
+    class: *const u16,
+    instance: windows_sys::Win32::Foundation::HMODULE,
+) -> Result<HWND> {
+    // SAFETY: static class name and procedure owned by this capture thread.
+    unsafe {
+        let hwnd = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
+            class,
+            null_mut(),
+            WS_POPUP,
+            0,
+            0,
+            ANCHOR_SIZE,
+            ANCHOR_SIZE,
+            null_mut(),
+            null_mut(),
+            instance,
+            null_mut(),
+        );
+        // Alpha zero is hit-test transparent and passes WM_SETCURSOR through.
+        if hwnd.is_null() || SetLayeredWindowAttributes(hwnd, 0, 1, LWA_ALPHA) == 0 {
+            if !hwnd.is_null() {
+                DestroyWindow(hwnd);
+            }
+            return Err(std::io::Error::last_os_error().into());
+        }
+        Ok(hwnd)
     }
 }
 
@@ -134,28 +168,35 @@ impl Hider {
                 lpszClassName: class,
                 ..Default::default()
             });
-            self.window = CreateWindowExW(
-                WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
-                class,
-                null_mut(),
-                WS_POPUP,
-                0,
-                0,
-                ANCHOR_SIZE,
-                ANCHOR_SIZE,
-                null_mut(),
-                null_mut(),
-                instance,
-                null_mut(),
-            );
-            // Alpha zero is hit-test transparent and passes WM_SETCURSOR through.
-            if self.window.is_null()
-                || SetLayeredWindowAttributes(self.window, 0, 1, LWA_ALPHA) == 0
-            {
-                return Err(std::io::Error::last_os_error().into());
-            }
+            self.window = create_hider_window(class, instance)?;
+            self.edge_window = create_hider_window(class, instance)?;
         }
         Ok(())
+    }
+    fn place_edge(&mut self, x: i32, y: i32) {
+        if self.edge_window.is_null() {
+            return;
+        }
+        // SAFETY: `self.edge_window` is owned by this thread.
+        unsafe {
+            self.edge_visible = SetWindowPos(
+                self.edge_window,
+                HWND_TOPMOST,
+                x - ANCHOR_HALF,
+                y - ANCHOR_HALF,
+                ANCHOR_SIZE,
+                ANCHOR_SIZE,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            ) != 0;
+        }
+    }
+    fn hide_edge(&mut self) {
+        if std::mem::take(&mut self.edge_visible) && !self.edge_window.is_null() {
+            // SAFETY: `self.edge_window` is owned by this thread.
+            unsafe {
+                ShowWindow(self.edge_window, SW_HIDE);
+            }
+        }
     }
     pub(crate) fn hide(&mut self, anchor: Option<(i32, i32)>) {
         // SAFETY: the window and message loop belong to this thread. When
@@ -196,11 +237,11 @@ impl Hider {
             }
         }
     }
-    /// Phase 1 (called from `enter()` / `WH_MOUSE_LL`): place the tiny 16x16
-    /// cover at the current edge position WITHOUT calling `SetCursorPos(anchor)`.
-    /// Keeping the window 16x16 avoids DWM layered-surface allocation stalls.
+    /// Phase 1 (called from `enter()` / `WH_MOUSE_LL`): place two tiny 64x64
+    /// windows — `edge_window` at the departure edge and `window` at `anchor` —
+    /// so the edge is NEVER uncovered before `SetCursorPos(anchor)` lands.
     pub(crate) fn begin_hide_at_edge(&mut self, anchor: (i32, i32)) {
-        // SAFETY: `self.window` and the message loop belong to this thread.
+        // SAFETY: `self.window` and `self.edge_window` belong to this thread.
         unsafe {
             let mut cur = windows_sys::Win32::Foundation::POINT::default();
             let has_cur = GetCursorPos(&raw mut cur) != 0;
@@ -208,10 +249,13 @@ impl Hider {
                 has_cur && (cur.x - anchor.0).abs() <= 2 && (cur.y - anchor.1).abs() <= 2;
             if !has_cur || already_at_anchor {
                 self.pending_warp = None;
+                self.hide_edge();
                 self.hide(Some(anchor));
                 return;
             }
-            self.hide(Some((cur.x, cur.y)));
+            // Place center anchor window first, then edge cover window on top.
+            self.hide(Some(anchor));
+            self.place_edge(cur.x, cur.y);
             let now = Instant::now();
             self.pending_warp = Some(PendingWarp {
                 from: (cur.x, cur.y),
@@ -224,19 +268,32 @@ impl Hider {
         }
     }
     /// Phase 2 (called from the message loop AFTER `WH_MOUSE_LL` returns):
-    /// nudge 1px in place at the edge to trigger `WM_SETCURSOR`, verify via
-    /// `GetCursorInfo` that the global cursor is genuinely hidden, and only
-    /// then move the 16x16 cover and warp to `anchor`.
+    /// track live `GetCursorPos` with `edge_window`, nudge 1px in place to
+    /// trigger `WM_SETCURSOR`, verify via `GetCursorInfo` that the global
+    /// cursor is hidden, warp directly into the already-placed `window` at
+    /// `anchor`, and only then hide `edge_window`.
     pub(crate) fn poll_warp(&mut self) -> WarpPoll {
         let Some(mut pending) = self.pending_warp else {
             return WarpPoll::Idle;
         };
         pending.polls = pending.polls.saturating_add(1);
+        // Track live physical cursor in case fast motion moved it after enter().
+        let mut live = windows_sys::Win32::Foundation::POINT {
+            x: pending.from.0,
+            y: pending.from.1,
+        };
+        if unsafe { GetCursorPos(&raw mut live) != 0 }
+            && ((live.x - pending.from.0).abs() > 16 || (live.y - pending.from.1).abs() > 16)
+        {
+            pending.from = (live.x, live.y);
+            self.place_edge(live.x, live.y);
+            pending.nudged = false;
+        }
         if !pending.nudged {
             pending.nudged = true;
             // SAFETY: in-place 1px vertical nudge at the departure edge (outside
-            // WH_MOUSE_LL) so Windows immediately dispatches WM_SETCURSOR to the
-            // 16x16 cover window at `pending.from`.
+            // WH_MOUSE_LL) so Windows immediately dispatches WM_SETCURSOR to
+            // `edge_window` at `pending.from`.
             unsafe {
                 let nudge_y = if pending.from.1 > 0 {
                     pending.from.1 - 1
@@ -248,14 +305,19 @@ impl Hider {
             }
         }
         self.flush_hide();
-        let before = cursor_snapshot(self.window, pending.from);
+        let before = cursor_snapshot(self.edge_window, pending.from);
         if is_hidden_snapshot(before.0, before.1) {
             self.pending_warp = None;
-            self.hide(Some(pending.anchor));
-            // SAFETY: global cursor was just confirmed hidden outside WH_MOUSE_LL.
+            // `self.window` is ALREADY in place at `pending.anchor` and
+            // `self.edge_window` is STILL covering `pending.from`, so the cursor
+            // transitions directly from hidden-edge into hidden-center with zero
+            // gap for Desktop/Chrome to restore IDC_ARROW.
             let warped = unsafe { SetCursorPos(pending.anchor.0, pending.anchor.1) != 0 };
-            if !warped {
+            if warped {
+                self.hide_edge();
+            } else {
                 self.hide(Some(pending.from));
+                self.hide_edge();
             }
             self.flush_hide();
             if crate::verbose_diagnostics() {
@@ -270,7 +332,7 @@ impl Hider {
                     elapsed_us = pending.started_at.elapsed().as_micros() as u64,
                     before = ?before,
                     after = ?after,
-                    "beta cursor deferred warp confirmed"
+                    "beta cursor dual-64 warp confirmed"
                 );
             }
             return if warped {
@@ -279,8 +341,9 @@ impl Hider {
                 WarpPoll::BlockedByUipi
             };
         }
-        if Instant::now() >= pending.deadline {
+        if (pending.polls >= 2 && !before.2) || Instant::now() >= pending.deadline {
             self.pending_warp = None;
+            self.hide_edge();
             if crate::verbose_diagnostics() {
                 tracing::info!(
                     from_x = pending.from.0,
@@ -290,7 +353,7 @@ impl Hider {
                     polls = pending.polls,
                     elapsed_us = pending.started_at.elapsed().as_micros() as u64,
                     before = ?before,
-                    "beta cursor deferred warp timed out (kept at edge)"
+                    "beta cursor dual-64 warp aborted"
                 );
             }
             return WarpPoll::TimedOut;
@@ -301,29 +364,34 @@ impl Hider {
     pub(crate) fn is_warp_pending(&self) -> bool {
         self.pending_warp.is_some()
     }
-    /// Synchronously drain pending messages (notably `WM_SETCURSOR`) for the
-    /// anchor window so Windows applies the hidden cursor immediately.
+    /// Synchronously drain pending messages (notably `WM_SETCURSOR`) for both
+    /// hider windows so Windows applies the hidden cursor immediately.
     pub(crate) fn flush_hide(&self) {
-        if !self.visible || self.window.is_null() {
-            return;
-        }
         unsafe {
             let mut msg: MSG = std::mem::zeroed();
-            for _ in 0..16 {
-                if PeekMessageW(&raw mut msg, self.window, 0, 0, PM_REMOVE) == 0 {
-                    break;
+            for hwnd in [self.edge_window, self.window] {
+                if hwnd.is_null() {
+                    continue;
                 }
-                DispatchMessageW(&msg);
+                for _ in 0..16 {
+                    if PeekMessageW(&raw mut msg, hwnd, 0, 0, PM_REMOVE) == 0 {
+                        break;
+                    }
+                    DispatchMessageW(&msg);
+                }
             }
-            SetCursor(null_mut());
+            if self.visible || self.edge_visible {
+                SetCursor(null_mut());
+            }
         }
     }
     pub(crate) fn is_hidden(&self) -> bool {
-        self.visible
+        self.visible || self.edge_visible
     }
     pub(crate) fn show(&mut self) {
         self.pending_warp = None;
         self.pos = None;
+        self.hide_edge();
         if std::mem::take(&mut self.visible) {
             // SAFETY: hide the anchor window without forcing SetCursor(IDC_ARROW)
             // at the old center sprite; Windows dispatches WM_SETCURSOR to the real
@@ -340,9 +408,12 @@ impl Hider {
 impl Drop for Hider {
     fn drop(&mut self) {
         self.show();
-        if !self.window.is_null() {
-            // SAFETY: owned by this capture thread.
-            unsafe {
+        // SAFETY: both windows are owned by this capture thread.
+        unsafe {
+            if !self.edge_window.is_null() {
+                DestroyWindow(self.edge_window);
+            }
+            if !self.window.is_null() {
                 DestroyWindow(self.window);
             }
         }

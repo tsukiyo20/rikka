@@ -16,7 +16,7 @@ use std::{
     ptr::null_mut,
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering},
         mpsc::{self, Receiver, SyncSender},
     },
     time::Duration,
@@ -24,6 +24,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE},
     Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, OPEN_EXISTING, ReadFile, WriteFile},
+    System::IO::CancelIoEx,
 };
 
 const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(200);
@@ -48,6 +49,7 @@ struct Subscriber {
 
 struct Connection {
     ctl_pipe: Mutex<HANDLE>,
+    evt_pipe: AtomicUsize,
     alive: Arc<AtomicBool>,
     subs: Arc<Mutex<HashMap<u64, Subscriber>>>,
     last_sent: Mutex<Option<PeerProxyState>>,
@@ -139,6 +141,15 @@ impl Connection {
 
     fn close(&self) {
         self.alive.store(false, Ordering::Release);
+        let evt = self.evt_pipe.load(Ordering::Acquire);
+        if evt != 0 {
+            // SAFETY: unblocks the reader thread's synchronous ReadFile(evt_pipe)
+            // so the client handle closes cleanly and the SYSTEM server can accept
+            // the next connection without deadlocking.
+            unsafe {
+                let _ = CancelIoEx(evt as HANDLE, null_mut());
+            }
+        }
         if let Ok(mut guard) = self.ctl_pipe.lock() {
             let h = *guard;
             *guard = INVALID_HANDLE_VALUE;
@@ -217,6 +228,7 @@ fn start_connection() -> Option<Arc<Connection>> {
     let subs: Arc<Mutex<HashMap<u64, Subscriber>>> = Arc::new(Mutex::new(HashMap::new()));
     let conn = Arc::new(Connection {
         ctl_pipe: Mutex::new(ctl),
+        evt_pipe: AtomicUsize::new(evt as usize),
         alive: alive.clone(),
         subs: subs.clone(),
         last_sent: Mutex::new(None),
@@ -258,6 +270,7 @@ fn start_connection() -> Option<Arc<Connection>> {
                 }
             }
         }
+        reader_conn.evt_pipe.store(0, Ordering::Release);
         unsafe {
             let _ = CloseHandle(h);
         }
