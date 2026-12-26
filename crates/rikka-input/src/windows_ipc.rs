@@ -3,9 +3,12 @@
 
 pub const SERVICE_NAME: &str = "RikkaInputService";
 pub const PIPE_NAME: &str = r"\\.\pipe\RikkaInputService";
+pub const CAPTURE_PIPE_NAME: &str = r"\\.\pipe\RikkaInputCapture";
 pub const PACKET_SIZE: usize = 24;
 
 const MAGIC: u32 = 0x5249_4B31; // "RIK1"
+const CAPTURE_EVT_MAGIC: u32 = 0x5249_4B32; // "RIK2"
+const CAPTURE_CTL_MAGIC: u32 = 0x5249_4B33; // "RIK3"
 const KIND_MOUSE: u8 = 1;
 const KIND_KEYBOARD: u8 = 2;
 const KIND_WAKE_DISPLAY: u8 = 3;
@@ -130,5 +133,237 @@ mod tests {
         .encode();
         bad_vk[8..12].copy_from_slice(&(-1i32).to_le_bytes());
         assert_eq!(HelperPacket::decode(&bad_vk), None);
+    }
+
+    #[test]
+    fn roundtrips_capture_events_and_controls() {
+        let events = [
+            CaptureEvent::MouseMove { x: -320, y: 1080 },
+            CaptureEvent::MouseButton {
+                button: 4,
+                down: true,
+            },
+            CaptureEvent::MouseWheel {
+                horizontal: true,
+                delta: -120,
+            },
+            CaptureEvent::Key {
+                scan: 0x1E,
+                vk: 0x41,
+                flags: 0x80,
+                down: false,
+            },
+        ];
+        for ev in events {
+            assert_eq!(CaptureEvent::decode(&ev.encode()), Some(ev));
+        }
+
+        let controls = [
+            CaptureControl::SetState {
+                remote: true,
+                grab_keyboard: true,
+                anchor_x: 960,
+                anchor_y: 540,
+            },
+            CaptureControl::SetCursorPos { x: 100, y: 200 },
+            CaptureControl::Heartbeat,
+        ];
+        for ctl in controls {
+            assert_eq!(CaptureControl::decode(&ctl.encode()), Some(ctl));
+        }
+
+        let mut bad_btn = CaptureEvent::MouseButton {
+            button: 0,
+            down: true,
+        }
+        .encode();
+        bad_btn[1] = 9;
+        assert_eq!(CaptureEvent::decode(&bad_btn), None);
+    }
+}
+
+/// Low-level input event streamed from the SYSTEM capture worker to the
+/// normal-integrity desktop app over `\\.\pipe\RikkaInputCapture`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureEvent {
+    MouseMove {
+        x: i32,
+        y: i32,
+    },
+    MouseButton {
+        button: u8,
+        down: bool,
+    },
+    MouseWheel {
+        horizontal: bool,
+        delta: i32,
+    },
+    Key {
+        scan: u16,
+        vk: u16,
+        flags: u32,
+        down: bool,
+    },
+}
+
+const EVT_MOUSE_MOVE: u8 = 1;
+const EVT_MOUSE_BUTTON: u8 = 2;
+const EVT_MOUSE_WHEEL: u8 = 3;
+const EVT_KEY: u8 = 4;
+
+impl CaptureEvent {
+    pub fn encode(self) -> [u8; PACKET_SIZE] {
+        let mut buf = [0u8; PACKET_SIZE];
+        match self {
+            Self::MouseMove { x, y } => {
+                buf[0] = EVT_MOUSE_MOVE;
+                buf[8..12].copy_from_slice(&x.to_le_bytes());
+                buf[12..16].copy_from_slice(&y.to_le_bytes());
+            }
+            Self::MouseButton { button, down } => {
+                buf[0] = EVT_MOUSE_BUTTON;
+                buf[1] = button;
+                buf[2] = u8::from(down);
+            }
+            Self::MouseWheel { horizontal, delta } => {
+                buf[0] = EVT_MOUSE_WHEEL;
+                buf[1] = u8::from(horizontal);
+                buf[8..12].copy_from_slice(&delta.to_le_bytes());
+            }
+            Self::Key {
+                scan,
+                vk,
+                flags,
+                down,
+            } => {
+                buf[0] = EVT_KEY;
+                buf[1] = u8::from(down);
+                buf[4..8].copy_from_slice(&flags.to_le_bytes());
+                buf[8..10].copy_from_slice(&scan.to_le_bytes());
+                buf[10..12].copy_from_slice(&vk.to_le_bytes());
+            }
+        }
+        buf[20..24].copy_from_slice(&CAPTURE_EVT_MAGIC.to_le_bytes());
+        buf
+    }
+
+    pub fn decode(buf: &[u8; PACKET_SIZE]) -> Option<Self> {
+        let magic = u32::from_le_bytes([buf[20], buf[21], buf[22], buf[23]]);
+        if magic != CAPTURE_EVT_MAGIC {
+            return None;
+        }
+        match buf[0] {
+            EVT_MOUSE_MOVE => Some(Self::MouseMove {
+                x: i32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]),
+                y: i32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]),
+            }),
+            EVT_MOUSE_BUTTON => {
+                let button = buf[1];
+                if button > 4 || buf[2] > 1 {
+                    return None;
+                }
+                Some(Self::MouseButton {
+                    button,
+                    down: buf[2] != 0,
+                })
+            }
+            EVT_MOUSE_WHEEL => {
+                if buf[1] > 1 {
+                    return None;
+                }
+                Some(Self::MouseWheel {
+                    horizontal: buf[1] != 0,
+                    delta: i32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]),
+                })
+            }
+            EVT_KEY => {
+                if buf[1] > 1 {
+                    return None;
+                }
+                Some(Self::Key {
+                    down: buf[1] != 0,
+                    flags: u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]),
+                    scan: u16::from_le_bytes([buf[8], buf[9]]),
+                    vk: u16::from_le_bytes([buf[10], buf[11]]),
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Control state pushed from the desktop app to the SYSTEM capture worker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureControl {
+    SetState {
+        remote: bool,
+        grab_keyboard: bool,
+        anchor_x: i32,
+        anchor_y: i32,
+    },
+    SetCursorPos {
+        x: i32,
+        y: i32,
+    },
+    Heartbeat,
+}
+
+const CTL_SET_STATE: u8 = 1;
+const CTL_SET_CURSOR_POS: u8 = 2;
+const CTL_HEARTBEAT: u8 = 3;
+
+impl CaptureControl {
+    pub fn encode(self) -> [u8; PACKET_SIZE] {
+        let mut buf = [0u8; PACKET_SIZE];
+        match self {
+            Self::SetState {
+                remote,
+                grab_keyboard,
+                anchor_x,
+                anchor_y,
+            } => {
+                buf[0] = CTL_SET_STATE;
+                buf[1] = u8::from(remote);
+                buf[2] = u8::from(grab_keyboard);
+                buf[8..12].copy_from_slice(&anchor_x.to_le_bytes());
+                buf[12..16].copy_from_slice(&anchor_y.to_le_bytes());
+            }
+            Self::SetCursorPos { x, y } => {
+                buf[0] = CTL_SET_CURSOR_POS;
+                buf[8..12].copy_from_slice(&x.to_le_bytes());
+                buf[12..16].copy_from_slice(&y.to_le_bytes());
+            }
+            Self::Heartbeat => {
+                buf[0] = CTL_HEARTBEAT;
+            }
+        }
+        buf[20..24].copy_from_slice(&CAPTURE_CTL_MAGIC.to_le_bytes());
+        buf
+    }
+
+    pub fn decode(buf: &[u8; PACKET_SIZE]) -> Option<Self> {
+        let magic = u32::from_le_bytes([buf[20], buf[21], buf[22], buf[23]]);
+        if magic != CAPTURE_CTL_MAGIC {
+            return None;
+        }
+        match buf[0] {
+            CTL_SET_STATE => {
+                if buf[1] > 1 || buf[2] > 1 {
+                    return None;
+                }
+                Some(Self::SetState {
+                    remote: buf[1] != 0,
+                    grab_keyboard: buf[2] != 0,
+                    anchor_x: i32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]),
+                    anchor_y: i32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]),
+                })
+            }
+            CTL_SET_CURSOR_POS => Some(Self::SetCursorPos {
+                x: i32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]),
+                y: i32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]),
+            }),
+            CTL_HEARTBEAT => Some(Self::Heartbeat),
+            _ => None,
+        }
     }
 }

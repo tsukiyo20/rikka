@@ -372,6 +372,9 @@ pub fn run_worker() -> i32 {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
 
+    // Spawn the SYSTEM low-level capture proxy pipe server alongside the injection pipe.
+    std::thread::spawn(super::capture_service::run_capture_pipe_server);
+
     // DACL: LocalSystem (GA), Built-in Administrators (GA), Interactive Console
     // Users (GRGW). Network / remote / anonymous / sandboxed callers are denied.
     let sddl = wide("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)");
