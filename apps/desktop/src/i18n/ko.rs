@@ -31,7 +31,7 @@ pub(super) const STRINGS: Strings = Strings {
     troubleshoot: "기기가 없으면 방화벽, VPN 및 게스트 Wi-Fi 격리를 확인하세요.",
     diag_export: "로그 내보내기",
     diag_log: "진단 로그",
-    diag_hint: "이번 실행의 상태 및 성능 통계만 내보냅니다. 기기 이름, 주소, 공유 내용은 제외됩니다.",
+    diag_hint: "상태, 성능 통계 및 로컬 진단 로그를 내보냅니다. 기기 이름, 주소, 공유 내용은 제외됩니다.",
     diag_saved: "진단 로그 저장됨",
     diag_error: "저장할 수 없습니다. 쓰기 가능한 .txt 파일을 선택하세요.",
     #[cfg(feature = "release-updates")]

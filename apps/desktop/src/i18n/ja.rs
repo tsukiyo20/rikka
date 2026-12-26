@@ -31,7 +31,7 @@ pub(super) const STRINGS: Strings = Strings {
     troubleshoot: "見つからない場合はファイアウォール、VPN、ゲスト Wi-Fi の分離設定を確認してください。",
     diag_export: "ログを書き出す",
     diag_log: "診断ログ",
-    diag_hint: "今回の状態と性能のみを書き出します。デバイス名、アドレス、共有内容は含みません。",
+    diag_hint: "状態、性能統計、およびローカル診断ログを書き出します。デバイス名、アドレス、共有内容は含みません。",
     diag_saved: "診断ログを保存しました",
     diag_error: "保存できません。書き込み可能な .txt ファイルを選択してください。",
     #[cfg(feature = "release-updates")]
