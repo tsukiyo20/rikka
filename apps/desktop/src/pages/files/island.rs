@@ -223,11 +223,16 @@ pub fn install_island(
         if !is_open {
             return;
         }
+        let elevated_extra = if cfg!(windows) && crate::elevated::is_elevated() {
+            44.0_f32
+        } else {
+            0.0_f32
+        };
         let (width, height) = match bucket {
-            0 => (320.0_f32, 108.0_f32),
-            1 => (348.0_f32, 134.0_f32),
-            2 => (456.0_f32, 140.0_f32),
-            _ => (560.0_f32, 140.0_f32),
+            0 => (340.0_f32, 112.0_f32),
+            1 => (400.0_f32, 148.0_f32 + elevated_extra),
+            2 => (520.0_f32, 154.0_f32 + elevated_extra),
+            _ => (640.0_f32, 154.0_f32 + elevated_extra),
         };
         let position = desktop::displays()
             .into_iter()
@@ -392,12 +397,19 @@ pub(super) fn island_surface(
                     };
                     let mut outer = view()
                         .flex_1()
+                        .min_h(px(0.))
                         .flex_col()
                         .gap(px(8.))
                         .child(header)
                         .child(body);
                     if cfg!(windows) && crate::elevated::is_elevated() {
-                        outer = outer.child(caption(t.island_elevated_hint));
+                        outer = outer.child(
+                            text(t.island_elevated_hint)
+                                .w_full()
+                                .flex_shrink_0()
+                                .text_size(px(11.5))
+                                .text_color(theme::muted()),
+                        );
                     }
                     outer
                 })),
@@ -425,17 +437,30 @@ fn peer_drop_slot(
     let hover_check_id = id.clone();
     let mut slot = view()
         .flex_1()
-        .min_w(px(140.))
-        .min_h(px(68.))
+        .min_w(px(160.))
+        .min_h(px(72.))
+        .overflow_hidden()
         .child(dynamic(move || {
             let active = hovered_peer.get().as_deref() == Some(hover_check_id.as_str());
-            let mut content = view()
-                .flex_1()
-                .flex_col()
-                .justify_center()
-                .gap(px(4.))
+            let dismiss_num = transfer.as_ref().and_then(|f| {
+                if !f.received.is_empty()
+                    || matches!(f.phase, Phase::Done | Phase::Failed | Phase::Copied)
+                {
+                    Some(f.number)
+                } else {
+                    None
+                }
+            });
+            let mut peer_header = view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(6.))
                 .child(
                     view()
+                        .flex_1()
+                        .min_w(px(0.))
                         .flex_row()
                         .items_center()
                         .gap(px(5.))
@@ -443,15 +468,39 @@ fn peer_drop_slot(
                         .child(
                             text(peer_name.clone())
                                 .flex_1()
+                                .min_w(px(0.))
                                 .truncate()
                                 .text_size(px(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme::ink()),
                         ),
                 );
+            if let Some(n) = dismiss_num {
+                let dismiss_send = send_act.clone();
+                let dismiss_pid = slot_id.clone();
+                peer_header = peer_header.child(view().flex_shrink_0().child(
+                    crate::ui::icon_button(t.file_dismiss, "✕", move || {
+                        dismiss_send(Command::File(dismiss_pid.clone(), Act::Cancel(n)))
+                    }),
+                ));
+            }
+
+            let mut content = view()
+                .flex_1()
+                .min_w(px(0.))
+                .flex_col()
+                .justify_center()
+                .gap(px(5.))
+                .child(peer_header);
 
             if active && can_drop {
-                content = content.child(caption(t.island_release_to));
+                content = content.child(
+                    text(t.island_release_to)
+                        .w_full()
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(theme::muted()),
+                );
             } else if let Some(f) = transfer.clone() {
                 let n = f.number;
                 let send = send_act.clone();
@@ -463,14 +512,24 @@ fn peer_drop_slot(
                     content = content
                         .child(
                             view()
+                                .w_full()
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
                                 .gap(px(6.))
-                                .child(caption(format!("{} · {pct}%", f.name)))
-                                .child(action(t.dev_cancel, Kind::Quiet, move || {
-                                    send(Command::File(pid.clone(), Act::Cancel(n)))
-                                })),
+                                .child(
+                                    text(format!("{} · {pct}%", f.name))
+                                        .flex_1()
+                                        .min_w(px(0.))
+                                        .truncate()
+                                        .text_size(px(12.))
+                                        .text_color(theme::muted()),
+                                )
+                                .child(view().flex_shrink_0().child(action(
+                                    t.dev_cancel,
+                                    Kind::Quiet,
+                                    move || send(Command::File(pid.clone(), Act::Cancel(n))),
+                                ))),
                         )
                         .child(
                             view()
@@ -486,13 +545,22 @@ fn peer_drop_slot(
                     let decline_pid = pid.clone();
                     content = content.child(
                         view()
+                            .w_full()
                             .flex_row()
                             .items_center()
                             .justify_between()
                             .gap(px(6.))
-                            .child(caption(f.name))
+                            .child(
+                                text(f.name)
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(theme::muted()),
+                            )
                             .child(
                                 view()
+                                    .flex_shrink_0()
                                     .flex_row()
                                     .items_center()
                                     .gap(px(4.))
@@ -508,18 +576,13 @@ fn peer_drop_slot(
                             ),
                     );
                 } else if !f.received.is_empty() {
-                    let dismiss_send = send.clone();
-                    let dismiss_pid = pid.clone();
                     content = content.child(
                         view()
+                            .w_full()
                             .flex_row()
                             .items_center()
-                            .justify_between()
                             .gap(px(6.))
-                            .child(drag_handle(t, f.received))
-                            .child(crate::ui::icon_button(t.file_dismiss, "✕", move || {
-                                dismiss_send(Command::File(dismiss_pid.clone(), Act::Cancel(n)))
-                            })),
+                            .child(drag_handle(t, f.received)),
                     );
                 } else {
                     let phase = if f.disk_full {
@@ -537,50 +600,69 @@ fn peer_drop_slot(
                     if dismissible {
                         let paste_send = send.clone();
                         let paste_pid = pid.clone();
-                        let mut controls = view().flex_row().items_center().gap(px(4.));
+                        let mut row = view()
+                            .w_full()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(6.))
+                            .child(
+                                text(phase)
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .truncate()
+                                    .text_size(px(12.))
+                                    .text_color(theme::muted()),
+                            );
                         if can_drop {
-                            controls =
-                                controls.child(action(t.file_paste, Kind::Quiet, move || {
-                                    paste_send(Command::File(paste_pid.clone(), Act::Paste))
-                                }));
+                            row = row.child(view().flex_shrink_0().child(action(
+                                t.file_paste,
+                                Kind::Quiet,
+                                move || paste_send(Command::File(paste_pid.clone(), Act::Paste)),
+                            )));
                         }
-                        controls = controls.child(crate::ui::icon_button(
-                            t.file_dismiss,
-                            "✕",
-                            move || send(Command::File(pid.clone(), Act::Cancel(n))),
-                        ));
-                        content = content.child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(6.))
-                                .child(caption(format!("{phase} · {}", t.island_drop_to)))
-                                .child(controls),
-                        );
+                        content = content.child(row);
                     } else {
-                        content = content.child(caption(phase));
+                        content = content.child(
+                            text(phase)
+                                .w_full()
+                                .truncate()
+                                .text_size(px(12.))
+                                .text_color(theme::muted()),
+                        );
                     }
                 }
             } else {
                 let paste_send = send_act.clone();
                 let paste_pid = slot_id.clone();
                 let mut idle = view()
+                    .w_full()
                     .flex_row()
                     .items_center()
                     .justify_between()
                     .gap(px(6.))
-                    .child(caption(t.island_drop_to));
+                    .child(
+                        text(t.island_drop_to)
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(theme::muted()),
+                    );
                 if can_drop {
-                    idle = idle.child(action(t.file_paste, Kind::Quiet, move || {
-                        paste_send(Command::File(paste_pid.clone(), Act::Paste))
-                    }));
+                    idle = idle.child(view().flex_shrink_0().child(action(
+                        t.file_paste,
+                        Kind::Quiet,
+                        move || paste_send(Command::File(paste_pid.clone(), Act::Paste)),
+                    )));
                 }
                 content = content.child(idle);
             }
 
             view()
                 .flex_1()
+                .min_w(px(0.))
+                .overflow_hidden()
                 .px(px(12.))
                 .py(px(8.))
                 .rounded(px(13.))

@@ -106,6 +106,7 @@ pub struct StopHandle {
     pub(crate) returning: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) preempt: Arc<AtomicBool>,
     pub(crate) force_enter: Arc<AtomicBool>,
+    pub peer_drag: Arc<AtomicBool>,
     pub engaged: Arc<AtomicBool>,
 }
 

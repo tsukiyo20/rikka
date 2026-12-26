@@ -175,16 +175,55 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             let event = move |a| tx(Command::File(id.clone(), a));
             let enter = event.clone();
             let leave = event.clone();
-            body.child(caption(t.file_files))
+            let file_hover = signal(false);
+            let card_name = key.name.clone();
+            view()
+                .flex_1()
                 .on_file_drag_enter(move |ev: &FileDragEvent| {
                     if !ev.uris.is_empty() {
+                        file_hover.set(true);
                         enter(Act::Enter(n, ev.uris.clone()));
                     }
                 })
-                .on_file_drag_leave(move || leave(Act::Hover(n, false)))
-                .on_file_drop(move |ev: &FileDropEvent| event(Act::EdgeDrop(n, ev.uris.clone())))
+                .on_file_drag_leave(move || {
+                    file_hover.set(false);
+                    leave(Act::Hover(n, false));
+                })
+                .on_file_drop(move |ev: &FileDropEvent| {
+                    file_hover.set(false);
+                    event(Act::EdgeDrop(n, ev.uris.clone()));
+                })
+                .child(dynamic(move || {
+                    if !file_hover.get() {
+                        return view().flex_1();
+                    }
+                    view()
+                        .flex_1()
+                        .flex_col()
+                        .gap(px(4.))
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(12.))
+                        .bg(theme::modal_bg())
+                        .border_1()
+                        .border_color(theme::accent())
+                        .child(
+                            text(card_name.clone())
+                                .truncate()
+                                .text_size(px(13.))
+                                .text_color(theme::ink())
+                                .font_weight(FontWeight::SEMIBOLD),
+                        )
+                        .child(caption(t.file_files))
+                }))
         }));
         if let Some(w) = opened {
+            tracing::info!(
+                peer = %target.id,
+                has_zone = target.zone.is_some(),
+                dest = ?target.dest,
+                "opened edge file drop overlay"
+            );
             if let Some(n) = target.ready {
                 shown.set(n);
                 let toast = w.clone();
@@ -221,6 +260,17 @@ fn install_card(state: Signal<Snapshot>) {
         }
         if let Some(old) = current.borrow_mut().take() {
             old.close();
+        }
+        #[cfg(windows)]
+        {
+            use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+            // If the user crossed back from a remote peer while still holding the
+            // physical left mouse button, hand off immediately to native OLE DoDragDrop.
+            if unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } < 0 {
+                shown.set(number);
+                native_drag::start(paths);
+                return;
+            }
         }
         let t = crate::i18n::strings(crate::i18n::current(language));
         let name = format!("{file_name} · {} {}", paths.len(), t.file_items);

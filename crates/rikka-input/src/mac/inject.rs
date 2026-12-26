@@ -121,16 +121,18 @@ struct MacMouse {
     held: [bool; 5],
     last: CGPoint,
     clicks: ClickTracker,
+    stop: StopHandle,
 }
 
 impl MacMouse {
-    fn new(origin: (i32, i32)) -> Self {
+    fn new(origin: (i32, i32), stop: StopHandle) -> Self {
         Self {
             origin,
             game: false,
             held: [false; 5],
             last: CGPoint::new(0., 0.),
             clicks: ClickTracker::default(),
+            stop,
         }
     }
 
@@ -193,6 +195,11 @@ impl MouseSink for MacMouse {
             if !self.game || f.kind == REL_MOVE {
                 let mv = self.motion_event(pos, f);
                 post_tagged(mv)?;
+                // Allow dragging files to the screen edge even when controlled by a remote mouse.
+                if self.held[0] {
+                    self.stop
+                        .drag_point(Some((pos.x.round() as i32, pos.y.round() as i32)));
+                }
             }
 
             match f.kind {
@@ -218,6 +225,14 @@ impl MouseSink for MacMouse {
                     let ev = Self::button_event(kind, pos, i as u32, click_state);
                     post_tagged(ev)?;
                     self.held[i] = down;
+                    if i == 0 && !down {
+                        // Clear the edge drop target once the OS processes the mouse-up.
+                        let stop = self.stop.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(350));
+                            stop.drag_point(None);
+                        });
+                    }
                 }
                 WHEEL => {
                     let (unit, delta) = if f.value.abs() >= 120 {
@@ -287,7 +302,7 @@ pub async fn run_inject(
     stop: StopHandle,
 ) -> Result<()> {
     let bounds = desktop_bounds()?;
-    let mouse = MacMouse::new((bounds.x, bounds.y));
+    let mouse = MacMouse::new((bounds.x, bounds.y), stop.clone());
     crate::inject::run(
         conn,
         rx,
@@ -407,7 +422,7 @@ fn caps_is_a_toggle_and_fn_is_momentary() {
 
 #[test]
 fn relative_event_exposes_signed_deltas_without_moving_the_anchor() {
-    let mouse = MacMouse::new((0, 0));
+    let mouse = MacMouse::new((0, 0), StopHandle::new());
     let mut f = Frame::reclaim(1);
     f.kind = REL_MOVE;
     f.at.motion.x = -251;

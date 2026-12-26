@@ -209,35 +209,27 @@ impl Login {
 }
 #[derive(Clone, Copy)]
 pub(super) struct ElevatedLogin {
+    owner: Owner,
     enabled: Signal<bool>,
     busy: Signal<bool>,
     notice: Signal<String>,
 }
 impl ElevatedLogin {
     pub(super) fn new() -> Self {
+        let owner = Owner::current();
         let enabled = signal(false);
         let busy = signal(false);
         let notice = signal(String::new());
         #[cfg(windows)]
         spawn(async move {
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = tx.send(crate::elevated::task_installed());
-            });
-            loop {
-                match rx.try_recv() {
-                    Ok(installed) => {
-                        enabled.set(installed);
-                        break;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {
-                        let _ = next_frame().await;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
-                }
+            if let Ok(installed) =
+                nsh_core::element::blocking(crate::elevated::task_installed).await
+            {
+                enabled.set(installed);
             }
         });
         Self {
+            owner,
             enabled,
             busy,
             notice,
@@ -248,6 +240,7 @@ impl ElevatedLogin {
             return None;
         }
         let Self {
+            owner,
             enabled,
             busy,
             notice,
@@ -295,46 +288,44 @@ impl ElevatedLogin {
                 busy.set(true);
                 notice.set(String::new());
                 let want_autostart = login.login_enabled.get_untracked();
-                spawn(async move {
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    std::thread::spawn(move || {
-                        let res = crate::elevated::set_enabled(next, want_autostart);
-                        let installed = crate::elevated::task_installed();
-                        let auto = crate::elevated::autostart_enabled();
-                        let _ = tx.send((res, installed, auto));
-                    });
-                    loop {
-                        match rx.try_recv() {
-                            Ok((res, installed, auto)) => {
-                                enabled.set(installed);
-                                match res {
-                                    Ok(()) if installed => {
-                                        // Remove the duplicate non-elevated Registry Run entry while
-                                        // keeping the "Launch at login" toggle reflecting the task trigger.
-                                        let _ = desktop::set_launch_at_login(false).await;
-                                        login.login_enabled.set(auto);
-                                    }
-                                    Ok(()) => {
-                                        // Preserve the user's autostart preference when leaving elevated mode.
-                                        if want_autostart {
-                                            let _ = desktop::set_launch_at_login(true).await;
-                                        }
-                                        login.login_enabled.set(desktop::launch_at_login().await);
-                                    }
-                                    Err(_) => notice.set(fail_msg.into()),
+                tracing::info!(
+                    next,
+                    want_autostart,
+                    "user toggled Windows elevated launch switch"
+                );
+                owner.run(|| {
+                    spawn(async move {
+                        let out = nsh_core::element::blocking(move || {
+                            let res = crate::elevated::set_enabled(next, want_autostart);
+                            let installed = crate::elevated::task_installed();
+                            let auto = crate::elevated::autostart_enabled();
+                            (res, installed, auto)
+                        })
+                        .await;
+                        if let Ok((res, installed, auto)) = out {
+                            enabled.set(installed);
+                            match res {
+                                Ok(()) if installed => {
+                                    // Remove the duplicate non-elevated Registry Run entry while
+                                    // keeping the "Launch at login" toggle reflecting the task trigger.
+                                    let _ = desktop::set_launch_at_login(false).await;
+                                    login.login_enabled.set(auto);
                                 }
-                                busy.set(false);
-                                break;
-                            }
-                            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                                let _ = next_frame().await;
-                            }
-                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                                busy.set(false);
-                                break;
+                                Ok(()) => {
+                                    // Preserve the user's autostart preference when leaving elevated mode.
+                                    if want_autostart {
+                                        let _ = desktop::set_launch_at_login(true).await;
+                                    }
+                                    login.login_enabled.set(desktop::launch_at_login().await);
+                                }
+                                Err(err) => {
+                                    tracing::warn!(next, error = %err, "elevated toggle failed");
+                                    notice.set(format!("{fail_msg} ({err})"));
+                                }
                             }
                         }
-                    }
+                        busy.set(false);
+                    });
                 });
             }),
         ));
@@ -344,6 +335,7 @@ impl ElevatedLogin {
 
 #[derive(Clone, Copy)]
 pub(super) struct InputServiceToggle {
+    owner: Owner,
     installed: Signal<bool>,
     running: Signal<bool>,
     busy: Signal<bool>,
@@ -351,31 +343,20 @@ pub(super) struct InputServiceToggle {
 }
 impl InputServiceToggle {
     pub(super) fn new() -> Self {
+        let owner = Owner::current();
         let installed = signal(false);
         let running = signal(false);
         let busy = signal(false);
         let notice = signal(String::new());
         #[cfg(windows)]
         spawn(async move {
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = tx.send(crate::service::status());
-            });
-            loop {
-                match rx.try_recv() {
-                    Ok((inst, run)) => {
-                        installed.set(inst);
-                        running.set(run);
-                        break;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {
-                        let _ = next_frame().await;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
-                }
+            if let Ok((inst, run)) = nsh_core::element::blocking(crate::service::status).await {
+                installed.set(inst);
+                running.set(run);
             }
         });
         Self {
+            owner,
             installed,
             running,
             busy,
@@ -387,6 +368,7 @@ impl InputServiceToggle {
             return None;
         }
         let Self {
+            owner,
             installed,
             running,
             busy,
@@ -413,37 +395,49 @@ impl InputServiceToggle {
                 }
                 busy.set(true);
                 notice.set(String::new());
-                spawn(async move {
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    std::thread::spawn(move || {
-                        let res = crate::service::set_enabled(next);
-                        if res.is_ok() && next {
-                            // Give the Session 0 service a brief moment to spawn the active-session worker pipe.
-                            std::thread::sleep(std::time::Duration::from_millis(400));
-                        }
-                        let st = crate::service::status();
-                        let _ = tx.send((res, st));
-                    });
-                    loop {
-                        match rx.try_recv() {
-                            Ok((res, (inst, run))) => {
-                                installed.set(inst);
-                                running.set(run);
-                                if res.is_err() {
-                                    notice.set(fail_msg.into());
+                tracing::info!(
+                    next,
+                    elevated = crate::elevated::is_elevated(),
+                    "user toggled Windows Lock Screen & UAC input service switch"
+                );
+                owner.run(|| {
+                    spawn(async move {
+                        let out = nsh_core::element::blocking(move || {
+                            let res = crate::service::set_enabled(next);
+                            if res.is_ok() && next {
+                                // Give the Session 0 service a brief moment to spawn the active-session worker pipe.
+                                std::thread::sleep(std::time::Duration::from_millis(400));
+                            }
+                            let st = crate::service::status();
+                            (res, st)
+                        })
+                        .await;
+                        if let Ok((res, (inst, run))) = out {
+                            installed.set(inst);
+                            running.set(run);
+                            match res {
+                                Ok(()) => {
+                                    tracing::info!(
+                                        next,
+                                        installed = inst,
+                                        running = run,
+                                        "Windows input service toggle completed"
+                                    );
                                 }
-                                busy.set(false);
-                                break;
-                            }
-                            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                                let _ = next_frame().await;
-                            }
-                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                                busy.set(false);
-                                break;
+                                Err(err) => {
+                                    tracing::warn!(
+                                        next,
+                                        installed = inst,
+                                        running = run,
+                                        error = %err,
+                                        "Windows input service toggle failed"
+                                    );
+                                    notice.set(format!("{fail_msg} ({err})"));
+                                }
                             }
                         }
-                    }
+                        busy.set(false);
+                    });
                 });
             }),
         ));

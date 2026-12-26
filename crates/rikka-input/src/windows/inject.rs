@@ -57,8 +57,10 @@ fn send(flags: u32, dx: i32, dy: i32, data: i32) -> Result<()> {
 
 struct Mouse {
     screen: Screen,
+    origin: (i32, i32),
     game: bool,
     held: [bool; 5],
+    stop: StopHandle,
 }
 
 fn send_vk(vk: u16, down: bool) -> Result<()> {
@@ -160,6 +162,12 @@ impl MouseSink for Mouse {
                 scale(m.y, self.screen.height),
                 0,
             )?;
+            if self.held[0] {
+                self.stop.drag_point(Some((
+                    m.x as i32 + self.origin.0,
+                    m.y as i32 + self.origin.1,
+                )));
+            }
         }
         match f.kind {
             DOWN | UP => {
@@ -171,6 +179,13 @@ impl MouseSink for Mouse {
                 let (flag, data) = if down { PRESS[i] } else { RELEASE[i] };
                 send(flag, 0, 0, data)?;
                 self.held[i] = down;
+                if i == 0 && !down {
+                    let stop = self.stop.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(350));
+                        stop.drag_point(None);
+                    });
+                }
             }
             WHEEL => send(MOUSEEVENTF_WHEEL, 0, 0, f.value)?,
             HWHEEL => send(MOUSEEVENTF_HWHEEL, 0, 0, f.value)?,
@@ -201,10 +216,13 @@ pub async fn run_inject(
     receiving: Arc<AtomicBool>,
     stop: StopHandle,
 ) -> Result<()> {
+    let origin = desktop_bounds().map_or((0, 0), |b| (b.x, b.y));
     let mouse = Mouse {
         screen,
+        origin,
         game: false,
         held: [false; 5],
+        stop: stop.clone(),
     };
     crate::inject::run(
         conn,
