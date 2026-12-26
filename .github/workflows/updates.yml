@@ -1,31 +1,28 @@
 name: Refresh update channels
 on:
+  release:
+    types: [published, edited, released, unpublished, deleted]
   workflow_dispatch:
-  workflow_call:
-    secrets:
-      R2_ACCOUNT_ID:
-        required: false
-      R2_ACCESS_KEY_ID:
-        required: false
-      R2_SECRET_ACCESS_KEY:
-        required: false
-permissions: {}
+permissions:
+  contents: write
+concurrency:
+  group: rikka-updates
+  cancel-in-progress: false
 jobs:
   sync:
-    if: github.ref == 'refs/heads/main' && github.repository == 'tsukiyolab/rikka'
-    environment: release
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: rikka-updates
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: apps/desktop/release
-      - name: Sync release binaries to Cloudflare R2 before refreshing feeds
+      - name: Refresh rikka-updates branch
+        run: python3 apps/desktop/release/channels.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RIKKA_MIRROR_URL: https://dl-rikka.tsukiyooo.com
+      - name: Sync release assets and channel feeds to Cloudflare R2
         env:
           GH_TOKEN: ${{ github.token }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -37,8 +34,12 @@ jobs:
           R2_BUCKET: rikka-app-releases
         run: |
           set -euo pipefail
-          : "${R2_ACCOUNT_ID:?Missing R2 account ID}" "${AWS_ACCESS_KEY_ID:?Missing R2 key ID}" "${AWS_SECRET_ACCESS_KEY:?Missing R2 key}"
+          if [ -z "${R2_ACCOUNT_ID:-}" ]; then
+            echo "R2_ACCOUNT_ID secret not set; skipping R2 mirror sync."
+            exit 0
+          fi
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          # Fetch the selected stable/beta tags from GitHub Releases and sync their binaries to R2.
           tags=$(python3 - <<'PY'
           import json, os, sys
           sys.path.insert(0, "apps/desktop/release")
@@ -63,25 +64,7 @@ jobs:
               --cache-control "no-cache, max-age=60" \
               --exclude "*" --include "latest.json*"
           done
-      - name: Refresh signed update feeds
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RIKKA_MIRROR_URL: https://dl-rikka.tsukiyooo.com
-        run: python3 apps/desktop/release/channels.py
-      - name: Sync channel feeds to Cloudflare R2
-        env:
-          GH_TOKEN: ${{ github.token }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
-          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_BUCKET: rikka-app-releases
-        run: |
-          set -euo pipefail
-          : "${R2_ACCOUNT_ID:?Missing R2 account ID}" "${AWS_ACCESS_KEY_ID:?Missing R2 key ID}" "${AWS_SECRET_ACCESS_KEY:?Missing R2 key}"
-          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          # Sync stable/ and beta/ channel feeds from rikka-updates branch with short cache.
           feeds="$RUNNER_TEMP/r2-feeds"
           git clone --depth 1 --branch rikka-updates "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$feeds"
           for channel in stable beta; do
