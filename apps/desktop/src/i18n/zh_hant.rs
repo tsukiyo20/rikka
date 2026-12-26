@@ -31,7 +31,7 @@ pub(super) const STRINGS: Strings = Strings {
     troubleshoot: "找不到裝置時，請檢查防火牆、VPN 和訪客網路隔離設定。",
     diag_export: "匯出記錄",
     diag_log: "診斷記錄",
-    diag_hint: "僅匯出本次執行的狀態與效能統計，不含裝置名稱、位址或共享內容。",
+    diag_hint: "匯出狀態、效能統計與本地捲動診斷日誌，不含裝置名稱、位址或共享內容。",
     diag_saved: "診斷記錄已儲存",
     diag_error: "儲存失敗，請選擇可寫入的 .txt 檔案。",
     #[cfg(feature = "release-updates")]

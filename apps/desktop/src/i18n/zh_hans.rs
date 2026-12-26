@@ -31,7 +31,7 @@ pub(super) const STRINGS: Strings = Strings {
     troubleshoot: "找不到设备时，请检查防火墙、VPN 和访客网络隔离设置。",
     diag_export: "导出日志",
     diag_log: "诊断日志",
-    diag_hint: "仅导出本次运行的状态和性能统计，不含设备名、地址或共享内容。",
+    diag_hint: "导出状态、性能统计与本地滚动诊断日志，不含设备名、地址或共享内容。",
     diag_saved: "诊断日志已保存",
     diag_error: "保存失败，请选择可写的 .txt 文件。",
     #[cfg(feature = "release-updates")]

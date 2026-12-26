@@ -26,7 +26,7 @@ Rikka stores settings, trusted identities, permissions and layout data in a loca
 
 Window memory stores geometry and identifiers locally, including a hash of the app identifier or executable path. Foreground app rules store an app name and identifier hash and check the active app while enabled. These features do not need window titles or document contents. A settings export excludes identities, pairings, permissions, rules, display assignments and file paths.
 
-The session log retains up to 128 structured events in memory, and local rolling log files (`rikka.log` + `rikka.prev.log`, capped at 10 MiB each) record diagnostic warnings and panic captures. **Export Log** writes a text file you select containing app version, platform, architecture, uptime, channel, status changes, connection metrics, and the last 16 KiB of `rikka.log`. It omits keystrokes, clipboard contents, pairing secrets, and transferred file contents. Rikka does not automatically upload this report. Review it before sharing. Update recovery stores version and stage information locally.
+The session log retains up to 128 structured events in memory, and local rolling log files (`rikka.log` + `rikka.prev.log`, capped at 10 MiB each) record diagnostic warnings and panic captures. **Export Log** writes a `.log` file you select containing app version, platform, architecture, uptime, channel, status changes, connection metrics, and the full bounded rolling log files (`rikka.prev.log` + `rikka.log`). It omits keystrokes, clipboard contents, pairing secrets, and transferred file contents. Rikka does not automatically upload this report. Review it before sharing. Update recovery stores version and stage information locally.
 
 ## Stop sharing or remove access
 

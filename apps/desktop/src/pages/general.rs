@@ -283,7 +283,7 @@ mod tests {
         app.press("权限与链路诊断").unwrap();
         app.wait_for("诊断日志").unwrap();
         let folder = tempfile::tempdir().unwrap();
-        let output = folder.path().join("report.txt");
+        let output = folder.path().join("report.log");
         app.on_save_dialog(Some(output.clone())).unwrap();
         app.press("导出日志").unwrap();
         app.wait_for("诊断日志已保存").unwrap();

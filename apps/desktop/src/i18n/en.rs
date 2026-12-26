@@ -31,7 +31,7 @@ pub(super) const STRINGS: Strings = Strings {
     troubleshoot: "If discovery fails, check the firewall, VPN and guest Wi-Fi isolation.",
     diag_export: "Export Log",
     diag_log: "Diagnostic log",
-    diag_hint: "Export session status and performance metrics without device names, addresses or shared content.",
+    diag_hint: "Export session status, performance metrics, and local rolling diagnostic logs without device names, addresses or shared content.",
     diag_saved: "Diagnostic log saved",
     diag_error: "Could not save. Choose a writable .txt file.",
     #[cfg(feature = "release-updates")]
