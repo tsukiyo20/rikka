@@ -50,7 +50,7 @@ https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 
 ## 为什么选择 Rikka？
 
-| 特性 | Rikka | Deskflow / Input Leap | Lan Mouse |
+| 特性 | Rikka | 传统主从架构 KVM | 极简 P2P KVM |
 | --- | --- | --- | --- |
 | **连接架构** | 对等直连（任意一端都可作主控） | 固定服务端 / 客户端 | 对等直连 |
 | **界面与占用** | 纯 Rust 原生 UI（静置约 31 MB 内存） | Qt C++ | GTK / CLI |
@@ -63,8 +63,8 @@ https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 
 | 平台 | GitHub 下载 | 国内高速镜像（Cloudflare R2） |
 | --- | --- | --- |
-| macOS · Apple silicon 与 Intel | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [Rikka-Mac-universal.dmg](https://dl-rikka.tsukiyooo.com/v1.0.9/Rikka-Mac-universal.dmg) |
-| Windows x64 *（ARM64 暂未测试）* | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [MSI 安装包](https://dl-rikka.tsukiyooo.com/v1.0.9/Rikka-Windows-x64.msi) · [便携版 ZIP](https://dl-rikka.tsukiyooo.com/v1.0.9/Rikka-Windows-x64.zip) |
+| macOS · Apple silicon 与 Intel | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [Rikka-Mac-universal.dmg](https://dl-rikka.tsukiyooo.com/v1.1.0/Rikka-Mac-universal.dmg) |
+| Windows x64 *（ARM64 暂未测试）* | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [MSI 安装包](https://dl-rikka.tsukiyooo.com/v1.1.0/Rikka-Windows-x64.msi) · [便携版 ZIP](https://dl-rikka.tsukiyooo.com/v1.1.0/Rikka-Windows-x64.zip) |
 
 > [!NOTE]
 > **首次打开安全提示（当前未购买商业代码签名）：**

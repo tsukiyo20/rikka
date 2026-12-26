@@ -32,8 +32,13 @@ impl Hub {
             );
             let layout = Layout {
                 lazy_files: cfg!(any(windows, target_os = "macos")),
-                continuous: s.options.drop_destinations.get(id)
-                    == Some(&DropDestination::Continuous),
+                continuous: s
+                    .options
+                    .drop_destinations
+                    .get(id)
+                    .map_or(s.options.edge_drag_drop, |d| {
+                        *d == DropDestination::Continuous
+                    }),
                 direct: s.options.direct_files.as_ref() == Some(id),
                 drag: a.direct.hover
                     && self
@@ -48,6 +53,7 @@ impl Hub {
                 handoff: true,
                 extended_keys: true,
                 extended_mouse: true,
+                extended_gestures: true,
                 relay,
                 app_version: local.app_version.clone(),
                 neighbors: s
@@ -66,6 +72,7 @@ impl Hub {
                 keyboard: s.keyboard,
                 plan: self.vault.panels.get(id).cloned().unwrap_or_default(),
                 introduced: s.options.introductions.get(id).cloned().unwrap_or_default(),
+                lock_epoch: self.lock_epoch,
                 enabled: s.share_enabled
                     && !d.hidden
                     && a.recovery.waiting.is_none()
@@ -134,8 +141,9 @@ impl Hub {
             };
             let permissions = |stop: &StopHandle| {
                 use std::sync::atomic::Ordering::Release;
+                let edge_drop_ready = a.direct.enabled || (s.options.edge_drag_drop && a.files);
                 stop.enable_file_drop(
-                    a.direct.enabled && !a.blocks_input && !s.options.block_send.contains(id),
+                    edge_drop_ready && !a.blocks_input && !s.options.block_send.contains(id),
                 );
                 stop.block_send.store(
                     a.blocks_input || s.options.cursor_locked || s.options.block_send.contains(id),
@@ -155,6 +163,7 @@ impl Hub {
                 stop.handoff = a.handoff;
                 stop.extended_keys = a.extended_keys;
                 stop.extended_mouse = a.extended_mouse;
+                stop.extended_gestures = a.extended_gestures;
                 stop.peer_mac = d.os == "macos";
                 *stop.routes.write().unwrap() = Some(routes.clone());
                 let runner = self.run_share;
@@ -190,10 +199,19 @@ impl Hub {
             });
             permissions(&session.stop);
             session.stop.set_fullscreen(s.options.fullscreen);
+            session.stop.forward_gestures.store(
+                s.options.forward_gestures,
+                std::sync::atomic::Ordering::Release,
+            );
             session.stop.mac_shortcuts.store(
                 s.mac_shortcuts && s.can_map_mac(d),
                 std::sync::atomic::Ordering::Release,
             );
+            if let Ok(mut remaps) = session.stop.key_remaps.write()
+                && *remaps != s.options.key_remaps
+            {
+                remaps.clone_from(&s.options.key_remaps);
+            }
             session.stop.game.store(
                 s.keyboard && a.game && s.options.game.contains(id),
                 std::sync::atomic::Ordering::Release,

@@ -4,7 +4,7 @@ use crate::{
     ui::{group, line, page_shell, section_label, segmented, setting_row, toggle_switch},
 };
 use nsh_core::prelude::*;
-use rikka_session::{Command, Edge, ShareConfig, ShareState, Snapshot};
+use rikka_session::{Command, Edge, KeyRemap, RemapKey, ShareConfig, ShareState, Snapshot};
 
 pub(super) fn exchange_hint<'a>(
     t: &'a i18n::Strings,
@@ -25,6 +25,7 @@ pub(super) fn exchange_hint<'a>(
 }
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
+    let switch_recording = signal(false);
     page_shell(view().child(dynamic(move || {
         let s = state.get();
         let lang = i18n::current(s.language);
@@ -64,6 +65,8 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
 
         let corners = dispatch.clone();
         let fullscreen = dispatch.clone();
+        let sync_lock = dispatch.clone();
+        let gestures = dispatch.clone();
         let mut peers = view().flex_col().gap(px(16.));
         let mut peer_count = 0usize;
         for peer in s.devices.iter().filter(|d| d.trusted) {
@@ -240,6 +243,20 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             input
         };
 
+        let switch_send = dispatch.clone();
+        let input = input.child(line()).child(setting_row(
+            t.switch_shortcut_title,
+            t.switch_shortcut_desc,
+            crate::pages::files::shortcut_recorder_with(
+                switch_recording,
+                s.options.switch_shortcut.clone(),
+                s.os == "macos",
+                t.switch_shortcut_title,
+                t,
+                move |combo| switch_send(Command::SetSwitchShortcut(combo)),
+            ),
+        ));
+
         view()
             .flex_col()
             .gap(px(20.))
@@ -316,11 +333,176 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                 toggle_switch(t.fullscreen, s.options.fullscreen, move |v| {
                                     fullscreen(Command::SetFullscreen(v))
                                 }),
+                            ))
+                            .child(line())
+                            .child(setting_row(
+                                t.sync_lock_title,
+                                t.sync_lock_desc,
+                                toggle_switch(t.sync_lock_title, s.options.sync_lock, move |v| {
+                                    sync_lock(Command::SetSyncLock(v))
+                                }),
+                            ))
+                            .child(line())
+                            .child(setting_row(
+                                t.gestures_title,
+                                t.gestures_desc,
+                                toggle_switch(
+                                    t.gestures_title,
+                                    s.options.forward_gestures,
+                                    move |v| gestures(Command::SetForwardGestures(v)),
+                                ),
                             )),
-                    ),
+                    )
+                    .child(remap_panel(
+                        t,
+                        &s.options.key_remaps,
+                        s.os == "macos",
+                        dispatch.clone(),
+                    )),
             )
             .child(peers)
     })))
+}
+
+fn remap_key_label(key: RemapKey, mac: bool) -> &'static str {
+    match key {
+        RemapKey::Ctrl => {
+            if mac {
+                "⌃ Control"
+            } else {
+                "Ctrl"
+            }
+        }
+        RemapKey::Alt => {
+            if mac {
+                "⌥ Option"
+            } else {
+                "Alt"
+            }
+        }
+        RemapKey::Meta => {
+            if mac {
+                "⌘ Command"
+            } else {
+                "Win"
+            }
+        }
+        RemapKey::Shift => {
+            if mac {
+                "⇧ Shift"
+            } else {
+                "Shift"
+            }
+        }
+        RemapKey::CapsLock => "Caps Lock",
+        RemapKey::Escape => "Esc",
+    }
+}
+
+fn remap_panel(
+    t: &'static i18n::Strings,
+    rules: &[KeyRemap],
+    mac: bool,
+    dispatch: Dispatcher,
+) -> View {
+    let choices: [(&'static str, RemapKey); 6] = std::array::from_fn(|i| {
+        let k = RemapKey::ALL[i];
+        (remap_key_label(k, mac), k)
+    });
+    let add_dispatch = dispatch.clone();
+    let existing = rules.to_vec();
+    let reset_dispatch = dispatch.clone();
+    let mut header_actions = view().flex_row().items_center().gap(px(8.));
+    if !rules.is_empty() {
+        header_actions = header_actions.child(crate::ui::action(
+            t.remap_reset,
+            crate::ui::Kind::Quiet,
+            move || reset_dispatch(Command::SetKeyRemaps(Vec::new())),
+        ));
+    }
+    if rules.len() < RemapKey::ALL.len() {
+        header_actions = header_actions.child(crate::ui::action(
+            t.remap_add,
+            crate::ui::Kind::Quiet,
+            move || {
+                let mut next = existing.clone();
+                if let Some(&from) = RemapKey::ALL
+                    .iter()
+                    .find(|&&k| !next.iter().any(|r| r.from == k))
+                {
+                    let to = if from == RemapKey::CapsLock {
+                        RemapKey::Escape
+                    } else {
+                        RemapKey::Ctrl
+                    };
+                    let to = if to == from { RemapKey::Meta } else { to };
+                    next.push(KeyRemap { from, to });
+                    add_dispatch(Command::SetKeyRemaps(next));
+                }
+            },
+        ));
+    }
+
+    let mut card = group().child(setting_row(t.remap_title, t.remap_desc, header_actions));
+    for (idx, &rule) in rules.iter().enumerate() {
+        let from_rules = rules.to_vec();
+        let from_dispatch = dispatch.clone();
+        let to_rules = rules.to_vec();
+        let to_dispatch = dispatch.clone();
+        let del_rules = rules.to_vec();
+        let del_dispatch = dispatch.clone();
+        card = card.child(line()).child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(10.))
+                .py(px(10.))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(crate::ui::choice_menu(
+                            t.remap_from,
+                            choices,
+                            rule.from,
+                            move |new_from| {
+                                let mut next = from_rules.clone();
+                                if let Some(slot) = next.get_mut(idx) {
+                                    slot.from = new_from;
+                                    from_dispatch(Command::SetKeyRemaps(next));
+                                }
+                            },
+                        ))
+                        .child(crate::ui::caption("→"))
+                        .child(crate::ui::choice_menu(
+                            t.remap_to,
+                            choices,
+                            rule.to,
+                            move |new_to| {
+                                let mut next = to_rules.clone();
+                                if let Some(slot) = next.get_mut(idx) {
+                                    slot.to = new_to;
+                                    to_dispatch(Command::SetKeyRemaps(next));
+                                }
+                            },
+                        )),
+                )
+                .child(crate::ui::action(
+                    t.remap_remove,
+                    crate::ui::Kind::Quiet,
+                    move || {
+                        let mut next = del_rules.clone();
+                        if idx < next.len() {
+                            next.remove(idx);
+                            del_dispatch(Command::SetKeyRemaps(next));
+                        }
+                    },
+                )),
+        );
+    }
+    card
 }
 
 fn section_label_owned(label: String) -> impl IntoElement {

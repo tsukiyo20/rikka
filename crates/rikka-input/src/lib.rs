@@ -7,6 +7,7 @@ pub mod protocol;
 pub use failure::InputFailure;
 pub mod session;
 mod wake;
+pub mod windows_ipc;
 
 #[cfg(target_os = "macos")]
 pub mod mac;
@@ -19,6 +20,7 @@ pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub use config::{Edge, INJECTED_TAG, ShareConfig, StopHandle};
+pub use keys::{KeyRemap, RemapKey};
 pub use protocol::{DOWN, ENTER, EXIT, Frame, Gate, LEN, MOVE, REST, Screen, UP, WHEEL};
 pub use session::{ShareEvent, run_bidirectional};
 #[cfg(any(windows, target_os = "macos"))]

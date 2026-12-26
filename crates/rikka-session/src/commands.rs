@@ -41,6 +41,12 @@ pub enum Command {
     SetCorners(bool),
     SetFullscreen(bool),
     SetCursorLock(bool),
+    SetSyncLock(bool),
+    /// Emitted by the OS power/session listener when this computer locks.
+    LocalScreenLocked,
+    /// Immediately lock all connected peers (that opted into sync lock) and this computer.
+    LockAllPeers,
+    SetForwardGestures(bool),
     SetAutoClipboard(bool),
     SetSendInput(Id, bool),
     SetReceiveInput(Id, bool),
@@ -49,8 +55,12 @@ pub enum Command {
     SetClipboard(Id, bool),
     SetDropDestination(Id, DropDestination),
     SetDirectFiles(Id, bool),
+    SetEdgeDragDrop(bool),
     SetConfirmFiles(Id, bool),
     SetIslandShortcut(String),
+    SetSwitchShortcut(String),
+    SwitchNextPeer,
+    SetKeyRemaps(Vec<KeyRemap>),
     SetKeyboard(bool),
     SetMacShortcuts(bool),
     SetShareEnabled(bool),
@@ -157,6 +167,70 @@ impl Hub {
             Command::ReleaseFocus => {
                 self.focus.release_all();
                 return;
+            }
+            Command::SwitchNextPeer => {
+                if self
+                    .shares
+                    .values()
+                    .any(|s| s.stop.engaged.load(std::sync::atomic::Ordering::Acquire))
+                {
+                    self.focus.release_all();
+                    return;
+                }
+                let eligible: Vec<Id> = self
+                    .shares
+                    .iter()
+                    .filter(|(_, s)| {
+                        s.stop.can_send() && s.stop.ready.load(std::sync::atomic::Ordering::Acquire)
+                    })
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                if eligible.is_empty() {
+                    return;
+                }
+                let next_idx = self
+                    .last_switched
+                    .as_ref()
+                    .and_then(|last| eligible.iter().position(|id| id == last))
+                    .map(|i| (i + 1) % eligible.len())
+                    .unwrap_or(0);
+                let target = eligible[next_idx].clone();
+                self.last_switched = Some(target.clone());
+                if let Some(session) = self.shares.get(&target) {
+                    session.stop.trigger_enter();
+                }
+                return;
+            }
+            Command::LocalScreenLocked => {
+                self.focus.release_all();
+                let suppressed = self
+                    .suppress_lock_until
+                    .is_some_and(|until| Instant::now() < until);
+                if self.vault.options.sync_lock && !suppressed {
+                    self.lock_epoch = self.lock_epoch.saturating_add(1);
+                    tracing::info!(
+                        epoch = self.lock_epoch,
+                        "local screen locked; broadcasting sync lock to paired peers"
+                    );
+                } else {
+                    return;
+                }
+            }
+            Command::LockAllPeers => {
+                self.focus.release_all();
+                self.lock_epoch = self.lock_epoch.saturating_add(1);
+                self.suppress_lock_until = Some(Instant::now() + Duration::from_secs(5));
+                let lock_fn = self.lock_fn;
+                tasks.spawn(async move {
+                    // Brief yield so the QUIC layout update flushes before locking locally.
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    let _ = tokio::task::spawn_blocking(lock_fn).await;
+                    Event::SceneWake
+                });
+                tracing::info!(
+                    epoch = self.lock_epoch,
+                    "locking all connected peers and local screen"
+                );
             }
             Command::ExportSettings(path) => {
                 if matches!(
@@ -297,7 +371,14 @@ impl Hub {
                     .is_some_and(|s| s.stop.drop_zone().is_some())
                 {
                     if !self.finish_drag(&id, &action) {
-                        self.file_action(id.clone(), action);
+                        let direct_on = self.live.get(&id).is_some_and(|a| a.direct.enabled);
+                        if direct_on {
+                            self.file_action(id.clone(), action);
+                        } else if self.vault.options.edge_drag_drop
+                            && let FileAction::EdgeDrop(_, uris) = action
+                        {
+                            self.file_action(id.clone(), FileAction::Drop(uris));
+                        }
                     }
                     self.file_hover(&id, n, false);
                 }
@@ -340,6 +421,8 @@ impl Hub {
             | Command::SetCorners(_)
             | Command::SetFullscreen(_)
             | Command::SetCursorLock(_)
+            | Command::SetSyncLock(_)
+            | Command::SetForwardGestures(_)
             | Command::SetAutoClipboard(_)
             | Command::SetSendInput(..)
             | Command::SetReceiveInput(..)
@@ -347,8 +430,11 @@ impl Hub {
             | Command::SetGame(..)
             | Command::SetDropDestination(..)
             | Command::SetDirectFiles(..)
+            | Command::SetEdgeDragDrop(_)
             | Command::SetConfirmFiles(..)
             | Command::SetIslandShortcut(_)
+            | Command::SetSwitchShortcut(_)
+            | Command::SetKeyRemaps(_)
             | Command::SetClipboard(..)) => {
                 if !self.update_options(cmd) {
                     return;

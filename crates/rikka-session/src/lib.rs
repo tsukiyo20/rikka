@@ -11,9 +11,11 @@ mod identity;
 mod network_policy;
 pub use identity::application_id;
 mod layout;
+mod lock;
 mod options;
 mod pairing;
 mod panels;
+mod paste_file;
 mod paths;
 mod presets;
 mod quality;
@@ -39,6 +41,38 @@ pub fn input_access() -> bool {
     rikka_input::session::preflight().is_ok()
 }
 
+pub use rikka_input::windows_ipc::SERVICE_NAME as WINDOWS_INPUT_SERVICE_NAME;
+
+#[cfg(windows)]
+pub fn run_windows_input_service() -> i32 {
+    rikka_input::windows::service::run_service()
+}
+
+#[cfg(not(windows))]
+pub fn run_windows_input_service() -> i32 {
+    1
+}
+
+#[cfg(windows)]
+pub fn run_windows_input_worker() -> i32 {
+    rikka_input::windows::service::run_worker()
+}
+
+#[cfg(not(windows))]
+pub fn run_windows_input_worker() -> i32 {
+    1
+}
+
+#[cfg(windows)]
+pub fn windows_input_helper_available() -> bool {
+    rikka_input::windows::service::helper_available()
+}
+
+#[cfg(not(windows))]
+pub fn windows_input_helper_available() -> bool {
+    false
+}
+
 pub use automation::{AppIdentity, AutomationEdit, AutomationStatus, Desktop, Rule, Trigger};
 pub use commands::Command;
 pub use files::{
@@ -47,9 +81,10 @@ pub use files::{
 use layout::Layout;
 pub use options::{DEFAULT_ISLAND_SHORTCUT, Options};
 pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
+pub use paste_file::{clipboard_to_file_on_pasteboard, paste_clipboard_as_file};
 use quality::Quality;
 use rikka_input::StopHandle;
-pub use rikka_input::{Edge, ShareConfig};
+pub use rikka_input::{Edge, KeyRemap, RemapKey, ShareConfig};
 pub use scenes::{Progress, Scene};
 pub use snapshot::{Device, Diagnostics, ShareState, Snapshot, State};
 use std::{
@@ -119,6 +154,7 @@ struct Active {
     handoff: bool,
     extended_keys: bool,
     extended_mouse: bool,
+    extended_gestures: bool,
     relay: bool,
     willing: bool,
     recovery: recovery::Recovery,
@@ -127,6 +163,7 @@ struct Active {
     app_version: String,
     introduced: BTreeSet<Id>,
     neighbors: BTreeMap<Id, (i32, i32)>,
+    seen_lock_epoch: Option<u64>,
     conn: quinn::Connection,
     permit: Option<oneshot::Sender<()>>,
     state: State,
@@ -165,6 +202,7 @@ struct Hub {
     notice: String,
     seq: u64,
     shares: BTreeMap<Id, ShareSession>,
+    last_switched: Option<Id>,
     focus: rikka_input::routing::Focus,
     lan_available: Option<bool>,
     network_denied: bool,
@@ -174,6 +212,9 @@ struct Hub {
     incidents: recovery::Incidents,
     save: fn(&Vault) -> Result<()>,
     run_share: ShareRunner,
+    lock_epoch: u64,
+    suppress_lock_until: Option<Instant>,
+    lock_fn: fn(),
 }
 impl Hub {
     fn new(vault: Vault, save: fn(&Vault) -> Result<()>) -> Self {
@@ -206,6 +247,7 @@ impl Hub {
             notice: String::new(),
             seq: 0,
             shares: BTreeMap::new(),
+            last_switched: None,
             focus: Default::default(),
             lan_available: None,
             network_denied: false,
@@ -215,6 +257,9 @@ impl Hub {
             incidents: Default::default(),
             save,
             run_share,
+            lock_epoch: 0,
+            suppress_lock_until: None,
+            lock_fn: lock::lock_local_screen,
         }
     }
     fn persist(&mut self, next: Vault) -> Result<()> {

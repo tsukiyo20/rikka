@@ -88,6 +88,47 @@ impl Capture {
         self.idle_cursor(true);
         Ok(true)
     }
+    pub(crate) fn enter_forced(&mut self) -> Result<bool> {
+        if self.remote || !self.control.can_send() {
+            return Ok(false);
+        }
+        let current = self
+            .control
+            .routes
+            .read()
+            .map_err(|_| "routing unavailable")?;
+        let routes = current.as_ref().unwrap_or(&self.routes);
+        let Some(r) = routes.remote.first().copied() else {
+            return Ok(false);
+        };
+        let entry = (r.x + r.width / 2, r.y + r.height / 2);
+        let back = routes
+            .local
+            .first()
+            .map(|l| (l.x + l.width / 2, l.y + l.height / 2))
+            .unwrap_or((0, 0));
+        let Some(lease) = self.control.focus.acquire_for(&self.control) else {
+            return Ok(false);
+        };
+        self.motion = crate::routing::Motion::start(routes, back);
+        self.routes = routes.clone();
+        drop(current);
+        self.lease = Some(lease);
+        self.back = back;
+        if !self.begin(entry)? {
+            return Ok(false);
+        }
+        self.native = true;
+        self.detached = CGDisplay::associate_mouse_and_mouse_cursor_position(false).is_ok();
+        if !self.dragging
+            && let Some(point) = park_point(&self.routes)
+        {
+            let _ =
+                CGDisplay::warp_mouse_cursor_position(CGPoint::new(point.0.into(), point.1.into()));
+        }
+        self.idle_cursor(true);
+        Ok(true)
+    }
     pub(crate) fn restore(&mut self) {
         if self.remote {
             self.captured = Default::default();
@@ -168,8 +209,14 @@ impl Capture {
             };
             // Caps Lock emits a flags change per toggle, not a physical up/down pair.
             if t == 12 && scan == crate::keys::CAPS {
-                self.ordered(KEY_DOWN, scan)?;
-                self.ordered(KEY_UP, scan)?;
+                let remapped = self
+                    .control
+                    .key_remaps
+                    .read()
+                    .ok()
+                    .map_or(scan, |r| crate::keys::apply_remaps(scan, &r));
+                self.ordered(KEY_DOWN, remapped)?;
+                self.ordered(KEY_UP, remapped)?;
                 return Ok(true);
             }
             if scan == crate::keys::FN && !self.control.peer_mac {
@@ -202,11 +249,26 @@ impl Capture {
             let scan = self
                 .captured
                 .navigation(scan, down, self.captured.function_down);
+            let scan = self
+                .control
+                .key_remaps
+                .read()
+                .ok()
+                .map_or(scan, |r| self.captured.apply_custom_remap(scan, down, &r));
             self.ordered(if down { KEY_DOWN } else { KEY_UP }, scan)?;
             return Ok(true);
         }
         let dx = field(Field::MOUSE_EVENT_DELTA_X);
         let dy = field(Field::MOUSE_EVENT_DELTA_Y);
+        if matches!(t, 29..=32) {
+            if !self.remote
+                || !self.control.extended_gestures
+                || !self.control.forward_gestures.load(Ordering::Acquire)
+            {
+                return Ok(false);
+            }
+            return self.handle_gesture(t, e);
+        }
         if t == 2 && self.release_drag() {
             return Ok(false);
         }
@@ -280,6 +342,75 @@ impl Capture {
         }
         Ok(true)
     }
+
+    fn handle_gesture(&mut self, t: u32, e: Event) -> Result<bool> {
+        objc2::rc::autoreleasepool(|_| {
+            // SAFETY: `e` is a valid non-null `CGEventRef` delivered to our tap callback.
+            let ns = unsafe { objc2_app_kit::NSEvent::eventWithCGEvent(&*e.cast()) };
+            match t {
+                30 => {
+                    // NSEventTypeMagnify: accumulate pinch deltas into discrete steps.
+                    if let Some(ev) = ns {
+                        self.pinch_accum += ev.magnification();
+                        const STEP: f64 = 0.08;
+                        while self.pinch_accum >= STEP {
+                            self.pinch_accum -= STEP;
+                            self.ordered(GESTURE, GESTURE_PINCH_OUT)?;
+                        }
+                        while self.pinch_accum <= -STEP {
+                            self.pinch_accum += STEP;
+                            self.ordered(GESTURE, GESTURE_PINCH_IN)?;
+                        }
+                    }
+                    Ok(true)
+                }
+                31 => {
+                    // NSEventTypeSwipe: discrete 3/4-finger swipe with debounce.
+                    if let Some(ev) = ns {
+                        let now = Instant::now();
+                        let ready = self.last_swipe.is_none_or(|prev| {
+                            now.duration_since(prev) >= Duration::from_millis(250)
+                        });
+                        if ready {
+                            let dx = ev.deltaX();
+                            let dy = ev.deltaY();
+                            let code = if dx.abs() >= dy.abs() {
+                                if dx < -0.1 {
+                                    Some(GESTURE_SWIPE_LEFT)
+                                } else if dx > 0.1 {
+                                    Some(GESTURE_SWIPE_RIGHT)
+                                } else {
+                                    None
+                                }
+                            } else if dy > 0.1 {
+                                Some(GESTURE_SWIPE_UP)
+                            } else if dy < -0.1 {
+                                Some(GESTURE_SWIPE_DOWN)
+                            } else {
+                                None
+                            };
+                            if let Some(g) = code {
+                                self.last_swipe = Some(now);
+                                self.ordered(GESTURE, g)?;
+                            }
+                        }
+                    }
+                    Ok(true)
+                }
+                32 => {
+                    // NSEventTypeSmartMagnify: two-finger double tap.
+                    self.ordered(GESTURE, GESTURE_SMART_ZOOM)?;
+                    Ok(true)
+                }
+                _ => {
+                    // NSEventTypeGesture (29): suppress local fluid gesture while on remote screen
+                    // and reset pinch accumulator cleanly between gestures.
+                    self.pinch_accum = 0.0;
+                    Ok(true)
+                }
+            }
+        })
+    }
 }
 
 const TAP_DISABLED_BY_TIMEOUT: u32 = 0xffff_fffe;
@@ -307,7 +438,7 @@ unsafe extern "C" fn callback(_proxy: *mut c_void, t: u32, e: Event, info: *mut 
     let state = unsafe { &mut *ctx.state };
     if should_reenable_tap(t) && !ctx.port.is_null() {
         // macOS disables a CGEventTap transiently on wake or brief UI stalls;
-        // re-enable it immediately like Deskflow instead of tearing down input.
+        // re-enable it immediately instead of tearing down input.
         unsafe { CGEventTapEnable(ctx.port, true) };
         if unsafe { CGEventTapIsEnabled(ctx.port) } {
             tracing::info!("macOS CGEventTap timed out; re-enabled automatically");
@@ -369,7 +500,11 @@ pub fn run_capture(
         E::OtherMouseDragged,
     ]
     .iter()
-    .fold(0u64, |m, e| m | (1 << (*e as u32)));
+    .fold(0u64, |m, e| m | (1 << (*e as u32)))
+        | (1u64 << 29)
+        | (1u64 << 30)
+        | (1u64 << 31)
+        | (1u64 << 32);
     let mut mouse_ctx = Box::new(TapCtx {
         state: &raw mut state,
         port: null_mut(),
@@ -454,6 +589,12 @@ pub fn run_capture(
             check = now + poll;
         }
         if let Err(err) = state.flush(now) {
+            break Err(err);
+        }
+        if !state.remote
+            && state.control.force_enter.swap(false, Ordering::AcqRel)
+            && let Err(err) = state.enter_forced()
+        {
             break Err(err);
         }
         if state.key_monitor() && keyboard.is_none() {

@@ -4,7 +4,9 @@ mod i18n;
 pub mod logging;
 mod monitors;
 mod pages;
+pub mod paste_menu;
 mod power;
+pub mod service;
 mod theme;
 mod tray;
 mod ui;
@@ -147,6 +149,20 @@ pub fn App() -> impl IntoElement {
         }
     };
     let island = pages::files::install_island(state, dispatch.clone(), show_devices);
+    {
+        let switch_dispatch = dispatch.clone();
+        let switch_shortcut = computed(move || state.with(|s| s.options.switch_shortcut.clone()));
+        effect(move || {
+            let binding = switch_shortcut.get();
+            if binding.is_empty() {
+                return;
+            }
+            let send = switch_dispatch.clone();
+            drop(desktop::register_global_shortcut(&binding, move || {
+                send(Command::SwitchNextPeer)
+            }));
+        });
+    }
     tray::install(
         state,
         dispatch.clone(),

@@ -8,7 +8,7 @@ use crate::{
     ui::{Kind, action, caption, group, page_shell},
 };
 pub use edges::install_edges;
-pub use island::{IslandController, format_shortcut, install_island};
+pub use island::{IslandController, format_shortcut, install_island, shortcut_recorder_with};
 use nsh_base::button;
 use nsh_core::{
     element::{desktop::MenuItem, reveal_path},
@@ -95,10 +95,21 @@ pub fn page(
                     },
                 )),
         ));
+        let edge_drag_dispatch = dispatch.clone();
+        let edge_drop_card = group().child(crate::ui::setting_row(
+            t.file_edge_drop_title,
+            t.file_edge_drop_desc,
+            crate::ui::toggle_switch(
+                t.file_edge_drop_title,
+                s.options.edge_drag_drop,
+                move |on| edge_drag_dispatch(Command::SetEdgeDragDrop(on)),
+            ),
+        ));
         let mut content = view()
             .flex_col()
             .gap(px(16.))
             .child(crate::ui::page_header(crate::ui::FILES, t.file_files, ""))
+            .child(edge_drop_card)
             .child(island_card);
         let mut peers: Vec<_> = s
             .devices

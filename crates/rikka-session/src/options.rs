@@ -30,14 +30,25 @@ pub struct Options {
     pub all_paused: bool,
     pub drop_destinations: BTreeMap<Id, DropDestination>,
     pub direct_files: Option<Id>,
+    #[serde(default = "default_true")]
+    pub edge_drag_drop: bool,
     #[serde(default = "default_island_shortcut")]
     pub island_shortcut: String,
+    /// Optional global shortcut to switch pointer/keyboard focus to the next computer.
+    pub switch_shortcut: String,
+    #[serde(default)]
+    pub key_remaps: Vec<KeyRemap>,
     pub rules: Vec<Rule>,
     pub automation_paused: bool,
     #[serde(default = "default_true")]
     pub corners: bool,
     pub fullscreen: bool,
     pub cursor_locked: bool,
+    /// When enabled, locking this computer broadcasts a lock signal to paired
+    /// peers, and this computer honors incoming lock signals from paired peers.
+    pub sync_lock: bool,
+    #[serde(default = "default_true")]
+    pub forward_gestures: bool,
     #[serde(default = "default_true")]
     pub auto_clipboard: bool,
     pub speed: BTreeMap<Id, u16>,
@@ -66,12 +77,17 @@ impl Default for Options {
             all_paused: false,
             drop_destinations: BTreeMap::new(),
             direct_files: None,
+            edge_drag_drop: true,
             island_shortcut: default_island_shortcut(),
+            switch_shortcut: String::new(),
+            key_remaps: Vec::new(),
             rules: Vec::new(),
             automation_paused: false,
             corners: true,
             fullscreen: false,
             cursor_locked: false,
+            sync_lock: false,
+            forward_gestures: true,
             auto_clipboard: true,
             speed: BTreeMap::new(),
             game: BTreeSet::new(),
@@ -97,6 +113,8 @@ impl Hub {
             Command::SetCorners(v) => next.options.corners = v,
             Command::SetFullscreen(v) => next.options.fullscreen = v,
             Command::SetCursorLock(v) => next.options.cursor_locked = v,
+            Command::SetSyncLock(v) => next.options.sync_lock = v,
+            Command::SetForwardGestures(v) => next.options.forward_gestures = v,
             Command::SetAutoClipboard(v) => next.options.auto_clipboard = v,
             Command::SetSendInput(id, enabled) if next.trusted.contains_key(&id) => {
                 if enabled {
@@ -144,6 +162,7 @@ impl Hub {
             Command::SetConfirmFiles(id, false) => {
                 next.options.confirm_files.remove(&id);
             }
+            Command::SetEdgeDragDrop(v) => next.options.edge_drag_drop = v,
             Command::SetIslandShortcut(raw) => {
                 let cleaned = raw.trim().to_ascii_lowercase();
                 if cleaned.len() > 48
@@ -154,6 +173,27 @@ impl Hub {
                     return false;
                 }
                 next.options.island_shortcut = cleaned;
+            }
+            Command::SetSwitchShortcut(raw) => {
+                let cleaned = raw.trim().to_ascii_lowercase();
+                if cleaned.len() > 48
+                    || cleaned
+                        .chars()
+                        .any(|c| !c.is_ascii() || c.is_ascii_control())
+                {
+                    return false;
+                }
+                next.options.switch_shortcut = cleaned;
+            }
+            Command::SetKeyRemaps(rules) => {
+                let mut dedup = Vec::new();
+                for rule in rules.into_iter().take(16) {
+                    if rule.from != rule.to && !dedup.iter().any(|r: &KeyRemap| r.from == rule.from)
+                    {
+                        dedup.push(rule);
+                    }
+                }
+                next.options.key_remaps = dedup;
             }
             Command::SetClipboard(id, true) if next.trusted.contains_key(&id) => {
                 next.options.clipboard.insert(id);

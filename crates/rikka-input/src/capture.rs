@@ -38,6 +38,10 @@ pub(crate) struct Capture {
     pub(crate) detached: bool,
     #[cfg(target_os = "macos")]
     pub(crate) hidden: bool,
+    #[cfg(target_os = "macos")]
+    pub(crate) pinch_accum: f64,
+    #[cfg(target_os = "macos")]
+    pub(crate) last_swipe: Option<Instant>,
     pub(crate) failed: bool,
     pub(crate) captured: crate::keys::Captured,
     pub(crate) held: u8,
@@ -100,6 +104,10 @@ impl Capture {
             detached: false,
             #[cfg(target_os = "macos")]
             hidden: false,
+            #[cfg(target_os = "macos")]
+            pinch_accum: 0.0,
+            #[cfg(target_os = "macos")]
+            last_swipe: None,
             failed: false,
             captured: Default::default(),
             held: 0,
@@ -171,8 +179,8 @@ impl Capture {
         if kind == REST && self.out.capacity() == 0 {
             return Ok(());
         }
-        if kind == WHEEL && self.out.capacity() == 0 {
-            tracing::debug!("dropping excess scroll wheel frame under channel backpressure");
+        if matches!(kind, WHEEL | GESTURE) && self.out.capacity() == 0 {
+            tracing::debug!("dropping excess scroll/gesture frame under channel backpressure");
             return Ok(());
         }
         if kind != REST

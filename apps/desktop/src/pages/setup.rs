@@ -272,6 +272,20 @@ impl ElevatedLogin {
                     notice.set(fail_msg.into());
                 }
             }));
+        } else if !is_on && crate::elevated::is_elevated() {
+            controls = controls.child(action(
+                t.gen_elevated_restart_normal,
+                Kind::Quiet,
+                move || {
+                    notice.set(String::new());
+                    if crate::elevated::launch_unelevated() {
+                        crate::stop_network();
+                        std::process::exit(0);
+                    } else {
+                        notice.set(fail_msg.into());
+                    }
+                },
+            ));
         }
         controls = controls.child(view().opacity(if is_busy { 0.45 } else { 1.0 }).child(
             toggle_switch(t.gen_elevated_title, is_on, move |next| {
@@ -328,6 +342,157 @@ impl ElevatedLogin {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct InputServiceToggle {
+    installed: Signal<bool>,
+    running: Signal<bool>,
+    busy: Signal<bool>,
+    notice: Signal<String>,
+}
+impl InputServiceToggle {
+    pub(super) fn new() -> Self {
+        let installed = signal(false);
+        let running = signal(false);
+        let busy = signal(false);
+        let notice = signal(String::new());
+        #[cfg(windows)]
+        spawn(async move {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(crate::service::status());
+            });
+            loop {
+                match rx.try_recv() {
+                    Ok((inst, run)) => {
+                        installed.set(inst);
+                        running.set(run);
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        let _ = next_frame().await;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                }
+            }
+        });
+        Self {
+            installed,
+            running,
+            busy,
+            notice,
+        }
+    }
+    pub(super) fn row(self, t: &'static Strings) -> Option<View> {
+        if !cfg!(windows) {
+            return None;
+        }
+        let Self {
+            installed,
+            running,
+            busy,
+            notice,
+        } = self;
+        let is_on = installed.get();
+        let is_running = running.get();
+        let is_busy = busy.get();
+        let note = notice.get();
+        let subtitle = if note.is_empty() {
+            t.gen_service_desc.to_owned()
+        } else {
+            note
+        };
+        let fail_msg = t.gen_service_failed;
+        let mut controls = view().flex_row().items_center().gap(px(8.));
+        if is_on && is_running {
+            controls = controls.child(dot(true)).child(caption(t.gen_running));
+        }
+        controls = controls.child(view().opacity(if is_busy { 0.45 } else { 1.0 }).child(
+            toggle_switch(t.gen_service_title, is_on, move |next| {
+                if busy.get_untracked() {
+                    return;
+                }
+                busy.set(true);
+                notice.set(String::new());
+                spawn(async move {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        let res = crate::service::set_enabled(next);
+                        if res.is_ok() && next {
+                            // Give the Session 0 service a brief moment to spawn the active-session worker pipe.
+                            std::thread::sleep(std::time::Duration::from_millis(400));
+                        }
+                        let st = crate::service::status();
+                        let _ = tx.send((res, st));
+                    });
+                    loop {
+                        match rx.try_recv() {
+                            Ok((res, (inst, run))) => {
+                                installed.set(inst);
+                                running.set(run);
+                                if res.is_err() {
+                                    notice.set(fail_msg.into());
+                                }
+                                busy.set(false);
+                                break;
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                let _ = next_frame().await;
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                busy.set(false);
+                                break;
+                            }
+                        }
+                    }
+                });
+            }),
+        ));
+        Some(setting_row(t.gen_service_title, subtitle, controls))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct PasteMenuToggle {
+    enabled: Signal<bool>,
+    notice: Signal<String>,
+}
+impl PasteMenuToggle {
+    pub(super) fn new() -> Self {
+        let enabled = signal(crate::paste_menu::is_installed());
+        let notice = signal(String::new());
+        Self { enabled, notice }
+    }
+    pub(super) fn row(self, t: &'static Strings) -> Option<View> {
+        if !cfg!(windows) {
+            return None;
+        }
+        let Self { enabled, notice } = self;
+        let is_on = enabled.get();
+        let note = notice.get();
+        let subtitle = if note.is_empty() {
+            t.gen_paste_menu_desc.to_owned()
+        } else {
+            note
+        };
+        let label = t.gen_paste_menu_label;
+        let fail_msg = t.gen_paste_menu_failed;
+        Some(setting_row(
+            t.gen_paste_menu_title,
+            subtitle,
+            toggle_switch(t.gen_paste_menu_title, is_on, move |next| {
+                notice.set(String::new());
+                match crate::paste_menu::set_enabled(next, label) {
+                    Ok(()) => enabled.set(crate::paste_menu::is_installed()),
+                    Err(_) => {
+                        enabled.set(crate::paste_menu::is_installed());
+                        notice.set(fail_msg.into());
+                    }
+                }
+            }),
+        ))
+    }
+}
+
 fn heading_step(n: u8, title: &'static str) -> View {
     view()
         .flex_row()
@@ -346,6 +511,7 @@ pub fn guide(
     let allowed = access_state(send.clone());
     let login = Login::new();
     let elevated = ElevatedLogin::new();
+    let input_service = InputServiceToggle::new();
     let pairing = signal(false);
     page_shell(view().child(dynamic(move || {
         let s = state.get();
@@ -391,6 +557,9 @@ pub fn guide(
             let mut prefs = group().child(login.row(t));
             if let Some(elev_row) = elevated.row(t, login) {
                 prefs = prefs.child(line()).child(elev_row);
+            }
+            if let Some(svc_row) = input_service.row(t) {
+                prefs = prefs.child(line()).child(svc_row);
             }
             prefs = prefs
                 .child(line())

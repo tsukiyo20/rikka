@@ -390,12 +390,16 @@ pub(super) fn island_surface(
                     } else {
                         slots.flex_1().into_element()
                     };
-                    view()
+                    let mut outer = view()
                         .flex_1()
                         .flex_col()
                         .gap(px(8.))
                         .child(header)
-                        .child(body)
+                        .child(body);
+                    if cfg!(windows) && crate::elevated::is_elevated() {
+                        outer = outer.child(caption(t.island_elevated_hint));
+                    }
+                    outer
                 })),
         )
 }
@@ -446,7 +450,9 @@ fn peer_drop_slot(
                         ),
                 );
 
-            if let Some(f) = transfer.clone() {
+            if active && can_drop {
+                content = content.child(caption(t.island_release_to));
+            } else if let Some(f) = transfer.clone() {
                 let n = f.number;
                 let send = send_act.clone();
                 let pid = slot_id.clone();
@@ -502,7 +508,19 @@ fn peer_drop_slot(
                             ),
                     );
                 } else if !f.received.is_empty() {
-                    content = content.child(drag_handle(t, f.received));
+                    let dismiss_send = send.clone();
+                    let dismiss_pid = pid.clone();
+                    content = content.child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(6.))
+                            .child(drag_handle(t, f.received))
+                            .child(crate::ui::icon_button(t.file_dismiss, "✕", move || {
+                                dismiss_send(Command::File(dismiss_pid.clone(), Act::Cancel(n)))
+                            })),
+                    );
                 } else {
                     let phase = if f.disk_full {
                         t.disk_full
@@ -517,27 +535,48 @@ fn peer_drop_slot(
                     let dismissible =
                         matches!(f.phase, Phase::Done | Phase::Failed | Phase::Copied);
                     if dismissible {
+                        let paste_send = send.clone();
+                        let paste_pid = pid.clone();
+                        let mut controls = view().flex_row().items_center().gap(px(4.));
+                        if can_drop {
+                            controls =
+                                controls.child(action(t.file_paste, Kind::Quiet, move || {
+                                    paste_send(Command::File(paste_pid.clone(), Act::Paste))
+                                }));
+                        }
+                        controls = controls.child(crate::ui::icon_button(
+                            t.file_dismiss,
+                            "✕",
+                            move || send(Command::File(pid.clone(), Act::Cancel(n))),
+                        ));
                         content = content.child(
                             view()
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
                                 .gap(px(6.))
-                                .child(caption(phase))
-                                .child(crate::ui::icon_button(t.file_dismiss, "✕", move || {
-                                    send(Command::File(pid.clone(), Act::Cancel(n)))
-                                })),
+                                .child(caption(format!("{phase} · {}", t.island_drop_to)))
+                                .child(controls),
                         );
                     } else {
                         content = content.child(caption(phase));
                     }
                 }
             } else {
-                content = content.child(caption(if active {
-                    t.island_release_to
-                } else {
-                    t.island_drop_to
-                }));
+                let paste_send = send_act.clone();
+                let paste_pid = slot_id.clone();
+                let mut idle = view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(6.))
+                    .child(caption(t.island_drop_to));
+                if can_drop {
+                    idle = idle.child(action(t.file_paste, Kind::Quiet, move || {
+                        paste_send(Command::File(paste_pid.clone(), Act::Paste))
+                    }));
+                }
+                content = content.child(idle);
             }
 
             view()
@@ -580,20 +619,21 @@ fn peer_drop_slot(
     slot
 }
 
-/// Live shortcut recorder control for the File Transfer page.
-pub(super) fn shortcut_recorder(
+/// Live shortcut recorder control for any customizable global shortcut.
+pub fn shortcut_recorder_with(
     recording: Signal<bool>,
     current: String,
     mac: bool,
+    a11y_label: &'static str,
     t: &'static Strings,
-    dispatch: Dispatcher,
+    on_change: impl Fn(String) + Clone + 'static,
 ) -> impl IntoElement {
     let label = if current.is_empty() {
         t.island_shortcut_none.to_owned()
     } else {
         format_shortcut(&current, mac)
     };
-    let send = dispatch.clone();
+    let send = on_change;
     view()
         .capture_keys(move || {
             if recording.get() {
@@ -610,19 +650,19 @@ pub(super) fn shortcut_recorder(
                 "Escape" => recording.set(false),
                 "Backspace" | "Delete" => {
                     recording.set(false);
-                    send(Command::SetIslandShortcut(String::new()));
+                    send(String::new());
                 }
                 _ => {
                     if let Some(combo) = capture_key_event(ev) {
                         recording.set(false);
-                        send(Command::SetIslandShortcut(combo));
+                        send(combo);
                     }
                 }
             }
         })
         .child(
             button()
-                .accessibility_label(t.island_shortcut_label)
+                .accessibility_label(a11y_label)
                 .on_press(move || recording.update(|v| *v = !*v))
                 .child(dynamic(move || {
                     if recording.get() {
@@ -644,6 +684,24 @@ pub(super) fn shortcut_recorder(
                     }
                 })),
         )
+}
+
+/// Live shortcut recorder control for the File Transfer page.
+pub(super) fn shortcut_recorder(
+    recording: Signal<bool>,
+    current: String,
+    mac: bool,
+    t: &'static Strings,
+    dispatch: Dispatcher,
+) -> impl IntoElement {
+    shortcut_recorder_with(
+        recording,
+        current,
+        mac,
+        t.island_shortcut_label,
+        t,
+        move |v| dispatch(Command::SetIslandShortcut(v)),
+    )
 }
 
 #[cfg(test)]

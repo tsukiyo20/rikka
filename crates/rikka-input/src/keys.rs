@@ -1,6 +1,102 @@
 // Physical PC set-1 scan codes on the wire. Bit 8 denotes an E0 prefix.
 // Only the intersection of supported keys is accepted.
 use crate::{Result, protocol::KEY_DOWN};
+use std::collections::BTreeMap;
+
+/// Logical key identifiers supported by user-defined custom key remapping.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum RemapKey {
+    Ctrl,
+    Alt,
+    Meta,
+    Shift,
+    CapsLock,
+    Escape,
+}
+
+impl RemapKey {
+    pub const ALL: [Self; 6] = [
+        Self::CapsLock,
+        Self::Escape,
+        Self::Ctrl,
+        Self::Alt,
+        Self::Meta,
+        Self::Shift,
+    ];
+
+    /// Returns `Some(is_right)` if `scan` matches this logical key.
+    pub fn matches_scan(self, scan: i32) -> Option<bool> {
+        match (self, scan) {
+            (Self::Ctrl, 29) => Some(false),
+            (Self::Ctrl, 0x11d) => Some(true),
+            (Self::Alt, 56) => Some(false),
+            (Self::Alt, 0x138) => Some(true),
+            (Self::Meta, 0x15b) => Some(false),
+            (Self::Meta, 0x15c) => Some(true),
+            (Self::Shift, 42) => Some(false),
+            (Self::Shift, 54) => Some(true),
+            (Self::CapsLock, CAPS) => Some(false),
+            (Self::Escape, 1) => Some(false),
+            _ => None,
+        }
+    }
+
+    pub fn to_scan(self, right: bool) -> i32 {
+        match self {
+            Self::Ctrl => {
+                if right {
+                    0x11d
+                } else {
+                    29
+                }
+            }
+            Self::Alt => {
+                if right {
+                    0x138
+                } else {
+                    56
+                }
+            }
+            Self::Meta => {
+                if right {
+                    0x15c
+                } else {
+                    0x15b
+                }
+            }
+            Self::Shift => {
+                if right {
+                    54
+                } else {
+                    42
+                }
+            }
+            Self::CapsLock => CAPS,
+            Self::Escape => 1,
+        }
+    }
+}
+
+/// A single user-configured key remapping rule (`from` -> `to`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct KeyRemap {
+    pub from: RemapKey,
+    pub to: RemapKey,
+}
+
+/// Apply the first matching user remap rule, preserving left/right handedness.
+pub fn apply_remaps(scan: i32, remaps: &[KeyRemap]) -> i32 {
+    for rule in remaps {
+        if rule.from != rule.to
+            && let Some(right) = rule.from.matches_scan(scan)
+        {
+            return rule.to.to_scan(right);
+        }
+    }
+    scan
+}
 const MAP: &[(u16, u16)] = &[
     // PC scan, Apple virtual key
     (1, 53), // Escape
@@ -259,9 +355,27 @@ pub struct Captured {
     #[cfg(target_os = "macos")]
     pub function_down: bool,
     mac_shortcuts: bool,
+    custom_remapped: BTreeMap<i32, i32>,
 }
 
 impl Captured {
+    /// Apply custom user key remaps while guaranteeing that a held key always
+    /// releases the exact wire scan code that was originally pressed.
+    pub fn apply_custom_remap(&mut self, scan: i32, down: bool, remaps: &[KeyRemap]) -> i32 {
+        if down {
+            let mapped = apply_remaps(scan, remaps);
+            if mapped != scan {
+                self.custom_remapped.insert(scan, mapped);
+            } else {
+                self.custom_remapped.remove(&scan);
+            }
+            mapped
+        } else {
+            self.custom_remapped
+                .remove(&scan)
+                .unwrap_or_else(|| apply_remaps(scan, remaps))
+        }
+    }
     #[cfg(any(target_os = "macos", test))]
     pub fn mac_key(
         &mut self,
@@ -557,6 +671,29 @@ fn game_chord_requires_permission_and_preserves_escape() {
     assert_eq!(c.game_key(34, false, false), Some(false));
     assert!(c.forward(29, false, false));
     assert_eq!(c.game_key(34, true, true), None);
+}
+
+#[test]
+fn custom_key_remaps_preserve_handedness_and_prevent_stuck_releases() {
+    let rules = vec![
+        KeyRemap {
+            from: RemapKey::CapsLock,
+            to: RemapKey::Escape,
+        },
+        KeyRemap {
+            from: RemapKey::Alt,
+            to: RemapKey::Meta,
+        },
+    ];
+    assert_eq!(apply_remaps(CAPS, &rules), 1);
+    assert_eq!(apply_remaps(56, &rules), 0x15b); // Left Alt -> Left Meta
+    assert_eq!(apply_remaps(0x138, &rules), 0x15c); // Right Alt -> Right Meta
+
+    let mut c = Captured::default();
+    assert_eq!(c.apply_custom_remap(56, true, &rules), 0x15b);
+    // Even if user clears remap rules mid-press, releasing physical Left Alt
+    // must still release Left Meta (0x15b) so no key is ever left stuck.
+    assert_eq!(c.apply_custom_remap(56, false, &[]), 0x15b);
 }
 
 impl Captured {

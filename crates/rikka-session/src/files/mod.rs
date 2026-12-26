@@ -175,15 +175,23 @@ impl Hub {
             _ => OFFER,
         };
         let sending = !matches!(start, Start::Receive(..));
-        if matches!(mode, DRAG | LAZY)
-            && (!a.direct.continuous
-                || self.vault.options.drop_destinations.get(&id)
-                    != Some(&DropDestination::Continuous)
-                || !self
-                    .shares
-                    .get(&id)
-                    .is_some_and(|s| drag::permits(&s.stop, sending)))
-        {
+        let local_continuous = self
+            .vault
+            .options
+            .drop_destinations
+            .get(&id)
+            .map_or(self.vault.options.edge_drag_drop, |d| {
+                *d == DropDestination::Continuous
+            });
+        let continuous_ok = matches!(mode, DRAG | LAZY)
+            && a.direct.continuous
+            && local_continuous
+            && (a.direct.enabled || (self.vault.options.edge_drag_drop && a.files))
+            && self
+                .shares
+                .get(&id)
+                .is_some_and(|s| drag::permits(&s.stop, sending));
+        if matches!(mode, DRAG | LAZY) && !continuous_ok {
             return;
         }
         if mode == LAZY && !a.direct.lazy_files {
@@ -198,7 +206,7 @@ impl Hub {
         {
             return;
         }
-        if mode != OFFER && !a.direct.enabled {
+        if mode != OFFER && !a.direct.enabled && !continuous_ok {
             return;
         }
         if self.files.get(&id).is_some_and(|j| !j.task.is_finished()) {
@@ -245,7 +253,11 @@ impl Hub {
                 .drop_destinations
                 .get(&id)
                 .cloned()
-                .unwrap_or_default()
+                .unwrap_or(if mode == DRAG && self.vault.options.edge_drag_drop {
+                    DropDestination::Continuous
+                } else {
+                    DropDestination::Downloads
+                })
         } else {
             DropDestination::Downloads
         };
