@@ -4,10 +4,12 @@ Put a Mac and a PC side by side. Start with one visible display on each and a te
 
 ## Install and pair
 
-1. Get matching builds from [GitHub Releases](https://github.com/tsukiyo20/rikka/releases). Move the app from the DMG into Applications on macOS. On Windows x64, run the MSI or extract the entire portable ZIP. Keep the portable folder separate from your documents.
+1. Get matching builds from [GitHub Releases](https://github.com/tsukiyo20/rikka/releases).
+   - **macOS:** Drag `Rikka.app` from the DMG into **Applications**. If macOS says the app cannot be opened or is damaged (not notarized), run `xattr -cr /Applications/Rikka.app` in Terminal and open it again.
+   - **Windows x64:** Run the MSI or extract the entire portable ZIP into its own folder. If Windows SmartScreen displays *"Windows protected your PC"* (unsigned build), click **More info → Run anyway**.
 2. Open both apps on a private LAN. Allow local network access on the Mac and private network access on Windows if prompted. Choose whether to launch at login. **Finish setup** lets you pair later.
-3. On the Mac, allow the installed copy of Rikka in **System Settings → Privacy & Security → Accessibility**. Return to Rikka and select **Check again**. This permission lets Rikka control other apps. [Review what pairing allows](privacy.md) before continuing.
-4. Select **Devices → Pair** next to the other computer. Check all six digits on both screens. If they match and you expected the request, select **Codes Match** on both within 90 seconds. Otherwise cancel.
+3. On the Mac, allow the installed copy of Rikka in **System Settings → Privacy & Security → Accessibility**. Rikka detects the grant automatically. [Review what pairing allows](privacy.md) before continuing.
+4. Select **Devices → Pair** next to the other computer (or use **Connect by IP** if mDNS is blocked on your network). Check all six digits on both screens. If they match and you expected the request, select **Codes Match** on both within 90 seconds. Otherwise cancel.
 
 You should see **Connected**. A paired computer can control yours by default. For one-way control, open **Sharing** on the computer with your physical mouse and disable **Allow control of this Mac or PC** for the other computer.
 
@@ -19,7 +21,7 @@ Arrange monitors attached to the same computer in its system display settings. R
 
 ## Try sharing
 
-- **A line of text** — Turn on **Sharing → Share clipboard** for each other on both computers. Wait for **Sync active**, copy something harmless and paste on the other computer. New copies can replace the other clipboard automatically.
+- **A line of text** — Clipboard sync is enabled automatically for newly paired devices (you can toggle it globally or per device under **Sharing**). Copy something harmless and paste on the other computer. New copies replace the other clipboard automatically.
 - **A folder** — In **File transfer**, choose **Folder** on the destination’s card. Check the offer on the receiving computer and select **Accept**. Use **Show in folder** when verification finishes. Automatic file copying is a separate [opt-in feature](privacy.md#when-data-leaves-your-computer).
 - **A break** — Closing the window leaves Rikka running. Use **Pause Mouse and Keyboard** in the tray to stop input alone. **Pause All Sharing** disconnects devices and cancels active transfers. **Resume Sharing** keeps your pairings. Quit from the tray to stop discovery too.
 

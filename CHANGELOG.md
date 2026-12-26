@@ -6,6 +6,56 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-26
+
+### Fixed
+- Honor `RIKKA_MIRROR_URL` in compiled updater configuration (`updates.rs`) so macOS and portable ZIP builds show the in-app "Check for Updates" button and fetch signed updates from the Cloudflare R2 mirror.
+
+## [1.0.7] - 2026-12-25
+
+### Added
+- Raise rolling log cap to 10 MiB per file (`rikka.log` + `rikka.prev.log`) with structured `tracing` instrumentation across input, session, clipboard, WoL, and Windows elevated startup.
+- Add Windows power-resume (`WM_POWERBROADCAST`) listener and Wake-on-LAN re-arming on wake.
+
+### Fixed
+- Prevent 80 Hz shared-monitor DDC ownership ping-pong storms when stale local probes meet a peer's newer plan.
+- Harden Windows cursor anchor hiding across DPI and topmost windows.
+- Keep Windows "Launch at login" toggle synchronized with elevated Task Scheduler mode.
+- Auto-reenable macOS `CGEventTap` on timeout and drain held keys on Secure Input; sync live macOS CapsLock state; avoid blocking in `WH_MOUSE_LL` and tolerate transient Windows UAC `SendInput` blocks.
+- Retry Windows clipboard lock contention, preserve HTML+image copies, and guard clipboard echo by payload hash.
+- Relax QUIC idle timeout to survive brief Wi-Fi/power stalls.
+
+## [1.0.6] - 2026-12-25
+
+### Added
+- Windows elevated Task Scheduler mode ("Run as administrator to control elevated apps") to bypass UIPI restrictions over elevated game launchers and system tools.
+- Cloudflare R2 release mirror (`dl-rikka.tsukiyooo.com`) for faster in-app updates.
+
+### Fixed
+- Prevent accidental macOS `take_back` focus steals when typing in floating overlay windows (e.g. Skydive).
+
+## [1.0.5] - 2026-12-25
+
+### Added
+- Multi-device (3+) peer introduction (`Introduce`) so N computers only need N-1 manual pairings.
+- Cached LAN endpoint reconnects, Wake-on-LAN magic packets (with manual Wake button for offline paired peers), and macOS/Windows display wake on remote pointer entry.
+
+### Fixed
+- Fix shared-monitor EDID fingerprinting and automatic display-ID migration when macOS reassigns `CGDirectDisplayID` after input switching.
+- Fix modal button overflow on narrow viewports.
+
+## [1.0.4] - 2026-12-24
+
+### Added
+- File Drop Island floating overlay window with customizable global shortcut and multi-device drop slots.
+- Upgrade NSH runtime to `0.11.0` for lower idle memory and CPU usage.
+
+## [1.0.3] - 2026-12-24
+
+### Added
+- Automatic permission and LAN state re-checking without manual "Check again" buttons.
+- Protocol version compatibility detection and clear upgrade prompts across mixed-version peers.
+
 ## [1.0.2] - 2026-12-24
 
 ### Fixed

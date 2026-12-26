@@ -4,12 +4,12 @@ Rikka controls system input, synchronizes clipboards, and transfers files across
 
 ## Supported Versions
 
-During the pre-1.0 beta phase, security fixes are applied to the latest release on `main` and the latest beta build.
+Security fixes are applied to the latest stable `1.x` release on `main` and the latest beta build.
 
 | Version | Supported |
 | --- | --- |
-| Latest release / beta (`0.1.6-beta.*`) | Yes |
-| Older beta builds | No — please upgrade to the latest release |
+| Latest release (`1.0.x`) / Beta | Yes |
+| Older `1.0.x` or pre-1.0 builds | No — please upgrade to the latest release |
 
 ## Reporting a Vulnerability
 
