@@ -5,7 +5,7 @@
   鼠标滑过屏幕边缘即可在另一台电脑上输入，滑回即返回本机。任意一台电脑都可以作为主控端。</p>
 
   <p>
-    <a href="https://github.com/tsukiyo20/rikka/releases/latest"><img src="https://img.shields.io/github/v/release/tsukiyo20/rikka?style=flat-square&color=007aff" alt="最新版本"></a>
+    <a href="https://github.com/tsukiyolab/rikka/releases/latest"><img src="https://img.shields.io/github/v/release/tsukiyolab/rikka?style=flat-square&color=007aff" alt="最新版本"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat-square" alt="GPL-3.0"></a>
     <a href="DEVELOPMENT.md"><img src="https://img.shields.io/badge/Rust-Edition%202024-orange?style=flat-square" alt="Rust Edition 2024"></a>
     <a href="#快速开始"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20x64-lightgrey?style=flat-square" alt="支持平台: macOS 与 Windows x64"></a>
@@ -14,7 +14,7 @@
   <p>
     <a href="README.md">English</a> · <strong>简体中文</strong>
     &nbsp;|&nbsp;
-    <a href="https://github.com/tsukiyo20/rikka/releases">下载版本</a> ·
+    <a href="https://github.com/tsukiyolab/rikka/releases">下载版本</a> ·
     <a href="docs/start.md">快速上手</a> ·
     <a href="docs/privacy.md">隐私与权限</a>
   </p>
@@ -63,8 +63,8 @@ https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 
 | 平台 | GitHub 下载 | 国内高速镜像（Cloudflare R2） |
 | --- | --- | --- |
-| macOS · Apple silicon 与 Intel | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [Rikka-Mac-universal.dmg](https://dl-rikka.tsukiyooo.com/v1.2.2/Rikka-Mac-universal.dmg) |
-| Windows x64 *（ARM64 暂未测试）* | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [MSI 安装包](https://dl-rikka.tsukiyooo.com/v1.2.2/Rikka-Windows-x64.msi) · [便携版 ZIP](https://dl-rikka.tsukiyooo.com/v1.2.2/Rikka-Windows-x64.zip) |
+| macOS · Apple silicon 与 Intel | [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) | [Rikka-Mac-universal.dmg](https://dl-rikka.tsukiyooo.com/v1.2.2/Rikka-Mac-universal.dmg) |
+| Windows x64 *（ARM64 暂未测试）* | [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) | [MSI 安装包](https://dl-rikka.tsukiyooo.com/v1.2.2/Rikka-Windows-x64.msi) · [便携版 ZIP](https://dl-rikka.tsukiyooo.com/v1.2.2/Rikka-Windows-x64.zip) |
 
 > [!NOTE]
 > **首次打开安全提示（当前未购买商业代码签名）：**

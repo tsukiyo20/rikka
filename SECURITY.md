@@ -17,7 +17,7 @@ Security fixes are applied to the latest stable `1.x` release on `main` and the 
 
 Instead, report them privately using **GitHub Private Vulnerability Reporting**:
 
-1. Open the repository’s **Security** tab on GitHub: <https://github.com/tsukiyo20/rikka/security/advisories/new>
+1. Open the repository’s **Security** tab on GitHub: <https://github.com/tsukiyolab/rikka/security/advisories/new>
 2. Provide a clear description of the vulnerability, affected OS and app versions, reproduction steps, and potential impact.
 3. If you attach diagnostic logs, remove any personal data, device names, IP addresses, or paths first. **Never** share your local SQLite database or identity key file.
 

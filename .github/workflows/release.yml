@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' && github.repository == 'tsukiyo20/rikka'
+    if: github.ref == 'refs/heads/main' && github.repository == 'tsukiyolab/rikka'
     runs-on: macos-15
     environment: release
     timeout-minutes: 55

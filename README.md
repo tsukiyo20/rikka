@@ -5,7 +5,7 @@
   Move the pointer past the edge of one screen and type on the other computer. Move back when you’re done. Either computer can take the lead.</p>
 
   <p>
-    <a href="https://github.com/tsukiyo20/rikka/releases/latest"><img src="https://img.shields.io/github/v/release/tsukiyo20/rikka?style=flat-square&color=007aff" alt="Latest release"></a>
+    <a href="https://github.com/tsukiyolab/rikka/releases/latest"><img src="https://img.shields.io/github/v/release/tsukiyolab/rikka?style=flat-square&color=007aff" alt="Latest release"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat-square" alt="GPL-3.0"></a>
     <a href="DEVELOPMENT.md"><img src="https://img.shields.io/badge/Rust-Edition%202024-orange?style=flat-square" alt="Rust Edition 2024"></a>
     <a href="#get-started"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20x64-lightgrey?style=flat-square" alt="Platforms: macOS and Windows x64"></a>
@@ -14,7 +14,7 @@
   <p>
     <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
     &nbsp;|&nbsp;
-    <a href="https://github.com/tsukiyo20/rikka/releases">Download</a> ·
+    <a href="https://github.com/tsukiyolab/rikka/releases">Download</a> ·
     <a href="docs/start.md">Quick Start</a> ·
     <a href="docs/privacy.md">Privacy</a>
   </p>
@@ -61,7 +61,7 @@ https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 
 ## Get started
 
-| Platform | [Download from Releases](https://github.com/tsukiyo20/rikka/releases) |
+| Platform | [Download from Releases](https://github.com/tsukiyolab/rikka/releases) |
 | --- | --- |
 | macOS · Apple silicon and Intel | Open the universal DMG and drag Rikka into Applications. Allow Accessibility for input control. |
 | Windows x64 *(ARM64 untested)* | Run the MSI for a per-user install, or extract the entire portable ZIP into its own folder. |

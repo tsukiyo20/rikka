@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please check the [Roadmap](https://github.com/tsukiyo20/rikka#roadmap) and existing issues before opening a new request.
+        Please check the [Roadmap](https://github.com/tsukiyolab/rikka#roadmap) and existing issues before opening a new request.
 
   - type: textarea
     id: problem

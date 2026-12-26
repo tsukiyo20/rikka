@@ -92,9 +92,9 @@ class Channels(unittest.TestCase):
         platforms = {p: dict(url=f"{mirror}/{tag}/{n}", sha256="b" * 64, size=100)
                      for p, n in channels.archives("1.0.6").items()}
         body = json.dumps(dict(id="com.rikka.app", version="1.0.6", platforms=platforms)).encode()
-        channels.validate("tsukiyo20/rikka", tag, body, mirror=mirror)
+        channels.validate("tsukiyolab/rikka", tag, body, mirror=mirror)
         with patch.dict(channels.os.environ, {"RIKKA_MIRROR_URL": ""}):
             with self.assertRaises(ValueError):
-                channels.validate("tsukiyo20/rikka", tag, body, mirror=None)
+                channels.validate("tsukiyolab/rikka", tag, body, mirror=None)
         with self.assertRaises(ValueError):
-            channels.validate("tsukiyo20/rikka", tag, body, mirror="https://evil.example")
+            channels.validate("tsukiyolab/rikka", tag, body, mirror="https://evil.example")
