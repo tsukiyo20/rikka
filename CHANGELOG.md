@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.9] - 2026-12-26
+
+### Added
+- **Manual IP / Hostname Connect & VPN Support**: Connect directly by IP/hostname (`host:24810`) when mDNS is blocked (VLANs, corporate Wi-Fi, Tailscale/CGNAT `100.64.0.0/10`), authenticated by Ed25519 over the TLS exporter + 6-digit SAS code.
+- **Mouse Side Buttons & Horizontal Scroll**: Support `XButton1`/`XButton2` (Back/Forward) and horizontal scrolling (`HWHEEL`) across macOS and Windows with backward-compatible capability negotiation.
+- **Bidirectional Mac ↔ Windows `Cmd ↔ Ctrl` Remapping**: Remap `Cmd` ↔ `Ctrl` cleanly in both directions with chord-locked release tracking.
+- **Lock Cursor to This Screen**: Tray toggle to keep the cursor on the current machine without pausing clipboard sync, file transfers, or incoming control.
+- **Auto-Accept Files from Paired Peers + Floating Island Pop-In**: Paired devices auto-receive verified files into Downloads by default with a per-device "Confirm before receiving" toggle, and incoming transfers smoothly open the floating File Drop Island instead of stealing focus with the main window.
+
+### Fixed
+- **macOS Remote Double-Click / Triple-Click**: Track click cadence and set `kCGMouseEventClickState` on injected macOS mouse events.
+- **Mixed-DPI Display Seams**: Normalize perpendicular display spans across mixed-DPI monitors (e.g. 4K 200% Windows next to 4K 2x macOS) and scale dead-corner guards by DPI.
+- **macOS Display Sleep Wake & Stale Handshake Recovery**: Fall back to online/cached display bounds when macOS displays are asleep so remote `ENTER` can wake the screen; drain abandoned QUIC handshake streams and immediately retry inputs on wake.
+- **Windows UIPI Anchor Guard & Channel Backpressure**: Use live `GetCursorPos` to prevent cursor runaway over elevated windows; expand input channel to 512 and shed excess wheel/rest frames gracefully.
+- **File Transfer & Clipboard Speed + DDC/CI Hardening**: Raise LAN file transfer pacing to 64 MiB/s (8192 folder entries) and clipboard sync to ~64 MiB/s with 100–150ms polling; normalize LG/Dell/BenQ VCP `0x60` high-byte flags and add Windows MCCS delay.
+- **Desktop UX, Localized `Info.plist`, and CI R2 Sync**: Fix File Drop Island shortcut/hover resets, add island decline/cancel/dismiss controls, show "You are up to date." on macOS update checks, add Refresh & live DDC feedback to the shared monitor modal, localize macOS permission prompts across 5 languages, and wire Cloudflare R2 mirror sync into `release.yml`.
+
 ## [1.0.8] - 2026-12-26
 
 ### Fixed

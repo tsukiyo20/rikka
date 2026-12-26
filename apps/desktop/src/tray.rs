@@ -387,28 +387,28 @@ pub fn install(
                     };
                     let send = dispatch.clone();
                     menu.insert(
-                        3,
+                        4,
                         MenuItem::new(item.label.clone())
                             .disabled(busy)
                             .on_select(move || send(cmd.clone())),
                     );
                 }
             }
-            menu.insert(3, MenuItem::separator());
+            menu.insert(4, MenuItem::separator());
         }
         if !s.presets.is_empty() {
             menu.insert(
-                3,
+                4,
                 MenuItem::submenu(t.window_positions, window_items(&s, t, dispatch.clone())),
             );
             menu.insert(
-                3,
+                4,
                 MenuItem::submenu(t.scene_apply, scene_items(&s, t, dispatch.clone()))
                     .disabled(s.switch_status == rikka_session::SwitchStatus::Pending),
             );
         }
         if !s.options.rules.is_empty() {
-            menu.insert(3, crate::pages::automation::pause(&s, t, &dispatch));
+            menu.insert(4, crate::pages::automation::pause(&s, t, &dispatch));
             if let Some(message) = crate::pages::automation::message(&s, t) {
                 menu.insert(1, MenuItem::new(message).disabled(true));
             }
