@@ -799,7 +799,7 @@ impl Routes {
                     Side::Top => ((p.0, l.y), (0, -1), p.1 - l.y),
                     Side::Bottom => ((p.0, l.bottom() - 1), (0, 1), l.bottom() - 1 - p.1),
                 };
-                if gap > (90. * scale) as i32
+                if gap > (180. * scale) as i32
                     || self.entry_on(scale, l, ri, r, edge, delta).is_none()
                 {
                     continue;

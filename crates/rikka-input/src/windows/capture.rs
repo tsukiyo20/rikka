@@ -183,8 +183,23 @@ impl WinCapture {
                 } else {
                     self.last_local.unwrap_or(at)
                 };
+                let prev = self.last_local.unwrap_or(origin);
                 self.last_local = Some(at);
-                let delta = (at.0 - origin.0, at.1 - origin.1);
+                // In SYSTEM proxy mode, Windows has already updated GetCursorPos to `at`
+                // for in-bounds motion, so fall back to `at - prev` when `at == origin`
+                // while still using `at - origin` for resting outward pushes past the edge.
+                let delta = (
+                    if at.0 != origin.0 {
+                        at.0 - origin.0
+                    } else {
+                        at.0 - prev.0
+                    },
+                    if at.1 != origin.1 {
+                        at.1 - origin.1
+                    } else {
+                        at.1 - prev.1
+                    },
+                );
                 if unsafe { GetAsyncKeyState(VK_LBUTTON.into()) } < 0 {
                     if self.drag_at(at) {
                         self.dragging = true;
