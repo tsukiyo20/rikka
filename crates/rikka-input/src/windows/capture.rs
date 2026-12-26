@@ -539,11 +539,40 @@ fn run_proxy_loop(
     stop.mark_ready();
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     let mut was_remote = false;
+    let mut settle_until: Option<Instant> = None;
     let exit = loop {
-        // Drain all queued events from the SYSTEM capture worker.
+        // Drain queued events from the SYSTEM capture worker.
         for _ in 0..512 {
             match proxy.rx.try_recv() {
-                Ok(ev) => state.handle_proxy_event(ev),
+                Ok(ev) => {
+                    // Right after crossing into a remote screen, the Named Pipe may still
+                    // hold pre-warp MouseMove coordinates near the local edge (e.g. x=0)
+                    // while GetCursorPos() has already moved to `state.anchor` (e.g. x=1920).
+                    // Drop those stale pre-anchor frames so `info.pt - anchor` cannot
+                    // teleport the remote cursor to the far edge.
+                    if state.remote
+                        && let Some(until) = settle_until
+                        && let crate::windows_ipc::CaptureEvent::MouseMove { x, y } = ev
+                    {
+                        if Instant::now() >= until {
+                            settle_until = None;
+                        } else if (x - state.anchor.0).abs() > 300
+                            || (y - state.anchor.1).abs() > 300
+                        {
+                            continue;
+                        } else {
+                            settle_until = None;
+                        }
+                    }
+                    let before_remote = state.remote;
+                    state.handle_proxy_event(ev);
+                    if !before_remote && state.remote {
+                        // Immediately break to push `SetState { remote: true }` to the
+                        // SYSTEM worker before consuming more queued pipe packets.
+                        settle_until = Some(Instant::now() + Duration::from_millis(45));
+                        break;
+                    }
+                }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     break;

@@ -29,6 +29,9 @@ pub struct Options {
     pub setup_done: bool,
     pub all_paused: bool,
     pub drop_destinations: BTreeMap<Id, DropDestination>,
+    /// Independent save location for File Drop Island & explicit sends (defaults to Downloads).
+    #[serde(default)]
+    pub island_destination: DropDestination,
     pub direct_files: Option<Id>,
     #[serde(default = "default_true")]
     pub edge_drag_drop: bool,
@@ -76,6 +79,7 @@ impl Default for Options {
             setup_done: false,
             all_paused: false,
             drop_destinations: BTreeMap::new(),
+            island_destination: DropDestination::Downloads,
             direct_files: None,
             edge_drag_drop: true,
             island_shortcut: default_island_shortcut(),
@@ -147,6 +151,18 @@ impl Hub {
                     return false;
                 }
                 next.options.drop_destinations.insert(id, dest);
+            }
+            Command::SetIslandDestination(dest) => {
+                if !matches!(
+                    &dest,
+                    DropDestination::Downloads
+                        | DropDestination::Desktop
+                        | DropDestination::Folder(_)
+                ) || matches!(&dest, DropDestination::Folder(p) if !p.is_absolute() || p.to_str().is_none())
+                {
+                    return false;
+                }
+                next.options.island_destination = dest;
             }
             Command::SetDirectFiles(id, true) if next.trusted.contains_key(&id) => {
                 next.options.direct_files = Some(id)

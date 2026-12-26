@@ -266,6 +266,7 @@ pub(super) const STRINGS: Strings = Strings {
     file_dismiss: "닫기",
     island_title: "파일 드롭 아일랜드",
     island_desc: "트레이나 단축키로 열고 기기 이름 위에 파일이나 폴더를 놓으세요. 화면을 넘지 않고 바로 보낼 수 있습니다.",
+    island_dest_title: "아일랜드 저장 위치",
     island_show: "파일 아일랜드 표시",
     island_hide: "파일 아일랜드 숨기기",
     island_no_peers: "연결된 기기가 없습니다",

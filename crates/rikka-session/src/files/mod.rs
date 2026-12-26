@@ -270,7 +270,7 @@ impl Hub {
                     DropDestination::Downloads
                 })
         } else {
-            DropDestination::Downloads
+            self.vault.options.island_destination.clone()
         };
         let (release, wait) = oneshot::channel();
         let release = if let Start::Drag(_, urls) = &start {

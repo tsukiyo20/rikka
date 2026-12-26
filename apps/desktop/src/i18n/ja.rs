@@ -262,6 +262,7 @@ pub(super) const STRINGS: Strings = Strings {
     file_dismiss: "閉じる",
     island_title: "ファイルドロップアイランド",
     island_desc: "トレイやショートカットから開き、デバイス名にファイルやフォルダをドロップして送信します。画面を移動する必要はありません。",
+    island_dest_title: "アイランドの保存先",
     island_show: "ファイルアイランドを表示",
     island_hide: "ファイルアイランドを隠す",
     island_no_peers: "接続中の端末はありません",

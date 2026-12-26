@@ -262,6 +262,7 @@ pub(super) const STRINGS: Strings = Strings {
     file_dismiss: "關閉",
     island_title: "檔案靈動島",
     island_desc: "從系統匣或用快速鍵開啟檔案靈動島，將檔案或資料夾拖到裝置名稱上即可傳送，無需跨螢幕。",
+    island_dest_title: "靈動島儲存位置",
     island_show: "顯示檔案靈動島",
     island_hide: "隱藏檔案靈動島",
     island_no_peers: "目前無已連線裝置",

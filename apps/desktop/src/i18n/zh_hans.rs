@@ -262,6 +262,7 @@ pub(super) const STRINGS: Strings = Strings {
     file_dismiss: "关闭",
     island_title: "文件灵动岛",
     island_desc: "从托盘或用快捷键打开灵动岛，把文件或文件夹拖到设备名上即可发送，无需跨屏。",
+    island_dest_title: "灵动岛保存位置",
     island_show: "显示文件灵动岛",
     island_hide: "隐藏文件灵动岛",
     island_no_peers: "当前暂无已连接设备",

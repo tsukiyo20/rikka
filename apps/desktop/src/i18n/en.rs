@@ -262,6 +262,7 @@ pub(super) const STRINGS: Strings = Strings {
     file_dismiss: "Dismiss",
     island_title: "File Drop Island",
     island_desc: "Open the island from the tray or with a shortcut. Drop files or folders on a device name to send them without crossing screens.",
+    island_dest_title: "Island save location",
     island_show: "Show File Drop Island",
     island_hide: "Hide File Drop Island",
     island_no_peers: "No connected devices",

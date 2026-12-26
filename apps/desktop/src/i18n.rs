@@ -327,6 +327,7 @@ pub struct Strings {
     pub file_dismiss: &'static str,
     pub island_title: &'static str,
     pub island_desc: &'static str,
+    pub island_dest_title: &'static str,
     pub island_show: &'static str,
     pub island_hide: &'static str,
     pub island_no_peers: &'static str,
