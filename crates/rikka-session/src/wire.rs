@@ -13,6 +13,113 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// directly even when mDNS is quiet during display/network sleep.
 pub const DEFAULT_PORT: u16 = 24810;
 pub(super) const DNS: &str = "desktop.rikka.invalid";
+
+/// Skip WebPKI/ephemeral cert pinning when dialing a peer directly by IP or
+/// reconnecting via a cached endpoint after the peer restarted with a fresh
+/// self-signed cert. Peer authentication is enforced immediately afterwards in
+/// `Local::identify` via an Ed25519 signature over the TLS exporter binding
+/// (`EXPORTER-Rikka-desktop-v1`) plus trusted-ID check or 6-digit SAS code.
+#[derive(Debug)]
+struct IdentityBoundTlsVerifier(Arc<rustls::crypto::CryptoProvider>);
+
+impl rustls::client::danger::ServerCertVerifier for IdentityBoundTlsVerifier {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> std::result::Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+fn direct_client_config() -> Result<quinn::ClientConfig> {
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let tls = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(IdentityBoundTlsVerifier(provider)))
+        .with_no_client_auth();
+    let quic = quinn::crypto::rustls::QuicClientConfig::try_from(tls)?;
+    let mut cfg = quinn::ClientConfig::new(Arc::new(quic));
+    cfg.transport_config(transport());
+    Ok(cfg)
+}
+
+/// Parse a user-entered target such as `192.168.1.10`, `100.64.0.5:24810`,
+/// `[fe80::1]:24810`, or `my-mac.local` into `(host, port)`.
+pub fn parse_connect_target(raw: &str) -> Option<(String, u16)> {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > 255 || s.chars().any(char::is_whitespace) {
+        return None;
+    }
+    if let Ok(addr) = s.parse::<SocketAddr>() {
+        return (addr.port() > 0).then(|| (addr.ip().to_string(), addr.port()));
+    }
+    if let Ok(ip) = s.parse::<std::net::IpAddr>() {
+        return Some((ip.to_string(), DEFAULT_PORT));
+    }
+    if let Some(rest) = s.strip_prefix('[') {
+        let (host, tail) = rest.split_once(']')?;
+        if host.is_empty() {
+            return None;
+        }
+        let port = if tail.is_empty() {
+            DEFAULT_PORT
+        } else {
+            tail.strip_prefix(':')?.parse::<u16>().ok()?
+        };
+        return (port > 0).then(|| (host.to_owned(), port));
+    }
+    if let Some((host, port_str)) = s.rsplit_once(':')
+        && !host.contains(':')
+    {
+        let port = port_str.parse::<u16>().ok()?;
+        return (!host.is_empty() && port > 0).then(|| (host.to_owned(), port));
+    }
+    Some((s.to_owned(), DEFAULT_PORT))
+}
+
+fn is_cgnat_or_vpn(ip: std::net::Ipv4Addr) -> bool {
+    let o = ip.octets();
+    // RFC 6598 Shared Address Space (100.64.0.0/10), used by Tailscale and many mesh VPNs.
+    o[0] == 100 && (o[1] & 0xC0) == 64
+}
 pub struct Local {
     pub id: Id,
     pub name: String,
@@ -124,16 +231,37 @@ impl Local {
     pub async fn dial(&self, peer: &Peer, manual: bool) -> Result<Link> {
         self.dial_ranked(peer, manual, Default::default()).await
     }
+    pub async fn dial_direct(
+        &self,
+        addr: SocketAddr,
+        expected_id: Option<&Id>,
+        manual: bool,
+    ) -> Result<Link> {
+        let cfg = direct_client_config()?;
+        let conn = self.ep.connect_with(cfg, addr, DNS)?.await?;
+        let link = self.identify(conn, Some(manual)).await?;
+        if let Some(expected) = expected_id
+            && link.id != *expected
+        {
+            return Err("unexpected identity".into());
+        }
+        Ok(link)
+    }
     pub async fn dial_ranked(
         &self,
         peer: &Peer,
         manual: bool,
         history: super::paths::History,
     ) -> Result<Link> {
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add(peer.cert.clone().into())?;
-        let mut cfg = quinn::ClientConfig::with_root_certificates(Arc::new(roots))?;
-        cfg.transport_config(transport());
+        let cfg = if peer.cert.is_empty() {
+            direct_client_config()?
+        } else {
+            let mut roots = rustls::RootCertStore::empty();
+            roots.add(peer.cert.clone().into())?;
+            let mut cfg = quinn::ClientConfig::with_root_certificates(Arc::new(roots))?;
+            cfg.transport_config(transport());
+            cfg
+        };
         let (conn, bind) = super::paths::race(&self.ep, cfg, &peer.addrs, history).await?;
         let mut link = self.identify(conn, Some(manual)).await?;
         if link.id != peer.id {
@@ -227,7 +355,7 @@ impl Peer {
         let mut addrs: Vec<_> = info
             .get_addresses_v4()
             .into_iter()
-            .filter(|ip| ip.is_private() || ip.is_link_local())
+            .filter(|ip| ip.is_private() || ip.is_link_local() || is_cgnat_or_vpn(*ip))
             .map(|ip| SocketAddr::from((ip, info.port)))
             .collect();
         addrs.sort();
@@ -263,6 +391,60 @@ impl Link {
             Ok::<_, crate::Error>(())
         };
         tokio::try_join!(send, receive)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_connect_target_and_cgnat_checks() {
+        assert_eq!(
+            parse_connect_target("192.168.1.10"),
+            Some(("192.168.1.10".into(), DEFAULT_PORT))
+        );
+        assert_eq!(
+            parse_connect_target("100.64.1.2:25000"),
+            Some(("100.64.1.2".into(), 25000))
+        );
+        assert_eq!(
+            parse_connect_target("my-mac.local"),
+            Some(("my-mac.local".into(), DEFAULT_PORT))
+        );
+        assert_eq!(
+            parse_connect_target("[fe80::1]:24810"),
+            Some(("fe80::1".into(), 24810))
+        );
+        assert_eq!(parse_connect_target(""), None);
+        assert_eq!(parse_connect_target("bad host"), None);
+        assert_eq!(parse_connect_target("192.168.1.1:0"), None);
+
+        assert!(is_cgnat_or_vpn(std::net::Ipv4Addr::new(100, 64, 0, 1)));
+        assert!(is_cgnat_or_vpn(std::net::Ipv4Addr::new(100, 127, 255, 254)));
+        assert!(!is_cgnat_or_vpn(std::net::Ipv4Addr::new(100, 128, 0, 1)));
+        assert!(!is_cgnat_or_vpn(std::net::Ipv4Addr::new(8, 8, 8, 8)));
+    }
+
+    #[tokio::test]
+    async fn dial_direct_authenticates_peer_without_pre_shared_tls_cert() -> Result<()> {
+        let rng = ring::rand::SystemRandom::new();
+        let a_pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| "gen a")?;
+        let b_pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| "gen b")?;
+        let a_key = Ed25519KeyPair::from_pkcs8(a_pkcs8.as_ref()).map_err(|_| "key a")?;
+        let b_key = Ed25519KeyPair::from_pkcs8(b_pkcs8.as_ref()).map_err(|_| "key b")?;
+        let a = Local::new("Alpha".into(), a_key)?;
+        let b = Local::new("Beta".into(), b_key)?;
+        let addr = SocketAddr::from(([127, 0, 0, 1], b.ep.local_addr()?.port()));
+        let accept = async {
+            let incoming = b.ep.accept().await.ok_or("closed")?;
+            b.identify(incoming.await?, None).await
+        };
+        let (dialed, accepted) = tokio::try_join!(a.dial_direct(addr, None, true), accept)?;
+        assert_eq!(dialed.id, b.id);
+        assert_eq!(accepted.id, a.id);
+        assert_eq!(dialed.code, accepted.code);
         Ok(())
     }
 }
