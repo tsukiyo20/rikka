@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-26
+
+### Added
+- **Independent File Drop Island Save Location**: Added a dedicated `Island save location` setting (Downloads / Desktop / custom folder, defaulting to Downloads) completely isolated from cross-screen edge drag destinations.
+
+### Changed
+- **Refined File Drop Island Auto-Popup & Auto-Dismiss**: Receiver island auto-pops only on File Drop Island sends and non-continuous edge drops, auto-closing after 5 seconds if untouched (staying open when awaiting manual confirmation). Continuous cross-screen drags and copy-paste transfers stay silent unless a large transfer runs for more than 2 seconds, in which case the island shows live progress and closes automatically on completion.
+- **Simplified System Tray & Windows Settings**: Trimmed low-frequency settings (`Default Crossing Edge`, `Polling Rate`, redundant pause entry, and `Paste as File`) from the system tray and removed the Windows Explorer right-click `Paste as File` toggle (automatically cleaning up legacy registry entries on startup).
+
+### Fixed
+- **Windows Elevated App Crossing & Deterministic Proxy Epoch Sync**: Authenticated `LocalSystem` input pipes from Medium-IL clients via `GetSecurityInfo(OWNER_SECURITY_INFORMATION)` + `WinLocalSystemSid`, eliminated intermittent cursor teleport-to-far-edge races on crossing via a deterministic `epoch` fence in the proxy IPC protocol, and coalesced back-to-back `MouseMove` bursts with wakeup deduplication for high-polling-rate mice (up to 8000 Hz).
+- **Smooth Cross-Screen Dragging into macOS**: Fixed proxy-mode crossing deltas, expanded edge pre-arming to `180px`, and added a transparent helper `NSWindow` so continuous cross-screen drags onto macOS work reliably even when Rikka's main window is hidden in the menu bar.
+
 ## [1.2.1] - 2026-12-26
 
 ### Fixed
