@@ -144,6 +144,27 @@ pub fn set_enabled(_enable: bool, _label: &str) -> Result<(), String> {
     Err("Windows only".into())
 }
 
+/// Silently refresh the Explorer right-click command path on startup if the
+/// user enabled Paste as File, preventing stale paths after upgrades or moves.
+pub fn refresh_path_if_installed() {
+    #[cfg(windows)]
+    if is_installed() {
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let exe = exe.to_string_lossy().into_owned();
+        let icon = format!("\"{}\",0", exe.trim_matches('"'));
+        for (base, placeholder) in [(BG_KEY, "%V"), (DIR_KEY, "%1")] {
+            let _ = write_reg_sz(base, Some("Icon"), &icon);
+            let _ = write_reg_sz(
+                &format!(r"{base}\command"),
+                None,
+                &build_command_value(&exe, placeholder),
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
