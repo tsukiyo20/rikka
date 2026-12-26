@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.3",
-  "notes": "### What's New in v1.2.3\n\n- **Open Source Link in General Settings**: Added a clean GitHub homepage entry (`tsukiyolab/rikka`) next to the version row in General settings across all 5 languages.\n- **Direct Unwrapped File Saving**: Removed extra `Rikka-xxxxxx/` wrapper folders when saving received files across File Drop Island, Downloads, Desktop, and custom folders (auto-renaming `name (2).ext` on collisions).\n- **Slim Seamless Edge Drag Strip**: Narrowed edge file drag zones to `36px` flush against shared seams (adapting long-axis length for Top/Bottom layouts) and kept `Continuous` mode visually seamless without a large hover popup.\n- **Full 4-Way Symmetric Cross-Screen File Drag**: Fixed reverse Peer \u2192 Host continuous drag handoff on both Windows (`AsyncLeftButton` hardware `GetAsyncKeyState` + `AttachThreadInput`) and macOS (hardware `CGEventSourceButtonState` + helper `NSWindow` handoff), and defaulted both `DRAG` and `DROP` to `Continuous` when enabled.\n- **Windows Center Cursor Flash**: Removed premature `SetCursor(IDC_ARROW)` in `Hider::show()`, ordered SYSTEM `SetCursorPos(back)` before releasing interception, and extended the `epoch` fence to exit transitions.\n- **Unmatched Mouse & Keyboard Release Safety**: Prevented Windows (`WH_MOUSE_LL`, `capture_service` `WH_KEYBOARD_LL`) and macOS (`CGEventTap`) from swallowing unmatched local button/key releases that can wedge Explorer drag-and-drop or stick modifier keys; fixed `Captured::drain_pressed()` for custom key remaps and cleared `self.held` on 3-device relay hops.\n- **macOS Lazy File Clipboard Multi-File & Retry Recovery**: Only cancel shared `ClipPromise` when `NSPasteboard.changeCount` actually changes, fixing multi-file `Cmd+C \u2192 Cmd+V` and >2s timeout retries, and wrapped installation in `autoreleasepool`.\n- **Trackpad Gestures Over Elevated Windows Apps**: Routed `send_vk()` in Windows gesture injection through `RikkaInputService` so pinch-zoom and swipe gestures work over elevated windows.\n- **Global Switch Shortcut Return & Hook Eviction Watchdog**: Added `SwitchChord` matching during active remote capture so the switch shortcut pulls focus back cleanly, and added a 3-second Windows `WH_MOUSE_LL` silent-eviction auto-reinstall watchdog.\n",
+  "version": "1.2.4",
+  "notes": "### What's New in v1.2.4\n\n- **Reverse Continuous Cross-Screen File Drag Handoff (Mac \u2194 Win)**: Track hardware `LeftMouseDown` / `LeftMouseUp` directly inside our low-level hooks (`PHYSICAL_LBUTTON_DOWN`) before `WH_MOUSE_LL` / `CGEventTap` suppression so Windows handoff drags (`SHDoDragDrop`) reliably detect held physical mouse buttons even after `WM_LBUTTONDOWN` was swallowed while remote.\n- **Win \u2192 Mac Entry Center Cursor Flash**: Synchronously drain `WM_SETCURSOR` on `RikkaCursorAnchor` right after `SetCursorPos(anchor)` in `enter()`, `enter_forced()`, and `resume_anchor()` to eliminate the 1-frame center cursor flash on crossing into macOS.\n- **3-Device Local Hook Watchdog False Positives**: Skip local `WH_MOUSE_LL` eviction checks whenever another peer is actively in remote mode.\n- **Clean Downloads During Continuous Drag**: Stage `mode == DRAG` continuous cross-screen transfers in `std::env::temp_dir()` so `Downloads/` never accumulates `Rikka-xxxxxx/` staging folders.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.3/Rikka-1.2.3-macos-aarch64.tar.gz",
-      "sha256": "b772474a75e83d48316c55cc39ba968909f8676f84296c160caf54ac63908680",
-      "size": 14412641
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.4/Rikka-1.2.4-macos-aarch64.tar.gz",
+      "sha256": "8ef208562a1508a4763fe3a69d6e92a03c3694c040a944b7aa793e0f362ac908",
+      "size": 14415586
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.3/Rikka-1.2.3-macos-x86_64.tar.gz",
-      "sha256": "4ea33dfe97f52b8f1aaa5841b55e853433fd7127cd2adeea9df7378082a90e43",
-      "size": 15749328
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.4/Rikka-1.2.4-macos-x86_64.tar.gz",
+      "sha256": "c161ff451e9223f723e717e291b93bd00c53b8c52bac030fb5561d7dcf9526fc",
+      "size": 15749490
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.3/Rikka-1.2.3-windows-x86_64.zip",
-      "sha256": "1cf8fb43830adbcdeb9e9303e5f898484a3426afac79107095a942a2a0e9c4a6",
-      "size": 34355970
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.4/Rikka-1.2.4-windows-x86_64.zip",
+      "sha256": "7d4c43061b879e44b7cb2fbe6272a97d2afeda90349a947642c8400ac708d978",
+      "size": 34356093
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.3/Rikka-1.2.3-windows-x86_64.msi",
-      "sha256": "31ff613ad3a369268b3a878e196528361165725572b4d2d5e1c813962c09fc4f",
-      "size": 39513088
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.4/Rikka-1.2.4-windows-x86_64.msi",
+      "sha256": "1e816d80e2a6981c1ac49e1fed0c1bd8162d9d4240970a64d8406b8d4941828a",
+      "size": 39508480
     }
   }
 }
