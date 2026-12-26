@@ -270,13 +270,21 @@ pub fn App() -> impl IntoElement {
                 }
                 let mut new_incoming = false;
                 seen_incoming.retain(|id, _| {
-                    value
-                        .transfers
-                        .get(id)
-                        .is_some_and(|f| f.phase == rikka_session::FilePhase::Incoming)
+                    value.transfers.get(id).is_some_and(|f| {
+                        matches!(
+                            f.phase,
+                            rikka_session::FilePhase::Incoming
+                                | rikka_session::FilePhase::Receiving
+                        )
+                    })
                 });
                 for (id, f) in &value.transfers {
-                    if f.phase == rikka_session::FilePhase::Incoming
+                    if !f.native_drop
+                        && matches!(
+                            f.phase,
+                            rikka_session::FilePhase::Incoming
+                                | rikka_session::FilePhase::Receiving
+                        )
                         && seen_incoming.get(id) != Some(&f.number)
                     {
                         seen_incoming.insert(id.clone(), f.number);
@@ -284,8 +292,7 @@ pub fn App() -> impl IntoElement {
                     }
                 }
                 if new_incoming {
-                    active_tab.set(Tab::Files);
-                    reopen_window();
+                    island.open();
                 }
                 if (value.permissions_unsaved || value.review_permissions)
                     && state

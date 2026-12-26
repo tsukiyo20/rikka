@@ -27,6 +27,10 @@ impl IslandController {
     pub fn toggle(&self) {
         self.open.update(|v| *v = !*v);
     }
+
+    pub fn open(&self) {
+        self.open.set(true);
+    }
 }
 
 /// Formats a canonical NSH shortcut (e.g. `"ctrl+alt+shift+f"`) for display.
