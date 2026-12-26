@@ -96,6 +96,7 @@ pub struct StopHandle {
     pub in_game: Arc<AtomicBool>,
     pub handoff: bool,
     pub extended_keys: bool,
+    pub extended_mouse: bool,
     pub peer_mac: bool,
     pub(crate) incoming: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) reclaim: Arc<std::sync::atomic::AtomicU64>,

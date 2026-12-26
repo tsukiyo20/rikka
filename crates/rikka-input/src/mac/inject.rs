@@ -88,7 +88,7 @@ impl ClickTracker {
 struct MacMouse {
     origin: (i32, i32),
     game: bool,
-    held: [bool; 3],
+    held: [bool; 5],
     last: CGPoint,
     clicks: ClickTracker,
 }
@@ -98,7 +98,7 @@ impl MacMouse {
         Self {
             origin,
             game: false,
-            held: [false; 3],
+            held: [false; 5],
             last: CGPoint::new(0., 0.),
             clicks: ClickTracker::default(),
         }
@@ -120,8 +120,8 @@ impl MacMouse {
             (E::LeftMouseDragged as u32, 0)
         } else if self.held[1] {
             (E::RightMouseDragged as u32, 1)
-        } else if self.held[2] {
-            (E::OtherMouseDragged as u32, 2)
+        } else if let Some(btn) = (2..self.held.len()).find(|&i| self.held[i]) {
+            (E::OtherMouseDragged as u32, btn as u32)
         } else {
             (E::MouseMoved as u32, 0)
         }
@@ -202,6 +202,21 @@ impl MouseSink for MacMouse {
                         post_tagged(ev)?;
                     }
                 }
+                HWHEEL => {
+                    let (unit, delta) = if f.value.abs() >= 120 {
+                        (K_CG_SCROLL_UNIT_LINE, f.value / 120)
+                    } else {
+                        (K_CG_SCROLL_UNIT_PIXEL, f.value / 4)
+                    };
+                    if delta != 0 {
+                        // Wire convention is positive = right; macOS axis 2 expects positive = left.
+                        // SAFETY: creating a two-axis scroll wheel event with horizontal delta.
+                        let ev = unsafe {
+                            CGEventCreateScrollWheelEvent(null_mut(), unit, 2, 0, -delta)
+                        };
+                        post_tagged(ev)?;
+                    }
+                }
                 _ => {}
             }
             Ok(())
@@ -223,7 +238,7 @@ impl MouseSink for MacMouse {
                 }
             }
         });
-        self.held = [false; 3];
+        self.held = [false; 5];
         self.clicks.reset();
     }
 }

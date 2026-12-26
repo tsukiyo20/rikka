@@ -294,6 +294,7 @@ impl Hub {
                 blocks_input: false,
                 handoff: false,
                 extended_keys: false,
+                extended_mouse: false,
                 relay: false,
                 app_version: String::new(),
                 introduced: Default::default(),

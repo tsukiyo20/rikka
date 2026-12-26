@@ -202,10 +202,29 @@ impl WinCapture {
                     self.ordered(if down { DOWN } else { UP }, idx)?;
                 }
             }
+            WM_XBUTTONDOWN | WM_XBUTTONUP if self.control.extended_mouse => {
+                let xbtn = (info.mouseData >> 16) as u16;
+                let idx = match xbtn {
+                    1 => 3,
+                    2 => 4,
+                    _ => return Ok(true),
+                };
+                let down = msg == WM_XBUTTONDOWN;
+                if down != (self.held & (1 << idx) != 0) {
+                    self.held ^= 1 << idx;
+                    self.ordered(if down { DOWN } else { UP }, idx)?;
+                }
+            }
             WM_MOUSEWHEEL => {
                 let delta = ((info.mouseData >> 16) as u16 as i16) as i32;
                 if delta != 0 {
                     self.ordered(WHEEL, delta.clamp(-12000, 12000))?;
+                }
+            }
+            WM_MOUSEHWHEEL if self.control.extended_mouse => {
+                let delta = ((info.mouseData >> 16) as u16 as i16) as i32;
+                if delta != 0 {
+                    self.ordered(HWHEEL, delta.clamp(-12000, 12000))?;
                 }
             }
             _ => {}
