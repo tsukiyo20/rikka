@@ -36,6 +36,8 @@ pub struct Options {
     pub island_shortcut: String,
     /// Optional global shortcut to switch pointer/keyboard focus to the next computer.
     pub switch_shortcut: String,
+    #[serde(default)]
+    pub key_remaps: Vec<KeyRemap>,
     pub rules: Vec<Rule>,
     pub automation_paused: bool,
     #[serde(default = "default_true")]
@@ -78,6 +80,7 @@ impl Default for Options {
             edge_drag_drop: true,
             island_shortcut: default_island_shortcut(),
             switch_shortcut: String::new(),
+            key_remaps: Vec::new(),
             rules: Vec::new(),
             automation_paused: false,
             corners: true,
@@ -181,6 +184,15 @@ impl Hub {
                     return false;
                 }
                 next.options.switch_shortcut = cleaned;
+            Command::SetKeyRemaps(rules) => {
+                let mut dedup = Vec::new();
+                for rule in rules.into_iter().take(16) {
+                    if rule.from != rule.to && !dedup.iter().any(|r: &KeyRemap| r.from == rule.from)
+                    {
+                        dedup.push(rule);
+                    }
+                }
+                next.options.key_remaps = dedup;
             }
             Command::SetClipboard(id, true) if next.trusted.contains_key(&id) => {
                 next.options.clipboard.insert(id);

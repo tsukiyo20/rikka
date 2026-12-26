@@ -209,8 +209,14 @@ impl Capture {
             };
             // Caps Lock emits a flags change per toggle, not a physical up/down pair.
             if t == 12 && scan == crate::keys::CAPS {
-                self.ordered(KEY_DOWN, scan)?;
-                self.ordered(KEY_UP, scan)?;
+                let remapped = self
+                    .control
+                    .key_remaps
+                    .read()
+                    .ok()
+                    .map_or(scan, |r| crate::keys::apply_remaps(scan, &r));
+                self.ordered(KEY_DOWN, remapped)?;
+                self.ordered(KEY_UP, remapped)?;
                 return Ok(true);
             }
             if scan == crate::keys::FN && !self.control.peer_mac {
@@ -243,6 +249,12 @@ impl Capture {
             let scan = self
                 .captured
                 .navigation(scan, down, self.captured.function_down);
+            let scan = self
+                .control
+                .key_remaps
+                .read()
+                .ok()
+                .map_or(scan, |r| self.captured.apply_custom_remap(scan, down, &r));
             self.ordered(if down { KEY_DOWN } else { KEY_UP }, scan)?;
             return Ok(true);
         }
