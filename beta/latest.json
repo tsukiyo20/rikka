@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.8-beta.1",
-  "notes": "## What's Changed in v1.2.8-beta.1 (Beta)\n\n### Fixed\n- **Windows Center Cursor Flash (16\u00d716 Deferred Hide-Before-Warp)**: Beta telemetry revealed that Windows never dispatches `WM_SETCURSOR` while inside `WH_MOUSE_LL`, leaving `IDC_ARROW` visible during synchronous `SetCursorPos(anchor)`. `RikkaCursorAnchor` now stays 16\u00d716 (zero DWM stall) at the departure edge until `WH_MOUSE_LL` returns, confirms via `GetCursorInfo()` on the message loop that the global cursor is hidden, and only then warps to the center anchor (with SYSTEM `pin_cursor` also deferred until confirmed).\n- **Includes all `v1.2.7-beta.1` fixes**: Full-page telemetry memoization fixing dropped clicks on macOS & Windows buttons.\n",
+  "version": "1.2.8-beta.2",
+  "notes": "## What's Changed in v1.2.8-beta.2 (Beta)\n\n### Fixed\n- **Prevent Remote Pointer Fly-Off During 3ms Deferred Warp**: Holds `WM_MOUSEMOVE` deltas during the brief (~2\u20135ms) deferred hide-before-warp window, keeps the 50ms post-warp `>250px` settle guard active for its full duration (no longer cleared early on a zero-delta packet), and avoids moving `RikkaCursorAnchor` prematurely on `wait_epoch` clear while warp is still pending.\n- **Zero Windows Center Cursor Flash** (verified `before=(0,0,true) -> after=(0,0,true)` in 2\u20135ms).\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.1/Rikka-1.2.8-beta.1-macos-aarch64.tar.gz",
-      "sha256": "6531abc525f358a0db30e25db023a714117ca0769bf9e8817b4475e33b36106a",
-      "size": 14655342
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.2/Rikka-1.2.8-beta.2-macos-aarch64.tar.gz",
+      "sha256": "ff0b377ae5fce54552cd29a55d5c2d679f58034dd183b589e3b7061ca00ec481",
+      "size": 14656822
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.1/Rikka-1.2.8-beta.1-macos-x86_64.tar.gz",
-      "sha256": "e121eed38f49dda2d30211af1837ced36de5aafccf70c5c4c4c52007fce1a4f9",
-      "size": 16033192
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.2/Rikka-1.2.8-beta.2-macos-x86_64.tar.gz",
+      "sha256": "2c4b2f8ded9c1c3f82a8c98ec1673898a6128e29b5890d86621405dea1947006",
+      "size": 16032895
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.1/Rikka-1.2.8-beta.1-windows-x86_64.zip",
-      "sha256": "332b0351a960ab9269b211c2371b5873dd009696e4eadd06b9ab2c4dddfc3bd2",
-      "size": 35140161
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.2/Rikka-1.2.8-beta.2-windows-x86_64.zip",
+      "sha256": "816702d907019e4c5510f3c4183468062ed2e48bc7e03121343ccdd227cb54b6",
+      "size": 35140690
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.1/Rikka-1.2.8-beta.1-windows-x86_64.msi",
-      "sha256": "8ce26d5eb4bb5b2be9e247f8353357bf3d046892525fc01cdf31e7c648baddd4",
-      "size": 40393728
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.2/Rikka-1.2.8-beta.2-windows-x86_64.msi",
+      "sha256": "57f16686f15dd29dc70e90b465dc28b3c95f0daf451dfd9637794f13134b3d89",
+      "size": 40387072
     }
   }
 }
