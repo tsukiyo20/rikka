@@ -1,28 +1,33 @@
-//! The window under the pointer owns WM_SETCURSOR. A small non-activating
-//! window at the hook anchor keeps other apps from restoring their cursor.
-//! Using a real 32x32 transparent blank HCURSOR on the window class (instead of
-//! NULL) lets Win32k switch the hardware cursor sprite atomically on SetCursorPos
-//! without flashing one frame of the previous window's arrow at screen center.
+//! The window under the pointer owns WM_SETCURSOR. A small 16x16 non-activating
+//! window keeps other apps from restoring their cursor without DWM overhead.
+//! Because Windows does not dispatch `WM_SETCURSOR` while inside `WH_MOUSE_LL`,
+//! `begin_hide_at_edge` places the 16x16 cover at the departure edge and returns
+//! immediately; `poll_warp` then runs on the message loop (outside `WH_MOUSE_LL`),
+//! confirms via `GetCursorInfo` that the global cursor is hidden, and only then
+//! moves the 16x16 cover and warps to `anchor`.
 use super::*;
-use std::sync::OnceLock;
+use std::{
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
 use windows_sys::Win32::{
     Foundation::HWND,
     System::LibraryLoader::GetModuleHandleW,
     UI::WindowsAndMessaging::{
-        CURSORINFO, CreateCursor, GetCursorInfo, HCURSOR, ShowCursor, WindowFromPoint,
+        CURSOR_SHOWING, CURSORINFO, CreateCursor, GetCursorInfo, HCURSOR, ShowCursor,
+        WindowFromPoint,
     },
 };
 
 const ANCHOR_SIZE: i32 = 16;
 const ANCHOR_HALF: i32 = ANCHOR_SIZE / 2;
+const WARP_CONFIRM_TIMEOUT: Duration = Duration::from_millis(120);
 
 static BLANK_CURSOR: OnceLock<usize> = OnceLock::new();
 
 fn blank_cursor() -> HCURSOR {
     *BLANK_CURSOR.get_or_init(|| {
         // 32x32 monochrome cursor: AND=0xFF, XOR=0x00 => 100% transparent.
-        // Kept alive for the process lifetime because the shared window class
-        // `RikkaCursorAnchor` references this handle across peer threads.
         let and_mask = [0xFFu8; 128];
         let xor_mask = [0x00u8; 128];
         // SAFETY: valid 128-byte (32x32 1bpp) masks and module instance.
@@ -58,6 +63,11 @@ fn cursor_snapshot(hider: HWND, pt: (i32, i32)) -> (u32, usize, bool) {
     (flags, hcur, under == hider)
 }
 
+fn is_hidden_snapshot(flags: u32, hcur: usize) -> bool {
+    flags != u32::MAX
+        && ((flags & CURSOR_SHOWING) == 0 || hcur == 0 || hcur == blank_cursor() as usize)
+}
+
 fn set_thread_cursor_visible(visible: bool) {
     // SAFETY: adjusts only this capture thread's cursor display counter.
     unsafe {
@@ -70,19 +80,39 @@ fn set_thread_cursor_visible(visible: bool) {
     }
 }
 
+#[derive(Clone, Copy)]
+struct PendingWarp {
+    from: (i32, i32),
+    anchor: (i32, i32),
+    started_at: Instant,
+    deadline: Instant,
+    nudged: bool,
+    polls: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WarpPoll {
+    Idle,
+    Waiting,
+    Warped,
+    BlockedByUipi,
+    TimedOut,
+}
+
 #[derive(Default)]
 pub(crate) struct Hider {
     window: HWND,
     visible: bool,
     cursor_suppressed: bool,
     pos: Option<(i32, i32)>,
+    pending_warp: Option<PendingWarp>,
 }
 
 unsafe extern "system" fn cursor_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     // SAFETY: no userdata, callbacks run on the hook's message thread.
     unsafe {
         if msg == WM_SETCURSOR {
-            SetCursor(blank_cursor());
+            SetCursor(null_mut());
             return 1;
         }
         DefWindowProcW(hwnd, msg, w, l)
@@ -162,72 +192,117 @@ impl Hider {
             ) != 0;
             if self.visible {
                 self.pos = Some((x, y));
-                SetCursor(blank_cursor());
+                SetCursor(null_mut());
             }
         }
     }
-    /// Hide the hardware cursor in place at its current edge position BEFORE
-    /// warping to `anchor`, so `SetCursorPos(anchor)` moves an already-invisible
-    /// cursor sprite and never flashes a frame at screen center.
-    /// Returns `true` when `SetCursorPos(anchor)` succeeded.
-    pub(crate) fn hide_and_warp(&mut self, anchor: (i32, i32)) -> bool {
-        let verbose = crate::verbose_diagnostics();
-        let t0 = verbose.then(std::time::Instant::now);
+    /// Phase 1 (called from `enter()` / `WH_MOUSE_LL`): place the tiny 16x16
+    /// cover at the current edge position WITHOUT calling `SetCursorPos(anchor)`.
+    /// Keeping the window 16x16 avoids DWM layered-surface allocation stalls.
+    pub(crate) fn begin_hide_at_edge(&mut self, anchor: (i32, i32)) {
         // SAFETY: `self.window` and the message loop belong to this thread.
         unsafe {
             let mut cur = windows_sys::Win32::Foundation::POINT::default();
             let has_cur = GetCursorPos(&raw mut cur) != 0;
-            let already_at_anchor = has_cur && cur.x == anchor.0 && cur.y == anchor.1;
-            let pre = verbose.then(|| cursor_snapshot(self.window, (cur.x, cur.y)));
-            if has_cur && !already_at_anchor {
-                // Phase 1: cover the cursor right where it currently rests (e.g.
-                // screen edge) and nudge 1px vertically so Windows immediately
-                // hits RikkaCursorAnchor and hides the sprite before warping.
-                self.hide(Some((cur.x, cur.y)));
-                let nudge_y = if cur.y > 0 { cur.y - 1 } else { cur.y + 1 };
-                let _ = SetCursorPos(cur.x, nudge_y);
-                let _ = SetCursorPos(cur.x, cur.y);
-                self.flush_hide();
+            let already_at_anchor =
+                has_cur && (cur.x - anchor.0).abs() <= 2 && (cur.y - anchor.1).abs() <= 2;
+            if !has_cur || already_at_anchor {
+                self.pending_warp = None;
+                self.hide(Some(anchor));
+                return;
             }
-            let after_p1 = verbose.then(|| cursor_snapshot(self.window, (cur.x, cur.y)));
-
-            // Phase 2: move the anchor window to the center anchor and warp the
-            // already-hidden cursor there.
-            self.hide(Some(anchor));
-            if already_at_anchor {
-                let _ = SetCursorPos(anchor.0.saturating_add(1), anchor.1);
-            }
-            let warped = SetCursorPos(anchor.0, anchor.1) != 0;
-            if !warped && has_cur && !already_at_anchor {
-                // UIPI blocked warping to center; keep the hider over the live
-                // cursor position so it does not remain visible at the edge.
-                self.hide(Some((cur.x, cur.y)));
-            }
-            self.flush_hide();
-            if verbose {
-                let after_p2 = cursor_snapshot(self.window, anchor);
-                let blank = blank_cursor() as usize;
-                let elapsed_us = t0.map_or(0, |t| t.elapsed().as_micros() as u64);
-                tracing::info!(
-                    from_x = cur.x,
-                    from_y = cur.y,
-                    anchor_x = anchor.0,
-                    anchor_y = anchor.1,
-                    warped,
-                    elapsed_us,
-                    blank_hcur = blank,
-                    pre = ?pre,
-                    after_p1 = ?after_p1,
-                    after_p2 = ?after_p2,
-                    "beta cursor hide_and_warp trace"
-                );
-            }
-            warped
+            self.hide(Some((cur.x, cur.y)));
+            let now = Instant::now();
+            self.pending_warp = Some(PendingWarp {
+                from: (cur.x, cur.y),
+                anchor,
+                started_at: now,
+                deadline: now + WARP_CONFIRM_TIMEOUT,
+                nudged: false,
+                polls: 0,
+            });
         }
     }
+    /// Phase 2 (called from the message loop AFTER `WH_MOUSE_LL` returns):
+    /// nudge 1px in place at the edge to trigger `WM_SETCURSOR`, verify via
+    /// `GetCursorInfo` that the global cursor is genuinely hidden, and only
+    /// then move the 16x16 cover and warp to `anchor`.
+    pub(crate) fn poll_warp(&mut self) -> WarpPoll {
+        let Some(mut pending) = self.pending_warp else {
+            return WarpPoll::Idle;
+        };
+        pending.polls = pending.polls.saturating_add(1);
+        if !pending.nudged {
+            pending.nudged = true;
+            // SAFETY: in-place 1px vertical nudge at the departure edge (outside
+            // WH_MOUSE_LL) so Windows immediately dispatches WM_SETCURSOR to the
+            // 16x16 cover window at `pending.from`.
+            unsafe {
+                let nudge_y = if pending.from.1 > 0 {
+                    pending.from.1 - 1
+                } else {
+                    pending.from.1 + 1
+                };
+                let _ = SetCursorPos(pending.from.0, nudge_y);
+                let _ = SetCursorPos(pending.from.0, pending.from.1);
+            }
+        }
+        self.flush_hide();
+        let before = cursor_snapshot(self.window, pending.from);
+        if is_hidden_snapshot(before.0, before.1) {
+            self.pending_warp = None;
+            self.hide(Some(pending.anchor));
+            // SAFETY: global cursor was just confirmed hidden outside WH_MOUSE_LL.
+            let warped = unsafe { SetCursorPos(pending.anchor.0, pending.anchor.1) != 0 };
+            if !warped {
+                self.hide(Some(pending.from));
+            }
+            self.flush_hide();
+            if crate::verbose_diagnostics() {
+                let after = cursor_snapshot(self.window, pending.anchor);
+                tracing::info!(
+                    from_x = pending.from.0,
+                    from_y = pending.from.1,
+                    anchor_x = pending.anchor.0,
+                    anchor_y = pending.anchor.1,
+                    warped,
+                    polls = pending.polls,
+                    elapsed_us = pending.started_at.elapsed().as_micros() as u64,
+                    before = ?before,
+                    after = ?after,
+                    "beta cursor deferred warp confirmed"
+                );
+            }
+            return if warped {
+                WarpPoll::Warped
+            } else {
+                WarpPoll::BlockedByUipi
+            };
+        }
+        if Instant::now() >= pending.deadline {
+            self.pending_warp = None;
+            if crate::verbose_diagnostics() {
+                tracing::info!(
+                    from_x = pending.from.0,
+                    from_y = pending.from.1,
+                    anchor_x = pending.anchor.0,
+                    anchor_y = pending.anchor.1,
+                    polls = pending.polls,
+                    elapsed_us = pending.started_at.elapsed().as_micros() as u64,
+                    before = ?before,
+                    "beta cursor deferred warp timed out (kept at edge)"
+                );
+            }
+            return WarpPoll::TimedOut;
+        }
+        self.pending_warp = Some(pending);
+        WarpPoll::Waiting
+    }
+    pub(crate) fn is_warp_pending(&self) -> bool {
+        self.pending_warp.is_some()
+    }
     /// Synchronously drain pending messages (notably `WM_SETCURSOR`) for the
-    /// anchor window right after `SetCursorPos(anchor)` so Windows hides the
-    /// cursor sprite immediately instead of flashing one frame at screen center.
+    /// anchor window so Windows applies the hidden cursor immediately.
     pub(crate) fn flush_hide(&self) {
         if !self.visible || self.window.is_null() {
             return;
@@ -240,13 +315,14 @@ impl Hider {
                 }
                 DispatchMessageW(&msg);
             }
-            SetCursor(blank_cursor());
+            SetCursor(null_mut());
         }
     }
     pub(crate) fn is_hidden(&self) -> bool {
         self.visible
     }
     pub(crate) fn show(&mut self) {
+        self.pending_warp = None;
         self.pos = None;
         if std::mem::take(&mut self.visible) {
             // SAFETY: hide the anchor window without forcing SetCursor(IDC_ARROW)
