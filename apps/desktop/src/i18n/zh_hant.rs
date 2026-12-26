@@ -53,7 +53,7 @@ pub(super) const STRINGS: Strings = Strings {
     update_channel: ("更新頻道", "正式版", "Beta 也會接收正式版"),
     #[cfg(feature = "release-updates")]
     update_checking: "正在檢查更新…",
-    #[cfg(all(windows, feature = "release-updates"))]
+    #[cfg(feature = "release-updates")]
     msi_current: "已是最新版本。",
     #[cfg(feature = "release-updates")]
     update_confirm: "下載並重新啟動",
@@ -210,6 +210,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_active: "目前畫面顯示於",
     shared_monitor_ports_hint: "部分顯示器的介面編號可能與機身標示不同，請優先選擇標示「偵測到」的選項；若切換無反應，可嘗試其他介面。",
     shared_monitor_noreply_hint: "部分顯示器僅對目前顯示中的介面回應 DDC 偵測；若某端顯示「無回應」，可手動選擇介面，或將畫面切至該電腦後點「重新整理輸入源」。",
+    shared_monitor_refresh: "重新整理輸入源",
     shared_monitor_none: "不共享（獨立顯示器）",
     shared_monitor_recommended: "建議配對",
     shared_monitor_banner_setup: "偵測到共享顯示器",

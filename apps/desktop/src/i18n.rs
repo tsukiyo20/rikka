@@ -124,7 +124,7 @@ pub struct Strings {
     pub update_channel: (&'static str, &'static str, &'static str),
     #[cfg(feature = "release-updates")]
     pub update_checking: &'static str,
-    #[cfg(all(windows, feature = "release-updates"))]
+    #[cfg(feature = "release-updates")]
     pub msi_current: &'static str,
     #[cfg(feature = "release-updates")]
     pub update_confirm: &'static str,
@@ -276,6 +276,7 @@ pub struct Strings {
     pub shared_monitor_active: &'static str,
     pub shared_monitor_ports_hint: &'static str,
     pub shared_monitor_noreply_hint: &'static str,
+    pub shared_monitor_refresh: &'static str,
     pub shared_monitor_none: &'static str,
     pub shared_monitor_recommended: &'static str,
     pub shared_monitor_banner_setup: &'static str,
