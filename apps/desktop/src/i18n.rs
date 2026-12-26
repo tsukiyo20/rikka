@@ -169,6 +169,7 @@ pub struct Strings {
     pub tray_default_edge: &'static str,
     pub tray_rate: &'static str,
     pub tray_open: &'static str,
+    pub tray_lock_cursor: &'static str,
     pub tray_quit: &'static str,
     pub tray_waiting: &'static str,
     pub input_paused: &'static str,

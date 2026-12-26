@@ -100,6 +100,7 @@ pub(super) const STRINGS: Strings = Strings {
     tray_default_edge: "기본 전환 가장자리",
     tray_rate: "전송 주기",
     tray_open: "Rikka 열기…",
+    tray_lock_cursor: "이 화면에 커서 고정",
     tray_quit: "Rikka 종료",
     tray_waiting: "페어링된 기기 대기 중…",
     input_paused: "입력 일시 중지됨",

@@ -96,6 +96,7 @@ pub(super) const STRINGS: Strings = Strings {
     tray_default_edge: "デフォルトの境界",
     tray_rate: "送信レート",
     tray_open: "Rikka を開く…",
+    tray_lock_cursor: "カーソルをこの画面に固定",
     tray_quit: "Rikka を終了",
     tray_waiting: "ペアリング済みデバイスを待機中…",
     input_paused: "入力を一時停止中",

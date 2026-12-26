@@ -96,6 +96,7 @@ pub(super) const STRINGS: Strings = Strings {
     tray_default_edge: "默认穿越边缘",
     tray_rate: "发送频率",
     tray_open: "打开 Rikka…",
+    tray_lock_cursor: "锁定鼠标到当前屏幕",
     tray_quit: "退出 Rikka",
     tray_waiting: "等待配对设备连接…",
     input_paused: "键鼠已暂停",
