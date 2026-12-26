@@ -53,6 +53,70 @@ struct Mouse {
     held: [bool; 5],
 }
 
+fn send_vk(vk: u16, down: bool) -> Result<()> {
+    let flags = if down { 0 } else { KEYEVENTF_KEYUP };
+    let event = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: INJECTED_TAG as usize,
+            },
+        },
+    };
+    // SAFETY: valid keyboard INPUT struct.
+    if unsafe { SendInput(1, &event, size_of::<INPUT>() as i32) } != 1 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+fn send_vk_chord(vks: &[u16]) -> Result<()> {
+    for &vk in vks {
+        send_vk(vk, true)?;
+    }
+    for &vk in vks.iter().rev() {
+        send_vk(vk, false)?;
+    }
+    Ok(())
+}
+
+fn inject_gesture(gesture: i32) -> Result<()> {
+    const VK_CONTROL: u16 = 0x11;
+    const VK_LWIN: u16 = 0x5B;
+    const VK_TAB: u16 = 0x09;
+    const VK_LEFT: u16 = 0x25;
+    const VK_RIGHT: u16 = 0x27;
+    const VK_0: u16 = 0x30;
+    const VK_D: u16 = 0x44;
+    match gesture {
+        GESTURE_PINCH_OUT => {
+            send_vk(VK_CONTROL, true)?;
+            let res = send(MOUSEEVENTF_WHEEL, 0, 0, 120);
+            let _ = send_vk(VK_CONTROL, false);
+            res
+        }
+        GESTURE_PINCH_IN => {
+            send_vk(VK_CONTROL, true)?;
+            let res = send(MOUSEEVENTF_WHEEL, 0, 0, -120);
+            let _ = send_vk(VK_CONTROL, false);
+            res
+        }
+        GESTURE_SWIPE_LEFT => send_vk_chord(&[VK_LWIN, VK_CONTROL, VK_RIGHT]),
+        GESTURE_SWIPE_RIGHT => send_vk_chord(&[VK_LWIN, VK_CONTROL, VK_LEFT]),
+        GESTURE_SWIPE_UP => send_vk_chord(&[VK_LWIN, VK_TAB]),
+        GESTURE_SWIPE_DOWN => send_vk_chord(&[VK_LWIN, VK_D]),
+        GESTURE_SMART_ZOOM => send_vk_chord(&[VK_CONTROL, VK_0]),
+        _ => Ok(()),
+    }
+}
+
 fn wake_display() {
     use windows_sys::Win32::System::Power::{ES_DISPLAY_REQUIRED, SetThreadExecutionState};
     // SAFETY: notifies Windows power management of remote user activity to wake the display.
@@ -101,6 +165,7 @@ impl MouseSink for Mouse {
             }
             WHEEL => send(MOUSEEVENTF_WHEEL, 0, 0, f.value)?,
             HWHEEL => send(MOUSEEVENTF_HWHEEL, 0, 0, f.value)?,
+            GESTURE => inject_gesture(f.value)?,
             _ => {}
         }
         Ok(())

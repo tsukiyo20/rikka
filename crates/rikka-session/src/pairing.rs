@@ -291,6 +291,7 @@ impl Hub {
                 handoff: false,
                 extended_keys: false,
                 extended_mouse: false,
+                extended_gestures: false,
                 relay: false,
                 app_version: String::new(),
                 introduced: Default::default(),

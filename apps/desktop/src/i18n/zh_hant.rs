@@ -287,6 +287,8 @@ pub(super) const STRINGS: Strings = Strings {
     corners_hint: "在螢幕角落停留時避免誤穿。",
     fullscreen: "全螢幕時鎖定滑鼠",
     fullscreen_hint: "前景應用程式全螢幕時，阻止從本機穿出。",
+    gestures_title: "轉發觸控板多指手勢",
+    gestures_desc: "將雙指縮放與多指滑動同步至遠端電腦（縮放、切換桌面、工作檢視 / 任務控制）。",
     speed: "遠端游標速度",
     clip: "共享剪貼簿",
     clip_hint: "雙方開啟後自動同步新複製的文字、格式化文字和圖片。",

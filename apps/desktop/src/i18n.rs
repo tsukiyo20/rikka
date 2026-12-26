@@ -352,6 +352,8 @@ pub struct Strings {
     pub corners_hint: &'static str,
     pub fullscreen: &'static str,
     pub fullscreen_hint: &'static str,
+    pub gestures_title: &'static str,
+    pub gestures_desc: &'static str,
     pub speed: &'static str,
     pub clip: &'static str,
     pub clip_hint: &'static str,

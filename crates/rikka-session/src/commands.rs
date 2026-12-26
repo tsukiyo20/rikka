@@ -41,6 +41,7 @@ pub enum Command {
     SetCorners(bool),
     SetFullscreen(bool),
     SetCursorLock(bool),
+    SetForwardGestures(bool),
     SetAutoClipboard(bool),
     SetSendInput(Id, bool),
     SetReceiveInput(Id, bool),
@@ -340,6 +341,7 @@ impl Hub {
             | Command::SetCorners(_)
             | Command::SetFullscreen(_)
             | Command::SetCursorLock(_)
+            | Command::SetForwardGestures(_)
             | Command::SetAutoClipboard(_)
             | Command::SetSendInput(..)
             | Command::SetReceiveInput(..)

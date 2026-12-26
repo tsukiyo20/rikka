@@ -287,6 +287,8 @@ pub(super) const STRINGS: Strings = Strings {
     corners_hint: "Keep the pointer local near screen corners.",
     fullscreen: "Lock in full screen",
     fullscreen_hint: "Block outward crossings in full-screen apps.",
+    gestures_title: "Forward trackpad gestures",
+    gestures_desc: "Translate pinch-to-zoom and multi-finger swipes to native remote zoom, Spaces, and Windows Task View.",
     speed: "Remote pointer speed",
     clip: "Share clipboard",
     clip_hint: "Enable on both devices to sync new text, rich text and images.",

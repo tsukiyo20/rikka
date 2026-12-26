@@ -119,6 +119,7 @@ struct Active {
     handoff: bool,
     extended_keys: bool,
     extended_mouse: bool,
+    extended_gestures: bool,
     relay: bool,
     willing: bool,
     recovery: recovery::Recovery,

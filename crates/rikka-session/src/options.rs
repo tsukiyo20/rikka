@@ -39,6 +39,8 @@ pub struct Options {
     pub fullscreen: bool,
     pub cursor_locked: bool,
     #[serde(default = "default_true")]
+    pub forward_gestures: bool,
+    #[serde(default = "default_true")]
     pub auto_clipboard: bool,
     pub speed: BTreeMap<Id, u16>,
     pub game: BTreeSet<Id>,
@@ -72,6 +74,7 @@ impl Default for Options {
             corners: true,
             fullscreen: false,
             cursor_locked: false,
+            forward_gestures: true,
             auto_clipboard: true,
             speed: BTreeMap::new(),
             game: BTreeSet::new(),
@@ -97,6 +100,7 @@ impl Hub {
             Command::SetCorners(v) => next.options.corners = v,
             Command::SetFullscreen(v) => next.options.fullscreen = v,
             Command::SetCursorLock(v) => next.options.cursor_locked = v,
+            Command::SetForwardGestures(v) => next.options.forward_gestures = v,
             Command::SetAutoClipboard(v) => next.options.auto_clipboard = v,
             Command::SetSendInput(id, enabled) if next.trusted.contains_key(&id) => {
                 if enabled {

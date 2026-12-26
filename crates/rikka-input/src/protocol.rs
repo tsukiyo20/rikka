@@ -63,6 +63,14 @@ pub(crate) const GAME: u8 = 10;
 pub(crate) const REL_MOVE: u8 = 11;
 pub(crate) const REL_REST: u8 = 12;
 pub const HWHEEL: u8 = 13;
+pub const GESTURE: u8 = 14;
+pub const GESTURE_PINCH_IN: i32 = 1;
+pub const GESTURE_PINCH_OUT: i32 = 2;
+pub const GESTURE_SWIPE_LEFT: i32 = 3;
+pub const GESTURE_SWIPE_RIGHT: i32 = 4;
+pub const GESTURE_SWIPE_UP: i32 = 5;
+pub const GESTURE_SWIPE_DOWN: i32 = 6;
+pub const GESTURE_SMART_ZOOM: i32 = 7;
 pub const LEN: usize = 37;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +131,7 @@ impl Frame {
                 DOWN | UP => (0..=4).contains(&value),
                 KEY_DOWN | KEY_UP => crate::keys::supported(value, true),
                 WHEEL | HWHEEL => (-12000..=12000).contains(&value),
+                GESTURE => (GESTURE_PINCH_IN..=GESTURE_SMART_ZOOM).contains(&value),
                 _ => false,
             }
         {
@@ -225,12 +234,13 @@ impl Gate {
             }
             let button = matches!(
                 f.kind,
-                GAME | DOWN | UP | WHEEL | HWHEEL | KEY_DOWN | KEY_UP
+                GAME | DOWN | UP | WHEEL | HWHEEL | GESTURE | KEY_DOWN | KEY_UP
             )
             .then_some(Button {
                 usage: match f.kind {
                     WHEEL => 3,
                     HWHEEL => 4,
+                    GESTURE => 5,
                     _ => f.value as u16,
                 },
                 down: matches!(f.kind, DOWN | KEY_DOWN),
@@ -553,4 +563,43 @@ fn relative_is_unbounded_ordered_and_cannot_leak_into_desktop() -> Result<()> {
         ]
     );
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn gesture_frames_round_trip_and_validate_bounds() {
+    let s = Screen {
+        width: 1920,
+        height: 1080,
+    };
+    for g in GESTURE_PINCH_IN..=GESTURE_SMART_ZOOM {
+        let f = Frame {
+            kind: GESTURE,
+            value: g,
+            at: Snapshot {
+                after: 0,
+                motion: Motion {
+                    epoch: 1,
+                    seq: 2,
+                    x: 100,
+                    y: 100,
+                },
+            },
+        };
+        assert_eq!(Frame::parse(&f.bytes(), s, false).unwrap(), f);
+    }
+    let bad = Frame {
+        kind: GESTURE,
+        value: 99,
+        at: Snapshot {
+            after: 0,
+            motion: Motion {
+                epoch: 1,
+                seq: 3,
+                x: 100,
+                y: 100,
+            },
+        },
+    };
+    assert!(Frame::parse(&bad.bytes(), s, false).is_err());
 }

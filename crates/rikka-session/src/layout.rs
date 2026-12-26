@@ -40,6 +40,8 @@ pub(super) struct Layout {
     #[serde(default)]
     pub extended_mouse: bool,
     #[serde(default)]
+    pub extended_gestures: bool,
+    #[serde(default)]
     pub relay: bool,
     #[serde(default)]
     pub app_version: String,
@@ -430,6 +432,7 @@ impl Hub {
         a.handoff = layout.handoff;
         a.extended_keys = layout.extended_keys;
         a.extended_mouse = layout.extended_mouse;
+        a.extended_gestures = layout.extended_gestures;
         a.introduced.clone_from(&layout.introduced);
         a.relay = layout.relay && layout.handoff;
         a.neighbors.clone_from(&layout.neighbors);
