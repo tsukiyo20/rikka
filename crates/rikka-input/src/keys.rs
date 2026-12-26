@@ -331,6 +331,12 @@ fn shortcuts_follow_the_entire_chord() {
         assert_eq!(c.windows_key(pc, true, false), Some(pc));
         assert_eq!(c.windows_key(pc, false, true), Some(pc));
     }
+    // Bidirectional macOS -> Windows Cmd <-> Ctrl remap holds across the entire chord.
+    assert_eq!(c.mac_key(0x15b, true, false, true), Some(29));
+    assert_eq!(c.mac_key(0x15b, true, true, false), Some(29));
+    assert_eq!(c.mac_key(0x15b, false, false, false), Some(29));
+    assert_eq!(c.mac_key(29, true, false, true), Some(0x15b));
+    assert_eq!(c.mac_key(29, false, false, true), Some(0x15b));
 }
 
 #[test]
