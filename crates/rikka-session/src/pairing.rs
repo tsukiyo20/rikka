@@ -295,6 +295,7 @@ impl Hub {
                 app_version: String::new(),
                 introduced: Default::default(),
                 neighbors: Default::default(),
+                seen_lock_epoch: None,
                 willing: false,
                 recovery: Default::default(),
                 generation: n,

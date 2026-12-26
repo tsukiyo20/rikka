@@ -48,6 +48,10 @@ pub(super) struct Layout {
     /// a consistent N-device arrangement without a second manual layout.
     #[serde(default)]
     pub neighbors: BTreeMap<Id, (i32, i32)>,
+    /// Monotonic counter incremented when the sender locks its screen while
+    /// sync-lock is enabled or when the user invokes "Lock All Devices".
+    #[serde(default)]
+    pub lock_epoch: u64,
     pub enabled: bool,
 }
 
@@ -433,6 +437,32 @@ impl Hub {
         a.introduced.clone_from(&layout.introduced);
         a.relay = layout.relay && layout.handoff;
         a.neighbors.clone_from(&layout.neighbors);
+        let should_lock = match a.seen_lock_epoch {
+            None => {
+                // Record initial epoch on connect without triggering a stale lock.
+                a.seen_lock_epoch = Some(layout.lock_epoch);
+                false
+            }
+            Some(prev) if layout.lock_epoch > prev => {
+                a.seen_lock_epoch = Some(layout.lock_epoch);
+                true
+            }
+            Some(_) => false,
+        };
+        if should_lock && self.vault.options.sync_lock {
+            self.suppress_lock_until = Some(Instant::now() + Duration::from_secs(5));
+            self.focus.release_all();
+            let lock_fn = self.lock_fn;
+            tracing::info!(
+                peer = %id,
+                epoch = layout.lock_epoch,
+                "received sync lock from paired peer; locking local screen"
+            );
+            tasks.spawn_blocking(move || {
+                lock_fn();
+                Event::SceneWake
+            });
+        }
         self.apply_layout(id, layout, local);
     }
 

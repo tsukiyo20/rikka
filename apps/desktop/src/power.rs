@@ -12,7 +12,10 @@ pub fn init(client: &Client) {
             NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidWakeNotification,
             NSWorkspaceWillSleepNotification,
         };
-        use objc2_foundation::{NSActivityOptions, NSNotification, NSProcessInfo, ns_string};
+        use objc2_foundation::{
+            NSActivityOptions, NSDistributedNotificationCenter, NSNotification, NSProcessInfo,
+            ns_string,
+        };
         use rikka_session::Command;
         use std::ptr::NonNull;
 
@@ -58,6 +61,23 @@ pub fn init(client: &Client) {
             )
         };
         std::mem::forget(sleep_observer);
+
+        let lock_client = client.clone();
+        let lock_block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
+            tracing::info!("macOS screen-locked notification received");
+            lock_client.send(Command::LocalScreenLocked);
+        });
+        let dist_center = NSDistributedNotificationCenter::defaultCenter();
+        // SAFETY: `com.apple.screenIsLocked` is macOS's standard distributed lock notification.
+        let lock_observer = unsafe {
+            dist_center.addObserverForName_object_queue_usingBlock(
+                Some(ns_string!("com.apple.screenIsLocked")),
+                None,
+                None,
+                &lock_block,
+            )
+        };
+        std::mem::forget(lock_observer);
     });
 }
 
@@ -74,10 +94,15 @@ pub fn init(client: &Client) {
                 UI::WindowsAndMessaging::{
                     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG,
                     PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, RegisterClassW,
-                    TranslateMessage, WINDOW_EX_STYLE, WM_POWERBROADCAST, WNDCLASSW, WS_OVERLAPPED,
+                    TranslateMessage, WINDOW_EX_STYLE, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE,
+                    WNDCLASSW, WS_OVERLAPPED,
                 },
             };
             use windows::core::w;
+            use windows_sys::Win32::System::RemoteDesktop::{
+                NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
+            };
+            const WTS_SESSION_LOCK: usize = 0x7;
 
             unsafe extern "system" fn wnd_proc(
                 hwnd: HWND,
@@ -85,6 +110,13 @@ pub fn init(client: &Client) {
                 wparam: WPARAM,
                 lparam: LPARAM,
             ) -> LRESULT {
+                if msg == WM_WTSSESSION_CHANGE
+                    && wparam.0 == WTS_SESSION_LOCK
+                    && let Some(client) = CLIENT.get()
+                {
+                    tracing::info!("Windows WTS_SESSION_LOCK received");
+                    client.send(rikka_session::Command::LocalScreenLocked);
+                }
                 if msg == WM_POWERBROADCAST
                     && let Some(client) = CLIENT.get()
                 {
@@ -135,7 +167,7 @@ pub fn init(client: &Client) {
                 ) else {
                     return;
                 };
-                let _ = hwnd;
+                let _ = WTSRegisterSessionNotification(hwnd.0, NOTIFY_FOR_THIS_SESSION);
                 let mut msg = MSG::default();
                 while GetMessageW(&raw mut msg, None, 0, 0).as_bool() {
                     let _ = TranslateMessage(&msg);
