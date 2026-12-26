@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.6] - 2026-12-27
+
+### Changed
+- **NSH 0.11.1 Upgrade**: Upgraded all NSH UI framework crates from `0.11.0` to `0.11.1`, picking up upstream macOS/Windows stability, memory, and responsiveness fixes.
+
+### Fixed
+- **macOS Dock Reopen Black Host Window & Overlay Scrollbar Clicks**: Upgrading to NSH `0.11.1` keeps the unshown borderless host window hidden when reopening from the Dock (`#7582`), fixes minimized window restore (`#7709`), prevents duplicate Dock icons after auto-update restart (`#7920`), and fixes dropped first clicks beside macOS overlay scrollbars such as the Check for Updates button (`#8026`).
+- **Windows Center Cursor Flash**: Registered a real 32×32 transparent blank `HCURSOR` directly on `RikkaCursorAnchor`'s `WNDCLASSW.hCursor` and paired `Hider::hide()`/`show()` with balanced `ShowCursor(FALSE/TRUE)` so Win32k switches the hardware cursor sprite to blank atomically on `SetCursorPos` without stealing foreground focus.
+
 ## [1.2.5] - 2026-12-27
 
 ### Added
