@@ -25,9 +25,9 @@ async fn send(tx: &mut SendStream, kind: u8, id: u64, data: &[u8]) -> Result<()>
     header[1..9].copy_from_slice(&id.to_be_bytes());
     header[9..].copy_from_slice(&(data.len() as u32).to_be_bytes());
     tx.write_all(&header).await?;
-    for (i, chunk) in data.chunks(16384).enumerate() {
+    for (i, chunk) in data.chunks(65536).enumerate() {
         if i > 0 {
-            tokio::time::sleep(Duration::from_millis(4)).await;
+            tokio::time::sleep(Duration::from_millis(1)).await;
         }
         tx.write_all(chunk).await?;
     }
