@@ -364,6 +364,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_elevated_desc: "管理者ウィンドウ（ゲームランチャーやタスクマネージャー）でもマウスを移動できます。初回のみ UAC 確認が必要です。",
     gen_elevated_failed: "UAC がキャンセルされたか、タスクスケジューラを更新できませんでした。",
     gen_elevated_restart: "今すぐ再起動",
+    gen_elevated_restart_normal: "通常権限で再起動",
+    island_elevated_hint: "管理者モードではエクスプローラーからのドラッグ＆ドロップが制限されます。コピー（Ctrl+C）後に「貼り付け」をご利用ください。",
     gen_tray_title: "ウィンドウを閉じたらトレイに常駐",
     gen_tray_desc: "閉じてもバックグラウンドで接続と共有を維持します",
     gen_section_diag: "権限とリンク診断",

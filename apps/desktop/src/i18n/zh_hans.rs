@@ -364,6 +364,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_elevated_desc: "允许鼠标穿过管理员窗口（如游戏启动器、任务管理器），仅首次开启需确认一次 UAC。",
     gen_elevated_failed: "已取消 UAC 授权或无法更新计划任务。",
     gen_elevated_restart: "立即重启",
+    gen_elevated_restart_normal: "以普通权限重启",
+    island_elevated_hint: "管理员模式下 Windows 会拦截资源管理器拖放，请复制文件（Ctrl+C）后点「粘贴」发送。",
     gen_tray_title: "关闭窗口时最小化到托盘",
     gen_tray_desc: "点关闭按钮仅隐藏窗口，保持配对重连与鼠标共享运行",
     gen_section_diag: "权限与链路诊断",

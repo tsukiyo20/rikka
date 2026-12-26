@@ -390,12 +390,16 @@ pub(super) fn island_surface(
                     } else {
                         slots.flex_1().into_element()
                     };
-                    view()
+                    let mut outer = view()
                         .flex_1()
                         .flex_col()
                         .gap(px(8.))
                         .child(header)
-                        .child(body)
+                        .child(body);
+                    if cfg!(windows) && crate::elevated::is_elevated() {
+                        outer = outer.child(caption(t.island_elevated_hint));
+                    }
+                    outer
                 })),
         )
 }

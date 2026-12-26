@@ -272,6 +272,20 @@ impl ElevatedLogin {
                     notice.set(fail_msg.into());
                 }
             }));
+        } else if !is_on && crate::elevated::is_elevated() {
+            controls = controls.child(action(
+                t.gen_elevated_restart_normal,
+                Kind::Quiet,
+                move || {
+                    notice.set(String::new());
+                    if crate::elevated::launch_unelevated() {
+                        crate::stop_network();
+                        std::process::exit(0);
+                    } else {
+                        notice.set(fail_msg.into());
+                    }
+                },
+            ));
         }
         controls = controls.child(view().opacity(if is_busy { 0.45 } else { 1.0 }).child(
             toggle_switch(t.gen_elevated_title, is_on, move |next| {

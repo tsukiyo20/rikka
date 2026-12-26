@@ -364,6 +364,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_elevated_desc: "Allows the mouse to cross elevated windows (game launchers, Task Manager). Prompts UAC once.",
     gen_elevated_failed: "UAC was cancelled or Task Scheduler could not be updated.",
     gen_elevated_restart: "Restart now",
+    gen_elevated_restart_normal: "Restart as standard user",
+    island_elevated_hint: "Administrator mode blocks Explorer drag-and-drop; copy files (Ctrl+C) and click Paste.",
     gen_tray_title: "Minimize to Tray on Close",
     gen_tray_desc: "Closing the window hides it while keeping connections active",
     gen_section_diag: "Permissions & Link Diagnostics",

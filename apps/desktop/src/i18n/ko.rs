@@ -368,6 +368,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_elevated_desc: "게임 런처나 작업 관리자 같은 관리자 창 위에서도 마우스가 넘어갑니다. 처음 켤 때만 UAC 확인이 필요합니다.",
     gen_elevated_failed: "UAC 승인이 취소되었거나 작업 스케줄러를 업데이트할 수 없습니다.",
     gen_elevated_restart: "지금 다시 시작",
+    gen_elevated_restart_normal: "일반 권한으로 재시작",
+    island_elevated_hint: "관리자 모드에서는 탐색기 드래그 앤 드롭이 제한됩니다. 파일 복사(Ctrl+C) 후 붙여넣기를 눌러 전송하세요.",
     gen_tray_title: "창 닫을 때 트레이로 최소화",
     gen_tray_desc: "창을 닫아도 백그라운드에서 연결과 공유를 유지합니다",
     gen_section_diag: "권한 및 링크 진단",

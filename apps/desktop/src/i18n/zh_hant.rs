@@ -364,6 +364,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_elevated_desc: "允許滑鼠穿過系統管理員視窗（如遊戲啟動器、工作管理員），僅首次開啟需確認一次 UAC。",
     gen_elevated_failed: "已取消 UAC 授權或無法更新工作排程。",
     gen_elevated_restart: "立即重新啟動",
+    gen_elevated_restart_normal: "以一般權限重啟",
+    island_elevated_hint: "系統管理員模式下 Windows 會攔截檔案總管拖放，請複製檔案（Ctrl+C）後點「貼上」傳送。",
     gen_tray_title: "關閉視窗時縮至系統列",
     gen_tray_desc: "點擊關閉按鈕僅隱藏視窗，保持自動重連與滑鼠共享運作",
     gen_section_diag: "權限與連線診斷",

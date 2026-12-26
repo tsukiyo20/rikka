@@ -433,6 +433,8 @@ pub struct Strings {
     pub gen_elevated_desc: &'static str,
     pub gen_elevated_failed: &'static str,
     pub gen_elevated_restart: &'static str,
+    pub gen_elevated_restart_normal: &'static str,
+    pub island_elevated_hint: &'static str,
     pub gen_tray_title: &'static str,
     pub gen_tray_desc: &'static str,
     pub gen_section_diag: &'static str,
