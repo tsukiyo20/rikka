@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.8-beta.3",
-  "notes": "## What's Changed in v1.2.8-beta.3 (Beta)\n\n### Fixed\n- **Dual 64\u00d764 Edge + Center Hider Windows**: Eliminates both occasional 120ms edge timeouts on fast flicks (`from_x > 8` escaping the old 16\u00d716 window) and the 50\u00b5s gap where moving a single hider from edge to center let Desktop restore `IDC_ARROW` before `SetCursorPos(anchor)` landed. Tracks live `GetCursorPos()` in `poll_warp`, caps confirm timeout at 25ms, and aborts immediately when occluded by an elevated topmost window.\n- **SYSTEM Capture Proxy Reconnect Deadlock**: Uses `CancelIoEx` on both client and server `evt_pipe` handles before joining worker threads and disconnecting pipes, so `RikkaInputService` reconnects cleanly after peer restarts and elevated windows remain crossable.\n",
+  "version": "1.2.8-beta.4",
+  "notes": "### Beta 1.2.8-beta.4\n- Export full bounded rolling logs (`rikka.prev.log` + `rikka.log`) as `.log` (`Rikka-diagnostics.log`) on a background thread without 16 KB truncation\n- Add Beta-only return-path diagnostics for Windows elevated-window return cursor tracking\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.3/Rikka-1.2.8-beta.3-macos-aarch64.tar.gz",
-      "sha256": "86dabd692b2eab0b76e72b11eaab42e3e8340d3ce7eac1af5e2f026a53313d34",
-      "size": 14655074
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.4/Rikka-1.2.8-beta.4-macos-aarch64.tar.gz",
+      "sha256": "9637ccc456bb7f566b1427916ecd752ce8af8993e288b9dbbfbd17ca1aa28170",
+      "size": 14636500
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.3/Rikka-1.2.8-beta.3-macos-x86_64.tar.gz",
-      "sha256": "946388288bece34bc8d071b935053ea85757714d890f90bdb4bbe4e5745fa35f",
-      "size": 16033366
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.4/Rikka-1.2.8-beta.4-macos-x86_64.tar.gz",
+      "sha256": "2c157aeb1fe1d2909a50a3578c7878dcac2d738f055b8dad145a63971eaeeedf",
+      "size": 16010400
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.3/Rikka-1.2.8-beta.3-windows-x86_64.zip",
-      "sha256": "699772756c9847a0e6440715ce7d28275899c5247b2d0a909a999504eea06209",
-      "size": 35143406
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.4/Rikka-1.2.8-beta.4-windows-x86_64.zip",
+      "sha256": "e32bd6966078d22e99a6c5f825140eb72c40c5960514a74e79f9c58c26230af5",
+      "size": 35146119
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.3/Rikka-1.2.8-beta.3-windows-x86_64.msi",
-      "sha256": "f1567218996529a219b69870a843537c6e2a937b5335bb8864123c43806a19cc",
-      "size": 40389120
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.4/Rikka-1.2.8-beta.4-windows-x86_64.msi",
+      "sha256": "967236000bd425480e8ad2287843f66a2d1d4d5d030eb16581d859f4c5071de8",
+      "size": 40394752
     }
   }
 }
