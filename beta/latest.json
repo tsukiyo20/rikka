@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.6",
-  "notes": "## What's Changed in v1.2.6\n\n### Changed\n- **NSH 0.11.1 Upgrade**: Upgraded all NSH UI framework crates from `0.11.0` to `0.11.1`, improving macOS/Windows memory footprint and rendering responsiveness.\n\n### Fixed\n- **macOS Dock Reopen Black Window & Dropped Scrollbar Clicks**: Keeps the unshown borderless host window hidden when reopening Rikka from the Dock, restores minimized windows properly, prevents duplicate Dock icons on macOS auto-update restart, and fixes dropped clicks beside macOS overlay scrollbars (such as the Check for Updates button).\n- **Windows Center Cursor Flash**: Registers a real 32\u00d732 transparent blank `HCURSOR` on `RikkaCursorAnchor`'s `WNDCLASSW.hCursor` paired with `ShowCursor(FALSE/TRUE)` so Win32k switches the hardware cursor sprite to blank atomically on `SetCursorPos` without stealing foreground focus.\n",
+  "version": "1.2.7",
+  "notes": "## What's Changed in v1.2.7\n\n### Fixed\n- **Windows Center Cursor Flash (Two-Phase Confirmed Hide)**: Expands `RikkaCursorAnchor` over both the departure edge and center anchor on crossing, verifies via `GetCursorInfo()` that the global cursor is genuinely hidden (deferring SYSTEM `pin_cursor` warp until confirmed), and only then warps to the center anchor and shrinks the cover to 16\u00d716 \u2014 eliminating visible center flashes without stealing Windows foreground focus or delaying remote pointer motion.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.6/Rikka-1.2.6-macos-aarch64.tar.gz",
-      "sha256": "0220164d9b75f29127d556f02c5ad00c77dd81db1b3233ac769cbb3f6ec37b91",
-      "size": 14630865
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.7/Rikka-1.2.7-macos-aarch64.tar.gz",
+      "sha256": "e9f0450fe48f7204c869245cbd86a9cc7d9e442f5f1531cd2a6502805cdd5b25",
+      "size": 14630762
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.6/Rikka-1.2.6-macos-x86_64.tar.gz",
-      "sha256": "1f41fe232ce3e43d796fa8f3e2d0e7f0401422a65f366a119414e96e7f2d84e8",
-      "size": 16008287
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.7/Rikka-1.2.7-macos-x86_64.tar.gz",
+      "sha256": "03c9803e31cd20b0348f2461541ac3266b2e0e616aab67f06707852a6e9ccc14",
+      "size": 16008467
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.6/Rikka-1.2.6-windows-x86_64.zip",
-      "sha256": "cac188d2654602d44c21835a826b7da50768c04f70a1635e5beaa71afab76238",
-      "size": 35133451
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.7/Rikka-1.2.7-windows-x86_64.zip",
+      "sha256": "e03a2151ed064125779e5b79c17773b9f54e0d9759721e6a4da051f44479cc82",
+      "size": 35131654
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.6/Rikka-1.2.6-windows-x86_64.msi",
-      "sha256": "9be323731378b940e62f08a722a1c47223032d2b9a57f5e3242353aee2b12740",
-      "size": 40373248
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.7/Rikka-1.2.7-windows-x86_64.msi",
+      "sha256": "c39334c0bd6036baa559810cd4a54c44d32c5ad90fc99a813c1a028514367e44",
+      "size": 40367616
     }
   }
 }
