@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.5",
-  "notes": "## What's Changed in v1.2.5\n\n### Added\n- **Automatic Stale Temp Staging Cleanup**: Prunes `Rikka-*` temporary staging directories older than 24 hours asynchronously on startup so continuous drag and clipboard staging never accumulates on disk.\n\n### Fixed\n- **Windows Center Cursor Flash (Single & Dual Process)**: Hides the Windows hardware cursor in place at the screen edge via `Hider::hide_and_warp` before calling `SetCursorPos(anchor)`, skips redundant cross-process SYSTEM warps when already centered, and re-flushes `RikkaCursorAnchor` after SYSTEM warp completion.\n- **Dual-Process Crossing Teleport & Elevated Window Snap-Back**: Guards the post-warp settle window (`50ms`, cleared immediately on the first near-anchor move) against stale pre-warp edge coordinates (`>250px`) and tightens SYSTEM `writer_thread` coalescing to prevent mid-screen macOS teleports and immediate bounce-backs over elevated windows.\n- **No Duplicate `Downloads/` Copy on Reverse Continuous Drag**: Stages `mode == DROP && dest == DropDestination::Continuous` payloads inside `temp_dir()/Rikka-*` so reverse Mac \u2192 Win continuous drag handoffs only write to the drop target.\n",
+  "version": "1.2.6",
+  "notes": "## What's Changed in v1.2.6\n\n### Changed\n- **NSH 0.11.1 Upgrade**: Upgraded all NSH UI framework crates from `0.11.0` to `0.11.1`, improving macOS/Windows memory footprint and rendering responsiveness.\n\n### Fixed\n- **macOS Dock Reopen Black Window & Dropped Scrollbar Clicks**: Keeps the unshown borderless host window hidden when reopening Rikka from the Dock, restores minimized windows properly, prevents duplicate Dock icons on macOS auto-update restart, and fixes dropped clicks beside macOS overlay scrollbars (such as the Check for Updates button).\n- **Windows Center Cursor Flash**: Registers a real 32\u00d732 transparent blank `HCURSOR` on `RikkaCursorAnchor`'s `WNDCLASSW.hCursor` paired with `ShowCursor(FALSE/TRUE)` so Win32k switches the hardware cursor sprite to blank atomically on `SetCursorPos` without stealing foreground focus.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.5/Rikka-1.2.5-macos-aarch64.tar.gz",
-      "sha256": "60eb14a0193d51f3841ff49fba8776f73f457b0ad76b189d7e69d30dc474c5ca",
-      "size": 14431872
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.6/Rikka-1.2.6-macos-aarch64.tar.gz",
+      "sha256": "0220164d9b75f29127d556f02c5ad00c77dd81db1b3233ac769cbb3f6ec37b91",
+      "size": 14630865
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.5/Rikka-1.2.5-macos-x86_64.tar.gz",
-      "sha256": "b40b221720fb3fe8dfcfa2ea10861f009a4b1810ec98ffe2dbc81a3aa583526c",
-      "size": 15752770
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.6/Rikka-1.2.6-macos-x86_64.tar.gz",
+      "sha256": "1f41fe232ce3e43d796fa8f3e2d0e7f0401422a65f366a119414e96e7f2d84e8",
+      "size": 16008287
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.5/Rikka-1.2.5-windows-x86_64.zip",
-      "sha256": "6db6c53f604d5cb7f20e4b2e4fca40973d6bd63ffa496c1a5603d2feb62aa65b",
-      "size": 34349480
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.6/Rikka-1.2.6-windows-x86_64.zip",
+      "sha256": "cac188d2654602d44c21835a826b7da50768c04f70a1635e5beaa71afab76238",
+      "size": 35133451
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.5/Rikka-1.2.5-windows-x86_64.msi",
-      "sha256": "42560691c015bdf3366016c4e88b8d5b60898164c5c4b54903af980789116086",
-      "size": 39515648
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.6/Rikka-1.2.6-windows-x86_64.msi",
+      "sha256": "9be323731378b940e62f08a722a1c47223032d2b9a57f5e3242353aee2b12740",
+      "size": 40373248
     }
   }
 }
