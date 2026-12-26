@@ -57,6 +57,7 @@ pub fn screen() -> Result<Screen> {
 }
 
 mod capture;
+mod capture_proxy;
 pub mod capture_service;
 pub(crate) mod cursor;
 mod inject;

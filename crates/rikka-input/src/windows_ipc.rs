@@ -3,7 +3,8 @@
 
 pub const SERVICE_NAME: &str = "RikkaInputService";
 pub const PIPE_NAME: &str = r"\\.\pipe\RikkaInputService";
-pub const CAPTURE_PIPE_NAME: &str = r"\\.\pipe\RikkaInputCapture";
+pub const CAPTURE_CONTROL_PIPE: &str = r"\\.\pipe\RikkaInputCaptureControl";
+pub const CAPTURE_EVENTS_PIPE: &str = r"\\.\pipe\RikkaInputCaptureEvents";
 pub const PACKET_SIZE: usize = 24;
 
 const MAGIC: u32 = 0x5249_4B31; // "RIK1"
@@ -162,8 +163,18 @@ mod tests {
             CaptureControl::SetState {
                 remote: true,
                 grab_keyboard: true,
+                pin_cursor: true,
+                watch_local_keys: false,
                 anchor_x: 960,
                 anchor_y: 540,
+            },
+            CaptureControl::SetState {
+                remote: false,
+                grab_keyboard: false,
+                pin_cursor: false,
+                watch_local_keys: true,
+                anchor_x: 0,
+                anchor_y: 0,
             },
             CaptureControl::SetCursorPos { x: 100, y: 200 },
             CaptureControl::Heartbeat,
@@ -298,6 +309,8 @@ pub enum CaptureControl {
     SetState {
         remote: bool,
         grab_keyboard: bool,
+        pin_cursor: bool,
+        watch_local_keys: bool,
         anchor_x: i32,
         anchor_y: i32,
     },
@@ -319,12 +332,16 @@ impl CaptureControl {
             Self::SetState {
                 remote,
                 grab_keyboard,
+                pin_cursor,
+                watch_local_keys,
                 anchor_x,
                 anchor_y,
             } => {
                 buf[0] = CTL_SET_STATE;
                 buf[1] = u8::from(remote);
                 buf[2] = u8::from(grab_keyboard);
+                buf[3] = u8::from(pin_cursor);
+                buf[4] = u8::from(watch_local_keys);
                 buf[8..12].copy_from_slice(&anchor_x.to_le_bytes());
                 buf[12..16].copy_from_slice(&anchor_y.to_le_bytes());
             }
@@ -348,12 +365,14 @@ impl CaptureControl {
         }
         match buf[0] {
             CTL_SET_STATE => {
-                if buf[1] > 1 || buf[2] > 1 {
+                if buf[1] > 1 || buf[2] > 1 || buf[3] > 1 || buf[4] > 1 {
                     return None;
                 }
                 Some(Self::SetState {
                     remote: buf[1] != 0,
                     grab_keyboard: buf[2] != 0,
+                    pin_cursor: buf[3] != 0,
+                    watch_local_keys: buf[4] != 0,
                     anchor_x: i32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]),
                     anchor_y: i32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]),
                 })
