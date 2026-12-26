@@ -542,6 +542,9 @@ fn run_proxy_loop(
     let mut was_pinned = false;
     let mut wait_epoch: Option<u32> = None;
     let exit = loop {
+        // Clear wakeup latch before draining so any packet arriving after the
+        // queue empties is guaranteed to post a fresh wake message.
+        proxy.clear_wake();
         // Drain queued events from the SYSTEM capture worker.
         for _ in 0..512 {
             match proxy.rx.try_recv() {
@@ -562,7 +565,11 @@ fn run_proxy_loop(
                     state.handle_proxy_event(ev);
                     if !before_remote && state.remote {
                         // Immediately break to push `SetState { remote: true, epoch }`
-                        // to the SYSTEM worker before consuming more queued pipe packets.
+                        // to the SYSTEM worker before consuming more queued pipe packets,
+                        // and re-wake immediately so any buffered button/key is not delayed.
+                        unsafe {
+                            PostThreadMessageW(thread, WM_NULL, 0, 0);
+                        }
                         break;
                     }
                 }

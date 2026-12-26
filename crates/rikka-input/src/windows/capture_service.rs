@@ -67,6 +67,7 @@ const HEARTBEAT_TIMEOUT_MS: u64 = 600;
 struct SharedState {
     connected: AtomicBool,
     remote: AtomicBool,
+    pin_cursor: AtomicBool,
     pass_release: AtomicBool,
     grab_keyboard: AtomicBool,
     watch_local_keys: AtomicBool,
@@ -82,6 +83,7 @@ impl SharedState {
         Self {
             connected: AtomicBool::new(false),
             remote: AtomicBool::new(false),
+            pin_cursor: AtomicBool::new(false),
             pass_release: AtomicBool::new(false),
             grab_keyboard: AtomicBool::new(false),
             watch_local_keys: AtomicBool::new(false),
@@ -140,6 +142,7 @@ impl SharedState {
     fn reset(&self) {
         self.connected.store(false, Ordering::Release);
         self.remote.store(false, Ordering::Release);
+        self.pin_cursor.store(false, Ordering::Release);
         self.grab_keyboard.store(false, Ordering::Release);
         self.watch_local_keys.store(false, Ordering::Release);
         self.epoch.store(0, Ordering::Release);
@@ -405,19 +408,59 @@ pub fn run_capture_pipe_server() {
         }
 
         // Spawn writer thread draining CaptureEvents to the outbound events pipe.
+        // Coalesce back-to-back MouseMove events in the same epoch so high-rate
+        // mice (e.g. 4000-8000 Hz) never flood the Named Pipe with redundant
+        // syscalls, while preserving 100% of relative displacement when pinned.
         let evt_addr = evt_pipe as usize;
         let writer_thread = std::thread::spawn(move || {
             let h = evt_addr as HANDLE;
+            let mut deferred: Option<CaptureEvent> = None;
             while state().connected.load(Ordering::Acquire) {
-                let ev = match rx.recv_timeout(Duration::from_millis(100)) {
-                    Ok(ev) => ev,
-                    Err(mpsc::RecvTimeoutError::Timeout) => {
-                        // Expire a frozen capture even when the mouse is stationary.
-                        let _ = state().is_remote_active();
-                        continue;
-                    }
-                    Err(_) => break,
+                let mut ev = match deferred.take() {
+                    Some(ev) => ev,
+                    None => match rx.recv_timeout(Duration::from_millis(100)) {
+                        Ok(ev) => ev,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            // Expire a frozen capture even when the mouse is stationary.
+                            let _ = state().is_remote_active();
+                            continue;
+                        }
+                        Err(_) => break,
+                    },
                 };
+                if let CaptureEvent::MouseMove {
+                    ref mut x,
+                    ref mut y,
+                    epoch,
+                } = ev
+                {
+                    let st = state();
+                    let pinned =
+                        st.remote.load(Ordering::Acquire) && st.pin_cursor.load(Ordering::Acquire);
+                    let ax = st.anchor_x.load(Ordering::Acquire);
+                    let ay = st.anchor_y.load(Ordering::Acquire);
+                    while let Ok(next) = rx.try_recv() {
+                        match next {
+                            CaptureEvent::MouseMove {
+                                x: nx,
+                                y: ny,
+                                epoch: ne,
+                            } if ne == epoch => {
+                                if pinned {
+                                    *x = x.saturating_add(nx.saturating_sub(ax));
+                                    *y = y.saturating_add(ny.saturating_sub(ay));
+                                } else {
+                                    *x = nx;
+                                    *y = ny;
+                                }
+                            }
+                            other => {
+                                deferred = Some(other);
+                                break;
+                            }
+                        }
+                    }
+                }
                 let bytes = ev.encode();
                 let mut written = 0u32;
                 // SAFETY: `h` stays open until after `writer_thread.join()`.
@@ -480,6 +523,7 @@ pub fn run_capture_pipe_server() {
                         epoch,
                     } => {
                         st.pass_release.store(pass_release, Ordering::Release);
+                        st.pin_cursor.store(pin_cursor, Ordering::Release);
                         st.anchor_x.store(anchor_x, Ordering::Release);
                         st.anchor_y.store(anchor_y, Ordering::Release);
                         st.grab_keyboard.store(grab_keyboard, Ordering::Release);

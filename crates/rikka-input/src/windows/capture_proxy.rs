@@ -42,6 +42,7 @@ pub(crate) struct PeerProxyState {
 struct Subscriber {
     tx: SyncSender<CaptureEvent>,
     wake: Box<dyn Fn() + Send + Sync>,
+    wake_pending: Arc<AtomicBool>,
     state: PeerProxyState,
 }
 
@@ -251,7 +252,9 @@ fn start_connection() -> Option<Arc<Connection>> {
                     if !crate::windows_ipc::queue_event(&sub.tx, ev) {
                         break 'reader;
                     }
-                    (sub.wake)();
+                    if !sub.wake_pending.swap(true, Ordering::AcqRel) {
+                        (sub.wake)();
+                    }
                 }
             }
         }
@@ -282,6 +285,7 @@ pub(crate) struct ProxySubscription {
     last_pulse: std::time::Instant,
     id: u64,
     conn: Arc<Connection>,
+    wake_pending: Arc<AtomicBool>,
     pub rx: Receiver<CaptureEvent>,
 }
 
@@ -299,6 +303,7 @@ impl ProxySubscription {
         };
         let id = mgr.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::sync_channel(512);
+        let wake_pending = Arc::new(AtomicBool::new(false));
         {
             let mut subs = conn.subs.lock().ok()?;
             subs.insert(
@@ -306,6 +311,7 @@ impl ProxySubscription {
                 Subscriber {
                     tx,
                     wake: Box::new(wake),
+                    wake_pending: wake_pending.clone(),
                     state: PeerProxyState::default(),
                 },
             );
@@ -314,8 +320,13 @@ impl ProxySubscription {
             last_pulse: std::time::Instant::now(),
             id,
             conn,
+            wake_pending,
             rx,
         })
+    }
+
+    pub(crate) fn clear_wake(&self) {
+        self.wake_pending.store(false, Ordering::Release);
     }
 
     pub(crate) fn is_alive(&self) -> bool {
