@@ -123,11 +123,12 @@ impl History {
     }
     fn report(&self, s: &Snapshot) -> String {
         let mut text = format!(
-            "Rikka {} {} {}\nuptime_s={} beta={} rate_cap_hz={} peak_rtt_ms={} peak_loss_permille={} peak_inject_us={}\n",
+            "Rikka {} {} {}\nuptime_s={} elevated={} beta={} rate_cap_hz={} peak_rtt_ms={} peak_loss_permille={} peak_inject_us={}\n",
             env!("CARGO_PKG_VERSION"),
             std::env::consts::OS,
             std::env::consts::ARCH,
             self.start.elapsed().as_secs(),
+            crate::elevated::is_elevated(),
             s.beta_updates,
             s.share_config.hz,
             self.peak_rtt,

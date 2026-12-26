@@ -670,13 +670,25 @@ fn peer_drop_slot(
         let leave_id = id.clone();
         let drop_id = id;
         slot = slot
-            .on_file_drag_enter(move |_: &FileDragEvent| hovered_peer.set(Some(enter_id.clone())))
+            .on_file_drag_enter(move |ev: &FileDragEvent| {
+                tracing::info!(
+                    peer = %enter_id,
+                    uris = ev.uris.len(),
+                    "file drop island received drag enter"
+                );
+                hovered_peer.set(Some(enter_id.clone()))
+            })
             .on_file_drag_leave(move || {
                 if hovered_peer.get_untracked().as_deref() == Some(leave_id.as_str()) {
                     hovered_peer.set(None);
                 }
             })
             .on_file_drop(move |ev: &FileDropEvent| {
+                tracing::info!(
+                    peer = %drop_id,
+                    uris = ev.uris.len(),
+                    "file drop island received file drop"
+                );
                 hovered_peer.set(None);
                 if !ev.uris.is_empty() {
                     send_drop(Command::File(drop_id.clone(), Act::Drop(ev.uris.clone())));

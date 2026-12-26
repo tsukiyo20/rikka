@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-26
+
+### Fixed
+- **Cross-Screen Edge File Drop Reliability (Windows & macOS)**: Stopped recreating the edge file drop overlay on every 1px cursor move by keying its window lifecycle on stable `(peer, generation, has_zone, ready)` state and expanding the receiver strip height to at least `320px`.
+- **Windows Transparent Overlay Hit-Testing**: Painted the hidden edge receiver surface with `rgba(0x0000_0001)` so Windows DWM delivers `DragEnter`/`Drop` events instead of passing through `alpha == 0` pixels to the desktop.
+- **Windows Automatic De-Elevation on Startup**: If `Rikka.exe` is launched elevated (e.g., by an MSI upgrade or a legacy `RikkaElevatedAutostart` task), automatically removes the legacy elevated task and relaunches unelevated via `explorer.exe` so Windows Explorer drag-and-drop into the File Drop Island and edge overlay is never blocked by UIPI.
+- **Drop & Privilege Diagnostics**: Included `elevated=true/false` in the diagnostics header and added `tracing::info!` logs for edge and island `DragEnter` / `Drop` events.
+
 ## [1.2.0] - 2026-12-26
 
 ### Added

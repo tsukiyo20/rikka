@@ -122,6 +122,39 @@ pub fn launch_unelevated() -> bool {
     false
 }
 
+/// Called at GUI startup on Windows. Under the dual-process architecture,
+/// `Rikka.exe` GUI must run at standard (Medium) integrity so Windows Explorer
+/// OLE drag-and-drop works natively without UIPI blocks. If the app was launched
+/// elevated (for example by an MSI upgrade or a legacy `RikkaElevatedAutostart`
+/// scheduled task), clean up any legacy task and re-launch unelevated via
+/// `explorer.exe`. A 10-second stamp file prevents any loop on UAC-disabled
+/// Administrator accounts.
+pub fn deelevate_if_needed() -> bool {
+    #[cfg(windows)]
+    {
+        if !is_elevated() {
+            return false;
+        }
+        let stamp = std::env::temp_dir().join("rikka-deelevate.stamp");
+        let recent = std::fs::metadata(&stamp)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age < std::time::Duration::from_secs(10));
+        if recent {
+            return false;
+        }
+        if task_installed() {
+            let _ = set_enabled(false, false);
+        }
+        let _ = std::fs::write(&stamp, b"1");
+        if launch_unelevated() {
+            return true;
+        }
+    }
+    false
+}
+
 /// Called at process startup before acquiring the session lock. If the user
 /// opted into elevated launch and manually started a non-elevated instance,
 /// hand off to the pre-authorized Task Scheduler entry with zero UAC prompt.
