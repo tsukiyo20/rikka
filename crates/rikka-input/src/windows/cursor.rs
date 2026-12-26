@@ -96,13 +96,17 @@ impl Hider {
             }
         }
     }
+    pub(crate) fn is_hidden(&self) -> bool {
+        self.visible
+    }
     pub(crate) fn show(&mut self) {
         self.pos = None;
         if std::mem::take(&mut self.visible) {
-            // SAFETY: reveal the underlying window without changing focus.
+            // SAFETY: hide the anchor window without forcing SetCursor(IDC_ARROW)
+            // at the old center sprite; Windows dispatches WM_SETCURSOR to the real
+            // window at the restored edge position automatically.
             unsafe {
                 ShowWindow(self.window, SW_HIDE);
-                SetCursor(LoadCursorW(null_mut(), IDC_ARROW));
             }
         }
     }

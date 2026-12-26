@@ -312,7 +312,14 @@ fn install_card(state: Signal<Snapshot>) {
             use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
             // If the user crossed back from a remote peer while still holding the
             // physical left mouse button, hand off immediately to native OLE DoDragDrop.
-            if unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } < 0 {
+            let held = unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } < 0;
+            tracing::info!(
+                number,
+                paths = paths.len(),
+                lbutton_held = held,
+                "received native_drop file on Windows"
+            );
+            if held {
                 shown.set(number);
                 native_drag::start(paths);
                 return;

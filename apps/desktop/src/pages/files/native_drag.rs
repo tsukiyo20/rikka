@@ -391,12 +391,74 @@ mod win {
             DRAGDROP_S_USEDEFAULTCURSORS
         }
     }
+    #[windows::core::implement(IDropSource)]
+    struct AsyncLeftButton;
+    impl IDropSource_Impl for AsyncLeftButton_Impl {
+        fn QueryContinueDrag(
+            &self,
+            escape: windows_core::BOOL,
+            _: MODIFIERKEYS_FLAGS,
+        ) -> windows_core::HRESULT {
+            if escape.as_bool() {
+                return DRAGDROP_S_CANCEL;
+            }
+            // Check hardware left-button state instead of thread-local `grfKeyState`:
+            // when dragging back from a remote peer, WM_LBUTTONDOWN was swallowed
+            // while remote so Windows' foreground thread believes LBUTTON is up.
+            if unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } < 0 {
+                S_OK
+            } else {
+                DRAGDROP_S_DROP
+            }
+        }
+        fn GiveFeedback(
+            &self,
+            _: windows::Win32::System::Ole::DROPEFFECT,
+        ) -> windows_core::HRESULT {
+            DRAGDROP_S_USEDEFAULTCURSORS
+        }
+    }
+    struct ForegroundAttach {
+        cur: u32,
+        fg: u32,
+    }
+    impl ForegroundAttach {
+        unsafe fn acquire() -> Option<Self> {
+            use windows::Win32::{
+                System::Threading::{AttachThreadInput, GetCurrentThreadId},
+                UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
+            };
+            let fg_hwnd = unsafe { GetForegroundWindow() };
+            if fg_hwnd.is_invalid() {
+                return None;
+            }
+            let fg = unsafe { GetWindowThreadProcessId(fg_hwnd, None) };
+            let cur = unsafe { GetCurrentThreadId() };
+            if fg == 0 || fg == cur {
+                return None;
+            }
+            if unsafe { AttachThreadInput(cur, fg, true) }.as_bool() {
+                Some(Self { cur, fg })
+            } else {
+                None
+            }
+        }
+    }
+    impl Drop for ForegroundAttach {
+        fn drop(&mut self) {
+            use windows::Win32::System::Threading::AttachThreadInput;
+            unsafe {
+                let _ = AttachThreadInput(self.cur, self.fg, false);
+            }
+        }
+    }
     pub(super) fn begin(paths: &[PathBuf], ticket: Option<DragTicket>) -> Result<()> {
         // Initialize and tear down COM on this thread. Keep every PIDL and
         // the data object alive until the shell finishes or cancels the drag.
         unsafe {
             OleInitialize(None)?;
             let _apt = Apartment;
+            let _attach = ForegroundAttach::acquire();
             let mut ids = Ids(Vec::new());
             for path in paths {
                 let mut id = std::ptr::null_mut();
@@ -444,11 +506,43 @@ mod win {
                 });
                 let result = SHDoDragDrop(None, &object, &source, DROPEFFECT_COPY);
                 drop(done);
-                if result? != DROPEFFECT_COPY {
+                let effect = result?;
+                tracing::info!(
+                    effect = effect.0,
+                    "Windows remote continuous SHDoDragDrop completed"
+                );
+                if effect != DROPEFFECT_COPY {
                     ticket.cancel();
                 }
             } else if GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 {
-                SHDoDragDrop(None, &object, None::<&IDropSource>, DROPEFFECT_COPY)?;
+                use windows::Win32::{
+                    System::Threading::GetCurrentThreadId,
+                    UI::WindowsAndMessaging::{GetCursorPos, PostThreadMessageW, WM_LBUTTONUP},
+                };
+                let source: IDropSource = AsyncLeftButton.into();
+                let thread = GetCurrentThreadId();
+                let (done, rx) = std::sync::mpsc::channel::<()>();
+                std::thread::spawn(move || {
+                    while matches!(
+                        rx.recv_timeout(std::time::Duration::from_millis(8)),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                    ) {
+                        if GetAsyncKeyState(i32::from(VK_LBUTTON.0)) >= 0 {
+                            let mut p = POINT::default();
+                            let _ = GetCursorPos(&mut p);
+                            let _ = PostThreadMessageW(
+                                thread,
+                                WM_LBUTTONUP,
+                                WPARAM(0),
+                                LPARAM(((p.y as u16 as isize) << 16) | p.x as u16 as isize),
+                            );
+                        }
+                    }
+                });
+                let result = SHDoDragDrop(None, &object, &source, DROPEFFECT_COPY);
+                drop(done);
+                let effect = result?;
+                tracing::info!(effect = effect.0, "Windows handoff SHDoDragDrop completed");
             }
             Ok(())
         }

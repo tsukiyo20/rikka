@@ -134,6 +134,7 @@ impl WinCapture {
         }
     }
     pub(crate) fn restore(&mut self) {
+        let mut moved_back = true;
         if self.remote {
             self.captured = Default::default();
             self.relative.set(false, 0);
@@ -143,12 +144,15 @@ impl WinCapture {
             if std::mem::take(&mut self.native) {
                 let (x, y) = self.back;
                 // SAFETY: return to the selected monitor in desktop coordinates.
-                unsafe {
-                    SetCursorPos(x, y);
-                }
+                moved_back = unsafe { SetCursorPos(x, y) != 0 };
             }
         }
-        self.cursor.show();
+        // Only reveal the cursor immediately when SetCursorPos succeeded; if UIPI
+        // blocked it over an elevated window, keep the center hider active until
+        // the SYSTEM worker moves the cursor back to `self.back`.
+        if moved_back {
+            self.cursor.show();
+        }
         self.reset_target();
         self.last_local = None;
     }
@@ -541,6 +545,7 @@ fn run_proxy_loop(
     let mut was_remote = false;
     let mut was_pinned = false;
     let mut wait_epoch: Option<u32> = None;
+    let mut reveal_deadline: Option<Instant> = None;
     let exit = loop {
         // Clear wakeup latch before draining so any packet arriving after the
         // queue empties is guaranteed to post a fresh wake message.
@@ -550,10 +555,9 @@ fn run_proxy_loop(
             match proxy.rx.try_recv() {
                 Ok(ev) => {
                     // Drop any pre-warp MouseMove packets stamped with an older
-                    // state epoch so queued local-edge coordinates cannot compute
-                    // a huge bogus delta against the newly-centered `anchor`.
-                    if state.remote
-                        && let Some(target) = wait_epoch
+                    // state epoch so queued local-edge or center-anchor coordinates
+                    // cannot compute a bogus delta across a mode transition.
+                    if let Some(target) = wait_epoch
                         && let crate::windows_ipc::CaptureEvent::MouseMove { epoch, .. } = ev
                     {
                         if (epoch.wrapping_sub(target) as i32) < 0 {
@@ -563,10 +567,10 @@ fn run_proxy_loop(
                     }
                     let before_remote = state.remote;
                     state.handle_proxy_event(ev);
-                    if !before_remote && state.remote {
-                        // Immediately break to push `SetState { remote: true, epoch }`
-                        // to the SYSTEM worker before consuming more queued pipe packets,
-                        // and re-wake immediately so any buffered button/key is not delayed.
+                    if before_remote != state.remote {
+                        // Immediately break to push the new `SetState` (and `SetCursorPos`
+                        // on exit) to the SYSTEM worker before consuming more queued
+                        // pipe packets, and re-wake immediately for any buffered clicks.
                         unsafe {
                             PostThreadMessageW(thread, WM_NULL, 0, 0);
                         }
@@ -613,6 +617,14 @@ fn run_proxy_loop(
             break ProxyExit::Done(Err(err));
         }
 
+        if was_remote && !state.remote {
+            // Move cursor back to the exit seam via SYSTEM privileges BEFORE
+            // releasing interception so it cannot flash at the center anchor.
+            proxy.set_cursor_pos(state.back.0, state.back.1);
+            if state.cursor.is_hidden() {
+                reveal_deadline = Some(now + Duration::from_millis(30));
+            }
+        }
         // Sync interception state to the SYSTEM worker.
         let pin_cursor = state.remote && !state.dragging && state.close_drop.is_none();
         let epoch = proxy.update_state(PeerProxyState {
@@ -626,13 +638,18 @@ fn run_proxy_loop(
         });
         if state.remote && (!was_remote || (!was_pinned && pin_cursor)) {
             wait_epoch = Some(epoch);
-        } else if !state.remote {
-            wait_epoch = None;
+            reveal_deadline = None;
+        } else if was_remote && !state.remote {
+            wait_epoch = Some(epoch);
         }
-        if was_remote && !state.remote {
-            // Ensure cursor returns to the exit seam via SYSTEM privileges even
-            // if an elevated window sits under the desktop.
-            proxy.set_cursor_pos(state.back.0, state.back.1);
+        if !state.remote && state.cursor.is_hidden() {
+            let mut pt = windows_sys::Win32::Foundation::POINT::default();
+            let left_anchor = unsafe { GetCursorPos(&mut pt) != 0 }
+                && ((pt.x - state.anchor.0).abs() > 16 || (pt.y - state.anchor.1).abs() > 16);
+            if left_anchor || reveal_deadline.is_none_or(|d| now >= d) {
+                state.cursor.show();
+                reveal_deadline = None;
+            }
         }
         was_remote = state.remote;
         was_pinned = pin_cursor;
