@@ -402,8 +402,9 @@ mod tests {
         d.trusted = true;
         d.os = "windows".into();
         assert!(!s.can_map_mac(&d));
-        d.os = "macos".into();
         s.os = "macos".into();
+        assert!(s.can_map_mac(&d));
+        d.os = "macos".into();
         assert!(!s.can_map_mac(&d));
     }
 

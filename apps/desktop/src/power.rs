@@ -10,6 +10,7 @@ pub fn init(client: &Client) {
         use block2::RcBlock;
         use objc2_app_kit::{
             NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidWakeNotification,
+            NSWorkspaceWillSleepNotification,
         };
         use objc2_foundation::{NSActivityOptions, NSNotification, NSProcessInfo, ns_string};
         use rikka_session::Command;
@@ -43,6 +44,20 @@ pub fn init(client: &Client) {
             };
             std::mem::forget(observer);
         }
+        let sleep_client = client.clone();
+        let sleep_block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
+            tracing::info!("macOS workspace will-sleep notification received; releasing focus");
+            sleep_client.send(Command::ReleaseFocus);
+        });
+        let sleep_observer = unsafe {
+            center.addObserverForName_object_queue_usingBlock(
+                Some(NSWorkspaceWillSleepNotification),
+                None,
+                None,
+                &sleep_block,
+            )
+        };
+        std::mem::forget(sleep_observer);
     });
 }
 
@@ -58,8 +73,8 @@ pub fn init(client: &Client) {
                 Foundation::{HWND, LPARAM, LRESULT, WPARAM},
                 UI::WindowsAndMessaging::{
                     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG,
-                    PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, RegisterClassW, TranslateMessage,
-                    WINDOW_EX_STYLE, WM_POWERBROADCAST, WNDCLASSW, WS_OVERLAPPED,
+                    PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, RegisterClassW,
+                    TranslateMessage, WINDOW_EX_STYLE, WM_POWERBROADCAST, WNDCLASSW, WS_OVERLAPPED,
                 },
             };
             use windows::core::w;
@@ -71,17 +86,24 @@ pub fn init(client: &Client) {
                 lparam: LPARAM,
             ) -> LRESULT {
                 if msg == WM_POWERBROADCAST
-                    && matches!(
-                        wparam.0 as u32,
-                        PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND
-                    )
                     && let Some(client) = CLIENT.get()
                 {
-                    tracing::info!(
-                        event = wparam.0,
-                        "Windows power resume broadcast received; triggering LAN rescan"
-                    );
-                    client.send(rikka_session::Command::Scan);
+                    match wparam.0 as u32 {
+                        PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => {
+                            tracing::info!(
+                                event = wparam.0,
+                                "Windows power resume broadcast received; triggering LAN rescan"
+                            );
+                            client.send(rikka_session::Command::Scan);
+                        }
+                        PBT_APMSUSPEND => {
+                            tracing::info!(
+                                "Windows power suspend broadcast received; releasing focus"
+                            );
+                            client.send(rikka_session::Command::ReleaseFocus);
+                        }
+                        _ => {}
+                    }
                 }
                 // SAFETY: default Win32 message processing for hidden power-listener window.
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }

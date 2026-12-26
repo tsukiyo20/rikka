@@ -258,12 +258,33 @@ pub struct Captured {
     navigation: [Option<i32>; 5],
     #[cfg(target_os = "macos")]
     pub function_down: bool,
-    #[cfg(any(windows, test))]
     mac_shortcuts: bool,
 }
 
-#[cfg(any(windows, test))]
 impl Captured {
+    #[cfg(any(target_os = "macos", test))]
+    pub fn mac_key(
+        &mut self,
+        scan: i32,
+        down: bool,
+        repeat: bool,
+        mac_shortcuts: bool,
+    ) -> Option<i32> {
+        // Keep one bijection throughout a chord, including repeats and releases.
+        if self.pressed == [0; 8] {
+            self.mac_shortcuts = mac_shortcuts;
+        }
+        if !self.forward(scan, down, repeat) {
+            return None;
+        }
+        Some(if self.mac_shortcuts {
+            Self::remap_mac_shortcut(scan)
+        } else {
+            scan
+        })
+    }
+
+    #[cfg(any(windows, test))]
     pub fn windows_key(&mut self, scan: i32, down: bool, mac_shortcuts: bool) -> Option<i32> {
         supported(scan, true).then_some(())?;
         // Keep one bijection throughout a chord, including repeats and releases.
@@ -354,7 +375,6 @@ impl Captured {
                 let bit = bits.trailing_zeros() as usize;
                 bits &= bits - 1;
                 let mut scan = (word_idx * 64 + bit) as i32;
-                #[cfg(any(windows, test))]
                 if self.mac_shortcuts {
                     scan = Self::remap_mac_shortcut(scan);
                 }
@@ -367,10 +387,7 @@ impl Captured {
                 keys.push(scan);
             }
         }
-        #[cfg(any(windows, test))]
-        {
-            self.mac_shortcuts = false;
-        }
+        self.mac_shortcuts = false;
         self.game_chord = false;
         self.forwarded_g = false;
         #[cfg(any(target_os = "macos", test))]

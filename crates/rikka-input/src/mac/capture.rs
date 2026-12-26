@@ -189,13 +189,16 @@ impl Capture {
             } else {
                 t == 10
             };
-            if !self.captured.forward(
+            let remap =
+                !self.control.peer_mac && self.control.mac_shortcuts.load(Ordering::Acquire);
+            let Some(scan) = self.captured.mac_key(
                 scan,
                 down,
                 t == 10 && field(Field::KEYBOARD_EVENT_AUTOREPEAT) != 0,
-            ) {
+                remap,
+            ) else {
                 return Ok(false);
-            }
+            };
             let scan = self
                 .captured
                 .navigation(scan, down, self.captured.function_down);
@@ -416,6 +419,12 @@ pub fn run_capture(
                 .is_some()
             {
                 break Ok(());
+            }
+            // If a 3rd-device hop destination closed while focused, restore focus
+            // cleanly instead of letting writes fail and tear down the home session.
+            if state.remote && state.home.is_some() && state.conn.close_reason().is_some() {
+                state.held = 0;
+                state.restore();
             }
             if !unsafe { CGEventTapIsEnabled(raw) } {
                 unsafe { CGEventTapEnable(raw, true) };

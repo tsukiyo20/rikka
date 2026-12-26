@@ -137,6 +137,23 @@ impl Focus {
             *guard = Some(owner.clone());
         }
     }
+    /// Release any active outgoing or incoming focus (e.g. before OS sleep/lock)
+    /// so held keys are drained, `EXIT` is sent, and the local cursor is restored.
+    pub fn release_all(&self) {
+        let holder = self.owner.lock().ok().and_then(|g| g.clone());
+        let Some(holder) = holder else {
+            return;
+        };
+        if holder.engaged.load(Ordering::Acquire) {
+            holder.preempt.store(true, Ordering::Release);
+            holder.wake.signal();
+        } else if holder.incoming.load(Ordering::Acquire) != 0
+            && holder.handoff
+            && let Ok(out) = holder.reply()
+        {
+            let _ = holder.take_back(&out);
+        }
+    }
     /// Ask whichever other session currently holds local focus to relinquish it
     /// so an incoming peer crossing onto this computer can take over smoothly.
     pub(crate) fn preempt(&self, requester: &crate::StopHandle) -> bool {
