@@ -264,11 +264,13 @@ impl Hub {
                 .drop_destinations
                 .get(&id)
                 .cloned()
-                .unwrap_or(if mode == DRAG && self.vault.options.edge_drag_drop {
-                    DropDestination::Continuous
-                } else {
-                    DropDestination::Downloads
-                })
+                .unwrap_or(
+                    if self.vault.options.edge_drag_drop && a.direct.continuous {
+                        DropDestination::Continuous
+                    } else {
+                        DropDestination::Downloads
+                    },
+                )
         } else {
             self.vault.options.island_destination.clone()
         };

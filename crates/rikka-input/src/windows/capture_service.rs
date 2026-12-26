@@ -74,6 +74,7 @@ struct SharedState {
     anchor_x: AtomicI32,
     anchor_y: AtomicI32,
     epoch: AtomicU32,
+    remote_keys: [AtomicU64; 4],
     last_heartbeat_ms: AtomicU64,
     events_tx: Mutex<Option<SyncSender<CaptureEvent>>>,
 }
@@ -90,6 +91,12 @@ impl SharedState {
             anchor_x: AtomicI32::new(0),
             anchor_y: AtomicI32::new(0),
             epoch: AtomicU32::new(0),
+            remote_keys: [
+                AtomicU64::new(0),
+                AtomicU64::new(0),
+                AtomicU64::new(0),
+                AtomicU64::new(0),
+            ],
             last_heartbeat_ms: AtomicU64::new(0),
             events_tx: Mutex::new(None),
         }
@@ -146,6 +153,9 @@ impl SharedState {
         self.grab_keyboard.store(false, Ordering::Release);
         self.watch_local_keys.store(false, Ordering::Release);
         self.epoch.store(0, Ordering::Release);
+        for slot in &self.remote_keys {
+            slot.store(0, Ordering::Release);
+        }
         if let Ok(mut guard) = self.events_tx.lock() {
             *guard = None;
         }
@@ -247,15 +257,30 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
             if st.connected.load(Ordering::Acquire) {
                 let remote_grab = st.is_remote_active() && st.grab_keyboard.load(Ordering::Acquire);
                 let watch_local = !remote_grab && st.watch_local_keys.load(Ordering::Acquire);
-                if remote_grab || watch_local {
+                let down = info.flags & LLKHF_UP == 0;
+                let vk = (info.vkCode & 0xFF) as usize;
+                let mask = 1u64 << (vk % 64);
+                let swallow = if remote_grab && st.connected.load(Ordering::Acquire) {
+                    if down {
+                        st.remote_keys[vk / 64].fetch_or(mask, Ordering::AcqRel);
+                        true
+                    } else {
+                        // Only swallow KEYUP for keys that were pressed while remote;
+                        // unmatched KEYUPs belong to Windows (e.g. modifiers held before crossing).
+                        st.remote_keys[vk / 64].fetch_and(!mask, Ordering::AcqRel) & mask != 0
+                    }
+                } else {
+                    false
+                };
+                if swallow || watch_local {
                     st.emit(CaptureEvent::Key {
                         scan: info.scanCode as u16,
                         vk: info.vkCode as u16,
                         flags: info.flags,
-                        down: info.flags & LLKHF_UP == 0,
+                        down,
                     });
                 }
-                if remote_grab && st.connected.load(Ordering::Acquire) {
+                if swallow {
                     return 1;
                 }
             }
@@ -530,6 +555,11 @@ pub fn run_capture_pipe_server() {
                         st.watch_local_keys
                             .store(watch_local_keys, Ordering::Release);
                         st.remote.store(remote, Ordering::Release);
+                        if !remote || !grab_keyboard {
+                            for slot in &st.remote_keys {
+                                slot.store(0, Ordering::Release);
+                            }
+                        }
                         if remote && pin_cursor {
                             // SAFETY: position cursor at anchor as SYSTEM before
                             // publishing `epoch` so any MouseMove tagged with the

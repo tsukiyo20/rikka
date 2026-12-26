@@ -268,8 +268,8 @@ impl WinCapture {
                 if down != (self.held & (1 << idx) != 0) {
                     self.held ^= 1 << idx;
                     self.ordered(if down { DOWN } else { UP }, idx)?;
-                } else if msg == WM_LBUTTONUP {
-                    // Never swallow an unmatched left-button release that originated
+                } else if !down {
+                    // Never swallow an unmatched mouse-button release that originated
                     // locally on Windows (e.g. an active Explorer OLE drag); swallowing
                     // it can wedge Windows Explorer drag-and-drop until Esc/reboot.
                     return Ok(false);
@@ -286,8 +286,8 @@ impl WinCapture {
                 if down != (self.held & (1 << idx) != 0) {
                     self.held ^= 1 << idx;
                     self.ordered(if down { DOWN } else { UP }, idx)?;
-                } else if msg == WM_LBUTTONUP {
-                    // Never swallow an unmatched left-button release that originated
+                } else if !down {
+                    // Never swallow an unmatched mouse-button release that originated
                     // locally on Windows (e.g. an active Explorer OLE drag); swallowing
                     // it can wedge Windows Explorer drag-and-drop until Esc/reboot.
                     return Ok(false);

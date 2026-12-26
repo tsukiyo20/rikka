@@ -18,10 +18,15 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSString, NSURL};
 use std::cell::Cell;
+use std::sync::{
+    Arc,
+    atomic::{AtomicIsize, Ordering},
+};
 
 struct ProviderIvars {
     promise: ClipPromise,
     index: Cell<usize>,
+    change_count: Arc<AtomicIsize>,
 }
 
 define_class!(
@@ -56,52 +61,64 @@ define_class!(
         }
 
         #[unsafe(method(pasteboardFinishedWithDataProvider:))]
-        fn finished(&self, _pasteboard: &NSPasteboard) {
-            self.ivars().promise.cancel();
+        fn finished(&self, pasteboard: &NSPasteboard) {
+            // Only cancel the shared promise when the user actually replaced
+            // the pasteboard contents — NOT when AppKit finishes item 0 of a
+            // multi-file paste or after a transient >2s fetch timeout.
+            let expected = self.ivars().change_count.load(Ordering::Acquire);
+            if expected != 0 && pasteboard.changeCount() != expected {
+                self.ivars().promise.cancel();
+            }
         }
     }
 );
 
 impl LazyProvider {
-    fn new(promise: ClipPromise, index: usize) -> Retained<Self> {
+    fn new(promise: ClipPromise, index: usize, change_count: Arc<AtomicIsize>) -> Retained<Self> {
         let this = Self::alloc().set_ivars(ProviderIvars {
             promise,
             index: Cell::new(index),
+            change_count,
         });
         unsafe { msg_send![super(this), init] }
     }
 }
 
 pub(super) fn install(promise: ClipPromise) -> Result<u64> {
-    let count = promise.count();
-    let pasteboard = NSPasteboard::generalPasteboard();
-    pasteboard.clearContents();
+    objc2::rc::autoreleasepool(|_| {
+        let count = promise.count();
+        let pasteboard = NSPasteboard::generalPasteboard();
+        pasteboard.clearContents();
 
-    // SAFETY: `NSPasteboardTypeFileURL` is an immutable AppKit constant.
-    let file_url_type = unsafe { NSPasteboardTypeFileURL };
-    let types = NSArray::from_slice(&[file_url_type]);
+        // SAFETY: `NSPasteboardTypeFileURL` is an immutable AppKit constant.
+        let file_url_type = unsafe { NSPasteboardTypeFileURL };
+        let types = NSArray::from_slice(&[file_url_type]);
+        let change_count = Arc::new(AtomicIsize::new(0));
 
-    let mut items: Vec<Retained<NSPasteboardItem>> = Vec::with_capacity(count);
-    for idx in 0..count {
-        let item = NSPasteboardItem::new();
-        let provider = LazyProvider::new(promise.clone(), idx);
-        let proto = ProtocolObject::from_ref(&*provider);
-        if !item.setDataProvider_forTypes(proto, &types) {
-            tracing::warn!(
-                index = idx,
-                "NSPasteboardItem::setDataProvider_forTypes failed"
-            );
+        let mut items: Vec<Retained<NSPasteboardItem>> = Vec::with_capacity(count);
+        for idx in 0..count {
+            let item = NSPasteboardItem::new();
+            let provider = LazyProvider::new(promise.clone(), idx, change_count.clone());
+            let proto = ProtocolObject::from_ref(&*provider);
+            if !item.setDataProvider_forTypes(proto, &types) {
+                tracing::warn!(
+                    index = idx,
+                    "NSPasteboardItem::setDataProvider_forTypes failed"
+                );
+            }
+            items.push(item);
         }
-        items.push(item);
-    }
 
-    let writing: Vec<&ProtocolObject<dyn objc2_app_kit::NSPasteboardWriting>> = items
-        .iter()
-        .map(|it| ProtocolObject::from_ref(&**it))
-        .collect();
-    let array = NSArray::from_slice(&writing);
-    if !pasteboard.writeObjects(&array) {
-        return Err("NSPasteboard writeObjects failed for lazy file offer".into());
-    }
-    Ok(pasteboard.changeCount() as u64)
+        let writing: Vec<&ProtocolObject<dyn objc2_app_kit::NSPasteboardWriting>> = items
+            .iter()
+            .map(|it| ProtocolObject::from_ref(&**it))
+            .collect();
+        let array = NSArray::from_slice(&writing);
+        if !pasteboard.writeObjects(&array) {
+            return Err("NSPasteboard writeObjects failed for lazy file offer".into());
+        }
+        let cc = pasteboard.changeCount();
+        change_count.store(cc, Ordering::Release);
+        Ok(cc as u64)
+    })
 }

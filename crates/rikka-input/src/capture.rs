@@ -224,7 +224,7 @@ impl Capture {
         if self.close_drop.is_some_and(|t| now >= t) {
             self.close_drop = None;
             self.control.drag_point(None);
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             if self.remote && self.native {
                 self.resume_anchor();
             }
@@ -354,6 +354,7 @@ impl Capture {
                     && let Some(out) = next.peer.out.upgrade()
                 {
                     self.ordered(EXIT, 0)?;
+                    self.held = 0;
                     self.control.engaged.store(false, Ordering::Release);
                     if self.home.is_none() {
                         self.home =

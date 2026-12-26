@@ -129,6 +129,13 @@ impl Capture {
         self.idle_cursor(true);
         Ok(true)
     }
+    pub(crate) fn resume_anchor(&mut self) {
+        if let Some(point) = park_point(&self.routes) {
+            let _ =
+                CGDisplay::warp_mouse_cursor_position(CGPoint::new(point.0.into(), point.1.into()));
+        }
+        self.idle_cursor(true);
+    }
     pub(crate) fn restore(&mut self) {
         if self.remote {
             self.captured = Default::default();

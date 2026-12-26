@@ -137,16 +137,37 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             let bounds = display.bounds;
             let sx = bounds.size.width.0 / screen.width as f32;
             let sy = bounds.size.height.0 / screen.height as f32;
-            let w_px = (z.width as f32 * sx).max(24.0);
-            let h_px = (z.height as f32 * sy).clamp(320.0, bounds.size.height.0);
-            let raw_x = bounds.origin.x.0 + (z.x - screen.x) as f32 * sx;
+            let (w_px, h_px) = if z.height >= z.width {
+                (
+                    (z.width as f32 * sx).max(24.0),
+                    (z.height as f32 * sy).clamp(320.0, bounds.size.height.0),
+                )
+            } else {
+                (
+                    (z.width as f32 * sx).clamp(320.0, bounds.size.width.0),
+                    (z.height as f32 * sy).max(24.0),
+                )
+            };
+            let center_x =
+                bounds.origin.x.0 + ((z.x - screen.x) as f32 + z.width as f32 * 0.5) * sx;
             let center_y =
                 bounds.origin.y.0 + ((z.y - screen.y) as f32 + z.height as f32 * 0.5) * sy;
+            let (raw_x, raw_y) = if z.height >= z.width {
+                (
+                    bounds.origin.x.0 + (z.x - screen.x) as f32 * sx,
+                    center_y - h_px * 0.5,
+                )
+            } else {
+                (
+                    center_x - w_px * 0.5,
+                    bounds.origin.y.0 + (z.y - screen.y) as f32 * sy,
+                )
+            };
             let x = raw_x.clamp(
                 bounds.origin.x.0,
                 bounds.origin.x.0 + bounds.size.width.0 - w_px,
             );
-            let y = (center_y - h_px * 0.5).clamp(
+            let y = raw_y.clamp(
                 bounds.origin.y.0,
                 bounds.origin.y.0 + bounds.size.height.0 - h_px,
             );

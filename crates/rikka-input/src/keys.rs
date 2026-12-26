@@ -504,12 +504,16 @@ impl Captured {
                 {
                     scan = remapped;
                 }
+                if let Some(remapped) = self.custom_remapped.remove(&scan) {
+                    scan = remapped;
+                }
                 keys.push(scan);
             }
         }
         self.mac_shortcuts = false;
         self.game_chord = false;
         self.forwarded_g = false;
+        self.custom_remapped.clear();
         #[cfg(any(target_os = "macos", test))]
         {
             self.navigation = [None; 5];

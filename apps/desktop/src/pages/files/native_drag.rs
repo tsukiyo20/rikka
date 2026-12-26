@@ -24,6 +24,20 @@ pub(super) fn track(ticket: DragTicket, paths: Vec<PathBuf>) {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventSourceButtonState(state_id: i32, button: u32) -> bool;
+}
+
+#[cfg(target_os = "macos")]
+fn mac_hid_left_button_held() -> bool {
+    // kCGEventSourceStateHIDSystemState = 1, kCGMouseButtonLeft = 0.
+    // Reads hardware HID state directly because CGEventTap swallowed LeftMouseDown
+    // while controlling a remote peer, leaving NSEvent::pressedMouseButtons() == 0.
+    unsafe { CGEventSourceButtonState(1, 0) }
+}
+
 pub(super) fn is_left_button_held() -> bool {
     #[cfg(windows)]
     {
@@ -32,7 +46,7 @@ pub(super) fn is_left_button_held() -> bool {
     }
     #[cfg(target_os = "macos")]
     {
-        objc2_app_kit::NSEvent::pressedMouseButtons() & 1 != 0
+        mac_hid_left_button_held()
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
@@ -224,7 +238,7 @@ mod mac {
             tracing::warn!("macOS handoff drag skipped: session already active");
             return;
         }
-        if NSEvent::pressedMouseButtons() & 1 == 0 {
+        if !super::mac_hid_left_button_held() {
             return;
         }
         let helper = make_helper_window(mtm);
@@ -303,7 +317,7 @@ mod mac {
                 }
                 None => {
                     // Local handoff drag: track the hardware mouse button directly.
-                    if NSEvent::pressedMouseButtons() & 1 != 0 {
+                    if super::mac_hid_left_button_held() {
                         mouse(&window, NSEventType::LeftMouseDragged)
                     } else {
                         timer.invalidate();
