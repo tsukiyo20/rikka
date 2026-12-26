@@ -11,6 +11,7 @@ mod identity;
 mod network_policy;
 pub use identity::application_id;
 mod layout;
+mod lock;
 mod options;
 mod pairing;
 mod panels;
@@ -127,6 +128,7 @@ struct Active {
     app_version: String,
     introduced: BTreeSet<Id>,
     neighbors: BTreeMap<Id, (i32, i32)>,
+    seen_lock_epoch: Option<u64>,
     conn: quinn::Connection,
     permit: Option<oneshot::Sender<()>>,
     state: State,
@@ -174,6 +176,9 @@ struct Hub {
     incidents: recovery::Incidents,
     save: fn(&Vault) -> Result<()>,
     run_share: ShareRunner,
+    lock_epoch: u64,
+    suppress_lock_until: Option<Instant>,
+    lock_fn: fn(),
 }
 impl Hub {
     fn new(vault: Vault, save: fn(&Vault) -> Result<()>) -> Self {
@@ -215,6 +220,9 @@ impl Hub {
             incidents: Default::default(),
             save,
             run_share,
+            lock_epoch: 0,
+            suppress_lock_until: None,
+            lock_fn: lock::lock_local_screen,
         }
     }
     fn persist(&mut self, next: Vault) -> Result<()> {

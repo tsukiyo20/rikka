@@ -134,6 +134,7 @@ struct TrayKey {
     permissions_unsaved: bool,
     all_paused: bool,
     cursor_locked: bool,
+    has_connected: bool,
     share_enabled: bool,
     share_edge: Edge,
     share_hz: u32,
@@ -193,6 +194,10 @@ impl TrayKey {
             permissions_unsaved: s.permissions_unsaved,
             all_paused: s.options.all_paused,
             cursor_locked: s.options.cursor_locked,
+            has_connected: s
+                .devices
+                .iter()
+                .any(|d| d.trusted && matches!(d.state, State::Connected)),
             share_enabled: s.share_enabled,
             share_edge: s.share_config.edge,
             share_hz: s.share_config.hz,
@@ -301,6 +306,7 @@ pub fn install(
 
         let pause = dispatch.clone();
         let lock_dispatch = dispatch.clone();
+        let lock_all_dispatch = dispatch.clone();
         let paused = s.options.all_paused;
         let cursor_locked = s.options.cursor_locked;
         let show_files = show_files.clone();
@@ -322,6 +328,9 @@ pub fn install(
                 .checked(cursor_locked)
                 .disabled(!s.ready || s.service_stopped || paused || !s.share_enabled)
                 .on_select(move || lock_dispatch(Command::SetCursorLock(!cursor_locked))),
+            MenuItem::new(t.tray_lock_all)
+                .disabled(!s.ready || s.service_stopped || !key.has_connected)
+                .on_select(move || lock_all_dispatch(Command::LockAllPeers)),
             MenuItem::separator(),
             MenuItem::submenu(
                 t.tray_default_edge,
@@ -387,28 +396,28 @@ pub fn install(
                     };
                     let send = dispatch.clone();
                     menu.insert(
-                        4,
+                        5,
                         MenuItem::new(item.label.clone())
                             .disabled(busy)
                             .on_select(move || send(cmd.clone())),
                     );
                 }
             }
-            menu.insert(4, MenuItem::separator());
+            menu.insert(5, MenuItem::separator());
         }
         if !s.presets.is_empty() {
             menu.insert(
-                4,
+                5,
                 MenuItem::submenu(t.window_positions, window_items(&s, t, dispatch.clone())),
             );
             menu.insert(
-                4,
+                5,
                 MenuItem::submenu(t.scene_apply, scene_items(&s, t, dispatch.clone()))
                     .disabled(s.switch_status == rikka_session::SwitchStatus::Pending),
             );
         }
         if !s.options.rules.is_empty() {
-            menu.insert(4, crate::pages::automation::pause(&s, t, &dispatch));
+            menu.insert(5, crate::pages::automation::pause(&s, t, &dispatch));
             if let Some(message) = crate::pages::automation::message(&s, t) {
                 menu.insert(1, MenuItem::new(message).disabled(true));
             }

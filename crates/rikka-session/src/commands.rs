@@ -41,6 +41,11 @@ pub enum Command {
     SetCorners(bool),
     SetFullscreen(bool),
     SetCursorLock(bool),
+    SetSyncLock(bool),
+    /// Emitted by the OS power/session listener when this computer locks.
+    LocalScreenLocked,
+    /// Immediately lock all connected peers (that opted into sync lock) and this computer.
+    LockAllPeers,
     SetAutoClipboard(bool),
     SetSendInput(Id, bool),
     SetReceiveInput(Id, bool),
@@ -157,6 +162,37 @@ impl Hub {
             Command::ReleaseFocus => {
                 self.focus.release_all();
                 return;
+            }
+            Command::LocalScreenLocked => {
+                self.focus.release_all();
+                let suppressed = self
+                    .suppress_lock_until
+                    .is_some_and(|until| Instant::now() < until);
+                if self.vault.options.sync_lock && !suppressed {
+                    self.lock_epoch = self.lock_epoch.saturating_add(1);
+                    tracing::info!(
+                        epoch = self.lock_epoch,
+                        "local screen locked; broadcasting sync lock to paired peers"
+                    );
+                } else {
+                    return;
+                }
+            }
+            Command::LockAllPeers => {
+                self.focus.release_all();
+                self.lock_epoch = self.lock_epoch.saturating_add(1);
+                self.suppress_lock_until = Some(Instant::now() + Duration::from_secs(5));
+                let lock_fn = self.lock_fn;
+                tasks.spawn(async move {
+                    // Brief yield so the QUIC layout update flushes before locking locally.
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    let _ = tokio::task::spawn_blocking(lock_fn).await;
+                    Event::SceneWake
+                });
+                tracing::info!(
+                    epoch = self.lock_epoch,
+                    "locking all connected peers and local screen"
+                );
             }
             Command::ExportSettings(path) => {
                 if matches!(
@@ -340,6 +376,7 @@ impl Hub {
             | Command::SetCorners(_)
             | Command::SetFullscreen(_)
             | Command::SetCursorLock(_)
+            | Command::SetSyncLock(_)
             | Command::SetAutoClipboard(_)
             | Command::SetSendInput(..)
             | Command::SetReceiveInput(..)

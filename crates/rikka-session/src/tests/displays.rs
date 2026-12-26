@@ -33,6 +33,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         keyboard: false,
         plan: Default::default(),
         introduced: Default::default(),
+        lock_epoch: 0,
         enabled: true,
         displays: vec![d.clone()],
     };

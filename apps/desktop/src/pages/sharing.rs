@@ -64,6 +64,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
 
         let corners = dispatch.clone();
         let fullscreen = dispatch.clone();
+        let sync_lock = dispatch.clone();
         let mut peers = view().flex_col().gap(px(16.));
         let mut peer_count = 0usize;
         for peer in s.devices.iter().filter(|d| d.trusted) {
@@ -315,6 +316,14 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                 t.fullscreen_hint,
                                 toggle_switch(t.fullscreen, s.options.fullscreen, move |v| {
                                     fullscreen(Command::SetFullscreen(v))
+                                }),
+                            ))
+                            .child(line())
+                            .child(setting_row(
+                                t.sync_lock_title,
+                                t.sync_lock_desc,
+                                toggle_switch(t.sync_lock_title, s.options.sync_lock, move |v| {
+                                    sync_lock(Command::SetSyncLock(v))
                                 }),
                             )),
                     ),
