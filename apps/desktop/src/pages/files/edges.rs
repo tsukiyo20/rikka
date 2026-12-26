@@ -9,6 +9,14 @@ use rikka_core::topology::Rect;
 use std::cell::RefCell;
 
 #[derive(Clone, PartialEq)]
+struct TargetKey {
+    id: String,
+    generation: u64,
+    has_zone: bool,
+    ready: Option<u64>,
+}
+
+#[derive(Clone, PartialEq)]
 struct Target {
     id: String,
     name: String,
@@ -16,6 +24,17 @@ struct Target {
     zone: Option<Rect>,
     ready: Option<u64>,
     dest: Dest,
+}
+
+impl Target {
+    fn key(&self) -> TargetKey {
+        TargetKey {
+            id: self.id.clone(),
+            generation: self.generation,
+            has_zone: self.zone.is_some(),
+            ready: self.ready,
+        }
+    }
 }
 
 pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
@@ -36,7 +55,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             native_drag::track(ticket, paths);
         }
     });
-    let current = RefCell::new(None::<(Target, desktop::WindowRef)>);
+    let current = RefCell::new(None::<(TargetKey, desktop::WindowRef)>);
     let shown = std::cell::Cell::new(0);
     effect(move || {
         let next = state.with(|s| {
@@ -71,7 +90,11 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                 })
             })
         });
-        if current.borrow().as_ref().map(|v| &v.0) == next.as_ref() {
+        // Compare by stable session key (NOT pixel-level `zone` coordinates):
+        // recreating the overlay window on every cursor move destroys the OS
+        // IDropTarget / NSDraggingDestination before DragEnter can fire.
+        let next_key = next.as_ref().map(Target::key);
+        if current.borrow().as_ref().map(|v| &v.0) == next_key.as_ref() {
             return;
         }
         if let Some((_, old)) = current.borrow_mut().take() {
@@ -114,14 +137,22 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             let bounds = display.bounds;
             let sx = bounds.size.width.0 / screen.width as f32;
             let sy = bounds.size.height.0 / screen.height as f32;
-            let x = bounds.origin.x.0 + (z.x - screen.x) as f32 * sx;
-            let y = bounds.origin.y.0 + (z.y - screen.y) as f32 * sy;
+            let w_px = (z.width as f32 * sx).max(24.0);
+            let h_px = (z.height as f32 * sy).clamp(320.0, bounds.size.height.0);
+            let raw_x = bounds.origin.x.0 + (z.x - screen.x) as f32 * sx;
+            let center_y =
+                bounds.origin.y.0 + ((z.y - screen.y) as f32 + z.height as f32 * 0.5) * sy;
+            let x = raw_x.clamp(
+                bounds.origin.x.0,
+                bounds.origin.x.0 + bounds.size.width.0 - w_px,
+            );
+            let y = (center_y - h_px * 0.5).clamp(
+                bounds.origin.y.0,
+                bounds.origin.y.0 + bounds.size.height.0 - h_px,
+            );
             attrs.pointer_events = Some(WindowPointerEvents::Auto);
             window = window
-                .default_size(nsh_core::prelude::size(
-                    px(z.width as f32 * sx),
-                    px(z.height as f32 * sy),
-                ))
+                .default_size(nsh_core::prelude::size(px(w_px), px(h_px)))
                 .default_position(WindowPosition::At(point(px(x), px(y))));
         } else {
             window = window
@@ -170,6 +201,8 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                 );
             }
             let id = key.id.clone();
+            let enter_log_id = id.clone();
+            let drop_log_id = id.clone();
             let n = key.generation;
             let tx = send.clone();
             let event = move |a| tx(Command::File(id.clone(), a));
@@ -179,8 +212,16 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             let card_name = key.name.clone();
             view()
                 .flex_1()
+                // 1/255 alpha is visually invisible while keeping Windows layered
+                // DWM hit-testing active so OLE IDropTarget receives DragEnter.
+                .bg(rgba(0x0000_0001))
                 .on_file_drag_enter(move |ev: &FileDragEvent| {
                     if !ev.uris.is_empty() {
+                        tracing::info!(
+                            peer = %enter_log_id,
+                            uris = ev.uris.len(),
+                            "edge overlay received file drag enter"
+                        );
                         file_hover.set(true);
                         enter(Act::Enter(n, ev.uris.clone()));
                     }
@@ -190,6 +231,11 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                     leave(Act::Hover(n, false));
                 })
                 .on_file_drop(move |ev: &FileDropEvent| {
+                    tracing::info!(
+                        peer = %drop_log_id,
+                        uris = ev.uris.len(),
+                        "edge overlay received file drop"
+                    );
                     file_hover.set(false);
                     event(Act::EdgeDrop(n, ev.uris.clone()));
                 })
@@ -231,7 +277,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                     toast.close()
                 });
             }
-            current.replace(Some((target, w)));
+            current.replace(Some((target.key(), w)));
         }
     });
 }
