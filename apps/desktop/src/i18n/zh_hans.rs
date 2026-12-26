@@ -218,6 +218,8 @@ pub(super) const STRINGS: Strings = Strings {
     corners: "保护屏幕四角",
     file_items: "项",
     file_direct: "跨屏拖放与自动发送",
+    file_confirm_title: "接收文件前需要确认",
+    file_confirm_desc: "已配对设备默认自动接收并校验保存；开启后需手动确认才会写入本机。",
     file_permission: "双方开启后，复制或拖到屏幕边缘的文件会自动发送给此设备（仅限一台）。",
     file_wait_peer: "请在另一台电脑上为本机开启「跨屏拖放与自动发送」。",
     file_active: "已生效：复制或拖到屏幕边缘的文件将自动发送。",

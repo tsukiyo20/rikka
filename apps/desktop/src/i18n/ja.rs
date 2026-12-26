@@ -218,6 +218,8 @@ pub(super) const STRINGS: Strings = Strings {
     corners: "画面の四隅を保護",
     file_items: "件",
     file_direct: "画面端ドロップと自動送信",
+    file_confirm_title: "受信前に確認する",
+    file_confirm_desc: "ペアリング済み端末からは自動で検証・保存します。オンにすると手動承認が必要になります。",
     file_permission: "双方で有効にすると、コピーまたは画面端にドロップしたファイルをこの端末へ自動送信します（1台のみ）。",
     file_wait_peer: "相手のコンピュータでもこの端末の「画面端ドロップと自動送信」を有効にしてください。",
     file_active: "有効：コピーや画面端へのドロップで自動送信されます。",

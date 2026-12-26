@@ -45,6 +45,7 @@ pub enum Command {
     SetClipboard(Id, bool),
     SetDropDestination(Id, DropDestination),
     SetDirectFiles(Id, bool),
+    SetConfirmFiles(Id, bool),
     SetIslandShortcut(String),
     SetKeyboard(bool),
     SetMacShortcuts(bool),
@@ -313,6 +314,7 @@ impl Hub {
             | Command::SetGame(..)
             | Command::SetDropDestination(..)
             | Command::SetDirectFiles(..)
+            | Command::SetConfirmFiles(..)
             | Command::SetIslandShortcut(_)
             | Command::SetClipboard(..)) => {
                 if !self.update_options(cmd) {
