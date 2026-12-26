@@ -32,8 +32,13 @@ impl Hub {
             );
             let layout = Layout {
                 lazy_files: cfg!(any(windows, target_os = "macos")),
-                continuous: s.options.drop_destinations.get(id)
-                    == Some(&DropDestination::Continuous),
+                continuous: s
+                    .options
+                    .drop_destinations
+                    .get(id)
+                    .map_or(s.options.edge_drag_drop, |d| {
+                        *d == DropDestination::Continuous
+                    }),
                 direct: s.options.direct_files.as_ref() == Some(id),
                 drag: a.direct.hover
                     && self
