@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.0.8",
-  "notes": "## Rikka v1.0.8 (build 25)\n\n### Hotfix\n- **In-App Updater with Cloudflare R2 Mirror**: Fixed `updates::expected()` ignoring `RIKKA_MIRROR_URL`, which caused the built-in updater verification to reject the `dl-rikka.tsukiyooo.com` feed config and hide the \"Check for updates\" button in v1.0.6 / v1.0.7 (#54).\n\n### Included from v1.0.7\n- Fixed shared monitor DDC ownership 80Hz ping-pong loop (#44)\n- Hardened Windows center cursor hiding across 4K DPI, idle parking, and topmost windows (#45)\n- Kept Windows \"Launch at login\" and \"Run as administrator\" toggles cleanly synchronized (#46)\n- Raised bounded rolling log cap to 10 MiB per file and added structured `tracing` diagnostics across input, session, clipboard, WoL, and elevated startup (#47)\n- Auto-reenable macOS `CGEventTap` on timeout and drain held keys on Secure Input (#48)\n- Drain remapped keycodes, send `EXIT` on stop, and sync macOS CapsLock state (#49)\n- Avoid blocking locks inside Windows `WH_MOUSE_LL`, tolerate UAC/secure-desktop `SendInput` blocks, and init Per-Monitor-V2 DPI early (#50)\n- Retry Windows `OpenClipboard` contention, preserve HTML+image copies, and guard echo with SHA-256 hash (#51)\n- Relax QUIC idle timeout to 12s, re-arm WoL on wake, and add Windows `WM_POWERBROADCAST` resume listener (#52)\n",
+  "version": "1.0.9",
+  "notes": "## Rikka v1.0.9\n\n### Highlights\n- **Manual IP / Hostname Connect & VPN Support**: Directly connect by IP or hostname (`host:24810`) when mDNS is blocked (VLANs, corporate Wi-Fi, Tailscale/CGNAT `100.64.0.0/10`), still authenticated by Ed25519 + 6-digit SAS code.\n- **Mouse Side Buttons & Horizontal Scroll**: Full support for `XButton1`/`XButton2` (Back/Forward) and horizontal scroll (`HWHEEL`) across macOS and Windows.\n- **macOS Remote Double-Click & Mixed-DPI Seams**: Fixed macOS `clickState` for double/triple-click and normalized mixed-DPI display seams (e.g. 4K 200% Windows + 4K macOS) and DPI-scaled dead corners.\n- **macOS Display Sleep Wake & Handshake Recovery**: Input sessions now stay alive when macOS displays are asleep so remote pointer entry wakes the screen; drained stale QUIC handshake streams to prevent 30s backoff deadlocks.\n- **Bidirectional Mac \u2194 Windows `Cmd \u2194 Ctrl` Remap & Lock Cursor to Screen**: Remap `Cmd \u2194 Ctrl` in both directions and lock the pointer to the current screen from the tray.\n- **File Drop Island & Auto-Accept Files**: Paired devices auto-receive verified files into Downloads by default (with a per-device \"Confirm before receiving\" toggle), incoming transfers smoothly open the floating File Drop Island, and LAN file/clipboard throughput is raised to 64 MiB/s (up to 8192 files per folder).\n- **Windows UIPI Anchor Guard, DDC/CI Hardening & Localized macOS Permissions**: Prevented cursor runaway over elevated Windows apps, hardened DDC/CI VCP `0x60` handling, localized macOS `Info.plist` prompts across 5 languages, and wired Cloudflare R2 mirror sync into CI releases.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.0.8/Rikka-1.0.8-macos-aarch64.tar.gz",
-      "sha256": "5033d36dd820e3c79ed63294904730b2a9fb6147d8f7d874e4816ed1b5df03d6",
-      "size": 14195061
+      "url": "https://dl-rikka.tsukiyooo.com/v1.0.9/Rikka-1.0.9-macos-aarch64.tar.gz",
+      "sha256": "ae869dbe543b7a29ea89ebefa6b599c2c316fdbac952859b4b1802d31a278621",
+      "size": 14289158
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.0.8/Rikka-1.0.8-macos-x86_64.tar.gz",
-      "sha256": "365c2badfd82e9bd9cdd8803141a4d4a1787ed8b5e9ff4c227fe6fe5b99a1541",
-      "size": 15474761
+      "url": "https://dl-rikka.tsukiyooo.com/v1.0.9/Rikka-1.0.9-macos-x86_64.tar.gz",
+      "sha256": "96f4466a4a32182fa1351554b1efd20c2f77f7f7259fbccd81ffb3f848d08c77",
+      "size": 15584783
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.0.8/Rikka-1.0.8-windows-x86_64.zip",
-      "sha256": "c6a84fa5bb8a628d844a7adedf4e9773174c19caff88059f8d541b753c33227d",
-      "size": 33971857
+      "url": "https://dl-rikka.tsukiyooo.com/v1.0.9/Rikka-1.0.9-windows-x86_64.zip",
+      "sha256": "835171b781e89556d88a59be8a406c3cdef8a71716652785b5786127169ace8b",
+      "size": 34053740
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.0.8/Rikka-1.0.8-windows-x86_64.msi",
-      "sha256": "4fee8b0b564343ba43941eb6b250cfaf1c98bfd468ca88c50d305925c0d45157",
-      "size": 39132160
+      "url": "https://dl-rikka.tsukiyooo.com/v1.0.9/Rikka-1.0.9-windows-x86_64.msi",
+      "sha256": "52d55bc756311929b9b9a5ec49a2354ec5920f48a39f2782d04ef3cc35ee9cfd",
+      "size": 39219200
     }
   }
 }
