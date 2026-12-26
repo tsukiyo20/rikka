@@ -249,6 +249,12 @@ impl WinCapture {
 
         match msg {
             WM_MOUSEMOVE => {
+                // During the brief (~2-5ms) deferred hide-before-warp window,
+                // hold deltas so pre-warp edge coordinates and post-warp center
+                // coordinates can never mix into a huge jump on the remote screen.
+                if self.cursor.is_warp_pending() {
+                    return Ok(true);
+                }
                 // Always read live GetCursorPos when available: if SetCursorPos succeeded
                 // this equals self.anchor; if UIPI blocked SetCursorPos over an elevated
                 // foreground window, this prevents massive runaway deltas from the edge.
@@ -263,13 +269,35 @@ impl WinCapture {
                 let dx = info.pt.x - anchor.0;
                 let dy = info.pt.y - anchor.1;
                 if let Some(deadline) = self.settle_until {
-                    if Instant::now() < deadline && (dx.abs() > 250 || dy.abs() > 250) {
-                        // Drop stale pre-warp edge coordinates queued before
-                        // SetCursorPos(anchor) took effect so they cannot teleport
-                        // the remote pointer to mid-screen or bounce back to Windows.
-                        return Ok(true);
+                    if Instant::now() < deadline {
+                        if dx.abs() > 250 || dy.abs() > 250 {
+                            if crate::verbose_diagnostics() {
+                                tracing::info!(
+                                    pt_x = info.pt.x,
+                                    pt_y = info.pt.y,
+                                    anchor_x = anchor.0,
+                                    anchor_y = anchor.1,
+                                    dx,
+                                    dy,
+                                    "beta dropped stale post-warp jump"
+                                );
+                            }
+                            return Ok(true);
+                        }
+                    } else {
+                        self.settle_until = None;
                     }
-                    self.settle_until = None;
+                }
+                if crate::verbose_diagnostics() && (dx.abs() > 250 || dy.abs() > 250) {
+                    tracing::info!(
+                        pt_x = info.pt.x,
+                        pt_y = info.pt.y,
+                        anchor_x = anchor.0,
+                        anchor_y = anchor.1,
+                        dx,
+                        dy,
+                        "beta large remote mouse delta passed"
+                    );
                 }
                 if dx != 0 || dy != 0 {
                     if self.relative.active() {
@@ -625,7 +653,11 @@ fn run_proxy_loop(
                             continue;
                         }
                         wait_epoch = None;
-                        if state.remote && !state.dragging && state.close_drop.is_none() {
+                        if state.remote
+                            && !state.dragging
+                            && state.close_drop.is_none()
+                            && !state.cursor.is_warp_pending()
+                        {
                             state.settle_until = Some(Instant::now() + Duration::from_millis(50));
                             state.cursor.hide(Some(state.anchor));
                             state.cursor.flush_hide();
