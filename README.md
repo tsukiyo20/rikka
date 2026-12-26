@@ -35,8 +35,8 @@ https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 
 - **Keep both computers in reach.** Arrange the displays to match your desk. Pair a third computer directly with the one holding your keyboard to move across all three.
 - **Smooth, high-rate pointer crossing.** Adaptive polling up to **1000 Hz** (plus experimental **2000 / 4000 / 8000 Hz** modes for high-polling gaming mice) with overshoot-preserving edge transitions.
-- **Copy on one, paste on the other.** Share text, formatted notes, and images across paired devices (enabled by default for new pairings; toggleable per device in **Sharing**).
-- **Send a folder without a shared drive.** Drop files or folders on a device card and accept on the other computer. Opt into automatic file copy and edge drops, or try experimental continuous cross-screen drag.
+- **Copy on one, paste on the other.** Share text, formatted notes, images, files and folders. With compatible versions on both devices, file contents transfer on demand. Clipboard sharing is on by default for new pairings and adjustable per device in **Sharing**.
+- **Send a folder without a shared drive.** Drop files or folders on a device card, or drag them across a shared screen edge. Choose whether to confirm incoming transfers per device.
 - **Bring back a familiar desk.** Save named workspace layouts and remember local window positions. Trigger a layout when a device connects, a display arrangement changes, or an app comes to the foreground.
 - **Switch a shared monitor.** On compatible DDC/CI hardware, link the monitor’s inputs to your computers and grant permission on both sides. Changing a layout alone leaves the hardware input untouched.
 - **Choose who controls what.** Allow control in either direction independently. Pause input from the tray while files keep moving, or pause all sharing without losing your pairings.
