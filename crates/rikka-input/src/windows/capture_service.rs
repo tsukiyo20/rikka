@@ -514,8 +514,9 @@ pub fn run_capture_pipe_server() {
                 } = ev
                 {
                     let st = state();
-                    let pinned =
-                        st.remote.load(Ordering::Acquire) && st.pin_cursor.load(Ordering::Acquire);
+                    let pinned = st.remote.load(Ordering::Acquire)
+                        && st.pin_cursor.load(Ordering::Acquire)
+                        && st.epoch.load(Ordering::Acquire) == epoch;
                     let ax = st.anchor_x.load(Ordering::Acquire);
                     let ay = st.anchor_y.load(Ordering::Acquire);
                     while let Ok(next) = rx.try_recv() {
@@ -526,8 +527,19 @@ pub fn run_capture_pipe_server() {
                                 epoch: ne,
                             } if ne == epoch => {
                                 if pinned {
-                                    *x = x.saturating_add(nx.saturating_sub(ax));
-                                    *y = y.saturating_add(ny.saturating_sub(ay));
+                                    // Only accumulate relative deltas when both samples
+                                    // are post-warp near the anchor; never subtract
+                                    // `ax/ay` from a stale pre-warp edge coordinate.
+                                    let cur_near = (*x - ax).abs() <= 250 && (*y - ay).abs() <= 250;
+                                    let next_near =
+                                        (nx - ax).abs() <= 250 && (ny - ay).abs() <= 250;
+                                    if cur_near && next_near {
+                                        *x = x.saturating_add(nx.saturating_sub(ax));
+                                        *y = y.saturating_add(ny.saturating_sub(ay));
+                                    } else if next_near {
+                                        *x = nx;
+                                        *y = ny;
+                                    }
                                 } else {
                                     *x = nx;
                                     *y = ny;
