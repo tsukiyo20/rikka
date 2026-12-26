@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.1.1",
-  "notes": "## Rikka v1.1.1\n\n### New\n- **Reverse Continuous Cross-Screen File Drag & Drop**: Drag a file on a remote computer (e.g., macOS) using your shared mouse, cross the edge back to the host computer (e.g., Windows) without releasing the left mouse button, and drop it straight into any local application window.\n\n### Fixed\n- **Windows Input Service & Admin Toggle Freeze**: Fixed a bug where clicking the **Lock Screen & UAC input service** or **Run as administrator** toggles cancelled the UAC/service operation and left the toggle stuck disabled; added detailed diagnostic logging and inline error feedback.\n- **Remote-Mouse File Drag Edge Detection**: Dragging a file to a shared screen edge while using a remote mouse now properly activates the cross-screen drop zone on both macOS and Windows.\n- **Eliminated False Popups on Window Drags**: The edge file drop target now stays completely hidden until the OS confirms an actual file drag, preventing popups when dragging browser/app windows or selecting text near the screen edge.\n- **File Drop Island Layout Fix**: Fixed overlapping text and button overflow in the Windows File Drop Island when running in Administrator mode or after copying files across devices.\n",
+  "version": "1.2.0",
+  "notes": "## Rikka v1.2.0\n\n### Highlights\n- **Windows Dual-Process Architecture (Standard-Integrity UI + SYSTEM Input Service)**: Moved Windows low-level input capture into `RikkaInputService` over split local-only Named Pipes with a 600 ms heartbeat failsafe and seamless local fallback. `Rikka.exe` stays at standard (Medium) integrity permanently so native Windows Explorer drag-and-drop works identically to macOS\u2014no more Administrator-mode UIPI blocks\u2014while still controlling elevated apps (games, Task Manager), UAC prompts, and the Lock Screen.\n- **Native On-Demand Lazy File Clipboard**: Copying files (`Cmd+C` / `Ctrl+C`) transfers zero bytes and never pops up the File Drop Island. Native right-click **Paste** and `Ctrl+V` / `Cmd+V` light up immediately on the other computer (`CF_HDROP` / `WM_RENDERFORMAT` on Windows; `NSPasteboardItemDataProvider` on macOS), streaming verified files only when you actually paste.\n- **Simplified File Transfer UI & Updated Onboarding**: Removed the redundant per-device auto-send switch and Windows admin-mode dual UI, added mutual edge-drop negotiation and confirmation support, clarified copy across all 5 languages, and updated Onboarding Step 1.\n\n### Fixed\n- **Windows Log & Backup Export**: Automatically append `.txt` / `.json` when omitted in Windows save dialogs.\n- **Comprehensive Diagnostic Logging**: Added structured error/exception logs across file transfer, lazy clipboard, vault persistence, QUIC handshakes/direct dial, input hooks, Windows service/proxy, native drag, updater, screen lock, and Wake-on-LAN.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.1.1/Rikka-1.1.1-macos-aarch64.tar.gz",
-      "sha256": "ce055d317acb3926a841fa29b435c9516a41a9dff58fc8c0015c769caa524c83",
-      "size": 14368073
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-1.2.0-macos-aarch64.tar.gz",
+      "sha256": "9f55d3d53caf844257d205055b2be66dbf70aa210d5252d63e828671b9aa6457",
+      "size": 14424187
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.1.1/Rikka-1.1.1-macos-x86_64.tar.gz",
-      "sha256": "dbf2674147c962d9ebe6ed5164d61930772b766f1a984412852ca2c4650e56ca",
-      "size": 15672546
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-1.2.0-macos-x86_64.tar.gz",
+      "sha256": "9ea154d17405dcee051e83151ea1fa7e37b131971416d08398394348424fd381",
+      "size": 15739920
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.1.1/Rikka-1.1.1-windows-x86_64.zip",
-      "sha256": "a166847d72e67a0e705c1ca455ed485d271dead8f523818efa41631fa5e92250",
-      "size": 34160020
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-1.2.0-windows-x86_64.zip",
+      "sha256": "db8fad5a7917a7e93c7b8b33889dc09763025a078dc2dc1e143b5ac46cae1f64",
+      "size": 34285459
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.1.1/Rikka-1.1.1-windows-x86_64.msi",
-      "sha256": "00cfcf5eff956f2ee423ae5d36a3021b8aa813e9b0dc41833d4650aeae835ffc",
-      "size": 39314432
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-1.2.0-windows-x86_64.msi",
+      "sha256": "a44dc443ea6c6a4a71b69b018b82ecd03c61c7f62c017428b98686e335775d9c",
+      "size": 39439360
     }
   }
 }
