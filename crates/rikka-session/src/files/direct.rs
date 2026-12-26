@@ -6,6 +6,7 @@ pub(crate) type Staged = Arc<Mutex<Option<tempfile::TempDir>>>;
 pub(crate) struct Direct {
     pub lazy_files: bool,
     pub lazy_clip: bool,
+    pub edge_drop: Option<bool>,
     pub continuous: bool,
     pub uris: Option<Vec<String>>,
     pub remote: bool,
@@ -115,8 +116,12 @@ impl Hub {
                         && (a.direct.enabled
                             || (edge_drag
                                 && a.files
-                                && a.direct.continuous
-                                && matches!(job.mode, DRAG | LAZY)))
+                                && ((a.direct.continuous && matches!(job.mode, DRAG | LAZY))
+                                    || (job.mode == DROP
+                                        && a.direct.edge_drop == Some(true)
+                                        && self.shares.get(id).is_some_and(|s| {
+                                            drag::permits(&s.stop, job.sending)
+                                        })))))
                 })
         });
     }

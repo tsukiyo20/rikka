@@ -33,7 +33,7 @@ impl Work {
         } else {
             None
         };
-        if self.mode == OFFER {
+        if matches!(self.mode, OFFER | DROP) {
             info.phase = FilePhase::Incoming;
             self.status.send_replace(info);
             tokio::select! {

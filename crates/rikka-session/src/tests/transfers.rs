@@ -239,6 +239,9 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
     a.command(drop_command(generation));
     b.step().await?;
     b.step().await?;
+    let offer = file_state(&b, &aid, FilePhase::Incoming).await?;
+    assert!(std::fs::read_dir(dest.path())?.next().is_none());
+    b.command(Command::File(aid.clone(), FileAction::Accept(offer.number)));
     a.step().await?;
     let dropped = file_state(&b, &aid, FilePhase::Done).await?;
     file_state(&a, &bid, FilePhase::Done).await?;
@@ -247,6 +250,8 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
         std::fs::read(&path)?
     );
     assert!(right.lock().unwrap().files.is_empty());
+    // Exercise automatic acceptance for the other edge destinations.
+    b.command(Command::SetConfirmFiles(aid.clone(), false));
     let custom = tempfile::tempdir()?;
     b.command(Command::SetDropDestination(
         aid.clone(),
@@ -621,5 +626,65 @@ async fn review_remote_clipboard_off_no_offer() -> Result<()> {
         !a.hub.live[&bid].direct.watch,
         "watching files after peer disabled clipboard"
     );
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn edge_folder_is_independent_of_legacy_copy_and_honors_confirmation() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    let source = tempfile::tempdir()?;
+    let folder = tempfile::tempdir()?;
+    let downloads = tempfile::tempdir()?;
+    b.hub.downloads = Some(downloads.path().into());
+    let path = source.path().join("test.txt");
+    std::fs::write(&path, b"edge")?;
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    assert!(!a.hub.live[&bid].direct.enabled);
+    b.command(Command::SetConfirmFiles(aid.clone(), true));
+    b.command(Command::SetDropDestination(
+        aid.clone(),
+        DropDestination::Folder(folder.path().into()),
+    ));
+    a.step().await?;
+    let n = a.hub.live[&bid].generation;
+    let stop = a.hub.shares[&bid].stop.clone();
+    let edge = if a.hub.vault.trusted[&bid].edge == Edge::Right {
+        1919
+    } else {
+        0
+    };
+    stop.drag_point(Some((edge, 450)));
+    let drop_file = || {
+        Command::File(
+            bid.clone(),
+            FileAction::EdgeDrop(
+                n,
+                vec![url::Url::from_file_path(&path).unwrap().to_string()],
+            ),
+        )
+    };
+    a.command(drop_file());
+    b.step().await?;
+    let offer = file_state(&b, &aid, FilePhase::Incoming).await?;
+    assert!(!folder.path().join("test.txt").exists());
+    b.command(Command::File(aid.clone(), FileAction::Accept(offer.number)));
+    a.step().await?;
+    file_state(&b, &aid, FilePhase::Done).await?;
+    file_state(&a, &bid, FilePhase::Done).await?;
+    assert_eq!(std::fs::read(folder.path().join("test.txt"))?, b"edge");
+    assert_eq!(std::fs::read_dir(downloads.path())?.count(), 0);
+    b.command(Command::SetEdgeDragDrop(false));
+    a.step().await?;
+    a.command(drop_file());
+    assert!(!a.hub.files[&bid].running());
     Ok(())
 }

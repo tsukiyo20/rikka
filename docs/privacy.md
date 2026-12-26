@@ -18,7 +18,7 @@ Paired computers communicate directly over encrypted QUIC. Peer traffic does not
 | Files on the clipboard | The same switch covers files and folders on compatible devices. Copying announces the item count. When an app requests the files, Rikka transfers and stages them temporarily without a separate acceptance prompt. A clipboard manager can request them before you paste. Only enable sharing with devices you trust. |
 | Manual file transfers | Paired computers auto-receive verified files into Downloads by default (SHA-256 checked, non-overwriting, never auto-executed). Enable **Confirm before receiving** per device in **File transfer** to require manual acceptance before writing to disk. |
 | Upgrading | Rikka removes the old per-device auto-send permission. Use manual file transfer with older versions. |
-| Edge drops | Enabled by default. Dragging across a shared edge can send file details and contents before you release the mouse. Cancelling cannot recall data already sent. |
+| Edge drops | Enable edge drops on both computers. Files released at the edge use the chosen drop destination and respect **Confirm before receiving**. Continuous drags skip that prompt and can send file data before you release the mouse. Cancelling cannot recall data already sent. |
 
 ## What stays local
 
