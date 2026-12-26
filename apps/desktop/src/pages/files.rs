@@ -195,7 +195,17 @@ pub fn page(
                     .child(panel(&s, &peer.id, t, &dispatch))
                     .child(crate::ui::line());
             }
+            let confirm_files = s.options.confirm_files.contains(&peer.id);
+            let confirm_dispatch = dispatch.clone();
+            let confirm_target = peer.id.clone();
             card = card.child(crate::ui::setting_row(
+                t.file_confirm_title,
+                t.file_confirm_desc,
+                crate::ui::toggle_switch(t.file_confirm_title, confirm_files, move |on| {
+                    confirm_dispatch(Command::SetConfirmFiles(confirm_target.clone(), on))
+                }),
+            ));
+            card = card.child(crate::ui::line()).child(crate::ui::setting_row(
                 t.file_direct,
                 super::sharing::exchange_hint(
                     t,

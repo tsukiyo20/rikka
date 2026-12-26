@@ -289,6 +289,14 @@ impl Hub {
                 FilePhase::Failed
             });
         });
+        let mut accept = (!sending).then_some(accept);
+        if !sending
+            && mode == OFFER
+            && !self.vault.options.confirm_files.contains(&id)
+            && let Some(tx) = accept.take()
+        {
+            let _ = tx.send(());
+        }
         self.files.insert(
             id,
             Job {
@@ -304,7 +312,7 @@ impl Hub {
                 finished_at: None,
                 release,
                 reply: sending.then_some(reply),
-                accept: (!sending).then_some(accept),
+                accept,
             },
         );
     }

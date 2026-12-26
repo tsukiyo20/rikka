@@ -27,6 +27,7 @@ impl Command {
                 | Self::SetClipboard(_, false)
                 | Self::SetAutoClipboard(false)
                 | Self::SetDirectFiles(_, false)
+                | Self::SetConfirmFiles(_, true)
                 | Self::SetGame(_, false)
         ) || matches!(self, Self::Automation(edit) if edit.restricts())
     }

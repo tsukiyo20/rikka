@@ -45,6 +45,9 @@ pub struct Options {
     pub block_send: BTreeSet<Id>,
     pub block_receive: BTreeSet<Id>,
     pub clipboard: BTreeSet<Id>,
+    /// Peers that require explicit local confirmation before saving incoming files.
+    /// Empty by default (paired devices auto-receive verified files into Downloads).
+    pub confirm_files: BTreeSet<Id>,
     pub ddc_grants: BTreeMap<Id, BTreeMap<String, (String, Wiring)>>,
     pub ddc_blocked: BTreeMap<Id, BTreeSet<String>>,
     /// Cached unicast MAC addresses for trusted peers, used to send a one-shot
@@ -75,6 +78,7 @@ impl Default for Options {
             block_send: BTreeSet::new(),
             block_receive: BTreeSet::new(),
             clipboard: BTreeSet::new(),
+            confirm_files: BTreeSet::new(),
             ddc_grants: BTreeMap::new(),
             ddc_blocked: BTreeMap::new(),
             wake_macs: BTreeMap::new(),
@@ -133,6 +137,12 @@ impl Hub {
                 if next.options.direct_files.as_ref() == Some(&id) =>
             {
                 next.options.direct_files = None;
+            }
+            Command::SetConfirmFiles(id, true) if next.trusted.contains_key(&id) => {
+                next.options.confirm_files.insert(id);
+            }
+            Command::SetConfirmFiles(id, false) => {
+                next.options.confirm_files.remove(&id);
             }
             Command::SetIslandShortcut(raw) => {
                 let cleaned = raw.trim().to_ascii_lowercase();
