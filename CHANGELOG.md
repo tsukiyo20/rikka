@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-26
+
+### Changed
+- Copy files and folders in Finder or Explorer and paste on a paired computer. Enable **Share clipboard** on both devices running Rikka 1.2.0. File contents transfer when an app requests them, including clipboard managers. For batches over 256 MiB use File transfer.
+- Drag across a screen edge to drop into a compatible app, or open the File Drop Island to send directly to a device. The old per-device auto-send switch and saved grants are retired.
+- On Windows, the optional input service handles capture separately from the desktop UI. It releases interception when the capture loop stalls and preserves the mouse release during native drag and drop. Windows may prompt for permission to restart an installed service after updating.
+
 ## [1.1.1] - 2026-12-26
 
 ### Added

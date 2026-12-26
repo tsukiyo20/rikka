@@ -17,7 +17,7 @@ Paired computers communicate directly over encrypted QUIC. Peer traffic does not
 | Shared clipboard | On by default for new pairings. Change existing permissions per device in **Sharing**. New text, HTML, RTF and images sync automatically, including sensitive items without exclusion markers. Incoming copies can replace your clipboard. Other apps can retain copies. Rikka keeps no clipboard history. |
 | Files on the clipboard | The same switch covers files and folders on compatible devices. Copying announces the item count. When an app requests the files, Rikka transfers and stages them temporarily without a separate acceptance prompt. A clipboard manager can request them before you paste. Only enable sharing with devices you trust. |
 | Manual file transfers | Paired computers auto-receive verified files into Downloads by default (SHA-256 checked, non-overwriting, never auto-executed). Enable **Confirm before receiving** per device in **File transfer** to require manual acceptance before writing to disk. |
-| Legacy direct copy | If both devices enable legacy direct copy, files can transfer at copy time when on-demand sharing is unavailable or clipboard sharing is off. Disable direct copy on either device to stop this path. |
+| Upgrading | Rikka removes the old per-device auto-send permission. Use manual file transfer with older versions. |
 | Edge drops | Enabled by default. Dragging across a shared edge can send file details and contents before you release the mouse. Cancelling cannot recall data already sent. |
 
 ## What stays local

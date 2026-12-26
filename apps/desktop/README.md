@@ -65,15 +65,15 @@ Sharing offers **Protect corners** and **Lock in full screen**. Both default to 
 
 Adjust **Remote pointer speed** per paired computer from 50% to 200%. Re-enter that computer to apply a change. The sender accounts for Windows display scaling and macOS point coordinates, retaining fractional movement between samples. This does not calibrate physical monitor size or OS acceleration.
 
-## Direct copy and drop (beta)
+## File clipboard and edge drops
 
-Compatible versions use **Share clipboard** for file copy and paste. If clipboard sharing is off or a peer lacks on-demand support, **Auto-send & edge drop** can still send copied files when both devices select each other. That legacy option is off by default and allows automatic file transfers at copy time.
+Enable **Share clipboard** on both devices running 1.2.0 or later. Upgrading clears the old per-device auto-send permission. Use the File Drop Island to send to older devices.
 
 - **Copy and paste.** Copy files or folders in Finder or Explorer. Paste with Command+V or Ctrl+V on the other device. A compatible peer receives an item count first. File contents transfer when an app reads the file list, which may happen before a manual paste. Paste within 30 minutes, before copying something else or quitting. Treat cuts as copies.
 - **Edge drop.** Enable pointer sharing and align visible screens in Workspace. Drag a local file toward the shared edge with the left mouse button held. Pause over the device label, then continue toward the edge. Check the receiving computer’s prompt before releasing. Moving away from the edge target before crossing or cancelling the source drag withdraws the offer. An edge drop leaves the clipboard alone.
 - **Save edge drops to.** On the receiving computer, select **Downloads**, **Desktop**, **Choose folder…**, or **App** for that peer. The selection persists locally until you change it or forget the device. Use a writable location where incoming files cannot trigger automation. Downloads keeps each batch in a new folder. Desktop and a chosen folder receive a single file or directory directly, adding a number on name conflicts. Multi-selection stays together in a new folder. If a destination becomes unavailable, select another location and retry.
 - **Drop into another app.** Choose **App**, cross the edge and release. After verification, drag the handle on the floating card into Finder, Explorer, the desktop or a compatible application. This takes a second drag. The initial release does not target the window under the pointer. Only copy is offered. The target decides which file types it accepts. The **File transfer** page also has a drag handle for received batches. Closing the card leaves the files in Downloads. Keep them while the application uses them.
-- **Limits.** On-demand clipboard copies support up to 1,024 selected items and 256 MiB per batch. Use manual transfer for larger batches. Pausing input leaves clipboard sharing active. Disable clipboard sharing for that device and turn off any legacy direct copy permission to stop both paths.
+- **Limits.** On-demand clipboard copies support up to 1,024 selected items and 256 MiB per batch. Use manual transfer for larger batches. Pausing input leaves clipboard sharing active. Disable clipboard sharing on either end to stop new clipboard transfers. If an app times out waiting for a slow transfer, try pasting again when the download finishes.
 
 ### Continuous drag (experimental)
 

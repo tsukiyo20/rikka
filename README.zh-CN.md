@@ -63,8 +63,8 @@ https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 
 | 平台 | GitHub 下载 | 国内高速镜像（Cloudflare R2） |
 | --- | --- | --- |
-| macOS · Apple silicon 与 Intel | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [Rikka-Mac-universal.dmg](https://dl-rikka.tsukiyooo.com/v1.1.1/Rikka-Mac-universal.dmg) |
-| Windows x64 *（ARM64 暂未测试）* | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [MSI 安装包](https://dl-rikka.tsukiyooo.com/v1.1.1/Rikka-Windows-x64.msi) · [便携版 ZIP](https://dl-rikka.tsukiyooo.com/v1.1.1/Rikka-Windows-x64.zip) |
+| macOS · Apple silicon 与 Intel | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [Rikka-Mac-universal.dmg](https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-Mac-universal.dmg) |
+| Windows x64 *（ARM64 暂未测试）* | [GitHub Releases](https://github.com/tsukiyo20/rikka/releases/latest) | [MSI 安装包](https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-Windows-x64.msi) · [便携版 ZIP](https://dl-rikka.tsukiyooo.com/v1.2.0/Rikka-Windows-x64.zip) |
 
 > [!NOTE]
 > **首次打开安全提示（当前未购买商业代码签名）：**
