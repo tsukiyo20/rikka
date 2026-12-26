@@ -471,6 +471,105 @@ impl Hub {
     }
 }
 
+const STAGING_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Remove `Rikka-*` staging directories in the OS temp directory that are older
+/// than 24 hours. Runs once on startup in a background blocking task so active
+/// OS drag/clipboard consumers are never interrupted.
+pub(crate) fn prune_stale_staging_dirs() {
+    let base = std::env::temp_dir();
+    let removed = prune_stale_staging_dirs_in(&base, std::time::SystemTime::now(), STAGING_MAX_AGE);
+    if removed > 0 {
+        tracing::info!(
+            removed,
+            dir = %base.display(),
+            "pruned stale Rikka temp staging directories"
+        );
+    }
+}
+
+fn prune_stale_staging_dirs_in(
+    base: &std::path::Path,
+    now: std::time::SystemTime,
+    max_age: Duration,
+) -> usize {
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        // Match `tempfile::Builder::new().prefix("Rikka-")` directories only.
+        if !name_str.starts_with("Rikka-") || name_str.len() < 10 {
+            continue;
+        }
+        // `file_type()` does not follow symlinks, avoiding symlink traversal.
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if !ft.is_dir() {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let Ok(modified) = meta.modified().or_else(|_| meta.created()) else {
+            continue;
+        };
+        if now.duration_since(modified).is_ok_and(|age| age >= max_age) {
+            match std::fs::remove_dir_all(entry.path()) {
+                Ok(()) => removed += 1,
+                Err(err) => {
+                    tracing::debug!(
+                        path = %entry.path().display(),
+                        error = %err,
+                        "skipped removing stale Rikka temp staging directory"
+                    );
+                }
+            }
+        }
+    }
+    removed
+}
+
+#[cfg(test)]
+#[test]
+fn stale_temp_staging_dirs_are_pruned_after_max_age() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let stale_dir = root.path().join("Rikka-old123");
+    let fresh_dir = root.path().join("Rikka-new456");
+    let other_dir = root.path().join("Other-old123");
+    let rikka_file = root.path().join("Rikka-file78");
+    std::fs::create_dir(&stale_dir)?;
+    std::fs::write(stale_dir.join("payload.bin"), b"hello")?;
+    std::fs::create_dir(&fresh_dir)?;
+    std::fs::create_dir(&other_dir)?;
+    std::fs::write(&rikka_file, b"not-a-dir")?;
+
+    let now = std::time::SystemTime::now();
+    // Pretend `now` is 25h in the future for `stale_dir`, `other_dir`, `rikka_file`,
+    // while `fresh_dir` is tested with a 24h threshold against actual `now`.
+    assert_eq!(
+        prune_stale_staging_dirs_in(root.path(), now, Duration::from_secs(24 * 60 * 60)),
+        0
+    );
+    assert!(stale_dir.exists());
+
+    // Simulate 25 hours elapsed: only `Rikka-*` directories are removed.
+    let future = now + Duration::from_secs(25 * 60 * 60);
+    let removed =
+        prune_stale_staging_dirs_in(root.path(), future, Duration::from_secs(24 * 60 * 60));
+    assert_eq!(removed, 2);
+    assert!(!stale_dir.exists());
+    assert!(!fresh_dir.exists());
+    assert!(other_dir.exists());
+    assert!(rikka_file.exists());
+    Ok(())
+}
+
 #[cfg(test)]
 #[tokio::test]
 async fn stale_partial_file_is_pruned_after_ttl_while_active_job_is_kept() -> Result<()> {

@@ -136,7 +136,7 @@ impl Work {
                 }
             }
             let halt = self.halt.clone();
-            let keep_in_place = pending.is_some();
+            let keep_in_place = pending.is_some() || dest == DropDestination::Continuous;
             let (folder, paths) = tokio::task::spawn_blocking(move || {
                 if halt.load(Ordering::Acquire) {
                     return Err("cancelled".into());
