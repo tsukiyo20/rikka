@@ -43,7 +43,10 @@ impl Work {
         } else {
             self.status.send_replace(info);
         }
-        let base = if revision.is_some() || self.mode == DRAG {
+        let base = if revision.is_some()
+            || self.mode == DRAG
+            || (self.mode == DROP && dest == DropDestination::Continuous)
+        {
             std::env::temp_dir()
         } else {
             dest.directory(downloads)?

@@ -617,10 +617,18 @@ pub fn run_capture_pipe_server() {
                         if remote && pin_cursor {
                             // SAFETY: position cursor at anchor as SYSTEM before
                             // publishing `epoch` so any MouseMove tagged with the
-                            // new epoch is guaranteed to be post-warp.
+                            // new epoch is guaranteed to be post-warp. Skip the
+                            // redundant cross-process warp if the desktop process
+                            // already centered the cursor to avoid a second flash.
                             unsafe {
-                                let _ = SetCursorPos(anchor_x.saturating_add(1), anchor_y);
-                                let _ = SetCursorPos(anchor_x, anchor_y);
+                                let mut cur = windows_sys::Win32::Foundation::POINT::default();
+                                let already_at_anchor = GetCursorPos(&raw mut cur) != 0
+                                    && (cur.x - anchor_x).abs() <= 2
+                                    && (cur.y - anchor_y).abs() <= 2;
+                                if !already_at_anchor {
+                                    let _ = SetCursorPos(anchor_x.saturating_add(1), anchor_y);
+                                    let _ = SetCursorPos(anchor_x, anchor_y);
+                                }
                             }
                         }
                         st.epoch.store(epoch, Ordering::Release);

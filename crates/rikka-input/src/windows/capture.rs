@@ -67,17 +67,13 @@ impl WinCapture {
         self.native = true;
         // SAFETY: moves cursor to the center anchor so subsequent deltas stay unclamped.
         // A 1px nudge inside the 16x16 anchor guarantees Windows dispatches WM_SETCURSOR
-        // to RikkaCursorAnchor even if the cursor was already resting at self.anchor.
+        // Hide the cursor in place at the edge before warping to self.anchor so
+        // SetCursorPos never flashes a visible arrow at screen center.
         unsafe {
-            if !self.dragging {
-                self.cursor.hide(Some(self.anchor));
-                SetCursorPos(self.anchor.0 + 1, self.anchor.1);
-                if SetCursorPos(self.anchor.0, self.anchor.1) == 0 {
-                    tracing::warn!(
-                        "Windows SetCursorPos blocked by UIPI; using live cursor position as anchor"
-                    );
-                }
-                self.cursor.flush_hide();
+            if !self.dragging && !self.cursor.hide_and_warp(self.anchor) {
+                tracing::warn!(
+                    "Windows SetCursorPos blocked by UIPI; using live cursor position as anchor"
+                );
             }
             // Wake GetMessage immediately to arm the negotiated keyboard hook.
             PostMessageW(null_mut(), WM_NULL, 0, 0);
@@ -119,23 +115,14 @@ impl WinCapture {
         self.native = true;
         unsafe {
             if !self.dragging {
-                self.cursor.hide(Some(self.anchor));
-                SetCursorPos(self.anchor.0 + 1, self.anchor.1);
-                let _ = SetCursorPos(self.anchor.0, self.anchor.1);
-                self.cursor.flush_hide();
+                let _ = self.cursor.hide_and_warp(self.anchor);
             }
             PostMessageW(null_mut(), WM_NULL, 0, 0);
         }
         Ok(true)
     }
     pub(crate) fn resume_anchor(&mut self) {
-        self.cursor.hide(Some(self.anchor));
-        // SAFETY: the capture still owns the pointer and the original UP has been delivered.
-        unsafe {
-            SetCursorPos(self.anchor.0 + 1, self.anchor.1);
-            SetCursorPos(self.anchor.0, self.anchor.1);
-            self.cursor.flush_hide();
-        }
+        let _ = self.cursor.hide_and_warp(self.anchor);
     }
     pub(crate) fn restore(&mut self) {
         let mut moved_back = true;
@@ -604,6 +591,10 @@ fn run_proxy_loop(
                             continue;
                         }
                         wait_epoch = None;
+                        if state.remote && !state.dragging && state.close_drop.is_none() {
+                            state.cursor.hide(Some(state.anchor));
+                            state.cursor.flush_hide();
+                        }
                     }
                     let before_remote = state.remote;
                     state.handle_proxy_event(ev);
