@@ -32,6 +32,7 @@ impl Hub {
             );
             let layout = Layout {
                 lazy_files: cfg!(any(windows, target_os = "macos")),
+                lazy_clip: cfg!(any(windows, target_os = "macos")),
                 continuous: s
                     .options
                     .drop_destinations

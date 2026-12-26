@@ -160,6 +160,13 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
         tokio::try_join!(a.step(), b.step())?;
     }
     b.command(Command::SetConfirmFiles(aid.clone(), true));
+    // Disable clipboard sync so this test exercises the legacy eager direct-files path.
+    a.command(Command::SetClipboard(bid.clone(), false));
+    b.command(Command::SetClipboard(aid.clone(), false));
+    // Drain the Layout + cancelled watch_files events triggered by SetClipboard(false).
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
     let left = Arc::new(std::sync::Mutex::new(clipboard::Simulated {
         rev: 1,
         files: vec![path.clone()],
@@ -515,5 +522,104 @@ async fn continuous_large_file_requires_commit_and_native_demand() -> Result<()>
             assert!(file.write_to(&target).is_err());
         }
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn lazy_clipboard_transfers_zero_bytes_until_paste_demand() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    let source = tempfile::tempdir()?;
+    let path = source.path().join("lazy-copy.txt");
+    let payload = b"transferred only when user actually pastes";
+    std::fs::write(&path, payload)?;
+
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+
+    let left = Arc::new(std::sync::Mutex::new(clipboard::Simulated {
+        rev: 1,
+        files: vec![path.clone()],
+        ..Default::default()
+    }));
+    a.hub.live.get_mut(&bid).unwrap().clip.board.simulated = Some(left.clone());
+    // Re-sync watcher with the simulated board and drain the superseded watcher event.
+    a.hub.live.get_mut(&bid).unwrap().direct.watch = false;
+    a.hub.sync_direct(&mut a.tasks);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    while a.tasks.try_join_next().is_some() {}
+
+    // Trigger a new copy on A.
+    left.lock().unwrap().rev += 1;
+
+    // Drive A and B until B registers the native lazy clipboard promise
+    // without creating any File Drop Island / Transfer entry.
+    let promise = timeout(Duration::from_secs(4), async {
+        loop {
+            if let Some(p) = clipboard::lazy::take_test_promise() {
+                return p;
+            }
+            tokio::select! {
+                _ = a.step() => {}
+                _ = b.step() => {}
+                _ = tokio::time::sleep(Duration::from_millis(20)) => {}
+            }
+        }
+    })
+    .await?;
+    assert_eq!(promise.count(), 1);
+    assert!(b.hub.files.is_empty());
+
+    // Now simulate the user clicking Right-click -> Paste (or Ctrl+V / Cmd+V) on B.
+    let mut mat = tokio::task::spawn_blocking(move || promise.materialize());
+    let paths = timeout(Duration::from_secs(4), async {
+        loop {
+            tokio::select! {
+                res = &mut mat => return Ok::<_, crate::Error>(res?),
+                _ = a.step() => {}
+                _ = b.step() => {}
+            }
+        }
+    })
+    .await??
+    .expect("paste demand should materialize copied file");
+    assert_eq!(paths.len(), 1);
+    assert_eq!(std::fs::read(&paths[0])?, payload);
+    Ok(())
+}
+
+#[tokio::test]
+async fn review_remote_clipboard_off_no_offer() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    b.command(Command::SetClipboard(aid.clone(), false));
+    timeout(Duration::from_secs(2), async {
+        while a.hub.live[&bid].clip.remote != 0 {
+            a.step().await?;
+        }
+        Ok::<_, crate::Error>(())
+    })
+    .await??;
+    assert!(a.hub.live[&bid].direct.lazy_clip);
+    assert!(a.hub.vault.options.clipboard.contains(&bid));
+    a.hub.sync_direct(&mut a.tasks);
+    assert!(
+        !a.hub.live[&bid].direct.watch,
+        "watching files after peer disabled clipboard"
+    );
     Ok(())
 }

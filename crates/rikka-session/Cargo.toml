@@ -31,10 +31,11 @@ image = {version="0.25", default-features=false, features=["png"]}
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 core-foundation = "0.10"
-objc2-app-kit = {version="0.3",default-features=false,features=["std","NSPasteboard","NSWorkspace","NSRunningApplication","libc"]}
+objc2-app-kit = {version="0.3",default-features=false,features=["std","NSPasteboard","NSPasteboardItem","NSWorkspace","NSRunningApplication","libc"]}
+objc2-foundation = {version="0.3",features=["NSArray","NSData","NSString","NSURL"]}
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem", "Win32_Security_Cryptography", "Win32_System_Memory", "Win32_System_DataExchange", "Win32_System_Shutdown", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security_Cryptography", "Win32_System_Memory", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Shutdown", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi"] }
 
 [lints]
 workspace = true

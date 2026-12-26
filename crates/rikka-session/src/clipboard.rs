@@ -13,6 +13,7 @@ use std::sync::{
 
 const LIMIT: usize = 16 * 1024 * 1024;
 mod codec;
+pub(crate) mod lazy;
 mod protocol;
 use codec::{decode, encode};
 use protocol::run;
@@ -298,6 +299,12 @@ pub(super) fn set_file_list(board: &ClipboardContext, paths: Vec<String>) -> Res
         digest: None,
     });
     Ok(())
+}
+
+#[cfg(all(not(test), any(windows, target_os = "macos")))]
+pub(super) fn record_file_import(rev: u64) {
+    let mut last = IMPORT.lock().unwrap();
+    *last = Some(ImportGuard { rev, digest: None });
 }
 impl Board {
     pub(super) async fn file_paths(&self, rev: u64) -> Result<Vec<std::path::PathBuf>> {

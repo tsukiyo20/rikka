@@ -19,9 +19,11 @@ pub use landing::DropDestination;
 mod direct;
 mod drag;
 mod lazy;
+mod lazy_clip;
 pub use lazy::FilePromise;
 pub(super) const LAZY: u8 = 0xf6;
 pub use drag::{DragState, DragTicket};
+pub(super) use lazy_clip::{CLIP_LAZY, CLIP_REPLY, LazyClipJob};
 pub(super) const DRAG: u8 = 0xf5;
 pub(super) use direct::{Direct, Staged};
 pub(super) const COPY: u8 = 0xf3;
@@ -328,7 +330,67 @@ impl Hub {
             },
         );
     }
+    pub(super) fn start_lazy_clip(&mut self, id: Id, paths: Vec<PathBuf>, rev: u64) {
+        let Some(a) = self.live.get(&id).filter(|a| {
+            a.state == State::Connected
+                && a.files
+                && a.direct.lazy_clip
+                && a.clip.remote != 0
+                && self.vault.options.clipboard.contains(&id)
+                && self.vault.trusted.contains_key(&id)
+        }) else {
+            return;
+        };
+        if let Some(old) = self.lazy_clips.remove(&id) {
+            old.abort();
+        }
+        self.seq += 1;
+        let token = self.seq;
+        let job = lazy_clip::spawn_send(
+            a.conn.clone(),
+            token,
+            a.generation,
+            paths,
+            a.clip.board.clone(),
+            rev,
+        );
+        self.lazy_clips.insert(id, job);
+    }
+
     pub(super) fn file_stream(&mut self, id: Id, tag: u8, token: u64, stream: RecvStream) {
+        if tag == CLIP_LAZY {
+            let Some(a) = self.live.get(&id).filter(|a| {
+                a.state == State::Connected
+                    && a.files
+                    && a.direct.lazy_clip
+                    && a.clip.remote != 0
+                    && self.vault.trusted.contains_key(&id)
+                    && self.vault.options.clipboard.contains(&id)
+            }) else {
+                return;
+            };
+            if let Some(old) = self.lazy_clips.remove(&id) {
+                old.abort();
+            }
+            let job = lazy_clip::spawn_receive(
+                a.conn.clone(),
+                token,
+                a.generation,
+                stream,
+                self.staged.clone(),
+            );
+            self.lazy_clips.insert(id, job);
+            return;
+        }
+        if tag == CLIP_REPLY {
+            if let Some(job) = self.lazy_clips.get_mut(&id)
+                && job.token == token
+                && let Some(reply) = job.reply.take()
+            {
+                let _ = reply.send(stream);
+            }
+            return;
+        }
         if matches!(tag, OFFER | COPY | DROP | DRAG | LAZY) {
             self.start_file(id, Start::Receive(token, stream, tag));
         } else if let Some(job) = self.files.get_mut(&id)

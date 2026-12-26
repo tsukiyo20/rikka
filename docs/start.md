@@ -21,8 +21,8 @@ Arrange monitors attached to the same computer in its system display settings. R
 
 ## Try sharing
 
-- **A line of text** — Clipboard sync is enabled automatically for newly paired devices (you can toggle it globally or per device under **Sharing**). Copy something harmless and paste on the other computer. New copies replace the other clipboard automatically.
-- **A folder** — In **File transfer**, choose **Folder** on the destination’s card. Check the offer on the receiving computer and select **Accept**. Use **Show in folder** when verification finishes. Automatic file copying is a separate [opt-in feature](privacy.md#when-data-leaves-your-computer).
+- **Clipboard** — New pairings share text, images and files by default. Check **Sharing** on both devices. Copy a small file in Finder or Explorer, then paste into a folder on the other computer. With compatible versions, file contents transfer when an app requests them. [How clipboard sharing works](privacy.md#when-data-leaves-your-computer).
+- **A folder** — In **File transfer**, choose **Folder** on the destination’s card. If prompted, select **Accept** on the receiving computer. Use **Show in folder** when verification finishes.
 - **A break** — Closing the window leaves Rikka running. Use **Pause Mouse and Keyboard** in the tray to stop input alone. **Pause All Sharing** disconnects devices and cancels active transfers. **Resume Sharing** keeps your pairings. Quit from the tray to stop discovery too.
 
 ## Troubleshooting

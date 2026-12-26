@@ -17,6 +17,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
     let mut layout = Layout {
         direct: false,
         lazy_files: false,
+        lazy_clip: false,
         continuous: false,
         drag: false,
         files: true,
