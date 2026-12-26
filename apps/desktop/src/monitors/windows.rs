@@ -113,16 +113,23 @@ fn probe(m: HMONITOR, names: &Names, change: Option<&mut Change>) -> Option<(Str
                 &mut max,
             ) != 0
             {
-                u16::try_from(value).map_or(InputStatus::Unknown, InputStatus::Source)
+                u16::try_from(value).map_or(InputStatus::Unknown, |raw| {
+                    let low = raw & 0x00ff;
+                    InputStatus::Source(if (1..=0x1f).contains(&low) { low } else { raw })
+                })
             } else if GetLastError() == ERROR_GRAPHICS_DDCCI_VCP_NOT_SUPPORTED as u32 {
                 InputStatus::Unsupported
             } else {
                 InputStatus::NoReply
             };
             if let Some(job) = change.filter(|j| j.permits(&id, probe.input)) {
-                job.attempted = true;
+                // Respect the 50 ms MCCS inter-command delay after reading VCP 0x60.
+                std::thread::sleep(std::time::Duration::from_millis(50));
                 let ok = SetVCPFeature(monitor.hPhysicalMonitor, 0x60, job.target.into()) != 0;
                 let win32_err = if ok { 0 } else { GetLastError() };
+                if ok {
+                    job.attempted = true;
+                }
                 tracing::info!(
                     stage = "win_vcp_write",
                     expected = job.expected,

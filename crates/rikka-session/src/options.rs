@@ -37,6 +37,7 @@ pub struct Options {
     #[serde(default = "default_true")]
     pub corners: bool,
     pub fullscreen: bool,
+    pub cursor_locked: bool,
     #[serde(default = "default_true")]
     pub auto_clipboard: bool,
     pub speed: BTreeMap<Id, u16>,
@@ -44,6 +45,9 @@ pub struct Options {
     pub block_send: BTreeSet<Id>,
     pub block_receive: BTreeSet<Id>,
     pub clipboard: BTreeSet<Id>,
+    /// Peers that require explicit local confirmation before saving incoming files.
+    /// Empty by default (paired devices auto-receive verified files into Downloads).
+    pub confirm_files: BTreeSet<Id>,
     pub ddc_grants: BTreeMap<Id, BTreeMap<String, (String, Wiring)>>,
     pub ddc_blocked: BTreeMap<Id, BTreeSet<String>>,
     /// Cached unicast MAC addresses for trusted peers, used to send a one-shot
@@ -67,12 +71,14 @@ impl Default for Options {
             automation_paused: false,
             corners: true,
             fullscreen: false,
+            cursor_locked: false,
             auto_clipboard: true,
             speed: BTreeMap::new(),
             game: BTreeSet::new(),
             block_send: BTreeSet::new(),
             block_receive: BTreeSet::new(),
             clipboard: BTreeSet::new(),
+            confirm_files: BTreeSet::new(),
             ddc_grants: BTreeMap::new(),
             ddc_blocked: BTreeMap::new(),
             wake_macs: BTreeMap::new(),
@@ -90,6 +96,7 @@ impl Hub {
             Command::SetupDone(v) => next.options.setup_done = v,
             Command::SetCorners(v) => next.options.corners = v,
             Command::SetFullscreen(v) => next.options.fullscreen = v,
+            Command::SetCursorLock(v) => next.options.cursor_locked = v,
             Command::SetAutoClipboard(v) => next.options.auto_clipboard = v,
             Command::SetSendInput(id, enabled) if next.trusted.contains_key(&id) => {
                 if enabled {
@@ -130,6 +137,12 @@ impl Hub {
                 if next.options.direct_files.as_ref() == Some(&id) =>
             {
                 next.options.direct_files = None;
+            }
+            Command::SetConfirmFiles(id, true) if next.trusted.contains_key(&id) => {
+                next.options.confirm_files.insert(id);
+            }
+            Command::SetConfirmFiles(id, false) => {
+                next.options.confirm_files.remove(&id);
             }
             Command::SetIslandShortcut(raw) => {
                 let cleaned = raw.trim().to_ascii_lowercase();

@@ -7,11 +7,11 @@
 <key>CFBundleExecutable</key><string>Rikka</string>
 <key>CFBundleIconFile</key><string>Rikka.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0.8</string>
-<key>CFBundleVersion</key><string>25</string>
+<key>CFBundleShortVersionString</key><string>1.0.9</string>
+<key>CFBundleVersion</key><string>26</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSDesktopFolderUsageDescription</key><string>Rikka 会将配对设备发来的文件保存到你选择的桌面。</string>
-<key>NSDownloadsFolderUsageDescription</key><string>Rikka 会将接收的文件保存到下载目录，方便你查看或拖入应用。</string>
-<key>NSLocalNetworkUsageDescription</key><string>Rikka 使用本地网络查找附近的电脑并连接你已配对的设备。</string>
+<key>NSDesktopFolderUsageDescription</key><string>Rikka saves files received from paired computers to your Desktop when selected.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Rikka saves received files to your Downloads folder so you can view or drag them into apps.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Rikka uses the local network to discover nearby computers and connect to your paired devices.</string>
 <key>NSBonjourServices</key><array><string>_rikka._udp</string></array>
 </dict></plist>

@@ -25,8 +25,10 @@ fn size(n: u64) -> String {
         format!("{n} B")
     } else if n < 1024 * 1024 {
         format!("{:.1} KB", n as f64 / 1024.)
-    } else {
+    } else if n < 1024 * 1024 * 1024 {
         format!("{:.1} MB", n as f64 / 1048576.)
+    } else {
+        format!("{:.2} GB", n as f64 / 1073741824.)
     }
 }
 pub fn pending(s: &Snapshot) -> bool {
@@ -40,6 +42,7 @@ pub fn page(
     open_devices: impl Fn() + Clone + 'static,
     open_sharing: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
+    let recording = signal(false);
     page_shell(view().child(dynamic(move || {
         let s = state.get();
         let t = crate::i18n::strings(crate::i18n::current(s.language));
@@ -57,6 +60,7 @@ pub fn page(
                 .items_center()
                 .gap(px(6.))
                 .child(island::shortcut_recorder(
+                    recording,
                     s.options.island_shortcut.clone(),
                     s.os == "macos",
                     t,
@@ -191,7 +195,17 @@ pub fn page(
                     .child(panel(&s, &peer.id, t, &dispatch))
                     .child(crate::ui::line());
             }
+            let confirm_files = s.options.confirm_files.contains(&peer.id);
+            let confirm_dispatch = dispatch.clone();
+            let confirm_target = peer.id.clone();
             card = card.child(crate::ui::setting_row(
+                t.file_confirm_title,
+                t.file_confirm_desc,
+                crate::ui::toggle_switch(t.file_confirm_title, confirm_files, move |on| {
+                    confirm_dispatch(Command::SetConfirmFiles(confirm_target.clone(), on))
+                }),
+            ));
+            card = card.child(crate::ui::line()).child(crate::ui::setting_row(
                 t.file_direct,
                 super::sharing::exchange_hint(
                     t,

@@ -2,15 +2,19 @@
 use super::*;
 
 use crate::inject::{KeySink, MouseSink};
-const PRESS: [u32; 3] = [
-    MOUSEEVENTF_LEFTDOWN,
-    MOUSEEVENTF_RIGHTDOWN,
-    MOUSEEVENTF_MIDDLEDOWN,
+const PRESS: [(u32, i32); 5] = [
+    (MOUSEEVENTF_LEFTDOWN, 0),
+    (MOUSEEVENTF_RIGHTDOWN, 0),
+    (MOUSEEVENTF_MIDDLEDOWN, 0),
+    (MOUSEEVENTF_XDOWN, 1),
+    (MOUSEEVENTF_XDOWN, 2),
 ];
-const RELEASE: [u32; 3] = [
-    MOUSEEVENTF_LEFTUP,
-    MOUSEEVENTF_RIGHTUP,
-    MOUSEEVENTF_MIDDLEUP,
+const RELEASE: [(u32, i32); 5] = [
+    (MOUSEEVENTF_LEFTUP, 0),
+    (MOUSEEVENTF_RIGHTUP, 0),
+    (MOUSEEVENTF_MIDDLEUP, 0),
+    (MOUSEEVENTF_XUP, 1),
+    (MOUSEEVENTF_XUP, 2),
 ];
 
 const ERROR_ACCESS_DENIED: i32 = 5;
@@ -46,7 +50,7 @@ fn send(flags: u32, dx: i32, dy: i32, data: i32) -> Result<()> {
 struct Mouse {
     screen: Screen,
     game: bool,
-    held: [bool; 3],
+    held: [bool; 5],
 }
 
 fn wake_display() {
@@ -91,21 +95,23 @@ impl MouseSink for Mouse {
                 if self.held[i] == down {
                     return Err("unexpected button state".into());
                 }
-                send(if down { PRESS[i] } else { RELEASE[i] }, 0, 0, 0)?;
+                let (flag, data) = if down { PRESS[i] } else { RELEASE[i] };
+                send(flag, 0, 0, data)?;
                 self.held[i] = down;
             }
             WHEEL => send(MOUSEEVENTF_WHEEL, 0, 0, f.value)?,
+            HWHEEL => send(MOUSEEVENTF_HWHEEL, 0, 0, f.value)?,
             _ => {}
         }
         Ok(())
     }
     fn release_buttons(&mut self) {
-        for (held, flag) in self.held.iter().zip(RELEASE) {
+        for (held, (flag, data)) in self.held.iter().zip(RELEASE) {
             if *held {
-                let _ = send(flag, 0, 0, 0);
+                let _ = send(flag, 0, 0, data);
             }
         }
-        self.held = [false; 3];
+        self.held = [false; 5];
     }
 }
 impl Drop for Mouse {
@@ -124,7 +130,7 @@ pub async fn run_inject(
     let mouse = Mouse {
         screen,
         game: false,
-        held: [false; 3],
+        held: [false; 5],
     };
     crate::inject::run(
         conn,
@@ -171,7 +177,7 @@ impl Keyboard {
             if err.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
                 return Ok(());
             }
-            tracing::warn!(key, down, error = %err, "Windows keyboard SendInput failed");
+            tracing::warn!(down, error = %err, "Windows keyboard SendInput failed");
             return Err("keyboard injection unavailable".into());
         }
         Ok(())

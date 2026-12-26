@@ -109,6 +109,7 @@ impl Hub {
         next.options.clipboard.remove(id);
         next.options.ddc_grants.remove(id);
         next.options.ddc_blocked.remove(id);
+        next.options.confirm_files.remove(id);
         next.options.wake_macs.remove(id);
         next.options.last_endpoints.remove(id);
         next.options.introductions.remove(id);
@@ -136,19 +137,19 @@ impl Hub {
     /// Build a fallback `Peer` from the last cached endpoint so a trusted peer
     /// can be dialed directly even while mDNS is silent (e.g. during sleep).
     pub(super) fn cached_peer(&self, id: &Id) -> Option<Peer> {
-        use base64::{Engine, engine::general_purpose::STANDARD};
         let trusted = self.vault.trusted.get(id)?;
         let cached = self.vault.options.last_endpoints.get(id)?;
-        let cert = STANDARD.decode(&cached.cert).ok()?;
         let addrs: Vec<std::net::SocketAddr> = cached
             .addrs
             .iter()
             .filter_map(|raw| raw.parse().ok())
             .take(8)
             .collect();
-        if cert.is_empty() || addrs.is_empty() {
+        if addrs.is_empty() {
             return None;
         }
+        // Leave `cert` empty so cached reconnects survive remote restarts with a
+        // fresh ephemeral TLS cert; Ed25519 identity is still verified in identify().
         Some(Peer {
             id: id.clone(),
             name: trusted.name.clone(),
@@ -157,31 +158,26 @@ impl Hub {
             app_version: None,
             service: String::new(),
             addrs,
-            cert,
+            cert: Vec::new(),
         })
     }
 
-    /// Persist a connected peer's latest LAN addresses and pinned TLS cert so
-    /// subsequent reconnects do not have to wait for mDNS discovery.
+    /// Persist a connected peer's latest LAN/VPN addresses so subsequent
+    /// reconnects do not have to wait for mDNS discovery (or work over VPN/IP).
     pub(super) fn remember_endpoint(&mut self, id: &Id, remote_addr: std::net::SocketAddr) {
-        use base64::{Engine, engine::general_purpose::STANDARD};
-        let Some(found) = self.found.get(id) else {
-            return;
-        };
-        if found.cert.is_empty() {
-            return;
-        }
         let mut addrs: Vec<String> = Vec::new();
         if matches!(remote_addr, std::net::SocketAddr::V4(_)) {
             addrs.push(remote_addr.to_string());
         }
-        for addr in &found.addrs {
-            let s = addr.to_string();
-            if !addrs.contains(&s) {
-                addrs.push(s);
-            }
-            if addrs.len() >= 8 {
-                break;
+        if let Some(found) = self.found.get(id) {
+            for addr in &found.addrs {
+                let s = addr.to_string();
+                if !addrs.contains(&s) {
+                    addrs.push(s);
+                }
+                if addrs.len() >= 8 {
+                    break;
+                }
             }
         }
         if addrs.is_empty() {
@@ -189,7 +185,7 @@ impl Hub {
         }
         let entry = options::CachedEndpoint {
             addrs,
-            cert: STANDARD.encode(&found.cert),
+            cert: String::new(),
         };
         if self.vault.options.last_endpoints.get(id) == Some(&entry) {
             return;
@@ -294,6 +290,7 @@ impl Hub {
                 blocks_input: false,
                 handoff: false,
                 extended_keys: false,
+                extended_mouse: false,
                 relay: false,
                 app_version: String::new(),
                 introduced: Default::default(),

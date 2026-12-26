@@ -71,7 +71,11 @@ impl WinCapture {
             if !self.dragging {
                 self.cursor.hide(Some(self.anchor));
                 SetCursorPos(self.anchor.0 + 1, self.anchor.1);
-                SetCursorPos(self.anchor.0, self.anchor.1);
+                if SetCursorPos(self.anchor.0, self.anchor.1) == 0 {
+                    tracing::warn!(
+                        "Windows SetCursorPos blocked by UIPI; using live cursor position as anchor"
+                    );
+                }
             }
             // Wake GetMessage immediately to arm the negotiated keyboard hook.
             PostMessageW(null_mut(), WM_NULL, 0, 0);
@@ -162,12 +166,14 @@ impl WinCapture {
 
         match msg {
             WM_MOUSEMOVE => {
-                let anchor = if self.dragging || self.close_drop.is_some() {
-                    let mut pt = windows_sys::Win32::Foundation::POINT::default();
-                    if unsafe { GetCursorPos(&mut pt) } == 0 {
-                        return Ok(true);
-                    }
+                // Always read live GetCursorPos when available: if SetCursorPos succeeded
+                // this equals self.anchor; if UIPI blocked SetCursorPos over an elevated
+                // foreground window, this prevents massive runaway deltas from the edge.
+                let mut pt = windows_sys::Win32::Foundation::POINT::default();
+                let anchor = if unsafe { GetCursorPos(&mut pt) } != 0 {
                     (pt.x, pt.y)
+                } else if self.dragging || self.close_drop.is_some() {
+                    return Ok(true);
                 } else {
                     self.anchor
                 };
@@ -202,10 +208,29 @@ impl WinCapture {
                     self.ordered(if down { DOWN } else { UP }, idx)?;
                 }
             }
+            WM_XBUTTONDOWN | WM_XBUTTONUP if self.control.extended_mouse => {
+                let xbtn = (info.mouseData >> 16) as u16;
+                let idx = match xbtn {
+                    1 => 3,
+                    2 => 4,
+                    _ => return Ok(true),
+                };
+                let down = msg == WM_XBUTTONDOWN;
+                if down != (self.held & (1 << idx) != 0) {
+                    self.held ^= 1 << idx;
+                    self.ordered(if down { DOWN } else { UP }, idx)?;
+                }
+            }
             WM_MOUSEWHEEL => {
                 let delta = ((info.mouseData >> 16) as u16 as i16) as i32;
                 if delta != 0 {
                     self.ordered(WHEEL, delta.clamp(-12000, 12000))?;
+                }
+            }
+            WM_MOUSEHWHEEL if self.control.extended_mouse => {
+                let delta = ((info.mouseData >> 16) as u16 as i16) as i32;
+                if delta != 0 {
+                    self.ordered(HWHEEL, delta.clamp(-12000, 12000))?;
                 }
             }
             _ => {}
@@ -310,6 +335,12 @@ pub fn run_capture(
                 .is_some()
         {
             break Ok(());
+        }
+        // If a 3rd-device hop destination closed while focused, restore focus
+        // cleanly instead of letting writes fail and tear down the home session.
+        if state.remote && state.home.is_some() && state.conn.close_reason().is_some() {
+            state.held = 0;
+            state.restore();
         }
         if let Err(err) = state.flush(now) {
             break Err(err);

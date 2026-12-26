@@ -673,3 +673,40 @@ async fn measure_idle_watchdog() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn handshake_responder_drains_stale_abandoned_streams() -> Result<()> {
+    let (_s, server_conn, _c, client_conn) = quic_pair().await?;
+    let screen_a = Screen {
+        width: 1920,
+        height: 1080,
+    };
+    let screen_b = Screen {
+        width: 2560,
+        height: 1440,
+    };
+
+    // Simulate two timed-out initiator attempts that wrote hello and then dropped
+    // their streams (STOP_SENDING(0)) while the responder was asleep.
+    for _ in 0..2 {
+        let (mut tx, rx) = client_conn.open_bi().await?;
+        let mut hello = [0u8; 12];
+        hello[..4].copy_from_slice(MAGIC);
+        hello[4..].copy_from_slice(&screen_a.bytes());
+        tx.write_all(&hello).await?;
+        drop(rx);
+        drop(tx);
+    }
+
+    // Now the responder wakes up and runs handshake() concurrently with a fresh
+    // initiator attempt; it must drain the two abandoned streams and succeed.
+    let (init_res, resp_res) = tokio::join!(
+        handshake(&client_conn, true, screen_a),
+        handshake(&server_conn, false, screen_b),
+    );
+    let (_, _, seen_b) = init_res?;
+    let (_, _, seen_a) = resp_res?;
+    assert_eq!(seen_b, screen_b);
+    assert_eq!(seen_a, screen_a);
+    Ok(())
+}

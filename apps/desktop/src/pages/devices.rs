@@ -57,7 +57,7 @@ fn device_row(
         (None, true) if d.effective_hz > 0 => Some(format!("{} Hz", d.effective_hz)),
         _ => None,
     };
-    if metric.is_none() && d.sharing {
+    if metric.is_none() && d.sharing && d.effective_hz > 0 {
         detail.push_str(&format!(" · {} Hz", d.effective_hz));
     }
     let summary = view()
@@ -335,6 +335,7 @@ fn device_lists(
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     let forget: Signal<Option<(String, String)>> = signal(None);
+    let manual_ip = signal(String::new());
     let list_dispatch = dispatch.clone();
     let auto_scanned = signal(false);
     let scan_dispatch = dispatch.clone();
@@ -345,20 +346,79 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         }
     });
 
+    let header_dispatch = dispatch.clone();
     let header = dynamic(move || {
         let s = state.get();
         let t = i18n::strings(i18n::current(s.language));
-        crate::ui::page_header(DEVICES, t.nav_devices, "")
+        let rescan = header_dispatch.clone();
+        view()
+            .w_full()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(crate::ui::page_header(DEVICES, t.nav_devices, ""))
+            .child(action(t.dev_scan, Kind::Quiet, move || {
+                rescan(Command::Scan)
+            }))
+    });
+
+    let connect_dispatch = dispatch.clone();
+    let manual_connect_card = dynamic(move || {
+        let s = state.get();
+        if !s.ready {
+            return view();
+        }
+        let t = i18n::strings(i18n::current(s.language));
+        let send = connect_dispatch.clone();
+        let paused = s.options.all_paused;
+        view()
+            .w_full()
+            .flex_col()
+            .gap(px(8.))
+            .child(section_label(t.dev_connect_ip_title))
+            .child(
+                group().child(
+                    view()
+                        .flex_col()
+                        .gap(px(10.))
+                        .py(px(14.))
+                        .child(caption(t.dev_connect_ip_hint))
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(view().flex_1().child(crate::ui::text_input(
+                                    move || manual_ip.get(),
+                                    move |v| manual_ip.set(v.to_owned()),
+                                    t.dev_connect_ip_placeholder,
+                                )))
+                                .child(view().opacity(if paused { 0.45 } else { 1.0 }).child(
+                                    action(t.dev_connect_ip_btn, Kind::Primary, move || {
+                                        let raw = manual_ip.get_untracked();
+                                        if !raw.trim().is_empty() && !paused {
+                                            send(Command::ConnectAddress(raw));
+                                        }
+                                    }),
+                                )),
+                        ),
+                ),
+            )
     });
 
     view()
         .relative()
         .flex_1()
-        .child(page_shell(view().child(header).child(dynamic(move || {
-            let s = state.get();
-            let t = i18n::strings(i18n::current(s.language));
-            device_lists(s, t, forget, list_dispatch.clone())
-        }))))
+        .child(page_shell(
+            view()
+                .child(header)
+                .child(dynamic(move || {
+                    let s = state.get();
+                    let t = i18n::strings(i18n::current(s.language));
+                    device_lists(s, t, forget, list_dispatch.clone())
+                }))
+                .child(manual_connect_card),
+        ))
         .child(dynamic(move || {
             let Some((target, dev_name)) = forget.get() else {
                 return view();
@@ -482,7 +542,7 @@ mod tests {
         })
         .unwrap();
         app.wait_for("验证码一致").unwrap();
-        app.wait_for("配对后会自动重连。默认允许双方控制键鼠，可在「共享」中调整。")
+        app.wait_for("配对后会自动重连。默认允许双方控制键鼠，可在「协同」中调整。")
             .unwrap();
         let texts = app.screen().texts();
         for digit in ["1", "5", "6", "3", "8", "2"] {

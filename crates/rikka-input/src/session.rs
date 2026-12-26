@@ -61,37 +61,57 @@ async fn handshake(
     initiator: bool,
     local: Screen,
 ) -> Result<(SendStream, RecvStream, Screen)> {
-    let (mut tx, mut rx) = timeout(HANDSHAKE_TIMEOUT, async {
-        if initiator {
-            conn.open_bi().await
-        } else {
-            conn.accept_bi().await
-        }
-    })
-    .await??;
-
+    let deadline = tokio::time::Instant::now() + HANDSHAKE_TIMEOUT;
     let mut hello = [0u8; 12];
     hello[..4].copy_from_slice(MAGIC);
     hello[4..].copy_from_slice(&local.bytes());
 
-    let mut peer_hello = [0u8; 12];
-    let write = async {
-        tx.write_all(&hello).await?;
-        Ok::<_, crate::Error>(())
-    };
-    let read = async {
-        rx.read_exact(&mut peer_hello).await?;
-        Ok::<_, crate::Error>(())
-    };
-    timeout(HANDSHAKE_TIMEOUT, async { tokio::try_join!(write, read) }).await??;
+    loop {
+        let remaining = deadline
+            .checked_duration_since(tokio::time::Instant::now())
+            .ok_or("input handshake timed out")?;
+        let (mut tx, mut rx) = timeout(remaining, async {
+            if initiator {
+                conn.open_bi().await
+            } else {
+                conn.accept_bi().await
+            }
+        })
+        .await??;
 
-    if &peer_hello[..4] != MAGIC {
-        return Err(InputFailure::IncompatibleProtocol.wrap()(
-            "pointer protocol mismatch".into(),
-        ));
+        let mut peer_hello = [0u8; 12];
+        let write = async {
+            tx.write_all(&hello).await?;
+            Ok::<_, crate::Error>(())
+        };
+        let read = async {
+            rx.read_exact(&mut peer_hello).await?;
+            Ok::<_, crate::Error>(())
+        };
+        let remaining = deadline
+            .checked_duration_since(tokio::time::Instant::now())
+            .ok_or("input handshake timed out")?;
+        match timeout(remaining, async { tokio::try_join!(write, read) }).await {
+            Ok(Ok(_)) => {
+                if &peer_hello[..4] != MAGIC {
+                    return Err(InputFailure::IncompatibleProtocol.wrap()(
+                        "pointer protocol mismatch".into(),
+                    ));
+                }
+                let remote = Screen::decode(peer_hello[4..].try_into()?)?;
+                return Ok((tx, rx, remote));
+            }
+            Ok(Err(err)) if !initiator && conn.close_reason().is_none() => {
+                // The initiator may have opened and abandoned earlier handshake
+                // streams while this side was asleep or recovering; drain stale
+                // streams instead of aborting into a 30s backoff loop.
+                tracing::debug!(error = %err, "draining stale abandoned input handshake stream");
+                continue;
+            }
+            Ok(Err(err)) => return Err(err),
+            Err(elapsed) => return Err(elapsed.into()),
+        }
     }
-    let remote = Screen::decode(peer_hello[4..].try_into()?)?;
-    Ok((tx, rx, remote))
 }
 
 /// Runs a full-duplex bidirectional mouse sharing session on an already-trusted
@@ -216,7 +236,7 @@ where
     };
 
     let receiving = Arc::new(AtomicBool::new(false));
-    let (out_tx, mut out_rx) = mpsc::channel::<Frame>(64);
+    let (out_tx, mut out_rx) = mpsc::channel::<Frame>(512);
 
     let _endpoint = stop.focus.register(crate::routing::Endpoint {
         control: stop.clone(),

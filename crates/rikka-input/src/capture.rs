@@ -168,17 +168,29 @@ impl Capture {
             }
             return Ok(());
         }
+        if kind == REST && self.out.capacity() == 0 {
+            return Ok(());
+        }
+        if kind == WHEEL && self.out.capacity() == 0 {
+            tracing::debug!("dropping excess scroll wheel frame under channel backpressure");
+            return Ok(());
+        }
         if kind != REST
             && (self.relative.active() || matches!(kind, GAME | KEY_DOWN | KEY_UP))
             && (self.dirty || self.rest.is_some())
+            && self.out.capacity() > 1
         {
-            self.out.try_send(self.frame(REST, 0))?;
+            let _ = self.out.try_send(self.frame(REST, 0));
         }
         let frame = self.frame(kind, value);
-        if matches!(kind, GAME | DOWN | UP | WHEEL | KEY_DOWN | KEY_UP) {
+        if matches!(kind, GAME | DOWN | UP | WHEEL | HWHEEL | KEY_DOWN | KEY_UP) {
             self.source
                 .button(Button {
-                    usage: if kind == WHEEL { 3 } else { value as u16 },
+                    usage: match kind {
+                        WHEEL => 3,
+                        HWHEEL => 4,
+                        _ => value as u16,
+                    },
                     down: matches!(kind, DOWN | KEY_DOWN),
                 })
                 .ok_or("button overflow")?;

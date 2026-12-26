@@ -57,6 +57,7 @@ unsafe extern "C" {
         units: u32,
         wheel_count: u32,
         wheel1: i32,
+        ...
     ) -> Event;
     fn CGEventCreateKeyboardEvent(source: *mut c_void, key: u16, down: bool) -> Event;
     fn CGEventGetFlags(event: Event) -> u64;
@@ -65,6 +66,11 @@ unsafe extern "C" {
     fn CGEventPost(tap: u32, event: Event);
     fn CGDisplayHideCursor(display: u32) -> i32;
     fn CGDisplayShowCursor(display: u32) -> i32;
+    fn CGGetOnlineDisplayList(
+        max_displays: u32,
+        online_displays: *mut u32,
+        display_count: *mut u32,
+    ) -> i32;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -102,11 +108,20 @@ pub fn preflight() -> Result<()> {
     Ok(())
 }
 
-fn desktop_bounds() -> Result<rikka_core::topology::Rect> {
-    CGDisplay::active_displays()
-        .map_err(|_| "display enumeration failed")?
-        .into_iter()
-        .map(|id| {
+fn online_displays() -> Vec<u32> {
+    let mut ids = [0u32; 32];
+    let mut count = 0u32;
+    // SAFETY: `ids` has capacity 32 and `count` is a valid out-pointer.
+    let err = unsafe { CGGetOnlineDisplayList(32, ids.as_mut_ptr(), &raw mut count) };
+    if err != 0 {
+        return Vec::new();
+    }
+    ids[..(count as usize).min(32)].to_vec()
+}
+
+fn union_display_bounds(ids: &[u32]) -> Option<rikka_core::topology::Rect> {
+    ids.iter()
+        .map(|&id| {
             let b = CGDisplay::new(id).bounds();
             rikka_core::topology::Rect::new(
                 b.origin.x.round() as i32,
@@ -115,8 +130,51 @@ fn desktop_bounds() -> Result<rikka_core::topology::Rect> {
                 b.size.height.round() as i32,
             )
         })
+        .filter(|r| r.width >= 32 && r.height >= 32)
         .reduce(rikka_core::topology::Rect::union)
-        .ok_or_else(|| "no display".into())
+}
+
+fn desktop_bounds() -> Result<rikka_core::topology::Rect> {
+    static LAST_BOUNDS: std::sync::Mutex<Option<rikka_core::topology::Rect>> =
+        std::sync::Mutex::new(None);
+
+    let active = CGDisplay::active_displays().unwrap_or_default();
+    if let Some(rect) = union_display_bounds(&active) {
+        if let Ok(mut guard) = LAST_BOUNDS.lock() {
+            *guard = Some(rect);
+        }
+        return Ok(rect);
+    }
+
+    // When all macOS displays are asleep (e.g. Mac mini with external display in
+    // display sleep), CGGetActiveDisplayList returns empty. Fall back to online
+    // displays, then to the last known desktop bounds, so the input session can
+    // still accept ENTER and trigger wake_display().
+    let online = online_displays();
+    if let Some(rect) = union_display_bounds(&online) {
+        tracing::info!(
+            width = rect.width,
+            height = rect.height,
+            "macOS active displays empty while asleep; using online display bounds"
+        );
+        if let Ok(mut guard) = LAST_BOUNDS.lock() {
+            *guard = Some(rect);
+        }
+        return Ok(rect);
+    }
+
+    if let Ok(guard) = LAST_BOUNDS.lock()
+        && let Some(cached) = *guard
+    {
+        tracing::info!(
+            width = cached.width,
+            height = cached.height,
+            "macOS active and online displays empty while asleep; using cached desktop bounds"
+        );
+        return Ok(cached);
+    }
+
+    Err("no display".into())
 }
 pub fn screen() -> Result<Screen> {
     let b = desktop_bounds()?;

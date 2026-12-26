@@ -34,7 +34,7 @@ body:
     attributes:
       label: Rikka & OS versions (both computers)
       description: Include the app version, OS version, architecture, and installation type (DMG / MSI / Portable ZIP / cargo).
-      placeholder: "A: Rikka 0.1.6-beta.7, Windows 11 x64 (MSI) | B: Rikka 0.1.6-beta.7, macOS 15 arm64 (DMG)"
+      placeholder: "A: Rikka 1.0.8, Windows 11 x64 (MSI) | B: Rikka 1.0.8, macOS 15 arm64 (DMG)"
     validations:
       required: true
 

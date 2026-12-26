@@ -80,7 +80,10 @@ pub struct Snapshot {
 }
 impl Snapshot {
     pub fn can_map_mac(&self, peer: &Device) -> bool {
-        self.os == "windows" && peer.trusted && peer.state == State::Connected && peer.os == "macos"
+        peer.trusted
+            && peer.state == State::Connected
+            && ((self.os == "windows" && peer.os == "macos")
+                || (self.os == "macos" && peer.os == "windows"))
     }
 }
 impl Default for Snapshot {

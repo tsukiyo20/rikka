@@ -47,6 +47,7 @@ impl Hub {
                 blocks_input: s.options.block_receive.contains(id),
                 handoff: true,
                 extended_keys: true,
+                extended_mouse: true,
                 relay,
                 app_version: local.app_version.clone(),
                 neighbors: s
@@ -136,8 +137,10 @@ impl Hub {
                 stop.enable_file_drop(
                     a.direct.enabled && !a.blocks_input && !s.options.block_send.contains(id),
                 );
-                stop.block_send
-                    .store(a.blocks_input || s.options.block_send.contains(id), Release);
+                stop.block_send.store(
+                    a.blocks_input || s.options.cursor_locked || s.options.block_send.contains(id),
+                    Release,
+                );
                 stop.block_receive
                     .store(s.options.block_receive.contains(id), Release);
             };
@@ -151,6 +154,7 @@ impl Hub {
                 stop.focus = self.focus.clone();
                 stop.handoff = a.handoff;
                 stop.extended_keys = a.extended_keys;
+                stop.extended_mouse = a.extended_mouse;
                 stop.peer_mac = d.os == "macos";
                 *stop.routes.write().unwrap() = Some(routes.clone());
                 let runner = self.run_share;

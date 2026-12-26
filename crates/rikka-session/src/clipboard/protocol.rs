@@ -25,9 +25,9 @@ async fn send(tx: &mut SendStream, kind: u8, id: u64, data: &[u8]) -> Result<()>
     header[1..9].copy_from_slice(&id.to_be_bytes());
     header[9..].copy_from_slice(&(data.len() as u32).to_be_bytes());
     tx.write_all(&header).await?;
-    for (i, chunk) in data.chunks(16384).enumerate() {
+    for (i, chunk) in data.chunks(65536).enumerate() {
         if i > 0 {
-            tokio::time::sleep(Duration::from_millis(4)).await;
+            tokio::time::sleep(Duration::from_millis(1)).await;
         }
         tx.write_all(chunk).await?;
     }
@@ -87,9 +87,9 @@ pub(super) async fn run(
     #[cfg(test)]
     const POLL_INTERVAL: Duration = Duration::from_millis(80);
     #[cfg(all(not(test), target_os = "macos"))]
-    const POLL_INTERVAL: Duration = Duration::from_millis(450);
+    const POLL_INTERVAL: Duration = Duration::from_millis(150);
     #[cfg(all(not(test), not(target_os = "macos")))]
-    const POLL_INTERVAL: Duration = Duration::from_millis(250);
+    const POLL_INTERVAL: Duration = Duration::from_millis(100);
     let mut timer = tokio::time::interval(POLL_INTERVAL);
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut serial = 0;

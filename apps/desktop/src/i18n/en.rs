@@ -53,7 +53,7 @@ pub(super) const STRINGS: Strings = Strings {
     update_channel: ("Update channel", "Stable", "Beta includes stable releases"),
     #[cfg(feature = "release-updates")]
     update_checking: "Checking for updates…",
-    #[cfg(all(windows, feature = "release-updates"))]
+    #[cfg(feature = "release-updates")]
     msi_current: "You are up to date.",
     #[cfg(feature = "release-updates")]
     update_confirm: "Download and restart",
@@ -96,6 +96,7 @@ pub(super) const STRINGS: Strings = Strings {
     tray_default_edge: "Default Crossing Edge",
     tray_rate: "Polling Rate",
     tray_open: "Open Rikka…",
+    tray_lock_cursor: "Lock Cursor to This Screen",
     tray_quit: "Quit Rikka",
     tray_waiting: "Waiting for paired devices…",
     input_paused: "Input paused",
@@ -210,6 +211,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_active: "Currently showing",
     shared_monitor_ports_hint: "Monitor input codes may differ from physical port labels. Prefer the Detected option, or try another input if switching does not respond.",
     shared_monitor_noreply_hint: "Many monitors only answer DDC/CI on their active input. If a side shows No reply, select its port manually or switch the monitor to that computer and click Refresh.",
+    shared_monitor_refresh: "Refresh",
     shared_monitor_none: "Not shared (separate monitor)",
     shared_monitor_recommended: "Recommended",
     shared_monitor_banner_setup: "Shared monitor detected",
@@ -218,6 +220,8 @@ pub(super) const STRINGS: Strings = Strings {
     corners: "Protect corners",
     file_items: "items",
     file_direct: "Auto-send & edge drop",
+    file_confirm_title: "Confirm before receiving",
+    file_confirm_desc: "Ask before saving files from this computer. Off by default for paired devices.",
     file_permission: "When enabled on both devices, copied files and edge drops send automatically to this device (one at a time).",
     file_wait_peer: "Enable Auto-send & edge drop for this device on the other computer.",
     file_active: "Active: copied files and edge drops send automatically.",
@@ -307,6 +311,11 @@ pub(super) const STRINGS: Strings = Strings {
     dev_searching_line1: "Open Rikka on another computer on the same private network.",
     dev_searching_line2: "Check local network permissions and client isolation if none appear.",
     dev_footer: "Paired devices reconnect automatically. Manage access in Sharing.",
+    dev_scan: "Scan",
+    dev_connect_ip_title: "Connect by IP",
+    dev_connect_ip_hint: "Use when automatic LAN discovery is blocked (VLAN, VPN, or firewall).",
+    dev_connect_ip_placeholder: "192.168.1.10 or host:24810",
+    dev_connect_ip_btn: "Connect",
     dev_status_offline: "Offline",
     dev_status_connecting: "Connecting…",
     dev_status_connected: "Connected",

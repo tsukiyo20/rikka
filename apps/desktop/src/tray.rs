@@ -133,6 +133,7 @@ struct TrayKey {
     review_permissions: bool,
     permissions_unsaved: bool,
     all_paused: bool,
+    cursor_locked: bool,
     share_enabled: bool,
     share_edge: Edge,
     share_hz: u32,
@@ -191,6 +192,7 @@ impl TrayKey {
             review_permissions: s.review_permissions,
             permissions_unsaved: s.permissions_unsaved,
             all_paused: s.options.all_paused,
+            cursor_locked: s.options.cursor_locked,
             share_enabled: s.share_enabled,
             share_edge: s.share_config.edge,
             share_hz: s.share_config.hz,
@@ -298,7 +300,9 @@ pub fn install(
         };
 
         let pause = dispatch.clone();
+        let lock_dispatch = dispatch.clone();
         let paused = s.options.all_paused;
+        let cursor_locked = s.options.cursor_locked;
         let show_files = show_files.clone();
         let open_item = open_window.clone();
         let mut menu = vec![
@@ -314,6 +318,10 @@ pub fn install(
             MenuItem::new(toggle_label)
                 .disabled(!s.ready || s.service_stopped || paused)
                 .on_select(move || toggle_dispatch(Command::SetShareEnabled(toggle_next))),
+            MenuItem::new(t.tray_lock_cursor)
+                .checked(cursor_locked)
+                .disabled(!s.ready || s.service_stopped || paused || !s.share_enabled)
+                .on_select(move || lock_dispatch(Command::SetCursorLock(!cursor_locked))),
             MenuItem::separator(),
             MenuItem::submenu(
                 t.tray_default_edge,
@@ -379,28 +387,28 @@ pub fn install(
                     };
                     let send = dispatch.clone();
                     menu.insert(
-                        3,
+                        4,
                         MenuItem::new(item.label.clone())
                             .disabled(busy)
                             .on_select(move || send(cmd.clone())),
                     );
                 }
             }
-            menu.insert(3, MenuItem::separator());
+            menu.insert(4, MenuItem::separator());
         }
         if !s.presets.is_empty() {
             menu.insert(
-                2,
+                4,
                 MenuItem::submenu(t.window_positions, window_items(&s, t, dispatch.clone())),
             );
             menu.insert(
-                2,
+                4,
                 MenuItem::submenu(t.scene_apply, scene_items(&s, t, dispatch.clone()))
                     .disabled(s.switch_status == rikka_session::SwitchStatus::Pending),
             );
         }
         if !s.options.rules.is_empty() {
-            menu.insert(2, crate::pages::automation::pause(&s, t, &dispatch));
+            menu.insert(4, crate::pages::automation::pause(&s, t, &dispatch));
             if let Some(message) = crate::pages::automation::message(&s, t) {
                 menu.insert(1, MenuItem::new(message).disabled(true));
             }

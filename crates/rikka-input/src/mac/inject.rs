@@ -5,6 +5,8 @@ use crate::inject::{KeySink, MouseSink};
 const K_CG_SCROLL_UNIT_PIXEL: u32 = 0;
 const K_CG_SCROLL_UNIT_LINE: u32 = 1;
 const K_IOPM_USER_ACTIVE_LOCAL: u32 = 0;
+const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(500);
+const DOUBLE_CLICK_RADIUS: f64 = 5.0;
 
 #[link(name = "IOKit", kind = "framework")]
 unsafe extern "C" {
@@ -42,11 +44,53 @@ fn post_tagged(event: Event) -> Result<()> {
     Ok(())
 }
 
+#[derive(Default)]
+struct ClickTracker {
+    last_button: Option<usize>,
+    last_down_at: Option<Instant>,
+    last_down_pos: CGPoint,
+    count: i64,
+}
+
+impl ClickTracker {
+    fn on_down(&mut self, button: usize, pos: CGPoint, now: Instant) -> i64 {
+        let same_spot = (pos.x - self.last_down_pos.x).abs() <= DOUBLE_CLICK_RADIUS
+            && (pos.y - self.last_down_pos.y).abs() <= DOUBLE_CLICK_RADIUS;
+        let within_window = self
+            .last_down_at
+            .is_some_and(|t| now.saturating_duration_since(t) <= DOUBLE_CLICK_WINDOW);
+        if self.last_button == Some(button) && same_spot && within_window {
+            self.count = self.count.saturating_add(1);
+        } else {
+            self.count = 1;
+        }
+        self.last_button = Some(button);
+        self.last_down_at = Some(now);
+        self.last_down_pos = pos;
+        self.count
+    }
+
+    fn on_up(&self, button: usize) -> i64 {
+        if self.last_button == Some(button) && self.count > 0 {
+            self.count
+        } else {
+            1
+        }
+    }
+
+    fn reset(&mut self) {
+        self.last_button = None;
+        self.last_down_at = None;
+        self.count = 0;
+    }
+}
+
 struct MacMouse {
     origin: (i32, i32),
     game: bool,
-    held: [bool; 3],
+    held: [bool; 5],
     last: CGPoint,
+    clicks: ClickTracker,
 }
 
 impl MacMouse {
@@ -54,9 +98,21 @@ impl MacMouse {
         Self {
             origin,
             game: false,
-            held: [false; 3],
+            held: [false; 5],
             last: CGPoint::new(0., 0.),
+            clicks: ClickTracker::default(),
         }
+    }
+
+    fn button_event(kind: u32, pos: CGPoint, button: u32, click_state: i64) -> Event {
+        // SAFETY: creating a standalone CoreGraphics button event.
+        let ev = unsafe { CGEventCreateMouseEvent(null_mut(), kind, pos, button) };
+        if !ev.is_null() {
+            unsafe {
+                CGEventSetIntegerValueField(ev, Field::MOUSE_EVENT_CLICK_STATE, click_state);
+            }
+        }
+        ev
     }
 
     fn move_event_type(&self) -> (u32, u32) {
@@ -64,8 +120,8 @@ impl MacMouse {
             (E::LeftMouseDragged as u32, 0)
         } else if self.held[1] {
             (E::RightMouseDragged as u32, 1)
-        } else if self.held[2] {
-            (E::OtherMouseDragged as u32, 2)
+        } else if let Some(btn) = (2..self.held.len()).find(|&i| self.held[i]) {
+            (E::OtherMouseDragged as u32, btn as u32)
         } else {
             (E::MouseMoved as u32, 0)
         }
@@ -92,6 +148,7 @@ impl MouseSink for MacMouse {
         objc2::rc::autoreleasepool(|_| {
             if f.kind == ENTER {
                 self.game = false;
+                self.clicks.reset();
                 wake_display();
             }
             if f.kind == GAME {
@@ -123,8 +180,12 @@ impl MouseSink for MacMouse {
                         (_, true) => E::OtherMouseDown as u32,
                         (_, false) => E::OtherMouseUp as u32,
                     };
-                    // SAFETY: creating a standalone CoreGraphics button event.
-                    let ev = unsafe { CGEventCreateMouseEvent(null_mut(), kind, pos, i as u32) };
+                    let click_state = if down {
+                        self.clicks.on_down(i, pos, Instant::now())
+                    } else {
+                        self.clicks.on_up(i)
+                    };
+                    let ev = Self::button_event(kind, pos, i as u32, click_state);
                     post_tagged(ev)?;
                     self.held[i] = down;
                 }
@@ -138,6 +199,21 @@ impl MouseSink for MacMouse {
                         // SAFETY: creating a single-axis vertical scroll wheel event.
                         let ev =
                             unsafe { CGEventCreateScrollWheelEvent(null_mut(), unit, 1, delta) };
+                        post_tagged(ev)?;
+                    }
+                }
+                HWHEEL => {
+                    let (unit, delta) = if f.value.abs() >= 120 {
+                        (K_CG_SCROLL_UNIT_LINE, f.value / 120)
+                    } else {
+                        (K_CG_SCROLL_UNIT_PIXEL, f.value / 4)
+                    };
+                    if delta != 0 {
+                        // Wire convention is positive = right; macOS axis 2 expects positive = left.
+                        // SAFETY: creating a two-axis scroll wheel event with horizontal delta.
+                        let ev = unsafe {
+                            CGEventCreateScrollWheelEvent(null_mut(), unit, 2, 0, -delta)
+                        };
                         post_tagged(ev)?;
                     }
                 }
@@ -162,7 +238,8 @@ impl MouseSink for MacMouse {
                 }
             }
         });
-        self.held = [false; 3];
+        self.held = [false; 5];
+        self.clicks.reset();
     }
 }
 impl Drop for MacMouse {
@@ -320,5 +397,46 @@ fn relative_event_exposes_signed_deltas_without_moving_the_anchor() {
         let point = CGEventGetLocation(event);
         assert_eq!((point.x, point.y), (anchor.x, anchor.y));
         CFRelease(event.cast());
+    }
+}
+
+#[test]
+fn click_tracker_increments_and_sets_click_state_on_cgevent() {
+    let mut tracker = ClickTracker::default();
+    let t0 = Instant::now();
+    let p = CGPoint::new(200., 300.);
+
+    assert_eq!(tracker.on_down(0, p, t0), 1);
+    assert_eq!(tracker.on_up(0), 1);
+
+    let t1 = t0 + Duration::from_millis(180);
+    assert_eq!(tracker.on_down(0, CGPoint::new(202., 298.), t1), 2);
+    assert_eq!(tracker.on_up(0), 2);
+
+    let t2 = t1 + Duration::from_millis(150);
+    assert_eq!(tracker.on_down(0, p, t2), 3);
+    assert_eq!(tracker.on_up(0), 3);
+
+    // Moving outside tolerance resets to single click.
+    let t3 = t2 + Duration::from_millis(100);
+    assert_eq!(tracker.on_down(0, CGPoint::new(220., 300.), t3), 1);
+
+    // Waiting past the double-click window resets to single click.
+    let t4 = t3 + Duration::from_millis(600);
+    assert_eq!(tracker.on_down(0, CGPoint::new(220., 300.), t4), 1);
+
+    // Switching buttons resets to single click.
+    let t5 = t4 + Duration::from_millis(100);
+    assert_eq!(tracker.on_down(1, CGPoint::new(220., 300.), t5), 1);
+
+    // Verify CGEvent carries MOUSE_EVENT_CLICK_STATE = 2.
+    let ev = MacMouse::button_event(E::LeftMouseDown as u32, p, 0, 2);
+    assert!(!ev.is_null());
+    unsafe {
+        assert_eq!(
+            CGEventGetIntegerValueField(ev, Field::MOUSE_EVENT_CLICK_STATE),
+            2
+        );
+        CFRelease(ev.cast());
     }
 }

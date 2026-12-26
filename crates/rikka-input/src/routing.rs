@@ -1,6 +1,6 @@
 //! Desktop coordinates are native locally and relative to the virtual desktop on the wire.
 use crate::{Edge, Screen};
-use rikka_core::topology::{Rect, Seam, Side, shared_seam};
+use rikka_core::topology::{Rect, Side, shared_seam};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -137,6 +137,23 @@ impl Focus {
             *guard = Some(owner.clone());
         }
     }
+    /// Release any active outgoing or incoming focus (e.g. before OS sleep/lock)
+    /// so held keys are drained, `EXIT` is sent, and the local cursor is restored.
+    pub fn release_all(&self) {
+        let holder = self.owner.lock().ok().and_then(|g| g.clone());
+        let Some(holder) = holder else {
+            return;
+        };
+        if holder.engaged.load(Ordering::Acquire) {
+            holder.preempt.store(true, Ordering::Release);
+            holder.wake.signal();
+        } else if holder.incoming.load(Ordering::Acquire) != 0
+            && holder.handoff
+            && let Ok(out) = holder.reply()
+        {
+            let _ = holder.take_back(&out);
+        }
+    }
     /// Ask whichever other session currently holds local focus to relinquish it
     /// so an incoming peer crossing onto this computer can take over smoothly.
     pub(crate) fn preempt(&self, requester: &crate::StopHandle) -> bool {
@@ -200,6 +217,72 @@ pub struct Routes {
     // Translate normalized remote coordinates into local desktop space.
     pub offset: (i32, i32),
 }
+fn scale_at(scales: &[f64], index: usize) -> f64 {
+    scales.get(index).copied().unwrap_or(1.).clamp(1., 4.)
+}
+
+/// Project a remote display's perpendicular span into local coordinate space
+/// when local and remote displays use different DPI coordinate scales (e.g.
+/// Windows 200% physical pixels vs macOS 1x logical points).
+fn scaled_remote_span(
+    l_start: i32,
+    l_len: i32,
+    r_raw_start: i32,
+    r_raw_len: i32,
+    ls: f64,
+    rs: f64,
+) -> (i32, i32) {
+    if (ls - rs).abs() < 1e-6 {
+        return (r_raw_start, r_raw_len);
+    }
+    let scaled_len = ((f64::from(r_raw_len) * ls / rs).round() as i32).max(1);
+    let delta = r_raw_start - l_start;
+    let scaled_start = if delta == 0 {
+        l_start
+    } else if delta == l_len - r_raw_len {
+        l_start + l_len - scaled_len
+    } else if (delta * 2 - (l_len - r_raw_len)).abs() <= 1 {
+        l_start + (l_len - scaled_len) / 2
+    } else if delta > 0 {
+        l_start + delta
+    } else {
+        l_start + (f64::from(delta) * ls / rs).round() as i32
+    };
+    (scaled_start, scaled_len)
+}
+
+fn map_to_remote(
+    v_local: i32,
+    r_orig_start: i32,
+    r_orig_len: i32,
+    r_scaled_start: i32,
+    offset: i32,
+    ls: f64,
+    rs: f64,
+) -> i32 {
+    if (ls - rs).abs() < 1e-6 {
+        v_local - offset
+    } else {
+        let mapped = r_orig_start + (f64::from(v_local - r_scaled_start) * rs / ls).round() as i32;
+        mapped.clamp(r_orig_start, r_orig_start + r_orig_len - 1)
+    }
+}
+
+fn map_to_local(
+    v_remote: i32,
+    r_orig_start: i32,
+    r_scaled_start: i32,
+    offset: i32,
+    ls: f64,
+    rs: f64,
+) -> i32 {
+    if (ls - rs).abs() < 1e-6 {
+        v_remote + offset
+    } else {
+        r_scaled_start + (f64::from(v_remote - r_orig_start) * ls / rs).round() as i32
+    }
+}
+
 fn contains(r: Rect, (x, y): (i32, i32)) -> bool {
     (r.x..r.right()).contains(&x) && (r.y..r.bottom()).contains(&y)
 }
@@ -208,12 +291,6 @@ fn clamp(r: Rect, (x, y): (i32, i32)) -> (i32, i32) {
 }
 fn move_by(r: Rect, (x, y): (i32, i32)) -> Rect {
     r.translated(r.x + x, r.y + y)
-}
-fn along(s: Seam, (x, y): (i32, i32)) -> bool {
-    (s.start..s.end).contains(&match s.side {
-        Side::Left | Side::Right => y,
-        _ => x,
-    })
 }
 #[derive(Debug, PartialEq)]
 pub(crate) enum Step {
@@ -288,8 +365,9 @@ impl Routes {
             {
                 continue;
             }
+            let ls = scale_at(&self.local_scale, li);
             for (ri, &r) in self.remote.iter().enumerate() {
-                let Some(entry) = self.entry_on(li, l, ri, r, p, (dx, dy)) else {
+                let Some(entry) = self.entry_on(ls, l, ri, r, p, (dx, dy)) else {
                     continue;
                 };
                 // Preserve motion past the seam when the OS still drives the
@@ -314,29 +392,18 @@ impl Routes {
         }
         None
     }
-    fn carry_overshoot(&self, li: usize, ri: usize, over: i32) -> i32 {
+    fn carry_overshoot(&self, local_scale: f64, ri: usize, over: i32) -> i32 {
         if over <= 0 {
             return 0;
         }
-        let local_scale = self
-            .local_scale
-            .get(li)
-            .copied()
-            .unwrap_or(1.)
-            .clamp(1., 4.);
-        let remote_scale = self
-            .remote_scale
-            .get(ri)
-            .copied()
-            .unwrap_or(1.)
-            .clamp(1., 4.);
+        let remote_scale = scale_at(&self.remote_scale, ri);
         let speed = if self.speed == 0 { 100 } else { self.speed };
         let gain = (f64::from(speed) / 100.) * remote_scale / local_scale;
         (f64::from(over) * gain).round() as i32
     }
     fn entry_on(
         &self,
-        li: usize,
+        local_scale: f64,
         l: Rect,
         ri: usize,
         r: Rect,
@@ -344,35 +411,87 @@ impl Routes {
         (dx, dy): (i32, i32),
     ) -> Option<(i32, i32)> {
         let s = shared_seam(l, move_by(r, self.offset), 0)?;
-        if !along(s, p) {
+        let rs = scale_at(&self.remote_scale, ri);
+        let (r_scaled_start, r_scaled_len, eff_start, eff_end) = match s.side {
+            Side::Left | Side::Right => {
+                let (rs_start, rs_len) = scaled_remote_span(
+                    l.y,
+                    l.height,
+                    r.y + self.offset.1,
+                    r.height,
+                    local_scale,
+                    rs,
+                );
+                (
+                    rs_start,
+                    rs_len,
+                    l.y.max(rs_start),
+                    l.bottom().min(rs_start + rs_len),
+                )
+            }
+            Side::Top | Side::Bottom => {
+                let (rs_start, rs_len) =
+                    scaled_remote_span(l.x, l.width, r.x + self.offset.0, r.width, local_scale, rs);
+                (
+                    rs_start,
+                    rs_len,
+                    l.x.max(rs_start),
+                    l.right().min(rs_start + rs_len),
+                )
+            }
+        };
+        let _ = r_scaled_len;
+        let v = match s.side {
+            Side::Left | Side::Right => p.1,
+            _ => p.0,
+        };
+        if !(eff_start..eff_end).contains(&v) {
             return None;
         }
         if self.corners {
-            let (v, start, end) = match s.side {
-                Side::Left | Side::Right => (p.1, l.y, l.bottom()),
-                _ => (p.0, l.x, l.right()),
+            let (start, end) = match s.side {
+                Side::Left | Side::Right => (l.y, l.bottom()),
+                _ => (l.x, l.right()),
             };
-            let margin = 16.min((s.end - s.start) / 4);
+            let scaled_margin = (16. * local_scale).round() as i32;
+            let margin = scaled_margin.min((eff_end - eff_start) / 4);
             if v < start + margin || v >= end - margin {
                 return None;
             }
         }
-        let (x, y) = (p.0 - self.offset.0, p.1 - self.offset.1);
+        let x = map_to_remote(
+            p.0,
+            r.x,
+            r.width,
+            r_scaled_start,
+            self.offset.0,
+            local_scale,
+            rs,
+        );
+        let y = map_to_remote(
+            p.1,
+            r.y,
+            r.height,
+            r_scaled_start,
+            self.offset.1,
+            local_scale,
+            rs,
+        );
         let entry = match s.side {
             Side::Left if p.0 <= l.x && dx < 0 => {
-                let carry = self.carry_overshoot(li, ri, l.x - p.0);
+                let carry = self.carry_overshoot(local_scale, ri, l.x - p.0);
                 ((r.right() - 3 - carry).max(r.x + 2), y)
             }
             Side::Right if p.0 >= l.right() - 1 && dx > 0 => {
-                let carry = self.carry_overshoot(li, ri, p.0 - (l.right() - 1));
+                let carry = self.carry_overshoot(local_scale, ri, p.0 - (l.right() - 1));
                 ((r.x + 2 + carry).min(r.right() - 3), y)
             }
             Side::Top if p.1 <= l.y && dy < 0 => {
-                let carry = self.carry_overshoot(li, ri, l.y - p.1);
+                let carry = self.carry_overshoot(local_scale, ri, l.y - p.1);
                 (x, (r.bottom() - 3 - carry).max(r.y + 2))
             }
             Side::Bottom if p.1 >= l.bottom() - 1 && dy > 0 => {
-                let carry = self.carry_overshoot(li, ri, p.1 - (l.bottom() - 1));
+                let carry = self.carry_overshoot(local_scale, ri, p.1 - (l.bottom() - 1));
                 (x, (r.y + 2 + carry).min(r.bottom() - 3))
             }
             _ => return None,
@@ -381,7 +500,12 @@ impl Routes {
         Some(entry)
     }
     fn cross_to(&self, to: &Routes, p: (i32, i32), delta: (i32, i32)) -> Option<(i32, i32)> {
-        let r = *self.remote.iter().find(|r| contains(**r, p))?;
+        let (src_ri, &r) = self
+            .remote
+            .iter()
+            .enumerate()
+            .find(|(_, r)| contains(**r, p))?;
+        let src_scale = scale_at(&self.remote_scale, src_ri);
         let end = clamp(
             r,
             (p.0.saturating_add(delta.0), p.1.saturating_add(delta.1)),
@@ -389,7 +513,7 @@ impl Routes {
         let at = (end.0 + self.offset.0, end.1 + self.offset.1);
         let outward = (delta.0 - (end.0 - p.0), delta.1 - (end.1 - p.1));
         to.remote.iter().enumerate().find_map(|(ri, &tile)| {
-            to.entry_on(usize::MAX, move_by(r, self.offset), ri, tile, at, outward)
+            to.entry_on(src_scale, move_by(r, self.offset), ri, tile, at, outward)
         })
     }
     pub(crate) fn step(&self, p: (i32, i32), delta: (i32, i32), held: bool) -> Step {
@@ -397,28 +521,79 @@ impl Routes {
         if self.remote.iter().any(|r| contains(*r, next)) {
             return Step::Move(next);
         }
-        let Some(&r) = self.remote.iter().find(|r| contains(**r, p)) else {
+        let Some((ri, &r)) = self
+            .remote
+            .iter()
+            .enumerate()
+            .find(|(_, r)| contains(**r, p))
+        else {
             return Step::Move(p);
         };
         let end = clamp(r, next);
         if !held {
-            let at = (end.0 + self.offset.0, end.1 + self.offset.1);
-            for &l in &self.local {
+            let rs = scale_at(&self.remote_scale, ri);
+            for (li, &l) in self.local.iter().enumerate() {
                 let Some(s) = shared_seam(l, move_by(r, self.offset), 0) else {
                     continue;
                 };
-                if !along(s, at) {
+                let ls = scale_at(&self.local_scale, li);
+                let (r_scaled_start, r_scaled_len, eff_start, eff_end) = match s.side {
+                    Side::Left | Side::Right => {
+                        let (rs_start, rs_len) = scaled_remote_span(
+                            l.y,
+                            l.height,
+                            r.y + self.offset.1,
+                            r.height,
+                            ls,
+                            rs,
+                        );
+                        (
+                            rs_start,
+                            rs_len,
+                            l.y.max(rs_start),
+                            l.bottom().min(rs_start + rs_len),
+                        )
+                    }
+                    Side::Top | Side::Bottom => {
+                        let (rs_start, rs_len) =
+                            scaled_remote_span(l.x, l.width, r.x + self.offset.0, r.width, ls, rs);
+                        (
+                            rs_start,
+                            rs_len,
+                            l.x.max(rs_start),
+                            l.right().min(rs_start + rs_len),
+                        )
+                    }
+                };
+                let _ = r_scaled_len;
+                let at_x = map_to_local(end.0, r.x, r_scaled_start, self.offset.0, ls, rs);
+                let at_y = map_to_local(end.1, r.y, r_scaled_start, self.offset.1, ls, rs);
+                let v_local = match s.side {
+                    Side::Left | Side::Right => at_y,
+                    _ => at_x,
+                };
+                if !(eff_start..eff_end).contains(&v_local) {
                     continue;
                 }
-                let landing = (
-                    next.0.saturating_add(self.offset.0),
-                    next.1.saturating_add(self.offset.1),
-                );
+                let landing_x = if (ls - rs).abs() < 1e-6 {
+                    next.0.saturating_add(self.offset.0)
+                } else if s.side == Side::Left {
+                    l.x + (f64::from(next.0 - r.right()) * ls / rs).round() as i32
+                } else {
+                    l.right() - 1 + (f64::from(next.0 - r.x) * ls / rs).round() as i32
+                };
+                let landing_y = if (ls - rs).abs() < 1e-6 {
+                    next.1.saturating_add(self.offset.1)
+                } else if s.side == Side::Top {
+                    l.y + (f64::from(next.1 - r.bottom()) * ls / rs).round() as i32
+                } else {
+                    l.bottom() - 1 + (f64::from(next.1 - r.y) * ls / rs).round() as i32
+                };
                 let point = match s.side {
-                    Side::Left if next.0 >= r.right() => ((l.x + 1).max(landing.0), at.1),
-                    Side::Right if next.0 < r.x => ((l.right() - 2).min(landing.0), at.1),
-                    Side::Top if next.1 >= r.bottom() => (at.0, (l.y + 1).max(landing.1)),
-                    Side::Bottom if next.1 < r.y => (at.0, (l.bottom() - 2).min(landing.1)),
+                    Side::Left if next.0 >= r.right() => ((l.x + 1).max(landing_x), at_y),
+                    Side::Right if next.0 < r.x => ((l.right() - 2).min(landing_x), at_y),
+                    Side::Top if next.1 >= r.bottom() => (at_x, (l.y + 1).max(landing_y)),
+                    Side::Bottom if next.1 < r.y => (at_x, (l.bottom() - 2).min(landing_y)),
                     _ => continue,
                 };
                 return Step::Return(clamp(l, point));
@@ -564,7 +739,10 @@ fn corners_and_fractional_motion() {
     r.corners = true;
     assert!(r.enter((799, 5), (1, 0)).is_none());
     assert!(r.enter((799, 20), (1, 0)).is_some());
+    // At 2.0x DPI, the 16pt corner guard scales to 32 physical pixels.
     r.local_scale = vec![2.];
+    assert!(r.enter((799, 20), (1, 0)).is_none());
+    assert!(r.enter((799, 36), (1, 0)).is_some());
     r.remote_scale = vec![1.5];
     let mut m = Motion::start(&r, (500, 100));
     let samples: Vec<_> = (0..4).map(|_| m.scale(&r, (50, 50), (1, -1))).collect();
@@ -622,7 +800,7 @@ impl Routes {
                     Side::Bottom => ((p.0, l.bottom() - 1), (0, 1), l.bottom() - 1 - p.1),
                 };
                 if gap > (90. * scale) as i32
-                    || self.entry_on(index, l, ri, r, edge, delta).is_none()
+                    || self.entry_on(scale, l, ri, r, edge, delta).is_none()
                 {
                     continue;
                 }
@@ -667,26 +845,67 @@ fn fast_flick_resting_push_and_overshoot_carry_over() {
     assert_eq!(r.enter((0, 300), (0, 0)), None);
 
     // Resting at x = 0 then nudging 1px left (Windows unclipped pt = -1, cur = 0 -> dx = -1).
+    // With Windows at 2.0x and macOS at 1.0x, y = 300 physical px maps to y = 150 logical pt.
     let (entry, back) = r.enter((-1, 300), (-1, 0)).expect("resting push crosses");
-    assert_eq!(entry, (1440 - 3 - 1, 300));
+    assert_eq!(entry, (1440 - 3 - 1, 150));
     assert_eq!(back, (6, 300));
 
     // Fast flick overshooting 20 physical px past x = 0 carries 10pt (20 / 2.0) into macOS.
     let (entry, _) = r.enter((-20, 300), (-30, 0)).expect("fast flick crosses");
-    assert_eq!(entry, (1440 - 3 - 10, 300));
+    assert_eq!(entry, (1440 - 3 - 10, 150));
 
     // Huge flick is clamped safely inside the remote display so it cannot exit immediately.
     let (entry, _) = r
         .enter((-5000, 300), (-5000, 0))
         .expect("huge flick clamped");
-    assert_eq!(entry, (2, 300));
+    assert_eq!(entry, (2, 150));
 
     // Right-edge fast flick works symmetrically.
     r.offset = (3840, 0);
     let (entry, _) = r
         .enter((3839 + 20, 300), (30, 0))
         .expect("right fast flick crosses");
-    assert_eq!(entry, (2 + 10, 300));
+    assert_eq!(entry, (2 + 10, 150));
+}
+
+#[test]
+fn mixed_dpi_4k_windows_and_retina_mac_share_full_seam_without_jumps() {
+    // 27" 4K Windows (3840x2160 @ 200%) on the left, 27" 4K macOS (1920x1080 @ 1x logical)
+    // auto-placed centered on the right at offset (3840, 540).
+    let win_to_mac = Routes {
+        local: vec![Rect::new(0, 0, 3840, 2160)],
+        local_scale: vec![2.0],
+        remote: vec![Rect::new(0, 0, 1920, 1080)],
+        remote_scale: vec![1.0],
+        offset: (3840, 540),
+        ..Default::default()
+    };
+    // Top quarter (y = 100) and bottom quarter (y = 2000) must cross cleanly, not hit a dead wall.
+    assert_eq!(win_to_mac.enter((3839, 100), (2, 0)).unwrap().0, (2, 50));
+    assert_eq!(win_to_mac.enter((3839, 540), (2, 0)).unwrap().0, (2, 270));
+    assert_eq!(win_to_mac.enter((3839, 2000), (2, 0)).unwrap().0, (2, 1000));
+    // Returning from macOS at y = 270 lands back at Windows y = 540 (zero vertical jump).
+    assert_eq!(
+        win_to_mac.step((1, 270), (-4, 0), false),
+        Step::Return((3833, 540))
+    );
+
+    // Reverse direction: macOS local (1920x1080 @ 1x) with Windows remote (3840x2160 @ 2x)
+    // auto-placed centered on the right at offset (1920, -540).
+    let mac_to_win = Routes {
+        local: vec![Rect::new(0, 0, 1920, 1080)],
+        local_scale: vec![1.0],
+        remote: vec![Rect::new(0, 0, 3840, 2160)],
+        remote_scale: vec![2.0],
+        offset: (1920, -540),
+        ..Default::default()
+    };
+    assert_eq!(mac_to_win.enter((1919, 0), (1, 0)).unwrap().0, (2, 0));
+    assert_eq!(mac_to_win.enter((1919, 540), (1, 0)).unwrap().0, (2, 1080));
+    assert_eq!(
+        mac_to_win.step((1, 100), (-4, 0), false),
+        Step::Return((1917, 50))
+    );
 }
 
 #[test]

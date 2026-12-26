@@ -16,6 +16,40 @@ async fn file_state(node: &Node, id: &Id, phase: FilePhase) -> Result<Transfer> 
 }
 
 #[tokio::test]
+async fn paired_devices_auto_accept_incoming_files_by_default() -> Result<()> {
+    use FileAction::*;
+    use FilePhase::*;
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    let source = tempfile::tempdir()?;
+    let downloads = tempfile::tempdir()?;
+    b.hub.downloads = Some(downloads.path().into());
+    let file = source.path().join("hello.txt");
+    std::fs::write(&file, b"auto accepted payload")?;
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    assert!(!b.hub.vault.options.confirm_files.contains(&aid));
+    a.command(Command::File(
+        bid.clone(),
+        Drop(vec![url::Url::from_file_path(&file).unwrap().to_string()]),
+    ));
+    // b receives OFFER and auto-accepts without manual Accept; a receives REPLY.
+    b.step().await?;
+    a.step().await?;
+    let done = file_state(&b, &aid, Done).await?;
+    assert_eq!(done.count, 1);
+    assert_eq!(done.received.len(), 1);
+    assert_eq!(std::fs::read(&done.received[0])?, b"auto accepted payload");
+    Ok(())
+}
+
+#[tokio::test]
 async fn files_over_quic_require_current_approval_resume_and_leave_input_connected() -> Result<()> {
     use FileAction::*;
     use FilePhase::*;
@@ -37,6 +71,7 @@ async fn files_over_quic_require_current_approval_resume_and_leave_input_connect
     for _ in 0..2 {
         tokio::try_join!(a.step(), b.step())?;
     }
+    b.command(Command::SetConfirmFiles(aid.clone(), true));
 
     let send = || {
         Command::File(
@@ -124,6 +159,7 @@ async fn direct_files_use_new_copies_only_and_do_not_echo_or_override_local_chan
     for _ in 0..2 {
         tokio::try_join!(a.step(), b.step())?;
     }
+    b.command(Command::SetConfirmFiles(aid.clone(), true));
     let left = Arc::new(std::sync::Mutex::new(clipboard::Simulated {
         rev: 1,
         files: vec![path.clone()],
@@ -345,6 +381,7 @@ async fn continuous_large_file_requires_commit_and_native_demand() -> Result<()>
     for _ in 0..2 {
         tokio::try_join!(a.step(), b.step())?;
     }
+    b.command(Command::SetConfirmFiles(aid.clone(), true));
     a.hub.live.get_mut(&bid).unwrap().clip.board.simulated = Some(Default::default());
     b.hub.live.get_mut(&aid).unwrap().clip.board.simulated = Some(Default::default());
     a.command(Command::SetDirectFiles(bid.clone(), true));

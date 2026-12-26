@@ -124,7 +124,7 @@ pub struct Strings {
     pub update_channel: (&'static str, &'static str, &'static str),
     #[cfg(feature = "release-updates")]
     pub update_checking: &'static str,
-    #[cfg(all(windows, feature = "release-updates"))]
+    #[cfg(feature = "release-updates")]
     pub msi_current: &'static str,
     #[cfg(feature = "release-updates")]
     pub update_confirm: &'static str,
@@ -169,6 +169,7 @@ pub struct Strings {
     pub tray_default_edge: &'static str,
     pub tray_rate: &'static str,
     pub tray_open: &'static str,
+    pub tray_lock_cursor: &'static str,
     pub tray_quit: &'static str,
     pub tray_waiting: &'static str,
     pub input_paused: &'static str,
@@ -276,6 +277,7 @@ pub struct Strings {
     pub shared_monitor_active: &'static str,
     pub shared_monitor_ports_hint: &'static str,
     pub shared_monitor_noreply_hint: &'static str,
+    pub shared_monitor_refresh: &'static str,
     pub shared_monitor_none: &'static str,
     pub shared_monitor_recommended: &'static str,
     pub shared_monitor_banner_setup: &'static str,
@@ -283,6 +285,8 @@ pub struct Strings {
     pub corners: &'static str,
     pub file_items: &'static str,
     pub file_direct: &'static str,
+    pub file_confirm_title: &'static str,
+    pub file_confirm_desc: &'static str,
     pub file_permission: &'static str,
     pub file_wait_peer: &'static str,
     pub file_active: &'static str,
@@ -373,6 +377,11 @@ pub struct Strings {
     pub dev_searching_line1: &'static str,
     pub dev_searching_line2: &'static str,
     pub dev_footer: &'static str,
+    pub dev_scan: &'static str,
+    pub dev_connect_ip_title: &'static str,
+    pub dev_connect_ip_hint: &'static str,
+    pub dev_connect_ip_placeholder: &'static str,
+    pub dev_connect_ip_btn: &'static str,
     pub dev_status_offline: &'static str,
     pub dev_status_connecting: &'static str,
     pub dev_status_connected: &'static str,

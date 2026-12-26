@@ -86,7 +86,11 @@ pub fn permission(t: &'static Strings, allowed: Signal<bool>, _send: Dispatcher)
         controls = controls.child(caption(t.access_allowed));
     }
     let hint = if cfg!(windows) {
-        t.access_win
+        if crate::elevated::is_elevated() {
+            t.access_allowed
+        } else {
+            t.access_win
+        }
     } else if ok {
         t.access_allowed
     } else {
@@ -206,11 +210,13 @@ impl Login {
 #[derive(Clone, Copy)]
 pub(super) struct ElevatedLogin {
     enabled: Signal<bool>,
+    busy: Signal<bool>,
     notice: Signal<String>,
 }
 impl ElevatedLogin {
     pub(super) fn new() -> Self {
         let enabled = signal(false);
+        let busy = signal(false);
         let notice = signal(String::new());
         #[cfg(windows)]
         spawn(async move {
@@ -231,14 +237,23 @@ impl ElevatedLogin {
                 }
             }
         });
-        Self { enabled, notice }
+        Self {
+            enabled,
+            busy,
+            notice,
+        }
     }
     pub(super) fn row(self, t: &'static Strings, login: Login) -> Option<View> {
         if !cfg!(windows) {
             return None;
         }
-        let Self { enabled, notice } = self;
+        let Self {
+            enabled,
+            busy,
+            notice,
+        } = self;
         let is_on = enabled.get();
+        let is_busy = busy.get();
         let note = notice.get();
         let subtitle = if note.is_empty() {
             t.gen_elevated_desc.to_owned()
@@ -249,53 +264,66 @@ impl ElevatedLogin {
         let mut controls = view().flex_row().items_center().gap(px(8.));
         if is_on && !crate::elevated::is_elevated() {
             controls = controls.child(action(t.gen_elevated_restart, Kind::Quiet, move || {
-                crate::stop_network();
+                notice.set(String::new());
                 if crate::elevated::launch_via_task() {
+                    crate::stop_network();
                     std::process::exit(0);
+                } else {
+                    notice.set(fail_msg.into());
                 }
             }));
         }
-        controls = controls.child(toggle_switch(t.gen_elevated_title, is_on, move |next| {
-            notice.set(String::new());
-            let want_autostart = login.login_enabled.get_untracked();
-            spawn(async move {
-                let (tx, rx) = std::sync::mpsc::channel();
-                std::thread::spawn(move || {
-                    let res = crate::elevated::set_enabled(next, want_autostart);
-                    let installed = crate::elevated::task_installed();
-                    let auto = crate::elevated::autostart_enabled();
-                    let _ = tx.send((res, installed, auto));
-                });
-                loop {
-                    match rx.try_recv() {
-                        Ok((res, installed, auto)) => {
-                            enabled.set(installed);
-                            match res {
-                                Ok(()) if installed => {
-                                    // Remove the duplicate non-elevated Registry Run entry while
-                                    // keeping the "Launch at login" toggle reflecting the task trigger.
-                                    let _ = desktop::set_launch_at_login(false).await;
-                                    login.login_enabled.set(auto);
-                                }
-                                Ok(()) => {
-                                    // Preserve the user's autostart preference when leaving elevated mode.
-                                    if want_autostart {
-                                        let _ = desktop::set_launch_at_login(true).await;
-                                    }
-                                    login.login_enabled.set(desktop::launch_at_login().await);
-                                }
-                                Err(_) => notice.set(fail_msg.into()),
-                            }
-                            break;
-                        }
-                        Err(std::sync::mpsc::TryRecvError::Empty) => {
-                            let _ = next_frame().await;
-                        }
-                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
-                    }
+        controls = controls.child(view().opacity(if is_busy { 0.45 } else { 1.0 }).child(
+            toggle_switch(t.gen_elevated_title, is_on, move |next| {
+                if busy.get_untracked() {
+                    return;
                 }
-            });
-        }));
+                busy.set(true);
+                notice.set(String::new());
+                let want_autostart = login.login_enabled.get_untracked();
+                spawn(async move {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        let res = crate::elevated::set_enabled(next, want_autostart);
+                        let installed = crate::elevated::task_installed();
+                        let auto = crate::elevated::autostart_enabled();
+                        let _ = tx.send((res, installed, auto));
+                    });
+                    loop {
+                        match rx.try_recv() {
+                            Ok((res, installed, auto)) => {
+                                enabled.set(installed);
+                                match res {
+                                    Ok(()) if installed => {
+                                        // Remove the duplicate non-elevated Registry Run entry while
+                                        // keeping the "Launch at login" toggle reflecting the task trigger.
+                                        let _ = desktop::set_launch_at_login(false).await;
+                                        login.login_enabled.set(auto);
+                                    }
+                                    Ok(()) => {
+                                        // Preserve the user's autostart preference when leaving elevated mode.
+                                        if want_autostart {
+                                            let _ = desktop::set_launch_at_login(true).await;
+                                        }
+                                        login.login_enabled.set(desktop::launch_at_login().await);
+                                    }
+                                    Err(_) => notice.set(fail_msg.into()),
+                                }
+                                busy.set(false);
+                                break;
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                let _ = next_frame().await;
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                busy.set(false);
+                                break;
+                            }
+                        }
+                    }
+                });
+            }),
+        ));
         Some(setting_row(t.gen_elevated_title, subtitle, controls))
     }
 }

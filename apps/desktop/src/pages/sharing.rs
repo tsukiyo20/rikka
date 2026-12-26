@@ -65,7 +65,9 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         let corners = dispatch.clone();
         let fullscreen = dispatch.clone();
         let mut peers = view().flex_col().gap(px(16.));
+        let mut peer_count = 0usize;
         for peer in s.devices.iter().filter(|d| d.trusted) {
+            peer_count += 1;
             let send = dispatch.clone();
             let receive = dispatch.clone();
             let send_id = peer.id.clone();
@@ -97,7 +99,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             } else {
                 t.game_hint
             };
-            let online = diag.is_some();
+            let online = matches!(peer.state, rikka_session::State::Connected);
             let current_speed = s.options.speed.get(&peer.id).copied().unwrap_or(100);
             peers = peers.child(
                 view()
@@ -183,6 +185,15 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                 ),
                             )),
                     ),
+            );
+        }
+        if peer_count == 0 {
+            peers = peers.child(
+                group().child(
+                    view()
+                        .py(px(14.))
+                        .child(crate::ui::caption(t.island_no_peers)),
+                ),
             );
         }
         let pause = dispatch.clone();
@@ -402,8 +413,9 @@ mod tests {
         d.trusted = true;
         d.os = "windows".into();
         assert!(!s.can_map_mac(&d));
-        d.os = "macos".into();
         s.os = "macos".into();
+        assert!(s.can_map_mac(&d));
+        d.os = "macos".into();
         assert!(!s.can_map_mac(&d));
     }
 

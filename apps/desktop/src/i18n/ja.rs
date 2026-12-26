@@ -53,7 +53,7 @@ pub(super) const STRINGS: Strings = Strings {
     update_channel: ("更新チャンネル", "安定版", "Beta には安定版も含まれます"),
     #[cfg(feature = "release-updates")]
     update_checking: "更新を確認中…",
-    #[cfg(all(windows, feature = "release-updates"))]
+    #[cfg(feature = "release-updates")]
     msi_current: "最新バージョンです。",
     #[cfg(feature = "release-updates")]
     update_confirm: "ダウンロードして再起動",
@@ -96,6 +96,7 @@ pub(super) const STRINGS: Strings = Strings {
     tray_default_edge: "デフォルトの境界",
     tray_rate: "送信レート",
     tray_open: "Rikka を開く…",
+    tray_lock_cursor: "カーソルをこの画面に固定",
     tray_quit: "Rikka を終了",
     tray_waiting: "ペアリング済みデバイスを待機中…",
     input_paused: "入力を一時停止中",
@@ -210,6 +211,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_active: "現在表示中の機器",
     shared_monitor_ports_hint: "モニターの入力番号は端子の表記と異なる場合があります。「検出」表示のある項目を優先し、切り替わらない場合は他の入力をお試しください。",
     shared_monitor_noreply_hint: "多くのモニターは現在表示中の入力のみでDDCに応答します。「応答なし」の場合は手動でポートを選ぶか、画面を切り替えて再取得してください。",
+    shared_monitor_refresh: "再取得",
     shared_monitor_none: "共有しない（単独モニター）",
     shared_monitor_recommended: "推奨",
     shared_monitor_banner_setup: "共有モニターを検出しました",
@@ -218,6 +220,8 @@ pub(super) const STRINGS: Strings = Strings {
     corners: "画面の四隅を保護",
     file_items: "件",
     file_direct: "画面端ドロップと自動送信",
+    file_confirm_title: "受信前に確認する",
+    file_confirm_desc: "ペアリング済み端末からは自動で検証・保存します。オンにすると手動承認が必要になります。",
     file_permission: "双方で有効にすると、コピーまたは画面端にドロップしたファイルをこの端末へ自動送信します（1台のみ）。",
     file_wait_peer: "相手のコンピュータでもこの端末の「画面端ドロップと自動送信」を有効にしてください。",
     file_active: "有効：コピーや画面端へのドロップで自動送信されます。",
@@ -307,6 +311,11 @@ pub(super) const STRINGS: Strings = Strings {
     dev_searching_line1: "同じ LAN 上の別のコンピュータで Rikka を開いてください。",
     dev_searching_line2: "見つからない場合はローカルネットワーク権限と隔離設定を確認してください。",
     dev_footer: "ペアリング済みのデバイスは自動で再接続します。「共有」で権限を変更できます。",
+    dev_scan: "再スキャン",
+    dev_connect_ip_title: "IP で接続",
+    dev_connect_ip_hint: "自動検出できない環境（VLAN・VPN・ファイアウォール）で IP を直接指定します。",
+    dev_connect_ip_placeholder: "192.168.1.10 または host:24810",
+    dev_connect_ip_btn: "接続",
     dev_status_offline: "オフライン",
     dev_status_connecting: "接続中…",
     dev_status_connected: "接続済み",

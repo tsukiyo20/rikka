@@ -57,7 +57,7 @@ pub(super) const STRINGS: Strings = Strings {
     ),
     #[cfg(feature = "release-updates")]
     update_checking: "업데이트 확인 중…",
-    #[cfg(all(windows, feature = "release-updates"))]
+    #[cfg(feature = "release-updates")]
     msi_current: "최신 버전입니다.",
     #[cfg(feature = "release-updates")]
     update_confirm: "다운로드 후 다시 시작",
@@ -100,6 +100,7 @@ pub(super) const STRINGS: Strings = Strings {
     tray_default_edge: "기본 전환 가장자리",
     tray_rate: "전송 주기",
     tray_open: "Rikka 열기…",
+    tray_lock_cursor: "이 화면에 커서 고정",
     tray_quit: "Rikka 종료",
     tray_waiting: "페어링된 기기 대기 중…",
     input_paused: "입력 일시 중지됨",
@@ -214,6 +215,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_active: "현재 화면 표시",
     shared_monitor_ports_hint: "모니터의 입력 번호는 단자 표기와 다를 수 있습니다. '감지됨' 표시가 있는 항목을 우선 선택하고, 전환되지 않으면 다른 입력을 시도해 보세요.",
     shared_monitor_noreply_hint: "일부 모니터는 현재 표시 중인 입력에서만 DDC에 응답합니다. 응답 없음으로 표시되면 포트를 수동으로 선택하거나 화면을 전환한 뒤 새로고침하세요.",
+    shared_monitor_refresh: "새로고침",
     shared_monitor_none: "공유 안 함 (단독 모니터)",
     shared_monitor_recommended: "추천",
     shared_monitor_banner_setup: "공유 모니터 감지됨",
@@ -222,6 +224,8 @@ pub(super) const STRINGS: Strings = Strings {
     corners: "화면 모서리 보호",
     file_items: "개",
     file_direct: "화면 경계 드롭 및 자동 전송",
+    file_confirm_title: "파일 수신 전 확인",
+    file_confirm_desc: "페어링된 기기는 기본적으로 자동 수신 후 검증·저장됩니다. 켜면 수동 승인 후 저장합니다.",
     file_permission: "양쪽에서 켜면 복사하거나 화면 경계에 놓은 파일이 이 기기로 자동 전송됩니다(한 대만 가능).",
     file_wait_peer: "상대 컴퓨터에서도 이 기기의 '화면 경계 드롭 및 자동 전송'을 켜세요.",
     file_active: "활성화됨: 복사하거나 화면 경계에 놓은 파일이 자동 전송됩니다.",
@@ -311,6 +315,11 @@ pub(super) const STRINGS: Strings = Strings {
     dev_searching_line1: "같은 LAN의 다른 컴퓨터에서 Rikka을 실행하세요.",
     dev_searching_line2: "기기가 보이지 않으면 로컬 네트워크 권한과 격리 설정을 확인하세요.",
     dev_footer: "페어링한 기기는 자동으로 다시 연결됩니다. 공유에서 권한을 관리하세요.",
+    dev_scan: "다시 스캔",
+    dev_connect_ip_title: "IP로 연결",
+    dev_connect_ip_hint: "자동 검색이 차단된 환경(VLAN, VPN, 방화벽)에서 직접 IP를 입력해 연결합니다.",
+    dev_connect_ip_placeholder: "192.168.1.10 또는 host:24810",
+    dev_connect_ip_btn: "연결",
     dev_status_offline: "오프라인",
     dev_status_connecting: "연결 중…",
     dev_status_connected: "연결됨",

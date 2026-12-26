@@ -19,6 +19,9 @@ pub enum Command {
         grant: Option<bool>,
     },
     Pair(Id),
+    /// Directly dial a peer by IP/hostname (optional `:port`, defaults to 24810)
+    /// when mDNS is unavailable (VLANs, corporate Wi-Fi, VPN/Tailscale).
+    ConnectAddress(String),
     WakePeer(Id),
     /// Let two paired, connected computers connect to each other without a code.
     Introduce(Id, Id),
@@ -37,6 +40,7 @@ pub enum Command {
     DeletePreset(String),
     SetCorners(bool),
     SetFullscreen(bool),
+    SetCursorLock(bool),
     SetAutoClipboard(bool),
     SetSendInput(Id, bool),
     SetReceiveInput(Id, bool),
@@ -45,6 +49,7 @@ pub enum Command {
     SetClipboard(Id, bool),
     SetDropDestination(Id, DropDestination),
     SetDirectFiles(Id, bool),
+    SetConfirmFiles(Id, bool),
     SetIslandShortcut(String),
     SetKeyboard(bool),
     SetMacShortcuts(bool),
@@ -77,6 +82,7 @@ pub enum Command {
     SetThemeMode(ThemeMode),
     SetLanguage(LanguagePref),
     ResetLayout,
+    ReleaseFocus,
     Scan,
     Shutdown,
     #[cfg(test)]
@@ -148,6 +154,10 @@ impl Hub {
             Command::RetryInput => {
                 self.retry_inputs();
             }
+            Command::ReleaseFocus => {
+                self.focus.release_all();
+                return;
+            }
             Command::ExportSettings(path) => {
                 if matches!(
                     self.backup_status,
@@ -209,6 +219,29 @@ impl Hub {
                 }
             }
             Command::Pair(id) => self.dial(local, id, true, tasks),
+            Command::ConnectAddress(raw) => {
+                if self.vault.options.all_paused {
+                    return;
+                }
+                let Some((host, port)) = wire::parse_connect_target(&raw) else {
+                    self.notice = "地址格式无效，请输入 IP 或主机名（如 192.168.1.10）。".into();
+                    return;
+                };
+                let local = local.clone();
+                tasks.spawn(async move {
+                    let link = timeout(Duration::from_secs(9), async {
+                        let mut addrs =
+                            tokio::net::lookup_host((host.as_str(), port)).await.ok()?;
+                        // Prefer IPv4 since the QUIC socket binds 0.0.0.0.
+                        let target = addrs.find(|a| a.is_ipv4())?;
+                        local.dial_direct(target, None, true).await.ok()
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                    Event::DirectDialed(link)
+                });
+            }
             Command::WakePeer(id) => {
                 if let Some(mac) = self
                     .vault
@@ -306,6 +339,7 @@ impl Hub {
             cmd @ (Command::SetupDone(_)
             | Command::SetCorners(_)
             | Command::SetFullscreen(_)
+            | Command::SetCursorLock(_)
             | Command::SetAutoClipboard(_)
             | Command::SetSendInput(..)
             | Command::SetReceiveInput(..)
@@ -313,6 +347,7 @@ impl Hub {
             | Command::SetGame(..)
             | Command::SetDropDestination(..)
             | Command::SetDirectFiles(..)
+            | Command::SetConfirmFiles(..)
             | Command::SetIslandShortcut(_)
             | Command::SetClipboard(..)) => {
                 if !self.update_options(cmd) {
@@ -478,6 +513,7 @@ impl Hub {
             Command::Scan => {
                 self.retry.clear();
                 self.wol_armed = true;
+                self.retry_inputs();
             }
             Command::Shutdown => {
                 self.stop_share();
