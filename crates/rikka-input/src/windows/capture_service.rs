@@ -48,7 +48,7 @@ use windows_sys::Win32::{
     System::{
         Pipes::{
             ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_MESSAGE,
-            PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT, WaitNamedPipeW,
+            PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT,
         },
         SystemInformation::GetTickCount64,
         Threading::GetCurrentThreadId,
@@ -67,6 +67,7 @@ const HEARTBEAT_TIMEOUT_MS: u64 = 600;
 struct SharedState {
     connected: AtomicBool,
     remote: AtomicBool,
+    pass_release: AtomicBool,
     grab_keyboard: AtomicBool,
     watch_local_keys: AtomicBool,
     anchor_x: AtomicI32,
@@ -80,6 +81,7 @@ impl SharedState {
         Self {
             connected: AtomicBool::new(false),
             remote: AtomicBool::new(false),
+            pass_release: AtomicBool::new(false),
             grab_keyboard: AtomicBool::new(false),
             watch_local_keys: AtomicBool::new(false),
             anchor_x: AtomicI32::new(0),
@@ -104,6 +106,7 @@ impl SharedState {
         let last = self.last_heartbeat_ms.load(Ordering::Acquire);
         if now.saturating_sub(last) > HEARTBEAT_TIMEOUT_MS {
             // Fail-safe auto-release if the desktop app froze or crashed.
+            self.connected.store(false, Ordering::Release);
             self.remote.store(false, Ordering::Release);
             self.grab_keyboard.store(false, Ordering::Release);
             return false;
@@ -111,12 +114,25 @@ impl SharedState {
         true
     }
 
-    fn emit(&self, ev: CaptureEvent) {
-        if let Ok(guard) = self.events_tx.try_lock()
-            && let Some(tx) = guard.as_ref()
-        {
-            let _ = tx.try_send(ev);
+    fn intercept_mouse(&self, msg: u32) -> bool {
+        self.is_remote_active()
+            && !(msg == WM_LBUTTONUP && self.pass_release.load(Ordering::Acquire))
+    }
+
+    fn emit(&self, ev: CaptureEvent) -> bool {
+        let sent = self
+            .events_tx
+            .try_lock()
+            .ok()
+            .and_then(|slot| {
+                slot.as_ref()
+                    .map(|tx| crate::windows_ipc::queue_event(tx, ev))
+            })
+            .unwrap_or(false);
+        if !sent {
+            self.connected.store(false, Ordering::Release);
         }
+        sent
     }
 
     fn reset(&self) {
@@ -141,14 +157,6 @@ fn wide(s: &str) -> Vec<u16> {
         .encode_wide()
         .chain(std::iter::once(0))
         .collect()
-}
-
-/// Returns `true` if the SYSTEM capture proxy Named Pipes are currently listening.
-pub fn capture_available() -> bool {
-    let ctl = wide(CAPTURE_CONTROL_PIPE);
-    let evt = wide(CAPTURE_EVENTS_PIPE);
-    // SAFETY: both strings are NUL-terminated UTF-16.
-    unsafe { WaitNamedPipeW(ctl.as_ptr(), 0) != 0 && WaitNamedPipeW(evt.as_ptr(), 0) != 0 }
 }
 
 unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -213,7 +221,7 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
                 if let Some(ev) = event {
                     st.emit(ev);
                 }
-                if st.is_remote_active() {
+                if st.intercept_mouse(msg) {
                     return 1;
                 }
             }
@@ -240,7 +248,7 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
                         down: info.flags & LLKHF_UP == 0,
                     });
                 }
-                if remote_grab {
+                if remote_grab && st.connected.load(Ordering::Acquire) {
                     return 1;
                 }
             }
@@ -251,7 +259,9 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
 }
 
 fn create_local_pipe(name: &str, access: u32, out_buf: u32, in_buf: u32) -> HANDLE {
-    let sddl = wide("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)");
+    let Some(sddl) = super::pipe_auth::descriptor("GRGW") else {
+        return INVALID_HANDLE_VALUE;
+    };
     let mut sd: PSECURITY_DESCRIPTOR = null_mut();
     // SAFETY: `sddl` is NUL-terminated UTF-16; `sd` is freed with `LocalFree`.
     let sd_ok = unsafe {
@@ -325,11 +335,21 @@ pub fn run_capture_pipe_server() {
     let st = state();
 
     loop {
-        if !wait_client(ctl_pipe) {
+        if !wait_client(ctl_pipe) || super::pipe_auth::peer(ctl_pipe, true).is_none() {
+            // SAFETY: reset rejected or broken server connection.
+            unsafe {
+                DisconnectNamedPipe(ctl_pipe);
+            }
             std::thread::sleep(Duration::from_millis(100));
             continue;
         }
-        if !wait_client(evt_pipe) {
+        if !wait_client(evt_pipe)
+            || !matches!((super::pipe_auth::peer(ctl_pipe,true),super::pipe_auth::peer(evt_pipe,true)),(Some(a),Some(b)) if a==b)
+        {
+            // SAFETY: no transfer threads exist until both endpoints match.
+            unsafe {
+                DisconnectNamedPipe(evt_pipe);
+            }
             unsafe {
                 let _ = DisconnectNamedPipe(ctl_pipe);
             }
@@ -349,12 +369,14 @@ pub fn run_capture_pipe_server() {
         let hook_thread = std::thread::spawn(move || {
             // SAFETY: thread-local low-level hooks serviced by GetMessageW below.
             unsafe {
-                let _ = tid_tx.send(GetCurrentThreadId());
                 let m_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), null_mut(), 0);
                 let k_hook =
                     SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), null_mut(), 0);
                 let mut msg: MSG = std::mem::zeroed();
-                while GetMessageW(&raw mut msg, null_mut(), 0, 0) > 0 {
+                super::PeekMessageW(&mut msg, null_mut(), 0, 0, super::PM_NOREMOVE);
+                let ready = !m_hook.is_null() && !k_hook.is_null();
+                let _ = tid_tx.send(if ready { GetCurrentThreadId() } else { 0 });
+                while ready && GetMessageW(&raw mut msg, null_mut(), 0, 0) > 0 {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
@@ -367,12 +389,31 @@ pub fn run_capture_pipe_server() {
             }
         });
         let hook_tid = tid_rx.recv().unwrap_or(0);
+        if hook_tid == 0 {
+            st.reset();
+            // SAFETY: failed hook setup before starting pipe I/O.
+            unsafe {
+                DisconnectNamedPipe(evt_pipe);
+                DisconnectNamedPipe(ctl_pipe);
+            }
+            let _ = hook_thread.join();
+            continue;
+        }
 
         // Spawn writer thread draining CaptureEvents to the outbound events pipe.
         let evt_addr = evt_pipe as usize;
         let writer_thread = std::thread::spawn(move || {
             let h = evt_addr as HANDLE;
-            while let Ok(ev) = rx.recv() {
+            while state().connected.load(Ordering::Acquire) {
+                let ev = match rx.recv_timeout(Duration::from_millis(100)) {
+                    Ok(ev) => ev,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        // Expire a frozen capture even when the mouse is stationary.
+                        let _ = state().is_remote_active();
+                        continue;
+                    }
+                    Err(_) => break,
+                };
                 let bytes = ev.encode();
                 let mut written = 0u32;
                 // SAFETY: `h` stays open until after `writer_thread.join()`.
@@ -386,8 +427,14 @@ pub fn run_capture_pipe_server() {
                     )
                 } != 0;
                 if !ok || written as usize != bytes.len() {
+                    state().connected.store(false, Ordering::Release);
                     break;
                 }
+            }
+            // SAFETY: the instance lives until this writer joins. Signal EOF
+            // even if a queue failure occurred while the control pipe was idle.
+            unsafe {
+                DisconnectNamedPipe(h);
             }
         });
 
@@ -411,9 +458,15 @@ pub fn run_capture_pipe_server() {
             if read as usize == PACKET_SIZE
                 && let Some(ctl) = CaptureControl::decode(&buf)
             {
-                st.touch_heartbeat();
+                if matches!(ctl, CaptureControl::Heartbeat)
+                    || matches!(ctl, CaptureControl::SetState { remote: true, .. })
+                        && !st.remote.load(Ordering::Acquire)
+                {
+                    st.touch_heartbeat();
+                }
                 match ctl {
                     CaptureControl::SetState {
+                        pass_release,
                         remote,
                         grab_keyboard,
                         pin_cursor,
@@ -421,6 +474,7 @@ pub fn run_capture_pipe_server() {
                         anchor_x,
                         anchor_y,
                     } => {
+                        st.pass_release.store(pass_release, Ordering::Release);
                         st.anchor_x.store(anchor_x, Ordering::Release);
                         st.anchor_y.store(anchor_y, Ordering::Release);
                         st.grab_keyboard.store(grab_keyboard, Ordering::Release);
@@ -430,7 +484,7 @@ pub fn run_capture_pipe_server() {
                         if remote && pin_cursor {
                             // SAFETY: position cursor at anchor as SYSTEM.
                             unsafe {
-                                let _ = SetCursorPos(anchor_x + 1, anchor_y);
+                                let _ = SetCursorPos(anchor_x.saturating_add(1), anchor_y);
                                 let _ = SetCursorPos(anchor_x, anchor_y);
                             }
                         }
@@ -463,6 +517,30 @@ pub fn run_capture_pipe_server() {
         // SAFETY: reset control pipe for next client connection.
         unsafe {
             let _ = DisconnectNamedPipe(ctl_pipe);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn drag_release_reaches_ole_and_stale_lease_stops_interception() {
+        let st = SharedState::new();
+        st.connected.store(true, Ordering::Release);
+        st.remote.store(true, Ordering::Release);
+        st.touch_heartbeat();
+        assert!(st.intercept_mouse(WM_LBUTTONUP));
+        st.pass_release.store(true, Ordering::Release);
+        assert!(!st.intercept_mouse(WM_LBUTTONUP));
+        assert!(st.intercept_mouse(WM_MOUSEMOVE));
+        // SAFETY: read-only monotonic system tick.
+        let now = unsafe { GetTickCount64() };
+        if now > HEARTBEAT_TIMEOUT_MS {
+            st.last_heartbeat_ms
+                .store(now - HEARTBEAT_TIMEOUT_MS - 1, Ordering::Release);
+            assert!(!st.intercept_mouse(WM_MOUSEMOVE));
+            assert!(!st.connected.load(Ordering::Acquire));
         }
     }
 }

@@ -33,6 +33,7 @@ pub(crate) struct PeerProxyState {
     pub remote: bool,
     pub grab_keyboard: bool,
     pub pin_cursor: bool,
+    pub pass_release: bool,
     pub watch_local_keys: bool,
     pub anchor_x: i32,
     pub anchor_y: i32,
@@ -88,6 +89,10 @@ impl Connection {
     }
 
     fn sync_aggregated_state(&self) {
+        // Serialize the snapshot and its write, not just each pipe write.
+        let Ok(mut last) = self.last_sent.lock() else {
+            return;
+        };
         let agg = {
             let Ok(subs) = self.subs.lock() else {
                 return;
@@ -101,6 +106,7 @@ impl Connection {
                     merged.remote = true;
                     merged.grab_keyboard = sub.state.grab_keyboard;
                     merged.pin_cursor = sub.state.pin_cursor;
+                    merged.pass_release = sub.state.pass_release;
                     merged.anchor_x = sub.state.anchor_x;
                     merged.anchor_y = sub.state.anchor_y;
                 }
@@ -108,23 +114,13 @@ impl Connection {
             merged
         };
 
-        let should_send = {
-            let Ok(mut last) = self.last_sent.lock() else {
-                return;
-            };
-            if *last == Some(agg) {
-                false
-            } else {
-                *last = Some(agg);
-                true
-            }
-        };
-
-        if should_send {
+        if *last != Some(agg) {
+            *last = Some(agg);
             let _ = self.write_control(CaptureControl::SetState {
                 remote: agg.remote,
                 grab_keyboard: agg.grab_keyboard,
                 pin_cursor: agg.pin_cursor,
+                pass_release: agg.pass_release,
                 watch_local_keys: agg.watch_local_keys,
                 anchor_x: agg.anchor_x,
                 anchor_y: agg.anchor_y,
@@ -198,6 +194,15 @@ fn start_connection() -> Option<Arc<Connection>> {
         return None;
     };
 
+    if !matches!((super::pipe_auth::peer(ctl,false),super::pipe_auth::peer(evt,false)),(Some(a),Some(b)) if a==b)
+    {
+        // SAFETY: no threads own these handles yet.
+        unsafe {
+            CloseHandle(ctl);
+            CloseHandle(evt);
+        }
+        return None;
+    }
     let alive = Arc::new(AtomicBool::new(true));
     let subs: Arc<Mutex<HashMap<u64, Subscriber>>> = Arc::new(Mutex::new(HashMap::new()));
     let conn = Arc::new(Connection {
@@ -213,7 +218,7 @@ fn start_connection() -> Option<Arc<Connection>> {
     std::thread::spawn(move || {
         let h = evt_addr as HANDLE;
         let mut buf = [0u8; PACKET_SIZE];
-        loop {
+        'reader: loop {
             let mut read = 0u32;
             // SAFETY: `h` is owned exclusively by this reader thread until it exits.
             let ok = unsafe {
@@ -233,7 +238,9 @@ fn start_connection() -> Option<Arc<Connection>> {
                 && let Ok(guard) = reader_conn.subs.lock()
             {
                 for sub in guard.values() {
-                    let _ = sub.tx.try_send(ev);
+                    if !crate::windows_ipc::queue_event(&sub.tx, ev) {
+                        break 'reader;
+                    }
                     (sub.wake)();
                 }
             }
@@ -241,9 +248,9 @@ fn start_connection() -> Option<Arc<Connection>> {
         unsafe {
             let _ = CloseHandle(h);
         }
-        reader_conn.alive.store(false, Ordering::Release);
+        reader_conn.close();
         // Drop all subscriber senders so every peer immediately detects EOF
-        // and falls back to local capture without hanging.
+        // and restarts the input epoch without carrying over held keys.
         if let Ok(mut guard) = reader_conn.subs.lock() {
             for (_, sub) in guard.drain() {
                 (sub.wake)();
@@ -256,26 +263,13 @@ fn start_connection() -> Option<Arc<Connection>> {
         }
     });
 
-    // Heartbeat thread: keeps the 600 ms server failsafe armed while connected.
-    let hb_conn = conn.clone();
-    std::thread::spawn(move || {
-        while hb_conn.alive.load(Ordering::Acquire) {
-            std::thread::sleep(HEARTBEAT_INTERVAL);
-            if !hb_conn.alive.load(Ordering::Acquire) {
-                break;
-            }
-            if !hb_conn.write_control(CaptureControl::Heartbeat) {
-                break;
-            }
-        }
-    });
-
     Some(conn)
 }
 
 /// Subscription handle held by one `WinCapture` peer loop.
 /// Automatically unsubscribes and releases the shared pipe when the last peer drops.
 pub(crate) struct ProxySubscription {
+    last_pulse: std::time::Instant,
     id: u64,
     conn: Arc<Connection>,
     pub rx: Receiver<CaptureEvent>,
@@ -306,14 +300,24 @@ impl ProxySubscription {
                 },
             );
         }
-        Some(Self { id, conn, rx })
+        Some(Self {
+            last_pulse: std::time::Instant::now(),
+            id,
+            conn,
+            rx,
+        })
     }
 
     pub(crate) fn is_alive(&self) -> bool {
         self.conn.alive.load(Ordering::Acquire)
     }
 
-    pub(crate) fn update_state(&self, state: PeerProxyState) {
+    pub(crate) fn update_state(&mut self, state: PeerProxyState) {
+        // Only a progressing capture loop may renew interception.
+        if state.remote && self.last_pulse.elapsed() >= HEARTBEAT_INTERVAL {
+            self.last_pulse = std::time::Instant::now();
+            self.conn.write_control(CaptureControl::Heartbeat);
+        }
         if let Ok(mut subs) = self.conn.subs.lock()
             && let Some(sub) = subs.get_mut(&self.id)
         {
@@ -334,6 +338,11 @@ impl ProxySubscription {
 
 impl Drop for ProxySubscription {
     fn drop(&mut self) {
+        // Serialize last-drop with subscribe (manager before subscriber lock).
+        let Ok(mut slot) = manager().conn.lock() else {
+            self.conn.close();
+            return;
+        };
         let empty = if let Ok(mut subs) = self.conn.subs.lock() {
             subs.remove(&self.id);
             subs.is_empty()
@@ -341,9 +350,7 @@ impl Drop for ProxySubscription {
             false
         };
         if empty {
-            if let Ok(mut slot) = manager().conn.lock()
-                && slot.as_ref().is_some_and(|c| Arc::ptr_eq(c, &self.conn))
-            {
+            if slot.as_ref().is_some_and(|c| Arc::ptr_eq(c, &self.conn)) {
                 *slot = None;
             }
             self.conn.close();

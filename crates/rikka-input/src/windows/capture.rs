@@ -460,7 +460,7 @@ pub fn run_capture(
     // Prefer the SYSTEM capture proxy when RikkaInputService is running so the
     // desktop GUI stays at standard (Medium) integrity while still crossing
     // elevated windows, UAC prompts, and the Lock Screen seamlessly.
-    if super::capture_service::capture_available() {
+    {
         let mut init_msg: MSG = unsafe { std::mem::zeroed() };
         // SAFETY: ensures this thread's Win32 message queue exists before the
         // proxy reader thread can call PostThreadMessageW.
@@ -498,7 +498,7 @@ enum ProxyExit {
 fn run_proxy_loop(
     state: &mut WinCapture,
     stop: &StopHandle,
-    proxy: super::capture_proxy::ProxySubscription,
+    mut proxy: super::capture_proxy::ProxySubscription,
     thread: u32,
 ) -> ProxyExit {
     use super::capture_proxy::PeerProxyState;
@@ -515,7 +515,7 @@ fn run_proxy_loop(
     let mut was_remote = false;
     let exit = loop {
         // Drain all queued events from the SYSTEM capture worker.
-        loop {
+        for _ in 0..512 {
             match proxy.rx.try_recv() {
                 Ok(ev) => state.handle_proxy_event(ev),
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
@@ -542,7 +542,7 @@ fn run_proxy_loop(
             break ProxyExit::Done(Ok(()));
         }
         if !proxy.is_alive() {
-            break ProxyExit::Fallback;
+            break ProxyExit::Done(Err("SYSTEM capture stopped; restarting input".into()));
         }
         if state.remote && state.home.is_some() && state.conn.close_reason().is_some() {
             state.held = 0;
@@ -562,6 +562,7 @@ fn run_proxy_loop(
         proxy.update_state(PeerProxyState {
             remote: state.remote,
             grab_keyboard: state.key_active(),
+            pass_release: state.dragging,
             pin_cursor: state.remote && !state.dragging && state.close_drop.is_none(),
             watch_local_keys: !state.remote && state.receiving.load(Ordering::Acquire),
             anchor_x: state.anchor.0,
@@ -636,8 +637,36 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
     stop.mark_ready();
     let mut keyboard: HHOOK = null_mut();
     let mut msg: MSG = unsafe { std::mem::zeroed() };
+    let mut retry_proxy = Instant::now() + Duration::from_secs(3);
     let result = loop {
         let now = Instant::now();
+        if now >= retry_proxy
+            && !state.remote
+            && !state.receiving.load(Ordering::Acquire)
+            && !state.dragging
+        {
+            retry_proxy = now + Duration::from_secs(3);
+            if let Some(proxy) = super::capture_proxy::ProxySubscription::subscribe(move || {
+                // SAFETY: the capture thread owns a message queue until the proxy drops.
+                unsafe {
+                    PostThreadMessageW(thread, WM_NULL, 0, 0);
+                }
+            }) {
+                // SAFETY: remove local hooks before consuming proxy events.
+                unsafe {
+                    if !keyboard.is_null() {
+                        UnhookWindowsHookEx(keyboard);
+                    }
+                    UnhookWindowsHookEx(hook);
+                    KillTimer(null_mut(), timer);
+                }
+                drop(_wake);
+                return match run_proxy_loop(&mut state, &stop, proxy, thread) {
+                    ProxyExit::Done(result) => result,
+                    ProxyExit::Fallback => Err("cannot initialize capture proxy timer".into()),
+                };
+            }
+        }
         if state.failed {
             break Err("mouse hook or transport stopped".into());
         }

@@ -89,110 +89,6 @@ impl HelperPacket {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn roundtrips_all_packet_variants() {
-        let samples = [
-            HelperPacket::Mouse {
-                flags: 0x8001,
-                dx: -120,
-                dy: 32768,
-                data: -120,
-            },
-            HelperPacket::Keyboard {
-                vk: 0x41,
-                scan: 0x1E,
-                flags: 0x0002,
-            },
-            HelperPacket::WakeDisplay,
-            HelperPacket::Ping,
-        ];
-        for packet in samples {
-            let encoded = packet.encode();
-            assert_eq!(HelperPacket::decode(&encoded), Some(packet));
-        }
-    }
-
-    #[test]
-    fn rejects_invalid_magic_kind_or_out_of_range_key() {
-        let mut bad_magic = HelperPacket::Ping.encode();
-        bad_magic[23] ^= 0xFF;
-        assert_eq!(HelperPacket::decode(&bad_magic), None);
-
-        let mut bad_kind = HelperPacket::Ping.encode();
-        bad_kind[0] = 99;
-        assert_eq!(HelperPacket::decode(&bad_kind), None);
-
-        let mut bad_vk = HelperPacket::Keyboard {
-            vk: 0,
-            scan: 0,
-            flags: 0,
-        }
-        .encode();
-        bad_vk[8..12].copy_from_slice(&(-1i32).to_le_bytes());
-        assert_eq!(HelperPacket::decode(&bad_vk), None);
-    }
-
-    #[test]
-    fn roundtrips_capture_events_and_controls() {
-        let events = [
-            CaptureEvent::MouseMove { x: -320, y: 1080 },
-            CaptureEvent::MouseButton {
-                button: 4,
-                down: true,
-            },
-            CaptureEvent::MouseWheel {
-                horizontal: true,
-                delta: -120,
-            },
-            CaptureEvent::Key {
-                scan: 0x1E,
-                vk: 0x41,
-                flags: 0x80,
-                down: false,
-            },
-        ];
-        for ev in events {
-            assert_eq!(CaptureEvent::decode(&ev.encode()), Some(ev));
-        }
-
-        let controls = [
-            CaptureControl::SetState {
-                remote: true,
-                grab_keyboard: true,
-                pin_cursor: true,
-                watch_local_keys: false,
-                anchor_x: 960,
-                anchor_y: 540,
-            },
-            CaptureControl::SetState {
-                remote: false,
-                grab_keyboard: false,
-                pin_cursor: false,
-                watch_local_keys: true,
-                anchor_x: 0,
-                anchor_y: 0,
-            },
-            CaptureControl::SetCursorPos { x: 100, y: 200 },
-            CaptureControl::Heartbeat,
-        ];
-        for ctl in controls {
-            assert_eq!(CaptureControl::decode(&ctl.encode()), Some(ctl));
-        }
-
-        let mut bad_btn = CaptureEvent::MouseButton {
-            button: 0,
-            down: true,
-        }
-        .encode();
-        bad_btn[1] = 9;
-        assert_eq!(CaptureEvent::decode(&bad_btn), None);
-    }
-}
-
 /// Low-level input event streamed from the SYSTEM capture worker to the
 /// normal-integrity desktop app over `\\.\pipe\RikkaInputCapture`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -310,6 +206,7 @@ pub enum CaptureControl {
         remote: bool,
         grab_keyboard: bool,
         pin_cursor: bool,
+        pass_release: bool,
         watch_local_keys: bool,
         anchor_x: i32,
         anchor_y: i32,
@@ -333,6 +230,7 @@ impl CaptureControl {
                 remote,
                 grab_keyboard,
                 pin_cursor,
+                pass_release,
                 watch_local_keys,
                 anchor_x,
                 anchor_y,
@@ -342,6 +240,7 @@ impl CaptureControl {
                 buf[2] = u8::from(grab_keyboard);
                 buf[3] = u8::from(pin_cursor);
                 buf[4] = u8::from(watch_local_keys);
+                buf[5] = u8::from(pass_release);
                 buf[8..12].copy_from_slice(&anchor_x.to_le_bytes());
                 buf[12..16].copy_from_slice(&anchor_y.to_le_bytes());
             }
@@ -365,13 +264,14 @@ impl CaptureControl {
         }
         match buf[0] {
             CTL_SET_STATE => {
-                if buf[1] > 1 || buf[2] > 1 || buf[3] > 1 || buf[4] > 1 {
+                if buf[1] > 1 || buf[2] > 1 || buf[3] > 1 || buf[4] > 1 || buf[5] > 1 {
                     return None;
                 }
                 Some(Self::SetState {
                     remote: buf[1] != 0,
                     grab_keyboard: buf[2] != 0,
                     pin_cursor: buf[3] != 0,
+                    pass_release: buf[5] != 0,
                     watch_local_keys: buf[4] != 0,
                     anchor_x: i32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]),
                     anchor_y: i32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]),
@@ -384,5 +284,148 @@ impl CaptureControl {
             CTL_HEARTBEAT => Some(Self::Heartbeat),
             _ => None,
         }
+    }
+}
+
+// Movement may be superseded. Losing a transition must tear down the
+// input epoch so the receiver releases any keys still held.
+#[cfg(any(windows, test))]
+pub(crate) fn queue_event(
+    tx: &std::sync::mpsc::SyncSender<CaptureEvent>,
+    event: CaptureEvent,
+) -> bool {
+    use std::sync::mpsc::TrySendError;
+    matches!(
+        tx.try_send(event),
+        Ok(()) | Err(TrySendError::Full(CaptureEvent::MouseMove { .. }))
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_queue_invalidates_a_lost_release_but_not_motion() {
+        let (tx, _rx) = std::sync::mpsc::sync_channel(1);
+        let m = CaptureEvent::MouseMove { x: 1, y: 1 };
+        assert!(queue_event(&tx, m));
+        assert!(queue_event(&tx, m));
+        assert!(!queue_event(
+            &tx,
+            CaptureEvent::MouseButton {
+                button: 0,
+                down: false
+            }
+        ));
+        assert!(!queue_event(
+            &tx,
+            CaptureEvent::Key {
+                scan: 29,
+                vk: 17,
+                flags: 0,
+                down: false
+            }
+        ));
+    }
+    #[test]
+    fn roundtrips_all_packet_variants() {
+        let samples = [
+            HelperPacket::Mouse {
+                flags: 0x8001,
+                dx: -120,
+                dy: 32768,
+                data: -120,
+            },
+            HelperPacket::Keyboard {
+                vk: 0x41,
+                scan: 0x1E,
+                flags: 0x0002,
+            },
+            HelperPacket::WakeDisplay,
+            HelperPacket::Ping,
+        ];
+        for packet in samples {
+            let encoded = packet.encode();
+            assert_eq!(HelperPacket::decode(&encoded), Some(packet));
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_magic_kind_or_out_of_range_key() {
+        let mut bad_magic = HelperPacket::Ping.encode();
+        bad_magic[23] ^= 0xFF;
+        assert_eq!(HelperPacket::decode(&bad_magic), None);
+
+        let mut bad_kind = HelperPacket::Ping.encode();
+        bad_kind[0] = 99;
+        assert_eq!(HelperPacket::decode(&bad_kind), None);
+
+        let mut bad_vk = HelperPacket::Keyboard {
+            vk: 0,
+            scan: 0,
+            flags: 0,
+        }
+        .encode();
+        bad_vk[8..12].copy_from_slice(&(-1i32).to_le_bytes());
+        assert_eq!(HelperPacket::decode(&bad_vk), None);
+    }
+
+    #[test]
+    fn roundtrips_capture_events_and_controls() {
+        let events = [
+            CaptureEvent::MouseMove { x: -320, y: 1080 },
+            CaptureEvent::MouseButton {
+                button: 4,
+                down: true,
+            },
+            CaptureEvent::MouseWheel {
+                horizontal: true,
+                delta: -120,
+            },
+            CaptureEvent::Key {
+                scan: 0x1E,
+                vk: 0x41,
+                flags: 0x80,
+                down: false,
+            },
+        ];
+        for ev in events {
+            assert_eq!(CaptureEvent::decode(&ev.encode()), Some(ev));
+        }
+
+        let controls = [
+            CaptureControl::SetState {
+                remote: true,
+                grab_keyboard: true,
+                pin_cursor: true,
+                pass_release: false,
+                watch_local_keys: false,
+                anchor_x: 960,
+                anchor_y: 540,
+            },
+            CaptureControl::SetState {
+                remote: false,
+                grab_keyboard: false,
+                pin_cursor: false,
+                pass_release: true,
+                watch_local_keys: true,
+                anchor_x: 0,
+                anchor_y: 0,
+            },
+            CaptureControl::SetCursorPos { x: 100, y: 200 },
+            CaptureControl::Heartbeat,
+        ];
+        for ctl in controls {
+            assert_eq!(CaptureControl::decode(&ctl.encode()), Some(ctl));
+        }
+
+        let mut bad_btn = CaptureEvent::MouseButton {
+            button: 0,
+            down: true,
+        }
+        .encode();
+        bad_btn[1] = 9;
+        assert_eq!(CaptureEvent::decode(&bad_btn), None);
     }
 }

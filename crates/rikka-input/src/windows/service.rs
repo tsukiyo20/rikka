@@ -7,7 +7,7 @@
 //!   `LocalSystem` token with `TokenSessionId` set to that session.
 //! - `--input-worker`: runs as `NT AUTHORITY\SYSTEM` inside the user's active
 //!   console session, hosting a local-only Named Pipe (`\\.\pipe\RikkaInputService`)
-//!   restricted via SDDL to `SYSTEM`, `Administrators`, and `Interactive Users`
+//!   restricted to SYSTEM and the active logon
 //!   (`PIPE_REJECT_REMOTE_CLIENTS`). Before injecting via `SendInput`, it tracks
 //!   `OpenInputDesktop` and switches its thread desktop via `SetThreadDesktop`
 //!   so remote input works seamlessly across `Default`, UAC, and `Winlogon`
@@ -137,6 +137,13 @@ impl PipeClient {
             )
         };
         if handle == INVALID_HANDLE_VALUE || handle.is_null() {
+            return false;
+        }
+        if super::pipe_auth::peer(handle, false).is_none() {
+            // SAFETY: we own the newly opened handle.
+            unsafe {
+                CloseHandle(handle);
+            }
             return false;
         }
         self.handle = handle;
@@ -375,9 +382,9 @@ pub fn run_worker() -> i32 {
     // Spawn the SYSTEM low-level capture proxy pipe server alongside the injection pipe.
     std::thread::spawn(super::capture_service::run_capture_pipe_server);
 
-    // DACL: LocalSystem (GA), Built-in Administrators (GA), Interactive Console
-    // Users (GRGW). Network / remote / anonymous / sandboxed callers are denied.
-    let sddl = wide("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)");
+    let Some(sddl) = super::pipe_auth::descriptor("GRGW") else {
+        return 1;
+    };
     let mut sd: PSECURITY_DESCRIPTOR = null_mut();
     // SAFETY: `sddl` is NUL-terminated UTF-16; `sd` is freed with `LocalFree` below.
     let sd_ok = unsafe {
@@ -428,7 +435,11 @@ pub fn run_worker() -> i32 {
         // SAFETY: blocks until a local interactive client connects to the pipe.
         let connected = unsafe { ConnectNamedPipe(pipe, null_mut()) } != 0
             || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
-        if !connected {
+        if !connected || super::pipe_auth::peer(pipe, true).is_none() {
+            // SAFETY: reset the server instance before accepting another client.
+            unsafe {
+                DisconnectNamedPipe(pipe);
+            }
             std::thread::sleep(Duration::from_millis(100));
             continue;
         }
@@ -555,6 +566,9 @@ fn spawn_worker_in_session(session_id: u32) -> Option<HANDLE> {
     let exe = std::env::current_exe().ok()?;
     let mut cmdline = wide(&format!("\"{}\" --input-worker", exe.to_string_lossy()));
 
+    // Let the active logon verify the worker image with QUERY_LIMITED_INFORMATION.
+    // No right to change the SYSTEM process or its token is granted.
+    let sddl = super::pipe_auth::descriptor("0x1000")?;
     let mut own_token: HANDLE = null_mut();
     // SAFETY: opens the Session 0 LocalSystem service's own process token.
     if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &raw mut own_token) } == 0 {
@@ -603,13 +617,35 @@ fn spawn_worker_in_session(session_id: u32) -> Option<HANDLE> {
     si.lpDesktop = desktop.as_mut_ptr();
 
     let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
+    let mut sd = null_mut();
+    // SAFETY: NUL-terminated SDDL. The descriptor lives through process creation.
+    if unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &mut sd,
+            null_mut(),
+        )
+    } == 0
+    {
+        // SAFETY: the duplicated token was not transferred.
+        unsafe {
+            CloseHandle(primary_token);
+        }
+        return None;
+    }
+    let sa = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd,
+        bInheritHandle: 0,
+    };
     // SAFETY: launches our own executable with `--input-worker` in the target session.
     let created = unsafe {
         CreateProcessAsUserW(
             primary_token,
             null(),
             cmdline.as_mut_ptr(),
-            null(),
+            &sa,
             null(),
             0,
             CREATE_NO_WINDOW,
@@ -619,7 +655,9 @@ fn spawn_worker_in_session(session_id: u32) -> Option<HANDLE> {
             &raw mut pi,
         )
     } != 0;
+    // SAFETY: both inputs can be freed after CreateProcessAsUserW returns.
     unsafe {
+        LocalFree(sd);
         CloseHandle(primary_token);
     }
     if !created {
