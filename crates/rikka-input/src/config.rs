@@ -92,6 +92,7 @@ pub struct StopHandle {
     pub input_ready: Arc<Notify>,
     pub mac_shortcuts: Arc<AtomicBool>,
     pub key_remaps: Arc<std::sync::RwLock<Vec<crate::KeyRemap>>>,
+    pub switch_chord: Arc<std::sync::RwLock<Option<crate::SwitchChord>>>,
     pub keyboard: Arc<AtomicBool>,
     pub game: Arc<AtomicBool>,
     pub in_game: Arc<AtomicBool>,

@@ -3,6 +3,105 @@
 use crate::{Result, protocol::KEY_DOWN};
 use std::collections::BTreeMap;
 
+/// Parsed global focus-switch shortcut so active remote capture can release
+/// focus back to the local computer even when OS global hotkeys are swallowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SwitchChord {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub meta: bool,
+    pub scan: i32,
+}
+
+impl SwitchChord {
+    pub fn parse(binding: &str) -> Option<Self> {
+        let mut chord = Self {
+            ctrl: false,
+            alt: false,
+            shift: false,
+            meta: false,
+            scan: 0,
+        };
+        for raw in binding.split('+').map(str::trim).filter(|s| !s.is_empty()) {
+            let token = raw.to_ascii_lowercase();
+            match token.as_str() {
+                "ctrl" | "control" => chord.ctrl = true,
+                "alt" | "option" => chord.alt = true,
+                "shift" => chord.shift = true,
+                "cmd" | "command" | "meta" | "super" | "win" => chord.meta = true,
+                other => {
+                    let scan = match other {
+                        "a" => 0x1e,
+                        "b" => 0x30,
+                        "c" => 0x2e,
+                        "d" => 0x20,
+                        "e" => 0x12,
+                        "f" => 0x21,
+                        "g" => 0x22,
+                        "h" => 0x23,
+                        "i" => 0x17,
+                        "j" => 0x24,
+                        "k" => 0x25,
+                        "l" => 0x26,
+                        "m" => 0x32,
+                        "n" => 0x31,
+                        "o" => 0x18,
+                        "p" => 0x19,
+                        "q" => 0x10,
+                        "r" => 0x13,
+                        "s" => 0x1f,
+                        "t" => 0x14,
+                        "u" => 0x16,
+                        "v" => 0x2f,
+                        "w" => 0x11,
+                        "x" => 0x2d,
+                        "y" => 0x15,
+                        "z" => 0x2c,
+                        "1" => 0x02,
+                        "2" => 0x03,
+                        "3" => 0x04,
+                        "4" => 0x05,
+                        "5" => 0x06,
+                        "6" => 0x07,
+                        "7" => 0x08,
+                        "8" => 0x09,
+                        "9" => 0x0a,
+                        "0" => 0x0b,
+                        "f1" => 0x3b,
+                        "f2" => 0x3c,
+                        "f3" => 0x3d,
+                        "f4" => 0x3e,
+                        "f5" => 0x3f,
+                        "f6" => 0x40,
+                        "f7" => 0x41,
+                        "f8" => 0x42,
+                        "f9" => 0x43,
+                        "f10" => 0x44,
+                        "f11" => 0x57,
+                        "f12" => 0x58,
+                        "space" => 0x39,
+                        "tab" => 0x0f,
+                        "enter" | "return" => 0x1c,
+                        "escape" | "esc" => 0x01,
+                        "backspace" => 0x0e,
+                        "up" | "arrowup" => 0x148,
+                        "down" | "arrowdown" => 0x150,
+                        "left" | "arrowleft" => 0x14b,
+                        "right" | "arrowright" => 0x14d,
+                        _ => return None,
+                    };
+                    if chord.scan != 0 {
+                        return None;
+                    }
+                    chord.scan = scan;
+                }
+            }
+        }
+        (chord.scan != 0 && (chord.ctrl || chord.alt || chord.shift || chord.meta)).then_some(chord)
+    }
+}
+
 /// Logical key identifiers supported by user-defined custom key remapping.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
@@ -533,6 +632,18 @@ impl Captured {
             slot.take().unwrap_or(scan)
         }
     }
+    pub fn matches_switch(&self, scan: i32, down: bool, chord: SwitchChord) -> bool {
+        if !down || scan != chord.scan {
+            return false;
+        }
+        let pressed = |key: usize| self.pressed[key / 64] & (1 << (key % 64)) != 0;
+        let ctrl = pressed(0x1d) || pressed(0x11d);
+        let alt = pressed(0x38) || pressed(0x138);
+        let shift = pressed(0x2a) || pressed(0x36);
+        let meta = pressed(0x15b) || pressed(0x15c);
+        ctrl == chord.ctrl && alt == chord.alt && shift == chord.shift && meta == chord.meta
+    }
+
     // Test physical modifiers even when Windows shortcut remapping is enabled.
     pub fn game_key(&mut self, scan: i32, down: bool, enabled: bool) -> Option<bool> {
         if scan != 34 {

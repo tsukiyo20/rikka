@@ -3,6 +3,7 @@ use super::*;
 
 thread_local! {
     static HOOK_STATE: Cell<*mut WinCapture> = const { Cell::new(null_mut()) };
+    static LAST_LOCAL_HOOK_MOVE: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 impl WinCapture {
@@ -328,27 +329,45 @@ impl WinCapture {
                 vk_code as u16,
                 self.control.peer_mac,
                 self.control.extended_keys,
-            ) && let Some(scan) = self.captured.windows_key(
-                scan,
-                down,
-                self.control.mac_shortcuts.load(Ordering::Acquire),
             ) {
-                let scan = self
-                    .control
-                    .key_remaps
-                    .read()
-                    .ok()
-                    .map_or(scan, |r| self.captured.apply_custom_remap(scan, down, &r));
-                let kind = if down { KEY_DOWN } else { KEY_UP };
-                if !matches!(
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                        || self.ordered(kind, scan)
-                    )),
-                    Ok(Ok(()))
-                ) {
-                    self.failed = true;
+                if down
+                    && self
+                        .control
+                        .switch_chord
+                        .read()
+                        .ok()
+                        .and_then(|g| *g)
+                        .is_some_and(|c| self.captured.matches_switch(scan, true, c))
+                {
+                    for held in self.captured.drain_pressed() {
+                        let _ = self.ordered(KEY_UP, held);
+                    }
+                    let _ = self.ordered(EXIT, 0);
+                    self.restore();
+                    return true;
                 }
-                return true;
+                if let Some(scan) = self.captured.windows_key(
+                    scan,
+                    down,
+                    self.control.mac_shortcuts.load(Ordering::Acquire),
+                ) {
+                    let scan = self
+                        .control
+                        .key_remaps
+                        .read()
+                        .ok()
+                        .map_or(scan, |r| self.captured.apply_custom_remap(scan, down, &r));
+                    let kind = if down { KEY_DOWN } else { KEY_UP };
+                    if !matches!(
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                            || self.ordered(kind, scan)
+                        )),
+                        Ok(Ok(()))
+                    ) {
+                        self.failed = true;
+                    }
+                    return true;
+                }
             }
         }
         false
@@ -446,6 +465,9 @@ impl WinCapture {
 
 unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
+        if wparam as u32 == WM_MOUSEMOVE {
+            LAST_LOCAL_HOOK_MOVE.with(|c| c.set(Some(Instant::now())));
+        }
         let ptr = HOOK_STATE.with(Cell::get);
         if !ptr.is_null() {
             // SAFETY: `run_capture` owns `WinCapture` for the full lifetime of this hook.
@@ -701,12 +723,16 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
     let _clear = ClearHook;
 
     // SAFETY: installs a thread-bound low-level mouse hook serviced by GetMessageW below.
-    let hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), null_mut(), 0) };
+    let mut hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), null_mut(), 0) };
     if hook.is_null() {
         let err = std::io::Error::last_os_error();
         tracing::warn!(error = %err, "Windows SetWindowsHookExW(WH_MOUSE_LL) failed");
         return Err("SetWindowsHookExW failed".into());
     }
+    LAST_LOCAL_HOOK_MOVE.with(|c| c.set(Some(Instant::now())));
+    let mut last_watch_pos = windows_sys::Win32::Foundation::POINT::default();
+    let _ = unsafe { GetCursorPos(&raw mut last_watch_pos) };
+    let mut next_hook_watch = Instant::now() + Duration::from_secs(3);
     // enter() posts WM_NULL immediately on a local crossing.
     let mut interval = state.poll_ms(true);
     let mut timer = unsafe { SetTimer(null_mut(), 0, interval, None) };
@@ -729,6 +755,31 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
     let mut retry_proxy = Instant::now() + Duration::from_secs(3);
     let result = loop {
         let now = Instant::now();
+        if now >= next_hook_watch && !state.remote {
+            next_hook_watch = now + Duration::from_secs(3);
+            let mut pt = windows_sys::Win32::Foundation::POINT::default();
+            if unsafe { GetCursorPos(&raw mut pt) != 0 } {
+                let moved =
+                    (pt.x - last_watch_pos.x).abs() > 20 || (pt.y - last_watch_pos.y).abs() > 20;
+                let stale = LAST_LOCAL_HOOK_MOVE
+                    .with(Cell::get)
+                    .is_some_and(|t| now.saturating_duration_since(t) > Duration::from_secs(2));
+                if moved && stale {
+                    tracing::warn!(
+                        "Windows local WH_MOUSE_LL appears silently evicted; reinstalling hook"
+                    );
+                    unsafe {
+                        let _ = UnhookWindowsHookEx(hook);
+                        hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), null_mut(), 0);
+                    }
+                    if hook.is_null() {
+                        break Err("WH_MOUSE_LL reinstall failed".into());
+                    }
+                    LAST_LOCAL_HOOK_MOVE.with(|c| c.set(Some(now)));
+                }
+                last_watch_pos = pt;
+            }
+        }
         if now >= retry_proxy
             && !state.remote
             && !state.receiving.load(Ordering::Acquire)

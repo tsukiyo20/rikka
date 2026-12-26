@@ -219,6 +219,12 @@ impl Hub {
             {
                 remaps.clone_from(&s.options.key_remaps);
             }
+            let parsed_switch = rikka_input::SwitchChord::parse(&s.options.switch_shortcut);
+            if let Ok(mut chord) = session.stop.switch_chord.write()
+                && *chord != parsed_switch
+            {
+                *chord = parsed_switch;
+            }
             session.stop.game.store(
                 s.keyboard && a.game && s.options.game.contains(id),
                 std::sync::atomic::Ordering::Release,

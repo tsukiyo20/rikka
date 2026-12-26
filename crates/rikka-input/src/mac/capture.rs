@@ -243,6 +243,22 @@ impl Capture {
             } else {
                 t == 10
             };
+            if down
+                && self
+                    .control
+                    .switch_chord
+                    .read()
+                    .ok()
+                    .and_then(|g| *g)
+                    .is_some_and(|c| self.captured.matches_switch(scan, true, c))
+            {
+                for held in self.captured.drain_pressed() {
+                    let _ = self.ordered(KEY_UP, held);
+                }
+                let _ = self.ordered(EXIT, 0);
+                self.restore();
+                return Ok(true);
+            }
             let remap =
                 !self.control.peer_mac && self.control.mac_shortcuts.load(Ordering::Acquire);
             let Some(scan) = self.captured.mac_key(
