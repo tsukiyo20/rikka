@@ -511,6 +511,7 @@ impl Hub {
             Command::Scan => {
                 self.retry.clear();
                 self.wol_armed = true;
+                self.retry_inputs();
             }
             Command::Shutdown => {
                 self.stop_share();
