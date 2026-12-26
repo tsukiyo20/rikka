@@ -27,6 +27,8 @@ pub(crate) struct Capture {
     pub(crate) last_local: Option<(i32, i32)>,
     #[cfg(windows)]
     pub(crate) settle_until: Option<Instant>,
+    #[cfg(windows)]
+    pub(crate) defer_reveal_until: Option<Instant>,
     pub(crate) conn: quinn::Connection,
     pub(crate) out: Sender<Frame>,
     pub(crate) control: StopHandle,
@@ -104,6 +106,8 @@ impl Capture {
             last_local: None,
             #[cfg(windows)]
             settle_until: None,
+            #[cfg(windows)]
+            defer_reveal_until: None,
             #[cfg(target_os = "macos")]
             detached: false,
             #[cfg(target_os = "macos")]

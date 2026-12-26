@@ -76,6 +76,7 @@ struct SharedState {
     anchor_x: AtomicI32,
     anchor_y: AtomicI32,
     epoch: AtomicU32,
+    return_guard_until_ms: AtomicU64,
     remote_keys: [AtomicU64; 4],
     last_mouse_hook_ms: AtomicU64,
     last_heartbeat_ms: AtomicU64,
@@ -94,6 +95,7 @@ impl SharedState {
             anchor_x: AtomicI32::new(0),
             anchor_y: AtomicI32::new(0),
             epoch: AtomicU32::new(0),
+            return_guard_until_ms: AtomicU64::new(0),
             remote_keys: [
                 AtomicU64::new(0),
                 AtomicU64::new(0),
@@ -157,6 +159,7 @@ impl SharedState {
         self.grab_keyboard.store(false, Ordering::Release);
         self.watch_local_keys.store(false, Ordering::Release);
         self.epoch.store(0, Ordering::Release);
+        self.return_guard_until_ms.store(0, Ordering::Release);
         for slot in &self.remote_keys {
             slot.store(0, Ordering::Release);
         }
@@ -187,6 +190,32 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
             let st = state();
             if st.connected.load(Ordering::Acquire) {
                 let msg = wparam as u32;
+                // Swallow stale in-flight WM_MOUSEMOVE packets computed by the
+                // Win32 raw-input thread from the old center anchor just before
+                // SetCursorPos(back) moved the cursor to the return seam; letting
+                // them through teleports the Windows cursor back to the center.
+                if msg == WM_MOUSEMOVE && !st.is_remote_active() {
+                    let guard_until = st.return_guard_until_ms.load(Ordering::Acquire);
+                    if guard_until != 0 {
+                        let now_ms = unsafe { GetTickCount64() };
+                        if now_ms < guard_until {
+                            let ax = st.anchor_x.load(Ordering::Acquire);
+                            let ay = st.anchor_y.load(Ordering::Acquire);
+                            let pt_near_anchor =
+                                (info.pt.x - ax).abs() <= 250 && (info.pt.y - ay).abs() <= 250;
+                            if pt_near_anchor {
+                                let mut cur = windows_sys::Win32::Foundation::POINT::default();
+                                if unsafe { GetCursorPos(&raw mut cur) != 0 }
+                                    && ((cur.x - ax).abs() > 250 || (cur.y - ay).abs() > 250)
+                                {
+                                    return 1;
+                                }
+                            }
+                        } else {
+                            st.return_guard_until_ms.store(0, Ordering::Release);
+                        }
+                    }
+                }
                 let event = match msg {
                     WM_MOUSEMOVE => {
                         st.last_mouse_hook_ms
@@ -645,6 +674,11 @@ pub fn run_capture_pipe_server() {
                         st.epoch.store(epoch, Ordering::Release);
                     }
                     CaptureControl::SetCursorPos { x, y } => {
+                        // Arm a brief post-return guard so any in-flight kernel
+                        // WM_MOUSEMOVE still anchored at the center cannot overwrite
+                        // the restored edge position after `remote` flips false.
+                        let until = unsafe { GetTickCount64() }.saturating_add(50);
+                        st.return_guard_until_ms.store(until, Ordering::Release);
                         // SAFETY: position cursor as SYSTEM.
                         unsafe {
                             let _ = SetCursorPos(x, y);
