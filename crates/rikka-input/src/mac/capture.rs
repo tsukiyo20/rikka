@@ -307,7 +307,7 @@ unsafe extern "C" fn callback(_proxy: *mut c_void, t: u32, e: Event, info: *mut 
     let state = unsafe { &mut *ctx.state };
     if should_reenable_tap(t) && !ctx.port.is_null() {
         // macOS disables a CGEventTap transiently on wake or brief UI stalls;
-        // re-enable it immediately like Deskflow instead of tearing down input.
+        // re-enable it immediately instead of tearing down input.
         unsafe { CGEventTapEnable(ctx.port, true) };
         if unsafe { CGEventTapIsEnabled(ctx.port) } {
             tracing::info!("macOS CGEventTap timed out; re-enabled automatically");

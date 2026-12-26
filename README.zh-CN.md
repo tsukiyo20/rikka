@@ -50,7 +50,7 @@ https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 
 ## 为什么选择 Rikka？
 
-| 特性 | Rikka | Deskflow / Input Leap | Lan Mouse |
+| 特性 | Rikka | 传统主从架构 KVM | 极简 P2P KVM |
 | --- | --- | --- | --- |
 | **连接架构** | 对等直连（任意一端都可作主控） | 固定服务端 / 客户端 | 对等直连 |
 | **界面与占用** | 纯 Rust 原生 UI（静置约 31 MB 内存） | Qt C++ | GTK / CLI |

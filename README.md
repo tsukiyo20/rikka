@@ -50,7 +50,7 @@ https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 
 ## Why Rikka?
 
-| | Rikka | Deskflow / Input Leap | Lan Mouse |
+| | Rikka | Traditional Client/Server KVM | Minimal P2P KVM |
 | --- | --- | --- | --- |
 | **Architecture** | Peer-to-peer (either computer can lead) | Fixed Server / Client | Peer-to-peer |
 | **UI & Footprint** | Pure Rust + native UI (~31 MB idle RAM) | Qt C++ | GTK / CLI |
