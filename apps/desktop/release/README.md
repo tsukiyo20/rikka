@@ -19,7 +19,7 @@ Use the macOS [packaging prerequisites](../README.md#local-builds-and-rollback),
 Set the exact version in the desktop Cargo.toml and nsh.json, refresh Cargo.lock and increment the build in nsh.json and Info.plist. Use the numeric part in Info.plist. MSI ProductVersion uses major.minor.build for both beta and stable releases. Keep the build increasing, including when promoting a beta. Commit and push the matching source before publishing.
 
 ```sh
-export RIKKA_UPDATE_REPO=tsukiyo20/rikka
+export RIKKA_UPDATE_REPO=tsukiyolab/rikka
 export RIKKA_UPDATE_PUBLIC_KEY="$(cat "$HOME/rikka-update.pub")"
 export RIKKA_BUILD="$PWD/target/release-packages/$(date +%s)"
 apps/desktop/package-mac.sh "$RIKKA_BUILD"

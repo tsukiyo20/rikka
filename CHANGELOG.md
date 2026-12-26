@@ -2,7 +2,7 @@
 
 All notable changes to Rikka are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Pre-1.0 releases are published as beta builds on [GitHub Releases](https://github.com/tsukiyo20/rikka/releases).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Pre-1.0 releases are published as beta builds on [GitHub Releases](https://github.com/tsukiyolab/rikka/releases).
 
 ## [Unreleased]
 

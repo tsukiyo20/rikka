@@ -1,0 +1,18 @@
+name: Queue release feed refresh
+on:
+  release:
+    types: [published, edited, released, unpublished, deleted]
+permissions: {}
+jobs:
+  # Release events run on tag refs. Dispatch on main so no tag needs access
+  # to the protected release environment.
+  dispatch:
+    if: github.repository == 'tsukiyolab/rikka'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Queue refresh on the protected branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run updates.yml --repo "$GITHUB_REPOSITORY" --ref main

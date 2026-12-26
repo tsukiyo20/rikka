@@ -134,7 +134,7 @@ mod tests {
     fn expected_config_honors_mirror_url_and_falls_back_to_github_raw() {
         let mirrored = build_expected(
             Some("test-key"),
-            Some("tsukiyo20/rikka"),
+            Some("tsukiyolab/rikka"),
             Some("https://dl-rikka.tsukiyooo.com/"),
             None,
         )
@@ -149,10 +149,10 @@ mod tests {
         );
 
         let fallback =
-            build_expected(Some("test-key"), Some("tsukiyo20/rikka"), None, None).unwrap();
+            build_expected(Some("test-key"), Some("tsukiyolab/rikka"), None, None).unwrap();
         assert_eq!(
             fallback["url"],
-            "https://raw.githubusercontent.com/tsukiyo20/rikka/rikka-updates/stable/latest.json"
+            "https://raw.githubusercontent.com/tsukiyolab/rikka/rikka-updates/stable/latest.json"
         );
     }
 }

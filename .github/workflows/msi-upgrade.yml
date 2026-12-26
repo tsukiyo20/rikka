@@ -61,7 +61,7 @@ jobs:
           EXPECTED_EXE_SHA256: ${{ inputs.expected_exe_sha256 }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $repo = 'tsukiyo20/rikka'
+          $repo = $env:GITHUB_REPOSITORY
           $old = "$env:RUNNER_TEMP\base.msi"
           Invoke-WebRequest "https://github.com/$repo/releases/download/v0.1.6-beta.3/Rikka-0.1.6-beta.3-windows-x86_64.msi" -OutFile $old
           if ((Get-FileHash $old).Hash -ne 'db0746fe53992aa3522fbcd43f79e9109ebaf12eac59ddcb45ecf6de8dfffcc0') {

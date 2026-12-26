@@ -6,8 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting an issue! Please check [Troubleshooting](https://github.com/tsukiyo20/rikka/blob/main/docs/start.md#troubleshooting) first.
-        If this is a **security vulnerability**, do **not** open a public issue — report it privately via [SECURITY.md](https://github.com/tsukiyo20/rikka/blob/main/SECURITY.md).
+        Thanks for reporting an issue! Please check [Troubleshooting](https://github.com/tsukiyolab/rikka/blob/main/docs/start.md#troubleshooting) first.
+        If this is a **security vulnerability**, do **not** open a public issue — report it privately via [SECURITY.md](https://github.com/tsukiyolab/rikka/blob/main/SECURITY.md).
 
   - type: textarea
     id: description

@@ -4,7 +4,7 @@ Put a Mac and a PC side by side. Start with one visible display on each and a te
 
 ## Install and pair
 
-1. Get matching builds from [GitHub Releases](https://github.com/tsukiyo20/rikka/releases).
+1. Get matching builds from [GitHub Releases](https://github.com/tsukiyolab/rikka/releases).
    - **macOS:** Drag `Rikka.app` from the DMG into **Applications**. If macOS says the app cannot be opened or is damaged (not notarized), run `xattr -cr /Applications/Rikka.app` in Terminal and open it again.
    - **Windows x64:** Run the MSI or extract the entire portable ZIP into its own folder. If Windows SmartScreen displays *"Windows protected your PC"* (unsigned build), click **More info → Run anyway**.
 2. Open both apps on a private LAN. Allow local network access on the Mac and private network access on Windows if prompted. Choose whether to launch at login. **Finish setup** lets you pair later.
@@ -44,4 +44,4 @@ Finish transfers and update both computers. Choose **General → Update channel 
 
 ## Report a problem
 
-Reproduce the issue, then choose **General → Diagnostic log → Export Log** before quitting. Review the text before sharing it. In a [public issue](https://github.com/tsukiyo20/rikka/issues/new), include both app and OS versions, installation type, network type, direction of travel, steps and expected versus actual behavior. Use labels such as A and B. Omit pairing codes, addresses, real device names, filenames, screenshots with personal data and private keys. Never post a database or identity file.
+Reproduce the issue, then choose **General → Diagnostic log → Export Log** before quitting. Review the text before sharing it. In a [public issue](https://github.com/tsukiyolab/rikka/issues/new), include both app and OS versions, installation type, network type, direction of travel, steps and expected versus actual behavior. Use labels such as A and B. Omit pairing codes, addresses, real device names, filenames, screenshots with personal data and private keys. Never post a database or identity file.
