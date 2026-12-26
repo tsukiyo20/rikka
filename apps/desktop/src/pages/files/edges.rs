@@ -210,6 +210,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             let leave = event.clone();
             let file_hover = signal(false);
             let card_name = key.name.clone();
+            let continuous = key.dest == Dest::Continuous;
             view()
                 .flex_1()
                 // 1/255 alpha is visually invisible while keeping Windows layered
@@ -240,7 +241,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                     event(Act::EdgeDrop(n, ev.uris.clone()));
                 })
                 .child(dynamic(move || {
-                    if !file_hover.get() {
+                    if !file_hover.get() || continuous {
                         return view().flex_1();
                     }
                     view()
