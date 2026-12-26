@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-26
+
+### Added
+- **Windows Lock Screen & UAC Input Service**: Optional single-binary `LocalSystem` helper service (`RikkaInputService`) with a local-only SDDL-protected Named Pipe and dynamic `OpenInputDesktop` / `SetThreadDesktop` switching so remote mouse and keyboard input works on the Windows Lock Screen and UAC prompts. Toggleable in **General → Startup** and **Onboarding Step 1**, with automatic stop before MSI upgrades and restart on launch.
+- **Sync Lock Screen & Lock All Devices**: Opt-in **Sync lock screen** toggle in Sharing settings (detects macOS `com.apple.screenIsLocked` and Windows `WTS_SESSION_LOCK`) plus a **Lock All Devices** action in the system tray.
+- **Trackpad Multi-Touch Gesture Forwarding**: Forward macOS trackpad pinch-to-zoom, 3/4-finger swipes, and smart zoom to native remote actions (Windows `Ctrl+Wheel` zoom, Virtual Desktops, Task View, Show Desktop; macOS zoom, Spaces, Mission Control, App Exposé).
+- **Default Multi-Peer Cross-Screen File Drag & Drop (Continuous)**: Cross-screen edge drag-and-drop and native continuous handoff (`NSFilePromiseProvider` / Windows OLE `DoDragDrop`) are now enabled by default for all connected paired peers without requiring single-peer direct-files mode.
+- **Custom Key Remapping Panel**: Remap `Ctrl`, `Alt/Option`, `Meta/Cmd/Win`, `Shift`, `Caps Lock`, and `Esc` on the Sharing page with left/right handedness preservation and stuck-key-safe release tracking.
+- **Paste as File & Windows Explorer Context Menu**: Convert clipboard images (`.png`), text (`.txt`), or HTML (`.html`) directly into files from the system tray (macOS & Windows) or via a zero-UAC per-user Windows Explorer right-click **"Paste as File (Rikka)"** menu item.
+- **Customizable Switch-Computer Shortcut**: Configure a global hotkey on the Sharing page to cycle keyboard/mouse focus to the next connected computer.
+
+### Fixed
+- **File Drop Island Repeat-Drop & Paste UX**: Hovering a new file over a completed slot immediately switches to drop-ready highlight without requiring `✕` dismissal; added one-click Paste buttons and an Administrator-mode UIPI hint on Windows.
+- **Windows Elevation Toggle Lifecycle**: Disabling **Run as administrator** while running elevated now offers **Restart as standard user** (via `explorer.exe`) so Medium-integrity drag-and-drop and non-elevated updates resume immediately.
+
 ## [1.0.9] - 2026-12-26
 
 ### Added

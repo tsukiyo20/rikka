@@ -184,6 +184,7 @@ impl Hub {
                     return false;
                 }
                 next.options.switch_shortcut = cleaned;
+            }
             Command::SetKeyRemaps(rules) => {
                 let mut dedup = Vec::new();
                 for rule in rules.into_iter().take(16) {

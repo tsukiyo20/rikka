@@ -381,15 +381,6 @@ impl InputServiceToggle {
             busy,
             notice,
         }
-pub(super) struct PasteMenuToggle {
-    enabled: Signal<bool>,
-    notice: Signal<String>,
-}
-impl PasteMenuToggle {
-    pub(super) fn new() -> Self {
-        let enabled = signal(crate::paste_menu::is_installed());
-        let notice = signal(String::new());
-        Self { enabled, notice }
     }
     pub(super) fn row(self, t: &'static Strings) -> Option<View> {
         if !cfg!(windows) {
@@ -457,6 +448,24 @@ impl PasteMenuToggle {
             }),
         ));
         Some(setting_row(t.gen_service_title, subtitle, controls))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct PasteMenuToggle {
+    enabled: Signal<bool>,
+    notice: Signal<String>,
+}
+impl PasteMenuToggle {
+    pub(super) fn new() -> Self {
+        let enabled = signal(crate::paste_menu::is_installed());
+        let notice = signal(String::new());
+        Self { enabled, notice }
+    }
+    pub(super) fn row(self, t: &'static Strings) -> Option<View> {
+        if !cfg!(windows) {
+            return None;
+        }
         let Self { enabled, notice } = self;
         let is_on = enabled.get();
         let note = notice.get();

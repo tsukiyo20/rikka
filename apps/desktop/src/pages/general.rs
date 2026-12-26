@@ -130,6 +130,7 @@ pub fn page(
                             }
                             if let Some(svc_row) = input_service.row(t) {
                                 startup = startup.child(line()).child(svc_row);
+                            }
                             if let Some(paste_row) = paste_menu.row(t) {
                                 startup = startup.child(line()).child(paste_row);
                             }
