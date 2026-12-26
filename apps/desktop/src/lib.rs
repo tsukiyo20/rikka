@@ -67,6 +67,28 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
     })
 }
 
+#[cfg(target_os = "macos")]
+fn hide_macos_host_window() {
+    // Work around an NSH 0.11.0 macOS reopen bug where `applicationShouldHandleReopen`
+    // orders front the empty, borderless, opaque 820x580 host NSWindow when no app
+    // windows are visible (closed to menu bar tray).
+    dispatch2::DispatchQueue::main().exec_async(|| {
+        let Some(mtm) = objc2_foundation::MainThreadMarker::new() else {
+            return;
+        };
+        let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        for win in app.windows() {
+            if win.isVisible()
+                && win.isOpaque()
+                && win.styleMask() == objc2_app_kit::NSWindowStyleMask::Borderless
+                && win.title().to_string() == "Rikka"
+            {
+                win.orderOut(None);
+            }
+        }
+    });
+}
+
 fn main_window_attributes() -> WindowAttributes {
     let mut tb = TitleBarOptions::default();
     tb.style = TitleBarStyle::Hidden;
@@ -127,6 +149,8 @@ pub fn App() -> impl IntoElement {
     let reopen_window = {
         let main_window = main_window.clone();
         move || {
+            #[cfg(target_os = "macos")]
+            hide_macos_host_window();
             window_open.set(true);
             if let Some(win) = main_window.borrow().as_ref() {
                 win.show();
