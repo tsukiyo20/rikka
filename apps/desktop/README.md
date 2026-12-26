@@ -67,7 +67,7 @@ Adjust **Remote pointer speed** per paired computer from 50% to 200%. Re-enter t
 
 ## File clipboard and edge drops
 
-Enable **Share clipboard** on both devices running 1.2.0 or later. Upgrading clears the old per-device auto-send permission. Use the File Drop Island to send to older devices.
+Enable **Share clipboard** on both devices with compatible versions. Upgrading clears the old per-device auto-send permission. Use the File Drop Island to send to older devices.
 
 - **Copy and paste.** Copy files or folders in Finder or Explorer. Paste with Command+V or Ctrl+V on the other device. A compatible peer receives an item count first. File contents transfer when an app reads the file list, which may happen before a manual paste. Paste within 30 minutes, before copying something else or quitting. Treat cuts as copies.
 - **Edge drop.** Enable pointer sharing and align visible screens in Workspace. Drag a local file toward the shared edge with the left mouse button held. Pause over the device label, then continue toward the edge. Check the receiving computer’s prompt before releasing. Moving away from the edge target before crossing or cancelling the source drag withdraws the offer. An edge drop leaves the clipboard alone.
