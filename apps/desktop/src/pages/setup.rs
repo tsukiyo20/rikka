@@ -391,6 +391,7 @@ pub fn guide(
         let keys = send.clone();
         let mouse = send.clone();
         let clip = send.clone();
+        let edge_drop = send.clone();
         let corners = send.clone();
         let finish = send.clone();
         let header = view().flex_col().gap(px(20.)).child(
@@ -449,6 +450,14 @@ pub fn guide(
                     t.setup_clipboard_hint,
                     toggle_switch(t.clip, s.options.auto_clipboard, move |v| {
                         clip(Command::SetAutoClipboard(v))
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.file_edge_drop_title,
+                    t.file_edge_drop_desc,
+                    toggle_switch(t.file_edge_drop_title, s.options.edge_drag_drop, move |v| {
+                        edge_drop(Command::SetEdgeDragDrop(v))
                     }),
                 ))
                 .child(line())

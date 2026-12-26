@@ -62,7 +62,7 @@ pub(crate) fn spawn_send(
     let job_halt = halt.clone();
     let task = tokio::spawn(async move {
         if let Err(err) = send_lazy_clip(conn, token, paths, board, rev, reply_rx, job_halt).await {
-            tracing::debug!(error = %err, "lazy clipboard offer ended without paste");
+            tracing::warn!(error = %err, "lazy clipboard send failed");
         }
     });
     LazyClipJob {
@@ -85,7 +85,7 @@ pub(crate) fn spawn_receive(
     let job_halt = halt.clone();
     let task = tokio::spawn(async move {
         if let Err(err) = receive_lazy_clip(conn, token, rx, staged, job_halt).await {
-            tracing::debug!(error = %err, "lazy clipboard receive ended");
+            tracing::warn!(error = %err, "lazy clipboard receive failed");
         }
     });
     LazyClipJob {

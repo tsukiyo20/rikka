@@ -18,7 +18,7 @@ pub(super) const STRINGS: Strings = Strings {
     lan_hint: "在两台电脑上打开 Rikka，允许访问本地网络。",
     access: "允许键鼠控制",
     access_hint: "请在「辅助功能」中允许 Rikka。若已开启，请确认授权的是当前安装的副本，并退出后重新打开。",
-    access_win: "Windows 可能限制对管理员应用的控制。",
+    access_win: "开启上方「系统输入服务」后即可无缝控制管理员应用、UAC 弹窗与锁屏界面。",
     settings: "打开系统设置",
     connect: "配对电脑",
     pair_hint: "选择附近的电脑，核对两边的配对码后分别确认。稍后可在「设备」中配对。",

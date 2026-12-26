@@ -18,7 +18,7 @@ pub(super) const STRINGS: Strings = Strings {
     lan_hint: "두 컴퓨터에서 Rikka을 열고 로컬 네트워크 접근을 허용하세요.",
     access: "입력 제어 허용",
     access_hint: "손쉬운 사용에서 현재 Rikka를 허용하세요. 이미 허용했다면 앱을 다시 시작하세요.",
-    access_win: "관리자 권한 앱에서는 입력이 제한될 수 있습니다.",
+    access_win: "위의 '시스템 입력 서비스'를 켜면 관리자 앱, UAC 창, 잠금 화면에서도 원활히 제어할 수 있습니다.",
     settings: "설정 열기",
     connect: "컴퓨터 페어링",
     pair_hint: "기기를 선택하고 두 화면의 코드가 일치하면 확인하세요. 나중에 기기에서 페어링할 수 있습니다.",

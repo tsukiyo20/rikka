@@ -18,7 +18,7 @@ pub(super) const STRINGS: Strings = Strings {
     lan_hint: "両方で Rikka を開き、ローカルネットワークを許可します。",
     access: "入力の制御を許可",
     access_hint: "アクセシビリティで現在の Rikka を許可してください。許可済みならアプリを再起動してください。",
-    access_win: "管理者権限のアプリでは操作が制限されます。",
+    access_win: "上の「システム入力サービス」を有効にすると、管理者アプリ・UAC・ロック画面でも操作できます。",
     settings: "設定を開く",
     connect: "パソコンをペアリング",
     pair_hint: "端末を選び、両方の画面で同じコードを確認します。後から「デバイス」でペアリングできます。",

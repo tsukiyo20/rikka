@@ -83,6 +83,8 @@ impl Connection {
         } != 0
             && written as usize == bytes.len();
         if !ok {
+            let err = std::io::Error::last_os_error();
+            tracing::warn!(error = %err, "Windows SYSTEM capture proxy control write failed");
             self.alive.store(false, Ordering::Release);
         }
         ok

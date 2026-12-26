@@ -336,13 +336,18 @@ impl WinCapture {
                     time: 0,
                     dwExtraInfo: 0,
                 };
-                if !matches!(
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        self.handle_event(WM_MOUSEMOVE, &info)
-                    })),
-                    Ok(Ok(_))
-                ) {
-                    self.failed = true;
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.handle_event(WM_MOUSEMOVE, &info)
+                })) {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(err)) => {
+                        tracing::warn!(error = %err, "Windows capture proxy MouseMove failed");
+                        self.failed = true;
+                    }
+                    Err(_) => {
+                        tracing::error!("Windows capture proxy MouseMove panicked");
+                        self.failed = true;
+                    }
                 }
             }
             CaptureEvent::MouseButton { button, down } => {
@@ -422,7 +427,13 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
             })) {
                 Ok(Ok(true)) => return 1,
                 Ok(Ok(false)) => {}
-                _ => {
+                Ok(Err(err)) => {
+                    tracing::warn!(msg = wparam as u32, error = %err, "Windows WH_MOUSE_LL handler failed");
+                    state.failed = true;
+                    return 1;
+                }
+                Err(_) => {
+                    tracing::error!(msg = wparam as u32, "Windows WH_MOUSE_LL handler panicked");
                     state.failed = true;
                     return 1;
                 }

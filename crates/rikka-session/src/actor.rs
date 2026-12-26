@@ -430,7 +430,17 @@ pub(super) async fn run_actor(
                 let node = local.clone();
                 tasks.spawn(async move {
                     let identify = async { node.identify(incoming.await?, None).await };
-                    let link = timeout(Duration::from_secs(6), identify).await.ok().and_then(Result::ok);
+                    let link = match timeout(Duration::from_secs(6), identify).await {
+                        Ok(Ok(link)) => Some(link),
+                        Ok(Err(err)) => {
+                            tracing::warn!(error = %err, "inbound QUIC handshake/identify failed");
+                            None
+                        }
+                        Err(_) => {
+                            tracing::warn!("inbound QUIC handshake/identify timed out");
+                            None
+                        }
+                    };
                     Event::Inbound(link)
                 });
             }

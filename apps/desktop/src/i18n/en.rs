@@ -18,7 +18,7 @@ pub(super) const STRINGS: Strings = Strings {
     lan_hint: "Open Rikka on both computers and allow local network access.",
     access: "Allow mouse and keyboard control",
     access_hint: "Allow Rikka in Accessibility. If already enabled, reopen this copy of Rikka and check its entry again.",
-    access_win: "Windows may block input to elevated apps.",
+    access_win: "Enable System input service above to control elevated apps, UAC prompts, and the Lock Screen.",
     settings: "Open Settings",
     connect: "Pair a computer",
     pair_hint: "Select a device and confirm the matching code on both screens. You can pair later in Devices.",

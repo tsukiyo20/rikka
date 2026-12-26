@@ -28,12 +28,18 @@ define_class!(
             url: &NSURL,
             completion: &block2::DynBlock<dyn Fn(*mut NSError)>,
         ) {
-            let success = url.isFileURL()
-                && url.path().is_some_and(|path| {
-                    self.ivars()
-                        .write_to(std::path::Path::new(&path.to_string()))
-                        .is_ok()
-                });
+            let success = url.isFileURL() && url.path().is_some_and(|path| {
+                match self
+                    .ivars()
+                    .write_to(std::path::Path::new(&path.to_string()))
+                {
+                    Ok(()) => true,
+                    Err(err) => {
+                        tracing::warn!(error = %err, "macOS NSFilePromiseProvider write_to failed");
+                        false
+                    }
+                }
+            });
             if success {
                 completion.call((std::ptr::null_mut(),));
             } else {

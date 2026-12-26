@@ -114,6 +114,7 @@ pub(super) fn check(quiet: bool, beta: bool, t: &'static Strings) {
             global::<Status>().set(Status::default());
             global::<Busy>().set(Busy::default());
             if let Err(e) = result {
+                tracing::warn!(error = %e, quiet, beta, "update flow failed");
                 super::recovery::failed();
                 prompt(t.update_error.into(), e, t, false).await;
             }

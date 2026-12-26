@@ -186,7 +186,8 @@ fn start_worker(path: &Path, beta: bool) -> Result<()> {
 pub(super) async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<()> {
     let offer = match blocking(move || find(beta)).await? {
         Ok(Some(offer)) => offer,
-        Err(_) if quiet => {
+        Err(err) if quiet => {
+            tracing::warn!(error = %err, beta, "background MSI update check failed");
             crate::diagnostics::update("check unavailable");
             return Ok(());
         }

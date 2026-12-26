@@ -11,6 +11,8 @@ pub(super) struct Layout {
     #[serde(default)]
     pub lazy_clip: bool,
     #[serde(default)]
+    pub edge_drop: Option<bool>,
+    #[serde(default)]
     pub continuous: bool,
     #[serde(default)]
     pub direct: bool,
@@ -386,7 +388,8 @@ pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id
         };
         match read.await {
             Ok(event) => event,
-            Err(_) => {
+            Err(err) => {
+                tracing::warn!(peer = %id, error = %err, "display/control stream closed");
                 conn.close(1u32.into(), b"display channel closed");
                 Event::Closed(id, n)
             }
@@ -411,7 +414,8 @@ pub(super) fn announce(
             }
             Ok::<_, Error>(())
         };
-        if write.await.is_err() {
+        if let Err(err) = write.await {
+            tracing::warn!(peer = %id, error = %err, "display layout announce failed");
             conn.close(1u32.into(), b"display channel closed");
         }
         Event::Closed(id, n)
@@ -435,6 +439,7 @@ impl Hub {
         a.received_displays = false;
         a.direct.lazy_files = layout.lazy_files;
         a.direct.lazy_clip = layout.lazy_clip;
+        a.direct.edge_drop = layout.edge_drop;
         a.direct.continuous = layout.continuous;
         a.direct.remote = layout.direct;
         a.direct.preview = layout.drag;

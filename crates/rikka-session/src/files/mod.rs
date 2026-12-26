@@ -208,7 +208,16 @@ impl Hub {
         {
             return;
         }
-        if mode != OFFER && !a.direct.enabled && !continuous_ok {
+        // A released edge drop has its own bilateral permission and destination.
+        // Never promote it to a clipboard grant or a generic Downloads offer.
+        let edge_ok = mode == DROP
+            && self.vault.options.edge_drag_drop
+            && a.direct.edge_drop == Some(true)
+            && self
+                .shares
+                .get(&id)
+                .is_some_and(|s| drag::permits(&s.stop, sending));
+        if mode != OFFER && !a.direct.enabled && !continuous_ok && !edge_ok {
             return;
         }
         if self.files.get(&id).is_some_and(|j| !j.task.is_finished()) {
@@ -286,14 +295,14 @@ impl Hub {
             if work.status.borrow().phase == FilePhase::Copied {
                 return;
             }
-            if result.is_err() {
+            if let Err(err) = &result {
+                let disk_full = err
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull);
+                tracing::warn!(error = %err, mode = work.mode, sending, disk_full, "file transfer failed");
                 work.status.send_modify(|s| {
                     s.flight = None;
-                    s.disk_full = result
-                        .as_ref()
-                        .err()
-                        .and_then(|e| e.downcast_ref::<std::io::Error>())
-                        .is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull);
+                    s.disk_full = disk_full;
                 });
             }
             let saved = work.status.borrow().folder.is_some();
@@ -305,7 +314,7 @@ impl Hub {
         });
         let mut accept = (!sending).then_some(accept);
         if !sending
-            && mode == OFFER
+            && matches!(mode, OFFER | DROP)
             && !self.vault.options.confirm_files.contains(&id)
             && let Some(tx) = accept.take()
         {
@@ -438,6 +447,9 @@ impl Hub {
                         Ok(())
                     })
                     .await;
+                    if let Err(err) = &result {
+                        tracing::warn!(error = %err, "copying received files to clipboard failed");
+                    }
                     report.send_modify(|s| {
                         s.phase = if result.is_ok() {
                             FilePhase::Copied

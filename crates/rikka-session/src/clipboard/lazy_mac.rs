@@ -49,7 +49,9 @@ define_class!(
                 let ns_path = NSString::from_str(path_str);
                 let url = NSURL::fileURLWithPath(&ns_path);
                 let data = url.dataRepresentation();
-                let _ = item.setData_forType(&data, r#type);
+                if !item.setData_forType(&data, r#type) {
+                    tracing::warn!(index = idx, "NSPasteboardItem::setData_forType failed");
+                }
             }
         }
 
@@ -84,7 +86,12 @@ pub(super) fn install(promise: ClipPromise) -> Result<u64> {
         let item = NSPasteboardItem::new();
         let provider = LazyProvider::new(promise.clone(), idx);
         let proto = ProtocolObject::from_ref(&*provider);
-        let _ = item.setDataProvider_forTypes(proto, &types);
+        if !item.setDataProvider_forTypes(proto, &types) {
+            tracing::warn!(
+                index = idx,
+                "NSPasteboardItem::setDataProvider_forTypes failed"
+            );
+        }
         items.push(item);
     }
 

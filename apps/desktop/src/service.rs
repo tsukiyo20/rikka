@@ -439,7 +439,9 @@ pub fn stop_for_update() {
             return;
         }
         if crate::elevated::is_elevated() {
-            let _ = stop_direct();
+            if let Err(error) = stop_direct() {
+                tracing::warn!(%error, "could not stop Windows input service directly for update");
+            }
             return;
         }
         if let Err(error) = elevated_command(FLAG_STOP) {

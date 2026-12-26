@@ -72,8 +72,14 @@ pub(super) fn send(mac: [u8; 6]) {
         tracing::warn!(error = %err, "Wake-on-LAN set_broadcast failed");
         return;
     }
-    let _ = sock.send_to(&packet, SocketAddrV4::new(Ipv4Addr::BROADCAST, 9));
     let mut sent = vec![Ipv4Addr::BROADCAST];
+    let mut delivered = 0usize;
+    match sock.send_to(&packet, SocketAddrV4::new(Ipv4Addr::BROADCAST, 9)) {
+        Ok(_) => delivered += 1,
+        Err(err) => {
+            tracing::warn!(target = "255.255.255.255:9", error = %err, "Wake-on-LAN broadcast failed")
+        }
+    }
     if let Ok(ifaces) = if_addrs::get_if_addrs() {
         for iface in ifaces {
             let if_addrs::IfAddr::V4(v4) = iface.addr else {
@@ -86,15 +92,24 @@ pub(super) fn send(mac: [u8; 6]) {
                 && !sent.contains(&bcast)
             {
                 sent.push(bcast);
-                let _ = sock.send_to(&packet, SocketAddrV4::new(bcast, 9));
+                match sock.send_to(&packet, SocketAddrV4::new(bcast, 9)) {
+                    Ok(_) => delivered += 1,
+                    Err(err) => {
+                        tracing::warn!(target = %bcast, error = %err, "Wake-on-LAN directed broadcast failed")
+                    }
+                }
             }
         }
     }
-    tracing::info!(
-        mac = %format_mac(mac),
-        targets = sent.len(),
-        "sent Wake-on-LAN magic packet"
-    );
+    if delivered > 0 {
+        tracing::info!(
+            mac = %format_mac(mac),
+            targets = delivered,
+            "sent Wake-on-LAN magic packet"
+        );
+    } else {
+        tracing::warn!(mac = %format_mac(mac), "all Wake-on-LAN UDP broadcasts failed");
+    }
 }
 
 #[cfg(any(target_os = "macos", test))]

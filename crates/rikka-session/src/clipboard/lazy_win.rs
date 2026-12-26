@@ -124,7 +124,10 @@ unsafe extern "system" fn wnd_proc(
                     }
                     // SAFETY: clipboard is open and owned by `hwnd`.
                     unsafe {
-                        EmptyClipboard();
+                        if EmptyClipboard() == 0 {
+                            let err = std::io::Error::last_os_error();
+                            tracing::warn!(error = %err, "EmptyClipboard failed for lazy file offer");
+                        }
                         // Passing NULL registers delayed rendering: Windows
                         // lights up right-click Paste immediately and sends
                         // WM_RENDERFORMAT only when the user pastes.
@@ -147,17 +150,30 @@ unsafe extern "system" fn wnd_proc(
                 && let Some(host) = HOST.get()
             {
                 let promise = host.active.lock().ok().and_then(|g| g.clone());
-                if let Some(p) = promise
-                    && let Some(paths) = p.materialize()
-                    && !paths.is_empty()
-                    && let Some(hmem) = build_hdrop(&paths)
-                {
-                    // SAFETY: Windows already holds the clipboard open during
-                    // WM_RENDERFORMAT; ownership of `hmem` transfers on success.
-                    let ok = unsafe { !SetClipboardData(u32::from(CF_HDROP), hmem).is_null() };
-                    if !ok {
-                        unsafe {
-                            let _ = GlobalFree(hmem);
+                if let Some(p) = promise {
+                    match p.materialize() {
+                        Some(paths) if !paths.is_empty() => {
+                            if let Some(hmem) = build_hdrop(&paths) {
+                                // SAFETY: Windows already holds the clipboard open during
+                                // WM_RENDERFORMAT; ownership of `hmem` transfers on success.
+                                let ok = unsafe {
+                                    !SetClipboardData(u32::from(CF_HDROP), hmem).is_null()
+                                };
+                                if !ok {
+                                    let err = std::io::Error::last_os_error();
+                                    tracing::warn!(error = %err, "SetClipboardData(CF_HDROP) failed in WM_RENDERFORMAT");
+                                    unsafe {
+                                        let _ = GlobalFree(hmem);
+                                    }
+                                }
+                            } else {
+                                tracing::warn!("build_hdrop failed to allocate CF_HDROP buffer");
+                            }
+                        }
+                        _ => {
+                            tracing::warn!(
+                                "lazy clipboard materialize returned no files in WM_RENDERFORMAT"
+                            );
                         }
                     }
                 }
