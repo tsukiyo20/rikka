@@ -388,6 +388,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_paste_menu_desc: "在 Windows 資料夾右鍵選單加入「貼上為檔案」，可將剪貼簿圖片或文字直接存為檔案（無需系統管理員權限）。",
     gen_paste_menu_label: "貼上為檔案 (Rikka)",
     gen_paste_menu_failed: "無法更新 Windows 檔案總管右鍵選單。",
+    gen_elevated_restart_normal: "以一般權限重啟",
+    island_elevated_hint: "系統管理員模式下 Windows 會攔截檔案總管拖放，請複製檔案（Ctrl+C）後點「貼上」傳送。",
     gen_tray_title: "關閉視窗時縮至系統列",
     gen_tray_desc: "點擊關閉按鈕僅隱藏視窗，保持自動重連與滑鼠共享運作",
     gen_section_diag: "權限與連線診斷",

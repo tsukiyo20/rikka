@@ -388,6 +388,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_paste_menu_desc: "Add \"Paste as File\" to Windows Explorer's right-click menu to save clipboard images or text directly into any folder.",
     gen_paste_menu_label: "Paste as File (Rikka)",
     gen_paste_menu_failed: "Could not update the Windows Explorer right-click menu.",
+    gen_elevated_restart_normal: "Restart as standard user",
+    island_elevated_hint: "Administrator mode blocks Explorer drag-and-drop; copy files (Ctrl+C) and click Paste.",
     gen_tray_title: "Minimize to Tray on Close",
     gen_tray_desc: "Closing the window hides it while keeping connections active",
     gen_section_diag: "Permissions & Link Diagnostics",

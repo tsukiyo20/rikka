@@ -388,6 +388,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_paste_menu_desc: "在 Windows 文件夹右键菜单中加入「粘贴为文件」，可将剪贴板图片或文本直接保存为文件（无需管理员权限）。",
     gen_paste_menu_label: "粘贴为文件 (Rikka)",
     gen_paste_menu_failed: "无法更新 Windows 资源管理器右键菜单。",
+    gen_elevated_restart_normal: "以普通权限重启",
+    island_elevated_hint: "管理员模式下 Windows 会拦截资源管理器拖放，请复制文件（Ctrl+C）后点「粘贴」发送。",
     gen_tray_title: "关闭窗口时最小化到托盘",
     gen_tray_desc: "点关闭按钮仅隐藏窗口，保持配对重连与鼠标共享运行",
     gen_section_diag: "权限与链路诊断",

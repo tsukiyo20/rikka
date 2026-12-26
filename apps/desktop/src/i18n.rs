@@ -457,6 +457,8 @@ pub struct Strings {
     pub gen_paste_menu_desc: &'static str,
     pub gen_paste_menu_label: &'static str,
     pub gen_paste_menu_failed: &'static str,
+    pub gen_elevated_restart_normal: &'static str,
+    pub island_elevated_hint: &'static str,
     pub gen_tray_title: &'static str,
     pub gen_tray_desc: &'static str,
     pub gen_section_diag: &'static str,

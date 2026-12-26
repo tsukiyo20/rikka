@@ -388,6 +388,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_paste_menu_desc: "Windows のフォルダ右クリックメニューに「ファイルとして貼り付け」を追加し、画像やテキストを直接保存します。",
     gen_paste_menu_label: "ファイルとして貼り付け (Rikka)",
     gen_paste_menu_failed: "Windows エクスプローラーの右クリックメニューを更新できませんでした。",
+    gen_elevated_restart_normal: "通常権限で再起動",
+    island_elevated_hint: "管理者モードではエクスプローラーからのドラッグ＆ドロップが制限されます。コピー（Ctrl+C）後に「貼り付け」をご利用ください。",
     gen_tray_title: "ウィンドウを閉じたらトレイに常駐",
     gen_tray_desc: "閉じてもバックグラウンドで接続と共有を維持します",
     gen_section_diag: "権限とリンク診断",

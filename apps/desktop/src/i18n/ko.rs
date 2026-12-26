@@ -392,6 +392,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_paste_menu_desc: "Windows 폴더 우클릭 메뉴에 \"파일로 붙여넣기\"를 추가하여 클립보드 이미지나 텍스트를 바로 파일로 저장합니다.",
     gen_paste_menu_label: "파일로 붙여넣기 (Rikka)",
     gen_paste_menu_failed: "Windows 탐색기 우클릭 메뉴를 업데이트할 수 없습니다.",
+    gen_elevated_restart_normal: "일반 권한으로 재시작",
+    island_elevated_hint: "관리자 모드에서는 탐색기 드래그 앤 드롭이 제한됩니다. 파일 복사(Ctrl+C) 후 붙여넣기를 눌러 전송하세요.",
     gen_tray_title: "창 닫을 때 트레이로 최소화",
     gen_tray_desc: "창을 닫아도 백그라운드에서 연결과 공유를 유지합니다",
     gen_section_diag: "권한 및 링크 진단",

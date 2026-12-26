@@ -101,6 +101,27 @@ pub fn launch_via_task() -> bool {
     false
 }
 
+/// Relaunch the current executable at standard (Medium) integrity by delegating
+/// to `explorer.exe`, which always runs non-elevated. Used when the user disables
+/// elevated mode while currently running as Administrator.
+#[cfg(windows)]
+pub fn launch_unelevated() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    std::process::Command::new("explorer.exe")
+        .arg(exe)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .is_ok()
+}
+
+#[cfg(not(windows))]
+pub fn launch_unelevated() -> bool {
+    false
+}
+
 /// Called at process startup before acquiring the session lock. If the user
 /// opted into elevated launch and manually started a non-elevated instance,
 /// hand off to the pre-authorized Task Scheduler entry with zero UAC prompt.
