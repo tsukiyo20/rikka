@@ -194,6 +194,11 @@ impl Hub {
                 s.mac_shortcuts && s.can_map_mac(d),
                 std::sync::atomic::Ordering::Release,
             );
+            if let Ok(mut remaps) = session.stop.key_remaps.write()
+                && *remaps != s.options.key_remaps
+            {
+                remaps.clone_from(&s.options.key_remaps);
+            }
             session.stop.game.store(
                 s.keyboard && a.game && s.options.game.contains(id),
                 std::sync::atomic::Ordering::Release,

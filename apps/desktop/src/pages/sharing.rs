@@ -4,7 +4,7 @@ use crate::{
     ui::{group, line, page_shell, section_label, segmented, setting_row, toggle_switch},
 };
 use nsh_core::prelude::*;
-use rikka_session::{Command, Edge, ShareConfig, ShareState, Snapshot};
+use rikka_session::{Command, Edge, KeyRemap, RemapKey, ShareConfig, ShareState, Snapshot};
 
 pub(super) fn exchange_hint<'a>(
     t: &'a i18n::Strings,
@@ -317,10 +317,157 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                     fullscreen(Command::SetFullscreen(v))
                                 }),
                             )),
-                    ),
+                    )
+                    .child(remap_panel(
+                        t,
+                        &s.options.key_remaps,
+                        s.os == "macos",
+                        dispatch.clone(),
+                    )),
             )
             .child(peers)
     })))
+}
+
+fn remap_key_label(key: RemapKey, mac: bool) -> &'static str {
+    match key {
+        RemapKey::Ctrl => {
+            if mac {
+                "⌃ Control"
+            } else {
+                "Ctrl"
+            }
+        }
+        RemapKey::Alt => {
+            if mac {
+                "⌥ Option"
+            } else {
+                "Alt"
+            }
+        }
+        RemapKey::Meta => {
+            if mac {
+                "⌘ Command"
+            } else {
+                "Win"
+            }
+        }
+        RemapKey::Shift => {
+            if mac {
+                "⇧ Shift"
+            } else {
+                "Shift"
+            }
+        }
+        RemapKey::CapsLock => "Caps Lock",
+        RemapKey::Escape => "Esc",
+    }
+}
+
+fn remap_panel(
+    t: &'static i18n::Strings,
+    rules: &[KeyRemap],
+    mac: bool,
+    dispatch: Dispatcher,
+) -> View {
+    let choices: [(&'static str, RemapKey); 6] = std::array::from_fn(|i| {
+        let k = RemapKey::ALL[i];
+        (remap_key_label(k, mac), k)
+    });
+    let add_dispatch = dispatch.clone();
+    let existing = rules.to_vec();
+    let reset_dispatch = dispatch.clone();
+    let mut header_actions = view().flex_row().items_center().gap(px(8.));
+    if !rules.is_empty() {
+        header_actions = header_actions.child(crate::ui::action(
+            t.remap_reset,
+            crate::ui::Kind::Quiet,
+            move || reset_dispatch(Command::SetKeyRemaps(Vec::new())),
+        ));
+    }
+    if rules.len() < RemapKey::ALL.len() {
+        header_actions = header_actions.child(crate::ui::action(
+            t.remap_add,
+            crate::ui::Kind::Quiet,
+            move || {
+                let mut next = existing.clone();
+                if let Some(&from) = RemapKey::ALL
+                    .iter()
+                    .find(|&&k| !next.iter().any(|r| r.from == k))
+                {
+                    let to = if from == RemapKey::CapsLock {
+                        RemapKey::Escape
+                    } else {
+                        RemapKey::Ctrl
+                    };
+                    let to = if to == from { RemapKey::Meta } else { to };
+                    next.push(KeyRemap { from, to });
+                    add_dispatch(Command::SetKeyRemaps(next));
+                }
+            },
+        ));
+    }
+
+    let mut card = group().child(setting_row(t.remap_title, t.remap_desc, header_actions));
+    for (idx, &rule) in rules.iter().enumerate() {
+        let from_rules = rules.to_vec();
+        let from_dispatch = dispatch.clone();
+        let to_rules = rules.to_vec();
+        let to_dispatch = dispatch.clone();
+        let del_rules = rules.to_vec();
+        let del_dispatch = dispatch.clone();
+        card = card.child(line()).child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(10.))
+                .py(px(10.))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(crate::ui::choice_menu(
+                            t.remap_from,
+                            choices,
+                            rule.from,
+                            move |new_from| {
+                                let mut next = from_rules.clone();
+                                if let Some(slot) = next.get_mut(idx) {
+                                    slot.from = new_from;
+                                    from_dispatch(Command::SetKeyRemaps(next));
+                                }
+                            },
+                        ))
+                        .child(crate::ui::caption("→"))
+                        .child(crate::ui::choice_menu(
+                            t.remap_to,
+                            choices,
+                            rule.to,
+                            move |new_to| {
+                                let mut next = to_rules.clone();
+                                if let Some(slot) = next.get_mut(idx) {
+                                    slot.to = new_to;
+                                    to_dispatch(Command::SetKeyRemaps(next));
+                                }
+                            },
+                        )),
+                )
+                .child(crate::ui::action(
+                    t.remap_remove,
+                    crate::ui::Kind::Quiet,
+                    move || {
+                        let mut next = del_rules.clone();
+                        if idx < next.len() {
+                            next.remove(idx);
+                            del_dispatch(Command::SetKeyRemaps(next));
+                        }
+                    },
+                )),
+        );
+    }
+    card
 }
 
 fn section_label_owned(label: String) -> impl IntoElement {

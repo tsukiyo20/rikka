@@ -417,6 +417,7 @@ unsafe extern "system" fn keyboard_hook(code: i32, w: WPARAM, l: LPARAM) -> LRES
                         0
                     }
             };
+            let down = info.flags & LLKHF_UP == 0;
             if let Some(scan) = crate::keys::windows_scan(
                 scan,
                 info.vkCode as u16,
@@ -424,14 +425,16 @@ unsafe extern "system" fn keyboard_hook(code: i32, w: WPARAM, l: LPARAM) -> LRES
                 state.control.extended_keys,
             ) && let Some(scan) = state.captured.windows_key(
                 scan,
-                info.flags & LLKHF_UP == 0,
+                down,
                 state.control.mac_shortcuts.load(Ordering::Acquire),
             ) {
-                let kind = if info.flags & LLKHF_UP == 0 {
-                    KEY_DOWN
-                } else {
-                    KEY_UP
-                };
+                let scan = state
+                    .control
+                    .key_remaps
+                    .read()
+                    .ok()
+                    .map_or(scan, |r| state.captured.apply_custom_remap(scan, down, &r));
+                let kind = if down { KEY_DOWN } else { KEY_UP };
                 if !matches!(
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(
                         || state.ordered(kind, scan)

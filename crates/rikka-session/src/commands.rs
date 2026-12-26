@@ -51,6 +51,7 @@ pub enum Command {
     SetDirectFiles(Id, bool),
     SetConfirmFiles(Id, bool),
     SetIslandShortcut(String),
+    SetKeyRemaps(Vec<KeyRemap>),
     SetKeyboard(bool),
     SetMacShortcuts(bool),
     SetShareEnabled(bool),
@@ -349,6 +350,7 @@ impl Hub {
             | Command::SetDirectFiles(..)
             | Command::SetConfirmFiles(..)
             | Command::SetIslandShortcut(_)
+            | Command::SetKeyRemaps(_)
             | Command::SetClipboard(..)) => {
                 if !self.update_options(cmd) {
                     return;

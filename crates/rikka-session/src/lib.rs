@@ -49,7 +49,7 @@ pub use options::{DEFAULT_ISLAND_SHORTCUT, Options};
 pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
 use quality::Quality;
 use rikka_input::StopHandle;
-pub use rikka_input::{Edge, ShareConfig};
+pub use rikka_input::{Edge, KeyRemap, RemapKey, ShareConfig};
 pub use scenes::{Progress, Scene};
 pub use snapshot::{Device, Diagnostics, ShareState, Snapshot, State};
 use std::{
