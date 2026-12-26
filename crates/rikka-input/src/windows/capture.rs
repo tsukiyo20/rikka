@@ -9,8 +9,13 @@ thread_local! {
 impl WinCapture {
     pub(crate) fn idle_cursor(&mut self, parked: bool) {
         if parked {
+            self.defer_reveal_until = None;
             self.cursor.hide(None);
-        } else {
+        } else if self
+            .defer_reveal_until
+            .is_none_or(|deadline| Instant::now() >= deadline)
+        {
+            self.defer_reveal_until = None;
             self.cursor.show();
         }
     }
@@ -166,7 +171,10 @@ impl WinCapture {
         // blocked it over an elevated window, keep the center hider active until
         // the SYSTEM worker moves the cursor back to `self.back`.
         if moved_back {
+            self.defer_reveal_until = None;
             self.cursor.show();
+        } else if self.cursor.is_hidden() {
+            self.defer_reveal_until = Some(Instant::now() + Duration::from_millis(30));
         }
         if crate::verbose_diagnostics() {
             let mut cur = windows_sys::Win32::Foundation::POINT::default();
@@ -186,7 +194,9 @@ impl WinCapture {
         }
         self.reset_target();
         self.last_local = None;
-        self.settle_until = None;
+        // Guard against stale in-flight WM_MOUSEMOVE packets anchored at the
+        // old center position immediately after SetCursorPos(back).
+        self.settle_until = Some(Instant::now() + Duration::from_millis(50));
     }
     fn handle_event(&mut self, msg: u32, info: &MSLLHOOKSTRUCT) -> Result<bool> {
         if info.dwExtraInfo == INJECTED_TAG as usize || info.flags & LLMHF_INJECTED != 0 {
@@ -224,6 +234,21 @@ impl WinCapture {
                 } else {
                     self.last_local.unwrap_or(at)
                 };
+                // Swallow stale in-flight WM_MOUSEMOVE packets computed from
+                // the old center anchor just before SetCursorPos(back) landed.
+                if let Some(deadline) = self.settle_until {
+                    if Instant::now() < deadline {
+                        let pt_near_anchor = (at.0 - self.anchor.0).abs() <= 250
+                            && (at.1 - self.anchor.1).abs() <= 250;
+                        let cur_left_anchor = (origin.0 - self.anchor.0).abs() > 250
+                            || (origin.1 - self.anchor.1).abs() > 250;
+                        if pt_near_anchor && cur_left_anchor {
+                            return Ok(true);
+                        }
+                    } else {
+                        self.settle_until = None;
+                    }
+                }
                 let prev = self.last_local.unwrap_or(origin);
                 self.last_local = Some(at);
                 // In SYSTEM proxy mode, Windows has already updated GetCursorPos to `at`
@@ -818,6 +843,7 @@ fn run_proxy_loop(
                         "beta proxy return cursor revealed"
                     );
                 }
+                state.defer_reveal_until = None;
                 state.cursor.show();
                 reveal_deadline = None;
             }
