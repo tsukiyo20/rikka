@@ -230,8 +230,9 @@ pub(super) async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<
     .await??;
     progress::stage(t.update_install);
     timer(Duration::from_millis(100)).await;
-    // Flush shutdown and clear session.lock before quitting for the MSI worker,
-    // since desktop::quit() bypasses on_quit_request on Windows.
+    // Flush shutdown, stop optional input service so Rikka.exe is unlocked, and
+    // clear session.lock before quitting for the MSI worker.
+    let _ = blocking(crate::service::stop_for_update).await;
     let _ = blocking(crate::stop_network).await;
     desktop::quit();
     Ok(())

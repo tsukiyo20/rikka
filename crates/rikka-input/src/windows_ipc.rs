@@ -1,0 +1,134 @@
+//! Fixed-size local IPC packet format between the user-session desktop app
+//! and the optional Windows SYSTEM input helper service.
+
+pub const SERVICE_NAME: &str = "RikkaInputService";
+pub const PIPE_NAME: &str = r"\\.\pipe\RikkaInputService";
+pub const PACKET_SIZE: usize = 24;
+
+const MAGIC: u32 = 0x5249_4B31; // "RIK1"
+const KIND_MOUSE: u8 = 1;
+const KIND_KEYBOARD: u8 = 2;
+const KIND_WAKE_DISPLAY: u8 = 3;
+const KIND_PING: u8 = 4;
+
+/// A single strictly-typed input operation forwarded to the SYSTEM input worker.
+///
+/// The worker intentionally accepts only primitive mouse/keyboard injection and
+/// display-wake events — never shell commands, file paths, or arbitrary payloads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelperPacket {
+    Mouse {
+        flags: u32,
+        dx: i32,
+        dy: i32,
+        data: i32,
+    },
+    Keyboard {
+        vk: u16,
+        scan: u16,
+        flags: u32,
+    },
+    WakeDisplay,
+    Ping,
+}
+
+impl HelperPacket {
+    pub fn encode(self) -> [u8; PACKET_SIZE] {
+        let mut buf = [0u8; PACKET_SIZE];
+        let (kind, flags, a, b, data) = match self {
+            Self::Mouse {
+                flags,
+                dx,
+                dy,
+                data,
+            } => (KIND_MOUSE, flags, dx, dy, data),
+            Self::Keyboard { vk, scan, flags } => {
+                (KIND_KEYBOARD, flags, i32::from(vk), i32::from(scan), 0)
+            }
+            Self::WakeDisplay => (KIND_WAKE_DISPLAY, 0, 0, 0, 0),
+            Self::Ping => (KIND_PING, 0, 0, 0, 0),
+        };
+        buf[0] = kind;
+        buf[4..8].copy_from_slice(&flags.to_le_bytes());
+        buf[8..12].copy_from_slice(&a.to_le_bytes());
+        buf[12..16].copy_from_slice(&b.to_le_bytes());
+        buf[16..20].copy_from_slice(&data.to_le_bytes());
+        buf[20..24].copy_from_slice(&MAGIC.to_le_bytes());
+        buf
+    }
+
+    pub fn decode(buf: &[u8; PACKET_SIZE]) -> Option<Self> {
+        let magic = u32::from_le_bytes([buf[20], buf[21], buf[22], buf[23]]);
+        if magic != MAGIC {
+            return None;
+        }
+        let flags = u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]);
+        let a = i32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]);
+        let b = i32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]);
+        let data = i32::from_le_bytes([buf[16], buf[17], buf[18], buf[19]]);
+        match buf[0] {
+            KIND_MOUSE => Some(Self::Mouse {
+                flags,
+                dx: a,
+                dy: b,
+                data,
+            }),
+            KIND_KEYBOARD => {
+                let vk = u16::try_from(a).ok()?;
+                let scan = u16::try_from(b).ok()?;
+                Some(Self::Keyboard { vk, scan, flags })
+            }
+            KIND_WAKE_DISPLAY => Some(Self::WakeDisplay),
+            KIND_PING => Some(Self::Ping),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrips_all_packet_variants() {
+        let samples = [
+            HelperPacket::Mouse {
+                flags: 0x8001,
+                dx: -120,
+                dy: 32768,
+                data: -120,
+            },
+            HelperPacket::Keyboard {
+                vk: 0x41,
+                scan: 0x1E,
+                flags: 0x0002,
+            },
+            HelperPacket::WakeDisplay,
+            HelperPacket::Ping,
+        ];
+        for packet in samples {
+            let encoded = packet.encode();
+            assert_eq!(HelperPacket::decode(&encoded), Some(packet));
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_magic_kind_or_out_of_range_key() {
+        let mut bad_magic = HelperPacket::Ping.encode();
+        bad_magic[23] ^= 0xFF;
+        assert_eq!(HelperPacket::decode(&bad_magic), None);
+
+        let mut bad_kind = HelperPacket::Ping.encode();
+        bad_kind[0] = 99;
+        assert_eq!(HelperPacket::decode(&bad_kind), None);
+
+        let mut bad_vk = HelperPacket::Keyboard {
+            vk: 0,
+            scan: 0,
+            flags: 0,
+        }
+        .encode();
+        bad_vk[8..12].copy_from_slice(&(-1i32).to_le_bytes());
+        assert_eq!(HelperPacket::decode(&bad_vk), None);
+    }
+}

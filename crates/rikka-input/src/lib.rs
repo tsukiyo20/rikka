@@ -7,6 +7,7 @@ pub mod protocol;
 pub use failure::InputFailure;
 pub mod session;
 mod wake;
+pub mod windows_ipc;
 
 #[cfg(target_os = "macos")]
 pub mod mac;
