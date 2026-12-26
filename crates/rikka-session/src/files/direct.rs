@@ -5,10 +5,12 @@ pub(crate) type Staged = Arc<Mutex<Option<tempfile::TempDir>>>;
 #[derive(Default)]
 pub(crate) struct Direct {
     pub lazy_files: bool,
+    pub lazy_clip: bool,
     pub continuous: bool,
     pub uris: Option<Vec<String>>,
     pub remote: bool,
     pub enabled: bool,
+    pub watch: bool,
     pub hover: bool,
     pub preview: bool,
     grant: u64,
@@ -72,22 +74,35 @@ impl Hub {
     }
     pub(crate) fn sync_direct(&mut self, tasks: &mut JoinSet<Event>) {
         for (id, a) in &mut self.live {
-            let enabled = a.state == State::Connected
-                && a.files
+            let trusted_connected =
+                a.state == State::Connected && a.files && self.vault.trusted.contains_key(id);
+            let enabled = trusted_connected
                 && a.direct.remote
-                && self.vault.trusted.contains_key(id)
                 && self.vault.options.direct_files.as_ref() == Some(id);
-            if enabled != a.direct.enabled {
-                a.direct.enabled = enabled;
+            let lazy_watch = trusted_connected
+                && a.direct.lazy_clip
+                && self.vault.options.clipboard.contains(id);
+            let watch = enabled || lazy_watch;
+            a.direct.enabled = enabled;
+            if watch != a.direct.watch {
+                a.direct.watch = watch;
                 a.direct.hover = false;
                 a.direct.live.store(false, Ordering::Release);
                 a.direct.grant += 1;
-                if enabled {
+                if watch {
                     a.direct.live = Arc::new(AtomicBool::new(true));
                     watch_files(tasks, id.clone(), a, None);
                 }
             }
         }
+        self.lazy_clips.retain(|id, job| {
+            self.live.get(id).is_some_and(|a| {
+                a.generation == job.generation
+                    && a.state == State::Connected
+                    && a.files
+                    && self.vault.options.clipboard.contains(id)
+            })
+        });
         let edge_drag = self.vault.options.edge_drag_drop;
         self.files.retain(|id, job| {
             job.mode == OFFER
@@ -114,12 +129,21 @@ impl Hub {
         let Some(a) = self
             .live
             .get(&id)
-            .filter(|a| a.generation == generation && a.direct.enabled && a.direct.grant == grant)
+            .filter(|a| a.generation == generation && a.direct.watch && a.direct.grant == grant)
         else {
             return;
         };
-        // One file lane per peer. While it is busy, resample only the latest
-        // revision rather than queuing a history of clipboard contents.
+        let use_lazy = a.direct.lazy_clip && self.vault.options.clipboard.contains(&id);
+        let use_legacy = a.direct.enabled;
+        if use_lazy {
+            watch_files(tasks, id.clone(), a, Some(rev));
+            self.start_lazy_clip(id, paths, rev);
+            return;
+        }
+        if !use_legacy {
+            return;
+        }
+        // Legacy eager direct-files fallback for older peers without lazy_clip.
         if self.files.get(&id).is_some_and(Job::running) {
             watch_files(tasks, id, a, Some(rev.wrapping_sub(1)));
             return;
