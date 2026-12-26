@@ -14,6 +14,7 @@ pub fn page(
     let allowed = super::setup::access_state(dispatch.clone());
     let login = super::setup::Login::new();
     let elevated = super::setup::ElevatedLogin::new();
+    let paste_menu = super::setup::PasteMenuToggle::new();
     let diag_open = signal(false);
     let modal_dispatch = dispatch.clone();
     view()
@@ -125,6 +126,9 @@ pub fn page(
                             let mut startup = group().child(login.row(t));
                             if let Some(elev_row) = elevated.row(t, login) {
                                 startup = startup.child(line()).child(elev_row);
+                            }
+                            if let Some(paste_row) = paste_menu.row(t) {
+                                startup = startup.child(line()).child(paste_row);
                             }
                             startup.child(line()).child(super::setup::permission(
                                 t,

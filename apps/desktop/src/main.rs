@@ -11,6 +11,9 @@ use nsh_platform_windows as platform;
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn main() -> impl std::process::Termination {
+    if let Some(code) = nsh_app_rikka::paste_menu::handle_cli_args() {
+        std::process::exit(code);
+    }
     if nsh_app_rikka::elevated::handoff_if_needed() {
         std::process::exit(0);
     }

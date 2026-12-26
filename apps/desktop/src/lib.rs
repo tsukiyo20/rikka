@@ -4,6 +4,7 @@ mod i18n;
 pub mod logging;
 mod monitors;
 mod pages;
+pub mod paste_menu;
 mod power;
 mod theme;
 mod tray;

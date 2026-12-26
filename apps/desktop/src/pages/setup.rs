@@ -328,6 +328,48 @@ impl ElevatedLogin {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct PasteMenuToggle {
+    enabled: Signal<bool>,
+    notice: Signal<String>,
+}
+impl PasteMenuToggle {
+    pub(super) fn new() -> Self {
+        let enabled = signal(crate::paste_menu::is_installed());
+        let notice = signal(String::new());
+        Self { enabled, notice }
+    }
+    pub(super) fn row(self, t: &'static Strings) -> Option<View> {
+        if !cfg!(windows) {
+            return None;
+        }
+        let Self { enabled, notice } = self;
+        let is_on = enabled.get();
+        let note = notice.get();
+        let subtitle = if note.is_empty() {
+            t.gen_paste_menu_desc.to_owned()
+        } else {
+            note
+        };
+        let label = t.gen_paste_menu_label;
+        let fail_msg = t.gen_paste_menu_failed;
+        Some(setting_row(
+            t.gen_paste_menu_title,
+            subtitle,
+            toggle_switch(t.gen_paste_menu_title, is_on, move |next| {
+                notice.set(String::new());
+                match crate::paste_menu::set_enabled(next, label) {
+                    Ok(()) => enabled.set(crate::paste_menu::is_installed()),
+                    Err(_) => {
+                        enabled.set(crate::paste_menu::is_installed());
+                        notice.set(fail_msg.into());
+                    }
+                }
+            }),
+        ))
+    }
+}
+
 fn heading_step(n: u8, title: &'static str) -> View {
     view()
         .flex_row()
