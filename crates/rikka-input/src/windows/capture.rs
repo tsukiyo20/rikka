@@ -268,6 +268,11 @@ impl WinCapture {
                 if down != (self.held & (1 << idx) != 0) {
                     self.held ^= 1 << idx;
                     self.ordered(if down { DOWN } else { UP }, idx)?;
+                } else if msg == WM_LBUTTONUP {
+                    // Never swallow an unmatched left-button release that originated
+                    // locally on Windows (e.g. an active Explorer OLE drag); swallowing
+                    // it can wedge Windows Explorer drag-and-drop until Esc/reboot.
+                    return Ok(false);
                 }
             }
             WM_XBUTTONDOWN | WM_XBUTTONUP if self.control.extended_mouse => {
@@ -281,6 +286,11 @@ impl WinCapture {
                 if down != (self.held & (1 << idx) != 0) {
                     self.held ^= 1 << idx;
                     self.ordered(if down { DOWN } else { UP }, idx)?;
+                } else if msg == WM_LBUTTONUP {
+                    // Never swallow an unmatched left-button release that originated
+                    // locally on Windows (e.g. an active Explorer OLE drag); swallowing
+                    // it can wedge Windows Explorer drag-and-drop until Esc/reboot.
+                    return Ok(false);
                 }
             }
             WM_MOUSEWHEEL => {
@@ -630,7 +640,7 @@ fn run_proxy_loop(
         let epoch = proxy.update_state(PeerProxyState {
             remote: state.remote,
             grab_keyboard: state.key_active(),
-            pass_release: state.dragging,
+            pass_release: state.dragging || (state.held & 1 == 0),
             pin_cursor,
             watch_local_keys: !state.remote && state.receiving.load(Ordering::Acquire),
             anchor_x: state.anchor.0,
