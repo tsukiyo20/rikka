@@ -207,131 +207,6 @@ impl Login {
         )
     }
 }
-#[derive(Clone, Copy)]
-pub(super) struct ElevatedLogin {
-    owner: Owner,
-    enabled: Signal<bool>,
-    busy: Signal<bool>,
-    notice: Signal<String>,
-}
-impl ElevatedLogin {
-    pub(super) fn new() -> Self {
-        let owner = Owner::current();
-        let enabled = signal(false);
-        let busy = signal(false);
-        let notice = signal(String::new());
-        #[cfg(windows)]
-        spawn(async move {
-            if let Ok(installed) =
-                nsh_core::element::blocking(crate::elevated::task_installed).await
-            {
-                enabled.set(installed);
-            }
-        });
-        Self {
-            owner,
-            enabled,
-            busy,
-            notice,
-        }
-    }
-    pub(super) fn row(self, t: &'static Strings, login: Login) -> Option<View> {
-        if !cfg!(windows) {
-            return None;
-        }
-        let Self {
-            owner,
-            enabled,
-            busy,
-            notice,
-        } = self;
-        let is_on = enabled.get();
-        let is_busy = busy.get();
-        let note = notice.get();
-        let subtitle = if note.is_empty() {
-            t.gen_elevated_desc.to_owned()
-        } else {
-            note
-        };
-        let fail_msg = t.gen_elevated_failed;
-        let mut controls = view().flex_row().items_center().gap(px(8.));
-        if is_on && !crate::elevated::is_elevated() {
-            controls = controls.child(action(t.gen_elevated_restart, Kind::Quiet, move || {
-                notice.set(String::new());
-                if crate::elevated::launch_via_task() {
-                    crate::stop_network();
-                    std::process::exit(0);
-                } else {
-                    notice.set(fail_msg.into());
-                }
-            }));
-        } else if !is_on && crate::elevated::is_elevated() {
-            controls = controls.child(action(
-                t.gen_elevated_restart_normal,
-                Kind::Quiet,
-                move || {
-                    notice.set(String::new());
-                    if crate::elevated::launch_unelevated() {
-                        crate::stop_network();
-                        std::process::exit(0);
-                    } else {
-                        notice.set(fail_msg.into());
-                    }
-                },
-            ));
-        }
-        controls = controls.child(view().opacity(if is_busy { 0.45 } else { 1.0 }).child(
-            toggle_switch(t.gen_elevated_title, is_on, move |next| {
-                if busy.get_untracked() {
-                    return;
-                }
-                busy.set(true);
-                notice.set(String::new());
-                let want_autostart = login.login_enabled.get_untracked();
-                tracing::info!(
-                    next,
-                    want_autostart,
-                    "user toggled Windows elevated launch switch"
-                );
-                owner.run(|| {
-                    spawn(async move {
-                        let out = nsh_core::element::blocking(move || {
-                            let res = crate::elevated::set_enabled(next, want_autostart);
-                            let installed = crate::elevated::task_installed();
-                            let auto = crate::elevated::autostart_enabled();
-                            (res, installed, auto)
-                        })
-                        .await;
-                        if let Ok((res, installed, auto)) = out {
-                            enabled.set(installed);
-                            match res {
-                                Ok(()) if installed => {
-                                    // Remove the duplicate non-elevated Registry Run entry while
-                                    // keeping the "Launch at login" toggle reflecting the task trigger.
-                                    let _ = desktop::set_launch_at_login(false).await;
-                                    login.login_enabled.set(auto);
-                                }
-                                Ok(()) => {
-                                    // Preserve the user's autostart preference when leaving elevated mode.
-                                    if want_autostart {
-                                        let _ = desktop::set_launch_at_login(true).await;
-                                    }
-                                    login.login_enabled.set(desktop::launch_at_login().await);
-                                }
-                                Err(err) => {
-                                    tracing::warn!(next, error = %err, "elevated toggle failed");
-                                    notice.set(format!("{fail_msg} ({err})"));
-                                }
-                            }
-                        }
-                        busy.set(false);
-                    });
-                });
-            }),
-        ));
-        Some(setting_row(t.gen_elevated_title, subtitle, controls))
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(super) struct InputServiceToggle {
@@ -504,7 +379,6 @@ pub fn guide(
 ) -> impl IntoElement {
     let allowed = access_state(send.clone());
     let login = Login::new();
-    let elevated = ElevatedLogin::new();
     let input_service = InputServiceToggle::new();
     let pairing = signal(false);
     page_shell(view().child(dynamic(move || {
@@ -549,9 +423,6 @@ pub fn guide(
         }
         if !pairing.get() {
             let mut prefs = group().child(login.row(t));
-            if let Some(elev_row) = elevated.row(t, login) {
-                prefs = prefs.child(line()).child(elev_row);
-            }
             if let Some(svc_row) = input_service.row(t) {
                 prefs = prefs.child(line()).child(svc_row);
             }

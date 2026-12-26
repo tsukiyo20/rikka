@@ -296,6 +296,7 @@ pub fn App() -> impl IntoElement {
                 });
                 for (id, f) in &value.transfers {
                     if !f.native_drop
+                        && !f.incoming_copy
                         && matches!(
                             f.phase,
                             rikka_session::FilePhase::Incoming

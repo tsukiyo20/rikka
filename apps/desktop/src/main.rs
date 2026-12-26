@@ -17,9 +17,6 @@ fn main() -> impl std::process::Termination {
     if let Some(code) = nsh_app_rikka::paste_menu::handle_cli_args() {
         std::process::exit(code);
     }
-    if nsh_app_rikka::elevated::handoff_if_needed() {
-        std::process::exit(0);
-    }
     nsh_app_rikka::service::ensure_running_if_installed();
     nsh_app_rikka::paste_menu::refresh_path_if_installed();
     #[cfg(windows)]
