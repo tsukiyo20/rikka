@@ -117,8 +117,7 @@ pub fn page(
             .filter(|d| {
                 d.trusted
                     && (s.diagnostics.get(&d.id).is_some_and(|diag| diag.files)
-                        || s.transfers.contains_key(&d.id)
-                        || s.options.direct_files.as_ref() == Some(&d.id))
+                        || s.transfers.contains_key(&d.id))
             })
             .collect();
         peers.sort_by_key(|p| {
@@ -157,9 +156,6 @@ pub fn page(
             );
         }
         for peer in peers {
-            let toggle = dispatch.clone();
-            let target = peer.id.clone();
-            let selected = s.options.direct_files.as_ref() == Some(&target);
             let online = matches!(peer.state, rikka_session::State::Connected);
             let status_label = if online {
                 t.dev_status_connected
@@ -216,22 +212,7 @@ pub fn page(
                     confirm_dispatch(Command::SetConfirmFiles(confirm_target.clone(), on))
                 }),
             ));
-            card = card.child(crate::ui::line()).child(crate::ui::setting_row(
-                t.file_direct,
-                super::sharing::exchange_hint(
-                    t,
-                    s.options.all_paused,
-                    selected,
-                    s.diagnostics.get(&target).map(|d| d.direct_files),
-                    t.file_permission,
-                    t.file_wait_peer,
-                    t.file_active,
-                ),
-                crate::ui::toggle_switch(t.file_direct, selected, move |on| {
-                    toggle(Command::SetDirectFiles(target.clone(), on))
-                }),
-            ));
-            if selected {
+            if s.options.edge_drag_drop {
                 card = card
                     .child(crate::ui::line())
                     .child(destination(&s, &peer.id, t, &dispatch));
@@ -254,12 +235,16 @@ pub fn page(
 }
 
 fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> View {
-    let dest = s
-        .options
-        .drop_destinations
-        .get(id)
-        .cloned()
-        .unwrap_or_default();
+    let dest =
+        s.options
+            .drop_destinations
+            .get(id)
+            .cloned()
+            .unwrap_or(if s.options.edge_drag_drop {
+                Dest::Continuous
+            } else {
+                Dest::Downloads
+            });
     let lazy = s.diagnostics.get(id).is_some_and(|d| d.lazy_files);
     let paired = s.diagnostics.get(id).is_some_and(|d| d.continuous);
     let current_label: String = match &dest {
@@ -568,7 +553,6 @@ mod tests {
                 ..Default::default()
             },
         );
-        s.options.direct_files = Some("Studio".into());
         let state = signal(s);
         app_window().id("main").content(move || {
             page(
@@ -590,14 +574,14 @@ mod tests {
         app.drop_files("Desktop Studio", vec!["file:///tmp/hello.txt".into()])
             .unwrap();
         app.press("发送剪贴板文件").unwrap();
-        app.press("收到文件后的处理方式").unwrap();
+        app.press("收到文件后的处理方式 >> nth=1").unwrap();
         app.choose_menu_item("保存到「桌面」").unwrap();
-        app.press("收到文件后的处理方式").unwrap();
+        app.press("收到文件后的处理方式 >> nth=1").unwrap();
         app.choose_menu_item("连续跨屏拖放").unwrap();
         app.press("接收").unwrap();
-        app.press("跨屏拖放与自动发送 >> nth=0").unwrap();
+        app.press("接收文件前需要确认 >> nth=0").unwrap();
         assert!(
-            matches!(LOG.lock().unwrap().as_slice(),[Command::File(a,Act::Drop(paths)),Command::File(b,Act::Paste),Command::SetDropDestination(e,Dest::Desktop),Command::SetDropDestination(g,Dest::Continuous),Command::File(c,Act::Accept(23)),Command::SetDirectFiles(d,true)] if g==a && e==a && d==c && a=="Studio" && a==b && c=="Laptop" && paths.len()==1)
+            matches!(LOG.lock().unwrap().as_slice(),[Command::File(a,Act::Drop(paths)),Command::File(b,Act::Paste),Command::SetDropDestination(e,Dest::Desktop),Command::SetDropDestination(g,Dest::Continuous),Command::File(c,Act::Accept(23)),Command::SetConfirmFiles(d,true)] if g==a && e==a && d==c && a=="Studio" && a==b && c=="Laptop" && paths.len()==1)
         );
     }
 }
