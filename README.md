@@ -1,91 +1,154 @@
 <div align="center">
   <img src="apps/desktop/Rikka.svg" width="88" height="88" alt="Rikka logo">
   <h1>Rikka</h1>
-  <p><strong>One mouse and keyboard for your Mac and Windows PC.</strong><br>
-  Move the pointer past the edge of one screen and type on the other computer. Move back when you’re done. Either computer can take the lead.</p>
+  <p><strong>Many computers. One workspace.</strong><br>
+  Share a keyboard and mouse across Macs and Windows PCs. Move files, switch monitor inputs and restore window layouts.</p>
 
   <p>
-    <a href="https://github.com/tsukiyolab/rikka/releases/latest"><img src="https://img.shields.io/github/v/release/tsukiyolab/rikka?style=flat-square&color=007aff" alt="Latest release"></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat-square" alt="GPL-3.0"></a>
-    <a href="DEVELOPMENT.md"><img src="https://img.shields.io/badge/Rust-Edition%202024-orange?style=flat-square" alt="Rust Edition 2024"></a>
-    <a href="#get-started"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20x64-lightgrey?style=flat-square" alt="Platforms: macOS and Windows x64"></a>
+    <a href="https://github.com/tsukiyolab/rikka/releases/latest"><img src="https://img.shields.io/github/v/release/tsukiyolab/rikka?style=flat&logo=github&logoColor=white&labelColor=24292f&color=0969da" alt="Latest release"></a>
+    <a href="DEVELOPMENT.md"><img src="docs/media/badges/rust.svg" alt="Rust Edition 2024"></a>
+    <a href="https://nsh.dev/"><img src="docs/media/badges/nsh.svg" alt="NSH Native UI"></a>
+    <a href="#get-started"><img src="docs/media/badges/macos.svg" alt="macOS"></a>
+    <a href="#get-started"><img src="docs/media/badges/windows.svg" alt="Windows x64"></a>
+    <a href="LICENSE"><img src="docs/media/badges/license.svg" alt="GPL-3.0-only"></a>
   </p>
 
   <p>
     <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
     &nbsp;|&nbsp;
-    <a href="https://github.com/tsukiyolab/rikka/releases">Download</a> ·
-    <a href="docs/start.md">Quick Start</a> ·
-    <a href="docs/privacy.md">Privacy</a>
+    <a href="https://rikka.tsukiyooo.com/">Website</a> ·
+    <strong><a href="https://github.com/tsukiyolab/rikka/releases/latest">Download</a></strong> ·
+    <a href="https://rikka.tsukiyooo.com/guide/">User Guide</a> ·
+    <a href="https://rikka.tsukiyooo.com/privacy/">Privacy</a>
   </p>
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace-dark.png">
-  <img src="docs/media/workspace.png" alt="Rikka Workspace with a Mac and Windows PC side by side. The blue edge shows where the pointer can cross.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/desk-dark.webp">
+  <img src="docs/media/desk-light.webp" alt="Illustration of two Macs and a Windows PC sharing a desk">
 </picture>
 
-## 30-second tour
+<p align="center">
+  <a href="docs/media/Rikka-en.mp4">▶ Watch the 30-second tour</a>　·　
+  <a href="https://rikka.tsukiyooo.com/#demo">Try the interactive demo</a>　·　
+  <a href="https://rikka.tsukiyooo.com/#top">Get the Mac or Windows installer</a>
+</p>
 
-https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
+## Work across the computers on your desk
 
-*The 30-second tour uses the native app with sample devices and animated examples of input and file sharing.*
+Rikka is an open-source workspace manager for macOS and Windows. Each computer runs its own apps. Rikka connects them directly over your local network with encryption and no account.
 
-## What you can do
+- **Move your pointer to switch computers.** Your keyboard follows across the screen edge. Rikka’s peer-to-peer software KVM lets any computer take the lead. Pair each computer directly with the one your keyboard is plugged into.
+- **Move work between apps.** Take a screenshot on your Mac and paste it into a Windows document. When your footage is ready, drop the project folder on the File Drop Island to send it to your editing computer.
+- **Put both monitors to work.** Start with one screen each for your Mac and PC. When it’s time to edit, switch monitor inputs and apply your Editing workspace from the Mac. Both screens now show the Mac, with the preview and timeline back in their saved positions.
 
-- **Keep both computers in reach.** Arrange the displays to match your desk. Pair a third computer directly with the one holding your keyboard to move across all three.
-- **Smooth, high-rate pointer crossing.** Adaptive polling up to **1000 Hz** (plus experimental **2000 / 4000 / 8000 Hz** modes for high-polling gaming mice) with overshoot-preserving edge transitions.
-- **Copy on one, paste on the other.** Share text, formatted notes, images, files and folders. With compatible versions on both devices, file contents transfer on demand. Clipboard sharing is on by default for new pairings and adjustable per device in **Sharing**.
-- **Send a folder without a shared drive.** Drop files or folders on a device card, or drag them across a shared screen edge. Choose whether to confirm incoming transfers per device.
-- **Bring back a familiar desk.** Save named workspace layouts and remember local window positions. Trigger a layout when a device connects, a display arrangement changes, or an app comes to the foreground.
-- **Switch a shared monitor.** On compatible DDC/CI hardware, link the monitor’s inputs to your computers and grant permission on both sides. Changing a layout alone leaves the hardware input untouched.
-- **Choose who controls what.** Allow control in either direction independently. Pause input from the tray while files keep moving, or pause all sharing without losing your pairings.
+<details>
+<summary>Can I keep using the keyboard and mouse plugged into my PC when both screens show my Mac?</summary>
 
-## Native & private by design
+Yes. In Workspace on the PC, select your Mac under **Forward when no screen is visible**. Keep both computers connected with mouse and keyboard sharing enabled. The PC must still detect the displays, and their assignments in Rikka must match their actual inputs.
 
-- **Pure Rust, native UI — no Electron.** Built with Rust and Native Shell (NSH) for a small footprint and instant startup — the universal macOS app bundle (Apple silicon + Intel) is **~36 MB**, with **~31 MB** memory footprint and **~0% CPU** at idle on macOS (Apple M4), and **~20+ MB** at idle on Windows.
-- **Direct encrypted LAN links.** Discovers nearby computers over mDNS on your private network. Pair once by comparing six digits; paired devices reconnect directly over encrypted QUIC without a Rikka account or cloud relay.
-- **OS-backed key protection.** Local identity keys are protected with DPAPI on Windows and a dedicated local key file on macOS. See [Privacy and permissions](docs/privacy.md) for full details.
-- **5 built-in interface languages.** English, 简体中文, 繁體中文, 日本語, and 한국어 (switchable in **General → Language**).
+Input switching requires compatible DDC/CI monitors, mapped ports and permission on both computers. A monitor with a built-in hardware KVM may also switch the USB devices. [See setup instructions](apps/desktop/README.md#forward-input-when-all-local-displays-show-other-computers)
 
-## Why Rikka?
+</details>
 
-| | Rikka | Traditional Client/Server KVM | Minimal P2P KVM |
-| --- | --- | --- | --- |
-| **Architecture** | Peer-to-peer (either computer can lead) | Fixed Server / Client | Peer-to-peer |
-| **UI & Footprint** | Pure Rust + native UI (~31 MB idle RAM) | Qt C++ | GTK / CLI |
-| **Gaming Mouse Polling** | Adaptive 1000 Hz + 2000–8000 Hz modes | Standard OS rate | Standard OS rate |
-| **Shared Monitor DDC/CI** | Built-in input switching & quick bar | — | — |
-| **File / Folder Transfer** | Built-in File Drop Island + folder sync | — | — |
-| **Transport & Pairing** | Direct QUIC + 6-digit Ed25519 SAS | TLS / manual IP | UDP / DTLS |
+## Arrange your desk
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace-dark.png">
+  <img width="680" src="docs/media/workspace.png" alt="Rikka Workspace with a Mac and Windows PC side by side. The blue edge shows where the pointer can cross.">
+</picture>
+</p>
+
+Drag the computers together in Workspace. **A blue seam marks where the pointer can cross.** Displays attached to the same computer move as a group. Use the operating system’s display settings to arrange them within that group.
+
+### Save and switch workspaces
+
+Use the workspace name menu to save layouts for writing, editing or other tasks. Each can remember the positions of open windows on this computer. Set a rule to apply a preset when a laptop reconnects, a display arrangement returns or an app comes to the foreground.
+
+**Applying a layout alone keeps the current monitor inputs.** To move a display to another computer, choose **Switch inputs and apply layout** and confirm the changes. Input switching, window restoration and scene automation are in beta.
+
+### Three ways to move files
+
+| When you want to… | Use | How it works |
+| --- | --- | --- |
+| Insert a screenshot, formatted text or a small file | Shared clipboard | Copy here and paste there. Compatible versions fetch file contents on demand |
+| Hand off a project folder | File Drop Island or device card | Drop files or folders onto the destination and confirm if prompted |
+| Drop directly into a folder or app | Cross-screen drag and drop | Drag to the shared edge and follow the destination prompt. Continuous dragging is experimental |
+
+Clipboard file transfers support up to 1,024 items and 256 MiB per batch. Use **File transfer** for larger projects.
+
+## Native UI and input performance
+
+- **Rust and [NSH](https://nsh.dev/)** power a native desktop interface without a WebView. Choose English, Simplified Chinese, Traditional Chinese, Japanese or Korean.
+- **Mouse input defaults to 500 Hz.** Movement past an edge carries over to the next screen. Auto switches between 125, 250, 500 and 1000 Hz, backing off when packets drop or latency rises and stepping back up as the connection recovers.
+- **High polling rates.** Experimental 2000, 4000 and 8000 Hz settings control the sending cap. Actual delivery depends on the mouse, operating system and network.
+- **Ethernet and Wi-Fi connected?** During pairing and reconnection, Rikka compares available paths using handshake time, round-trip time, loss and recent stability.
+
+<details>
+<summary>App size and idle memory measurements</summary>
+
+| Measurement | Earlier local results |
+| --- | --- |
+| Universal macOS app bundle (Apple silicon and Intel) | About 36 MB |
+| Idle physical memory on macOS (Apple M4) | About 31 MB |
+| Idle memory on Windows | Just over 20 MB |
+
+These figures come from individual machines running earlier builds. Resource use varies with the build, connected devices and activity.
+
+</details>
+
+## Local connections and privacy
+
+Rikka discovers nearby computers over mDNS. Compare six digits to pair, then exchange input, clipboard contents and files directly over encrypted QUIC. No account or cloud relay is required.
+
+**New pairings enable two-way input control and clipboard sharing by default.** Pair only with computers you trust. Adjust permissions per device in **Sharing**, or pause input from the tray while files keep moving.
+
+Windows protects local identity keys with DPAPI. macOS uses a separate local key file. [Read about data and permissions](https://rikka.tsukiyooo.com/privacy/)
 
 ## Get started
 
-| Platform | [Download from Releases](https://github.com/tsukiyolab/rikka/releases) |
+| Platform | Installation |
 | --- | --- |
-| macOS · Apple silicon and Intel | Open the universal DMG and drag Rikka into Applications. Allow Accessibility for input control. |
-| Windows x64 *(ARM64 untested)* | Run the MSI for a per-user install, or extract the entire portable ZIP into its own folder. |
+| macOS · Apple silicon and Intel | [Get the universal DMG](https://rikka.tsukiyooo.com/#top) and drag Rikka into Applications |
+| Windows x64 | [Get the MSI](https://rikka.tsukiyooo.com/#top) or extract the entire portable ZIP from [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest). ARM64 is untested |
 
-> [!NOTE]
-> **First-launch security prompts (unsigned builds):**
-> - **macOS:** If Gatekeeper says Rikka cannot be opened or is damaged because it is not notarized, drag Rikka into **Applications** and run:
->   ```sh
->   xattr -cr /Applications/Rikka.app
->   ```
-> - **Windows:** Because the MSI and portable binaries are not Authenticode-signed yet, Windows SmartScreen may show *"Windows protected your PC"*. Click **More info → Run anyway** (and allow Private Network access if Windows Firewall prompts).
->
-> Use matching versions on both computers. To receive pre-releases in-app, select **General → Update channel → Beta** on each computer.
+### Installation and first-launch warnings
 
-1. Open Rikka on both computers on the same private network.
-2. In **Devices**, select **Pair**. Confirm **Codes Match** on both screens only if the six digits agree.
-3. In **Workspace**, drag the computers together. Move the pointer through the blue edge, click a text field, and start typing.
+Download Rikka from the [official website](https://rikka.tsukiyooo.com/) or [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest). Proceed only if you trust the download source.
+
+**macOS** · Rikka is not yet notarized by Apple. Drag it into Applications and try opening it. If macOS cannot verify the developer, go to **System Settings → Privacy & Security**, find Rikka and select [Open Anyway](https://support.apple.com/en-us/102445).
+
+If the download quarantine flag alone prevents launch, you can also remove that flag from Rikka in Terminal and reopen the app:
+
+```sh
+xattr -d com.apple.quarantine /Applications/Rikka.app
+```
+
+**Windows** · The installer and portable build are unsigned. If [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/publish-first-app) shows “Windows protected your PC”, select **More info**, check the filename and source, then choose **Run anyway**. If Windows Firewall prompts you, allow access only on trusted private networks.
+
+> If your system reports a damaged file or detects malware, stop the installation and download a fresh copy from an official source.
+
+### Pair and switch computers
+
+1. **Open Rikka.** Install matching versions on the same trusted local network. Allow local network access and, on macOS, Accessibility.
+2. **Pair once.** Choose **Devices → Pair**. Confirm on both computers only if all six digits match. Paired devices reconnect automatically. If discovery fails, try **Connect by IP**.
+3. **Cross an edge.** Arrange the computers in **Workspace**. Move through the blue seam, click a text field, type a few words and move back.
+
+To try prereleases, choose **General → Update channel → Beta** on each computer. [Installation and troubleshooting guide](https://rikka.tsukiyooo.com/guide/)
+
+## Compatibility and feedback
+
+Support varies by OS version, monitor model and connection type. Some setups may have limitations, particularly when switching monitor inputs or restoring window positions.
+
+If something doesn’t work on your setup, please [open an issue](https://github.com/tsukiyolab/rikka/issues/new?template=bug_report.yml) with the OS and Rikka versions on both computers and steps to reproduce the problem. For display issues, include the monitor model and how it’s connected. We also welcome [pull requests](CONTRIBUTING.md) with fixes, tests or documentation improvements.
 
 ## Roadmap
 
 - [ ] Linux desktop support (Wayland & X11)
 - [ ] Graduate continuous cross-screen file drag-and-drop from experimental to stable
 - [ ] Tune 2000–8000 Hz ultra-high polling rate delivery across Wi-Fi and wired LANs
-- [x] Manual IP / cross-subnet & VPN pairing for networks where mDNS discovery is restricted
+- [x] Pair by IP on directly reachable networks where mDNS is restricted
 - [ ] Expanded workspace automation triggers and multi-device topology presets
 
 ## Documentation & community
@@ -94,4 +157,4 @@ https://github.com/user-attachments/assets/52fd1cab-8134-41d2-a166-158b50acaee6
 - **Security:** [Report a vulnerability](SECURITY.md)
 - **Contributors:** [Contributing guide](CONTRIBUTING.md) · [Build & architecture](DEVELOPMENT.md) · [Release guide](apps/desktop/release/README.md)
 
-Built in Rust with NSH. Licensed under [GPL-3.0-only](LICENSE).
+Built in Rust with [NSH](https://nsh.dev/). Licensed under [GPL-3.0-only](LICENSE).
