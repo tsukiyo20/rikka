@@ -16,7 +16,7 @@ use std::{
     ptr::null_mut,
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc::{self, Receiver, SyncSender},
     },
     time::Duration,
@@ -42,6 +42,7 @@ pub(crate) struct PeerProxyState {
 struct Subscriber {
     tx: SyncSender<CaptureEvent>,
     wake: Box<dyn Fn() + Send + Sync>,
+    wake_pending: Arc<AtomicBool>,
     state: PeerProxyState,
 }
 
@@ -50,6 +51,7 @@ struct Connection {
     alive: Arc<AtomicBool>,
     subs: Arc<Mutex<HashMap<u64, Subscriber>>>,
     last_sent: Mutex<Option<PeerProxyState>>,
+    epoch: AtomicU32,
 }
 
 // SAFETY: Win32 pipe HANDLEs are process-wide kernel handles safe to send/share
@@ -90,14 +92,14 @@ impl Connection {
         ok
     }
 
-    fn sync_aggregated_state(&self) {
+    fn sync_aggregated_state(&self) -> u32 {
         // Serialize the snapshot and its write, not just each pipe write.
         let Ok(mut last) = self.last_sent.lock() else {
-            return;
+            return self.epoch.load(Ordering::Acquire);
         };
         let agg = {
             let Ok(subs) = self.subs.lock() else {
-                return;
+                return self.epoch.load(Ordering::Acquire);
             };
             let mut merged = PeerProxyState::default();
             for sub in subs.values() {
@@ -118,6 +120,7 @@ impl Connection {
 
         if *last != Some(agg) {
             *last = Some(agg);
+            let epoch = self.epoch.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
             let _ = self.write_control(CaptureControl::SetState {
                 remote: agg.remote,
                 grab_keyboard: agg.grab_keyboard,
@@ -126,7 +129,11 @@ impl Connection {
                 watch_local_keys: agg.watch_local_keys,
                 anchor_x: agg.anchor_x,
                 anchor_y: agg.anchor_y,
+                epoch,
             });
+            epoch
+        } else {
+            self.epoch.load(Ordering::Acquire)
         }
     }
 
@@ -198,6 +205,7 @@ fn start_connection() -> Option<Arc<Connection>> {
 
     if !matches!((super::pipe_auth::peer(ctl,false),super::pipe_auth::peer(evt,false)),(Some(a),Some(b)) if a==b)
     {
+        tracing::warn!("Windows SYSTEM capture proxy peer authentication failed");
         // SAFETY: no threads own these handles yet.
         unsafe {
             CloseHandle(ctl);
@@ -212,6 +220,7 @@ fn start_connection() -> Option<Arc<Connection>> {
         alive: alive.clone(),
         subs: subs.clone(),
         last_sent: Mutex::new(None),
+        epoch: AtomicU32::new(0),
     });
 
     // Reader thread: streams CaptureEvents to all active subscribers.
@@ -243,7 +252,9 @@ fn start_connection() -> Option<Arc<Connection>> {
                     if !crate::windows_ipc::queue_event(&sub.tx, ev) {
                         break 'reader;
                     }
-                    (sub.wake)();
+                    if !sub.wake_pending.swap(true, Ordering::AcqRel) {
+                        (sub.wake)();
+                    }
                 }
             }
         }
@@ -274,6 +285,7 @@ pub(crate) struct ProxySubscription {
     last_pulse: std::time::Instant,
     id: u64,
     conn: Arc<Connection>,
+    wake_pending: Arc<AtomicBool>,
     pub rx: Receiver<CaptureEvent>,
 }
 
@@ -291,6 +303,7 @@ impl ProxySubscription {
         };
         let id = mgr.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::sync_channel(512);
+        let wake_pending = Arc::new(AtomicBool::new(false));
         {
             let mut subs = conn.subs.lock().ok()?;
             subs.insert(
@@ -298,6 +311,7 @@ impl ProxySubscription {
                 Subscriber {
                     tx,
                     wake: Box::new(wake),
+                    wake_pending: wake_pending.clone(),
                     state: PeerProxyState::default(),
                 },
             );
@@ -306,15 +320,20 @@ impl ProxySubscription {
             last_pulse: std::time::Instant::now(),
             id,
             conn,
+            wake_pending,
             rx,
         })
+    }
+
+    pub(crate) fn clear_wake(&self) {
+        self.wake_pending.store(false, Ordering::Release);
     }
 
     pub(crate) fn is_alive(&self) -> bool {
         self.conn.alive.load(Ordering::Acquire)
     }
 
-    pub(crate) fn update_state(&mut self, state: PeerProxyState) {
+    pub(crate) fn update_state(&mut self, state: PeerProxyState) -> u32 {
         // Only a progressing capture loop may renew interception.
         if state.remote && self.last_pulse.elapsed() >= HEARTBEAT_INTERVAL {
             self.last_pulse = std::time::Instant::now();
@@ -324,11 +343,11 @@ impl ProxySubscription {
             && let Some(sub) = subs.get_mut(&self.id)
         {
             if sub.state == state {
-                return;
+                return self.conn.epoch.load(Ordering::Acquire);
             }
             sub.state = state;
         }
-        self.conn.sync_aggregated_state();
+        self.conn.sync_aggregated_state()
     }
 
     pub(crate) fn set_cursor_pos(&self, x: i32, y: i32) {

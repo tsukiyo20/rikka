@@ -52,49 +52,52 @@ pub fn page(
             t.island_desc
         };
         let island_menu_send = dispatch.clone();
-        let island_card = group().child(crate::ui::setting_row(
-            t.island_title,
-            island_subtitle,
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(6.))
-                .child(island::shortcut_recorder(
-                    recording,
-                    s.options.island_shortcut.clone(),
-                    s.os == "macos",
-                    t,
-                    dispatch.clone(),
-                ))
-                .child(crate::ui::icon_button(
-                    t.island_title,
-                    "•••",
-                    move || {
-                        let mut items = Vec::new();
-                        if let Some(ctrl) = island {
-                            let label = if ctrl.is_open() {
-                                t.island_hide
-                            } else {
-                                t.island_show
-                            };
-                            items.push(MenuItem::new(label).on_select(move || ctrl.toggle()));
-                        }
-                        let reset = island_menu_send.clone();
-                        items.push(MenuItem::new(t.island_shortcut_reset).on_select(move || {
-                            reset(Command::SetIslandShortcut(
-                                DEFAULT_ISLAND_SHORTCUT.to_owned(),
-                            ))
-                        }));
-                        let clear = island_menu_send.clone();
-                        items.push(
-                            MenuItem::new(t.island_shortcut_clear).on_select(move || {
-                                clear(Command::SetIslandShortcut(String::new()))
-                            }),
-                        );
-                        crate::ui::open_popup_menu(items);
-                    },
-                )),
-        ));
+        let island_card = group()
+            .child(crate::ui::setting_row(
+                t.island_title,
+                island_subtitle,
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(island::shortcut_recorder(
+                        recording,
+                        s.options.island_shortcut.clone(),
+                        s.os == "macos",
+                        t,
+                        dispatch.clone(),
+                    ))
+                    .child(crate::ui::icon_button(
+                        t.island_title,
+                        "•••",
+                        move || {
+                            let mut items = Vec::new();
+                            if let Some(ctrl) = island {
+                                let label = if ctrl.is_open() {
+                                    t.island_hide
+                                } else {
+                                    t.island_show
+                                };
+                                items.push(MenuItem::new(label).on_select(move || ctrl.toggle()));
+                            }
+                            let reset = island_menu_send.clone();
+                            items.push(MenuItem::new(t.island_shortcut_reset).on_select(
+                                move || {
+                                    reset(Command::SetIslandShortcut(
+                                        DEFAULT_ISLAND_SHORTCUT.to_owned(),
+                                    ))
+                                },
+                            ));
+                            let clear = island_menu_send.clone();
+                            items.push(MenuItem::new(t.island_shortcut_clear).on_select(
+                                move || clear(Command::SetIslandShortcut(String::new())),
+                            ));
+                            crate::ui::open_popup_menu(items);
+                        },
+                    )),
+            ))
+            .child(crate::ui::line())
+            .child(island_destination(&s, t, &dispatch));
         let edge_drag_dispatch = dispatch.clone();
         let edge_drop_card = group().child(crate::ui::setting_row(
             t.file_edge_drop_title,
@@ -321,6 +324,82 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
         .gap(px(2.))
         .child(
             text(t.file_destination)
+                .text_size(px(13.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::ink()),
+        );
+    if let Some(sub) = subtitle {
+        left = left.child(caption(sub));
+    }
+    view()
+        .w_full()
+        .min_h(px(46.))
+        .py(px(10.))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(16.))
+        .child(left)
+        .child(picker)
+}
+
+fn island_destination(s: &Snapshot, t: &'static Strings, dispatch: &Dispatcher) -> View {
+    let dest = match &s.options.island_destination {
+        Dest::Downloads | Dest::Desktop | Dest::Folder(_) => s.options.island_destination.clone(),
+        Dest::Application | Dest::Continuous => Dest::Downloads,
+    };
+    let current_label: String = match &dest {
+        Dest::Downloads => t.file_downloads.to_owned(),
+        Dest::Desktop => t.file_desktop.to_owned(),
+        Dest::Folder(p) => p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(t.file_choose)
+            .to_owned(),
+        Dest::Application | Dest::Continuous => t.file_downloads.to_owned(),
+    };
+    let subtitle: Option<String> = match &dest {
+        Dest::Folder(p) => Some(p.display().to_string()),
+        _ => None,
+    };
+    let tx = dispatch.clone();
+    let picker = button()
+        .accessibility_label(t.island_dest_title)
+        .on_press(move || {
+            let select = |d: Dest| {
+                let tx = tx.clone();
+                move || tx(Command::SetIslandDestination(d.clone()))
+            };
+            let tx_folder = tx.clone();
+            let menu = vec![
+                MenuItem::new(t.file_downloads)
+                    .checked(dest == Dest::Downloads)
+                    .on_select(select(Dest::Downloads)),
+                MenuItem::new(t.file_desktop)
+                    .checked(dest == Dest::Desktop)
+                    .on_select(select(Dest::Desktop)),
+                MenuItem::new(t.file_choose)
+                    .checked(matches!(dest, Dest::Folder(_)))
+                    .on_select(move || {
+                        let tx = tx_folder.clone();
+                        spawn(async move {
+                            if let Ok(Some(path)) = FileDialog::new().open_folder().await {
+                                tx(Command::SetIslandDestination(Dest::Folder(path)));
+                            }
+                        });
+                    }),
+            ];
+            crate::ui::open_popup_menu(menu);
+        })
+        .child(crate::ui::select_pill(format!("{current_label}  ⌄")));
+
+    let mut left = view()
+        .flex_1()
+        .min_w(px(140.))
+        .flex_col()
+        .gap(px(2.))
+        .child(
+            text(t.island_dest_title)
                 .text_size(px(13.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::ink()),

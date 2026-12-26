@@ -2,9 +2,11 @@
 //! The service and desktop are entry points in the same binary.
 use std::{mem::size_of_val, ptr::null_mut};
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, HANDLE, LocalFree},
+    Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, LocalFree},
     Security::{
-        Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_GROUPS, TokenLogonSid,
+        Authorization::{ConvertSidToStringSidW, GetSecurityInfo, SE_KERNEL_OBJECT},
+        GetTokenInformation, IsWellKnownSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+        PSID, TOKEN_GROUPS, TokenLogonSid, WinLocalSystemSid,
     },
     System::{
         Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId},
@@ -81,6 +83,36 @@ pub(super) fn peer(pipe: HANDLE, client: bool) -> Option<u32> {
         }
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if process.is_null() {
+            // A standard (Medium-integrity) desktop client cannot OpenProcess a
+            // LocalSystem worker PID (ERROR_ACCESS_DENIED). In that case, verify
+            // that the open Named Pipe kernel object is owned by NT AUTHORITY\SYSTEM.
+            if !client {
+                let mut owner: PSID = null_mut();
+                let mut sd: PSECURITY_DESCRIPTOR = null_mut();
+                let status = GetSecurityInfo(
+                    pipe,
+                    SE_KERNEL_OBJECT,
+                    OWNER_SECURITY_INFORMATION,
+                    &raw mut owner,
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                    &raw mut sd,
+                );
+                let is_system = status == ERROR_SUCCESS
+                    && !owner.is_null()
+                    && IsWellKnownSid(owner, WinLocalSystemSid) != 0;
+                if !sd.is_null() {
+                    LocalFree(sd);
+                }
+                if is_system {
+                    return Some(pid);
+                }
+                tracing::warn!(pid, status, "pipe server is not owned by LocalSystem");
+            } else {
+                let err = std::io::Error::last_os_error();
+                tracing::warn!(pid, error = %err, "pipe client OpenProcess failed");
+            }
             return None;
         }
         let ok = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut len);

@@ -54,6 +54,7 @@ pub enum Command {
     SetGame(Id, bool),
     SetClipboard(Id, bool),
     SetDropDestination(Id, DropDestination),
+    SetIslandDestination(DropDestination),
     SetDirectFiles(Id, bool),
     SetEdgeDragDrop(bool),
     SetConfirmFiles(Id, bool),
@@ -448,6 +449,7 @@ impl Hub {
             | Command::SetSpeed(..)
             | Command::SetGame(..)
             | Command::SetDropDestination(..)
+            | Command::SetIslandDestination(_)
             | Command::SetDirectFiles(..)
             | Command::SetEdgeDragDrop(_)
             | Command::SetConfirmFiles(..)

@@ -13,6 +13,8 @@ use std::{cell::RefCell, rc::Rc};
 pub struct IslandController {
     open: Signal<bool>,
     conflict: Signal<bool>,
+    auto_token: Signal<u64>,
+    progress_only: Signal<bool>,
 }
 
 impl IslandController {
@@ -25,11 +27,60 @@ impl IslandController {
     }
 
     pub fn toggle(&self) {
+        self.keep_open();
         self.open.update(|v| *v = !*v);
     }
 
     pub fn open(&self) {
+        self.keep_open();
         self.open.set(true);
+    }
+
+    /// Cancels any pending auto-dismiss / progress-only close because the user
+    /// interacted with or manually opened the island.
+    pub fn keep_open(&self) {
+        self.auto_token.update(|n| *n = n.wrapping_add(1));
+        self.progress_only.set(false);
+    }
+
+    /// Opens the island for a newly received file and automatically closes it
+    /// after 5 seconds unless the user hovers, clicks, or drops files on it.
+    pub fn open_auto_dismiss(&self, state: Signal<Snapshot>) {
+        if self.open.get_untracked() && !self.progress_only.get_untracked() {
+            return;
+        }
+        self.progress_only.set(false);
+        self.open.set(true);
+        let token = self.auto_token.get_untracked().wrapping_add(1);
+        self.auto_token.set(token);
+        let open = self.open;
+        let auto_token = self.auto_token;
+        set_timeout(std::time::Duration::from_secs(5), move || {
+            if auto_token.get_untracked() != token {
+                return;
+            }
+            let awaiting_confirm =
+                state.with_untracked(|s| s.transfers.values().any(|f| f.phase == Phase::Incoming));
+            if !awaiting_confirm {
+                open.set(false);
+            }
+        });
+    }
+
+    /// Opens the island solely to display a >2s transfer progress bar; closes
+    /// automatically when the transfer finishes unless the user interacts.
+    pub fn open_progress(&self) {
+        if !self.open.get_untracked() {
+            self.progress_only.set(true);
+            self.open.set(true);
+        }
+    }
+
+    pub fn close_if_progress(&self) {
+        if self.progress_only.get_untracked() {
+            self.progress_only.set(false);
+            self.open.set(false);
+        }
     }
 }
 
@@ -179,7 +230,14 @@ pub fn install_island(
 ) -> IslandController {
     let open = signal(false);
     let conflict = signal(false);
-    let controller = IslandController { open, conflict };
+    let auto_token = signal(0_u64);
+    let progress_only = signal(false);
+    let controller = IslandController {
+        open,
+        conflict,
+        auto_token,
+        progress_only,
+    };
 
     // Re-register the global shortcut only when the configured binding changes.
     let shortcut = computed(move || state.with(|s| s.options.island_shortcut.clone()));
@@ -266,9 +324,16 @@ pub fn install_island(
                 }
             })
             .content(move || {
-                island_surface(state, send.clone(), open_devs.clone(), move || {
-                    close_sig.set(false)
-                })
+                island_surface(
+                    state,
+                    send.clone(),
+                    open_devs.clone(),
+                    move || {
+                        controller.keep_open();
+                        close_sig.set(false)
+                    },
+                    move || controller.keep_open(),
+                )
             });
         if let Some(w) = desktop::open_window(window) {
             current_eff.replace(Some(w));
@@ -284,6 +349,7 @@ pub(super) fn island_surface(
     dispatch: Dispatcher,
     open_devices: impl Fn() + Clone + 'static,
     on_close: impl Fn() + Clone + 'static,
+    on_interact: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     let slide_y = animated_value(-14.0_f32);
     let slide_pos = signal(-14.0_f32);
@@ -292,9 +358,13 @@ pub(super) fn island_surface(
     crate::ui::spring_to(slide_y, slide_token, slide_pos, 0.0);
 
     let esc_close = on_close.clone();
+    let interact_hover = on_interact.clone();
+    let interact_click = on_interact;
     view()
         .flex_1()
         .p(px(4.))
+        .on_mouse_enter(move |_: &nsh_core::MouseEvent| interact_hover())
+        .on_mouse_up(move |_: &nsh_core::MouseEvent| interact_click())
         .on_key_down(move |ev: &KeyEvent| {
             if ev.key.as_str() == "Escape" {
                 esc_close();
@@ -872,6 +942,7 @@ mod tests {
             island_surface(
                 state,
                 Arc::new(|c| DROPPED.lock().unwrap().push(c)),
+                || {},
                 || {},
                 || {},
             )

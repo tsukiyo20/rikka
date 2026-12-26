@@ -96,6 +96,7 @@ pub enum CaptureEvent {
     MouseMove {
         x: i32,
         y: i32,
+        epoch: u32,
     },
     MouseButton {
         button: u8,
@@ -122,10 +123,11 @@ impl CaptureEvent {
     pub fn encode(self) -> [u8; PACKET_SIZE] {
         let mut buf = [0u8; PACKET_SIZE];
         match self {
-            Self::MouseMove { x, y } => {
+            Self::MouseMove { x, y, epoch } => {
                 buf[0] = EVT_MOUSE_MOVE;
                 buf[8..12].copy_from_slice(&x.to_le_bytes());
                 buf[12..16].copy_from_slice(&y.to_le_bytes());
+                buf[16..20].copy_from_slice(&epoch.to_le_bytes());
             }
             Self::MouseButton { button, down } => {
                 buf[0] = EVT_MOUSE_BUTTON;
@@ -163,6 +165,7 @@ impl CaptureEvent {
             EVT_MOUSE_MOVE => Some(Self::MouseMove {
                 x: i32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]),
                 y: i32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]),
+                epoch: u32::from_le_bytes([buf[16], buf[17], buf[18], buf[19]]),
             }),
             EVT_MOUSE_BUTTON => {
                 let button = buf[1];
@@ -210,6 +213,7 @@ pub enum CaptureControl {
         watch_local_keys: bool,
         anchor_x: i32,
         anchor_y: i32,
+        epoch: u32,
     },
     SetCursorPos {
         x: i32,
@@ -234,6 +238,7 @@ impl CaptureControl {
                 watch_local_keys,
                 anchor_x,
                 anchor_y,
+                epoch,
             } => {
                 buf[0] = CTL_SET_STATE;
                 buf[1] = u8::from(remote);
@@ -243,6 +248,7 @@ impl CaptureControl {
                 buf[5] = u8::from(pass_release);
                 buf[8..12].copy_from_slice(&anchor_x.to_le_bytes());
                 buf[12..16].copy_from_slice(&anchor_y.to_le_bytes());
+                buf[16..20].copy_from_slice(&epoch.to_le_bytes());
             }
             Self::SetCursorPos { x, y } => {
                 buf[0] = CTL_SET_CURSOR_POS;
@@ -275,6 +281,7 @@ impl CaptureControl {
                     watch_local_keys: buf[4] != 0,
                     anchor_x: i32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]),
                     anchor_y: i32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]),
+                    epoch: u32::from_le_bytes([buf[16], buf[17], buf[18], buf[19]]),
                 })
             }
             CTL_SET_CURSOR_POS => Some(Self::SetCursorPos {
@@ -308,7 +315,11 @@ mod tests {
     #[test]
     fn full_queue_invalidates_a_lost_release_but_not_motion() {
         let (tx, _rx) = std::sync::mpsc::sync_channel(1);
-        let m = CaptureEvent::MouseMove { x: 1, y: 1 };
+        let m = CaptureEvent::MouseMove {
+            x: 1,
+            y: 1,
+            epoch: 0,
+        };
         assert!(queue_event(&tx, m));
         assert!(queue_event(&tx, m));
         assert!(!queue_event(
@@ -374,7 +385,11 @@ mod tests {
     #[test]
     fn roundtrips_capture_events_and_controls() {
         let events = [
-            CaptureEvent::MouseMove { x: -320, y: 1080 },
+            CaptureEvent::MouseMove {
+                x: -320,
+                y: 1080,
+                epoch: 42,
+            },
             CaptureEvent::MouseButton {
                 button: 4,
                 down: true,
@@ -403,6 +418,7 @@ mod tests {
                 watch_local_keys: false,
                 anchor_x: 960,
                 anchor_y: 540,
+                epoch: 7,
             },
             CaptureControl::SetState {
                 remote: false,
@@ -412,6 +428,7 @@ mod tests {
                 watch_local_keys: true,
                 anchor_x: 0,
                 anchor_y: 0,
+                epoch: 8,
             },
             CaptureControl::SetCursorPos { x: 100, y: 200 },
             CaptureControl::Heartbeat,

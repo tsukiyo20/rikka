@@ -183,8 +183,23 @@ impl WinCapture {
                 } else {
                     self.last_local.unwrap_or(at)
                 };
+                let prev = self.last_local.unwrap_or(origin);
                 self.last_local = Some(at);
-                let delta = (at.0 - origin.0, at.1 - origin.1);
+                // In SYSTEM proxy mode, Windows has already updated GetCursorPos to `at`
+                // for in-bounds motion, so fall back to `at - prev` when `at == origin`
+                // while still using `at - origin` for resting outward pushes past the edge.
+                let delta = (
+                    if at.0 != origin.0 {
+                        at.0 - origin.0
+                    } else {
+                        at.0 - prev.0
+                    },
+                    if at.1 != origin.1 {
+                        at.1 - origin.1
+                    } else {
+                        at.1 - prev.1
+                    },
+                );
                 if unsafe { GetAsyncKeyState(VK_LBUTTON.into()) } < 0 {
                     if self.drag_at(at) {
                         self.dragging = true;
@@ -328,7 +343,7 @@ impl WinCapture {
     fn handle_proxy_event(&mut self, ev: crate::windows_ipc::CaptureEvent) {
         use crate::windows_ipc::CaptureEvent;
         match ev {
-            CaptureEvent::MouseMove { x, y } => {
+            CaptureEvent::MouseMove { x, y, .. } => {
                 let info = MSLLHOOKSTRUCT {
                     pt: windows_sys::Win32::Foundation::POINT { x, y },
                     mouseData: 0,
@@ -524,11 +539,40 @@ fn run_proxy_loop(
     stop.mark_ready();
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     let mut was_remote = false;
+    let mut was_pinned = false;
+    let mut wait_epoch: Option<u32> = None;
     let exit = loop {
-        // Drain all queued events from the SYSTEM capture worker.
+        // Clear wakeup latch before draining so any packet arriving after the
+        // queue empties is guaranteed to post a fresh wake message.
+        proxy.clear_wake();
+        // Drain queued events from the SYSTEM capture worker.
         for _ in 0..512 {
             match proxy.rx.try_recv() {
-                Ok(ev) => state.handle_proxy_event(ev),
+                Ok(ev) => {
+                    // Drop any pre-warp MouseMove packets stamped with an older
+                    // state epoch so queued local-edge coordinates cannot compute
+                    // a huge bogus delta against the newly-centered `anchor`.
+                    if state.remote
+                        && let Some(target) = wait_epoch
+                        && let crate::windows_ipc::CaptureEvent::MouseMove { epoch, .. } = ev
+                    {
+                        if (epoch.wrapping_sub(target) as i32) < 0 {
+                            continue;
+                        }
+                        wait_epoch = None;
+                    }
+                    let before_remote = state.remote;
+                    state.handle_proxy_event(ev);
+                    if !before_remote && state.remote {
+                        // Immediately break to push `SetState { remote: true, epoch }`
+                        // to the SYSTEM worker before consuming more queued pipe packets,
+                        // and re-wake immediately so any buffered button/key is not delayed.
+                        unsafe {
+                            PostThreadMessageW(thread, WM_NULL, 0, 0);
+                        }
+                        break;
+                    }
+                }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     break;
@@ -570,21 +614,28 @@ fn run_proxy_loop(
         }
 
         // Sync interception state to the SYSTEM worker.
-        proxy.update_state(PeerProxyState {
+        let pin_cursor = state.remote && !state.dragging && state.close_drop.is_none();
+        let epoch = proxy.update_state(PeerProxyState {
             remote: state.remote,
             grab_keyboard: state.key_active(),
             pass_release: state.dragging,
-            pin_cursor: state.remote && !state.dragging && state.close_drop.is_none(),
+            pin_cursor,
             watch_local_keys: !state.remote && state.receiving.load(Ordering::Acquire),
             anchor_x: state.anchor.0,
             anchor_y: state.anchor.1,
         });
+        if state.remote && (!was_remote || (!was_pinned && pin_cursor)) {
+            wait_epoch = Some(epoch);
+        } else if !state.remote {
+            wait_epoch = None;
+        }
         if was_remote && !state.remote {
             // Ensure cursor returns to the exit seam via SYSTEM privileges even
             // if an elevated window sits under the desktop.
             proxy.set_cursor_pos(state.back.0, state.back.1);
         }
         was_remote = state.remote;
+        was_pinned = pin_cursor;
 
         let next = state.poll_ms(true);
         if next != interval {
@@ -663,6 +714,9 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
                     PostThreadMessageW(thread, WM_NULL, 0, 0);
                 }
             }) {
+                tracing::info!(
+                    "Windows capture upgraded from local hook to SYSTEM proxy (RikkaInputService)"
+                );
                 // SAFETY: remove local hooks before consuming proxy events.
                 unsafe {
                     if !keyboard.is_null() {

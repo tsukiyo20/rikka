@@ -22,7 +22,10 @@ fn main() -> impl std::process::Termination {
     }
     nsh_app_rikka::logging::init();
     nsh_app_rikka::service::ensure_running_if_installed();
-    nsh_app_rikka::paste_menu::refresh_path_if_installed();
+    // Clean up any legacy Explorer "Paste as File" registry entry left by earlier versions.
+    if nsh_app_rikka::paste_menu::is_installed() {
+        let _ = nsh_app_rikka::paste_menu::set_enabled(false, "");
+    }
     #[cfg(windows)]
     let _ = rikka_session::input_access();
     nsh_app_rikka::start_network();

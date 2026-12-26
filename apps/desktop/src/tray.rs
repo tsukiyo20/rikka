@@ -11,7 +11,7 @@ use nsh_core::{
     },
     prelude::*,
 };
-use rikka_session::{Command, Edge, ShareConfig, ShareState, Snapshot, State};
+use rikka_session::{Command, ShareState, Snapshot, State};
 
 fn status_line(s: &Snapshot, lang: i18n::Lang) -> String {
     let t = i18n::strings(lang);
@@ -136,8 +136,6 @@ struct TrayKey {
     cursor_locked: bool,
     has_connected: bool,
     share_enabled: bool,
-    share_edge: Edge,
-    share_hz: u32,
     pending_files: bool,
     ddc_switches: Vec<TrayDdcSwitch>,
     presets: Vec<(String, bool, Option<u8>, usize)>,
@@ -199,8 +197,6 @@ impl TrayKey {
                 .iter()
                 .any(|d| d.trusted && matches!(d.state, State::Connected)),
             share_enabled: s.share_enabled,
-            share_edge: s.share_config.edge,
-            share_hz: s.share_config.hz,
             pending_files,
             ddc_switches: ready_ddc_switches(s, t),
             presets,
@@ -280,7 +276,6 @@ pub fn install(
         let t = i18n::strings(lang);
         let pending = key.pending_files;
         let summary = key.summary.clone();
-        let cfg = s.share_config;
 
         let toggle_label = if s.share_enabled {
             t.tray_pause
@@ -290,21 +285,6 @@ pub fn install(
         let toggle_next = !s.share_enabled;
         let toggle_dispatch = dispatch.clone();
 
-        let edge_item = |edge: Edge| {
-            let d = dispatch.clone();
-            MenuItem::new(i18n::edge_label(lang, edge))
-                .checked(cfg.edge == edge)
-                .on_select(move || d(Command::SetShareConfig(ShareConfig { edge, hz: cfg.hz })))
-        };
-
-        let hz_item = |label: &str, hz: u32| {
-            let d = dispatch.clone();
-            MenuItem::new(label)
-                .checked(cfg.hz == hz)
-                .on_select(move || d(Command::SetShareConfig(ShareConfig { edge: cfg.edge, hz })))
-        };
-
-        let pause = dispatch.clone();
         let lock_dispatch = dispatch.clone();
         let lock_all_dispatch = dispatch.clone();
         let paused = s.options.all_paused;
@@ -313,14 +293,6 @@ pub fn install(
         let open_item = open_window.clone();
         let mut menu = vec![
             MenuItem::new(summary.clone()).disabled(true),
-            MenuItem::new(if paused { t.resume_all } else { t.pause_all })
-                .disabled(
-                    !s.ready
-                        || s.service_stopped
-                        || s.review_permissions
-                        || s.permissions_unsaved && paused,
-                )
-                .on_select(move || pause(Command::SetAllPaused(!paused))),
             MenuItem::new(toggle_label)
                 .disabled(!s.ready || s.service_stopped || paused)
                 .on_select(move || toggle_dispatch(Command::SetShareEnabled(toggle_next))),
@@ -328,68 +300,40 @@ pub fn install(
                 .checked(cursor_locked)
                 .disabled(!s.ready || s.service_stopped || paused || !s.share_enabled)
                 .on_select(move || lock_dispatch(Command::SetCursorLock(!cursor_locked))),
-            MenuItem::new(t.tray_lock_all)
-                .disabled(!s.ready || s.service_stopped || !key.has_connected)
-                .on_select(move || lock_all_dispatch(Command::LockAllPeers)),
-            MenuItem::separator(),
-            MenuItem::submenu(
-                t.tray_default_edge,
-                [
-                    edge_item(Edge::Left),
-                    edge_item(Edge::Right),
-                    edge_item(Edge::Top),
-                    edge_item(Edge::Bottom),
-                ],
-            ),
-            MenuItem::submenu(
-                t.tray_rate,
-                [
-                    hz_item(t.gen_lang_auto, 0),
-                    hz_item("125 Hz", 125),
-                    hz_item("250 Hz", 250),
-                    hz_item("500 Hz", 500),
-                    hz_item("1000 Hz", 1000),
-                    hz_item("2000 Hz · β", 2000),
-                    hz_item("4000 Hz · β", 4000),
-                    hz_item("8000 Hz · β", 8000),
-                ],
-            ),
-            MenuItem::separator(),
-            {
-                let base = if key.island_open {
-                    t.island_hide
-                } else {
-                    t.island_show
-                };
-                let label = if key.island_shortcut.is_empty() {
-                    base.to_owned()
-                } else {
-                    format!(
-                        "{base} ({})",
-                        crate::pages::files::format_shortcut(&key.island_shortcut, s.os == "macos")
-                    )
-                };
-                MenuItem::new(label).on_select(move || island.toggle())
-            },
-            MenuItem::new(t.tray_paste_as_file).on_select(|| {
-                std::thread::spawn(|| {
-                    if let Err(err) = rikka_session::clipboard_to_file_on_pasteboard() {
-                        tracing::info!(error = %err, "paste clipboard as file skipped");
-                    }
-                });
-            }),
-            MenuItem::new(if pending {
-                t.file_incoming
-            } else {
-                t.file_files
-            })
-            .on_select(show_files),
-            MenuItem::new(t.tray_open).on_select(open_item),
-            MenuItem::new(t.tray_quit).on_select(|| {
-                crate::stop_network();
-                desktop::quit();
-            }),
         ];
+        if key.has_connected {
+            menu.push(
+                MenuItem::new(t.tray_lock_all)
+                    .disabled(!s.ready || s.service_stopped)
+                    .on_select(move || lock_all_dispatch(Command::LockAllPeers)),
+            );
+        }
+        let dynamic_pos = menu.len();
+        menu.push(MenuItem::separator());
+        {
+            let base = if key.island_open {
+                t.island_hide
+            } else {
+                t.island_show
+            };
+            let label = if key.island_shortcut.is_empty() {
+                base.to_owned()
+            } else {
+                format!(
+                    "{base} ({})",
+                    crate::pages::files::format_shortcut(&key.island_shortcut, s.os == "macos")
+                )
+            };
+            menu.push(MenuItem::new(label).on_select(move || island.toggle()));
+        }
+        if pending {
+            menu.push(MenuItem::new(t.file_incoming).on_select(show_files));
+        }
+        menu.push(MenuItem::new(t.tray_open).on_select(open_item));
+        menu.push(MenuItem::new(t.tray_quit).on_select(|| {
+            crate::stop_network();
+            desktop::quit();
+        }));
         if !key.ddc_switches.is_empty() {
             let busy = s.switch_status == rikka_session::SwitchStatus::Pending;
             for item in key.ddc_switches.iter().rev() {
@@ -403,28 +347,31 @@ pub fn install(
                     };
                     let send = dispatch.clone();
                     menu.insert(
-                        5,
+                        dynamic_pos,
                         MenuItem::new(item.label.clone())
                             .disabled(busy)
                             .on_select(move || send(cmd.clone())),
                     );
                 }
             }
-            menu.insert(5, MenuItem::separator());
+            menu.insert(dynamic_pos, MenuItem::separator());
         }
         if !s.presets.is_empty() {
             menu.insert(
-                5,
+                dynamic_pos,
                 MenuItem::submenu(t.window_positions, window_items(&s, t, dispatch.clone())),
             );
             menu.insert(
-                5,
+                dynamic_pos,
                 MenuItem::submenu(t.scene_apply, scene_items(&s, t, dispatch.clone()))
                     .disabled(s.switch_status == rikka_session::SwitchStatus::Pending),
             );
         }
         if !s.options.rules.is_empty() {
-            menu.insert(5, crate::pages::automation::pause(&s, t, &dispatch));
+            menu.insert(
+                dynamic_pos,
+                crate::pages::automation::pause(&s, t, &dispatch),
+            );
             if let Some(message) = crate::pages::automation::message(&s, t) {
                 menu.insert(1, MenuItem::new(message).disabled(true));
             }
@@ -553,7 +500,7 @@ mod tests {
                 name: "Tsuki".into(),
                 os: "windows".into(),
                 app_version: None,
-                edge: Edge::Right,
+                edge: rikka_session::Edge::Right,
                 pos: None,
                 hidden: false,
                 displays: vec![rikka_session::DisplayInfo {

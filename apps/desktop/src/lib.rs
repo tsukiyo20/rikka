@@ -253,6 +253,8 @@ pub fn App() -> impl IntoElement {
         spawn(async move {
             let mut switching = false;
             let mut seen_incoming = std::collections::BTreeMap::<String, u64>::new();
+            let mut active_since =
+                std::collections::BTreeMap::<String, (u64, std::time::Instant)>::new();
             while let Some(value) = client.changed().await {
                 let pending = value.switch_status == rikka_session::SwitchStatus::Pending;
                 let joined = state.with_untracked(|old| {
@@ -284,32 +286,68 @@ pub fn App() -> impl IntoElement {
                     active_tab.set(Tab::Devices);
                     reopen_window();
                 }
-                let mut new_incoming = false;
-                seen_incoming.retain(|id, _| {
+                let mut open_confirm = false;
+                let mut open_received = false;
+                seen_incoming.retain(|id, n| {
                     value.transfers.get(id).is_some_and(|f| {
-                        matches!(
-                            f.phase,
-                            rikka_session::FilePhase::Incoming
-                                | rikka_session::FilePhase::Receiving
-                        )
+                        f.number == *n
+                            && (f.phase == rikka_session::FilePhase::Incoming
+                                || (f.phase == rikka_session::FilePhase::Done
+                                    && !f.received.is_empty()))
                     })
                 });
                 for (id, f) in &value.transfers {
                     if !f.native_drop
                         && !f.incoming_copy
-                        && matches!(
-                            f.phase,
-                            rikka_session::FilePhase::Incoming
-                                | rikka_session::FilePhase::Receiving
-                        )
                         && seen_incoming.get(id) != Some(&f.number)
                     {
-                        seen_incoming.insert(id.clone(), f.number);
-                        new_incoming = true;
+                        if f.phase == rikka_session::FilePhase::Incoming {
+                            seen_incoming.insert(id.clone(), f.number);
+                            open_confirm = true;
+                        } else if f.phase == rikka_session::FilePhase::Done
+                            && !f.received.is_empty()
+                        {
+                            seen_incoming.insert(id.clone(), f.number);
+                            open_received = true;
+                        }
                     }
                 }
-                if new_incoming {
+                // Track transfers actively moving bytes so large (>2s) transfers
+                // surface a progress bar on the island and auto-close when done.
+                let now = std::time::Instant::now();
+                active_since.retain(|id, (num, _)| {
+                    value.transfers.get(id).is_some_and(|f| {
+                        f.number == *num
+                            && matches!(
+                                f.phase,
+                                rikka_session::FilePhase::Sending
+                                    | rikka_session::FilePhase::Receiving
+                            )
+                    })
+                });
+                let mut long_transfer = false;
+                for (id, f) in &value.transfers {
+                    if matches!(
+                        f.phase,
+                        rikka_session::FilePhase::Sending | rikka_session::FilePhase::Receiving
+                    ) {
+                        let entry = active_since.entry(id.clone()).or_insert((f.number, now));
+                        if entry.0 != f.number {
+                            *entry = (f.number, now);
+                        }
+                        if now.duration_since(entry.1) >= std::time::Duration::from_secs(2) {
+                            long_transfer = true;
+                        }
+                    }
+                }
+                if open_confirm {
                     island.open();
+                } else if open_received {
+                    island.open_auto_dismiss(state);
+                } else if long_transfer {
+                    island.open_progress();
+                } else if active_since.is_empty() {
+                    island.close_if_progress();
                 }
                 if (value.permissions_unsaved || value.review_permissions)
                     && state
