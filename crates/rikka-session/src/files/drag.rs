@@ -153,6 +153,12 @@ impl Hub {
                 && let Some(uris) = a.direct.uris.take()
                 && !uris.is_empty()
             {
+                tracing::info!(
+                    peer = %id,
+                    epoch,
+                    uris = uris.len(),
+                    "starting continuous cross-screen file drag"
+                );
                 start.push((id.clone(), Start::Drag(epoch, uris)));
             }
         }

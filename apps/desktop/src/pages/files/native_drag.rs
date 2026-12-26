@@ -72,8 +72,13 @@ mod mac {
     use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSRect, NSSize, NSString, NSURL};
 
     use objc2_foundation::{NSPoint, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSTimer};
+    struct ActiveDrag {
+        seq: isize,
+        ticket: DragTicket,
+        helper: Option<Retained<NSWindow>>,
+    }
     thread_local! {
-        static ACTIVE:std::cell::RefCell<Option<(isize,DragTicket)>>=const {std::cell::RefCell::new(None)};
+        static ACTIVE: std::cell::RefCell<Option<ActiveDrag>> = const { std::cell::RefCell::new(None) };
     }
     define_class!(
         #[unsafe(super(NSObject))]
@@ -87,11 +92,15 @@ mod mac {
                 ACTIVE.with_borrow_mut(|slot| {
                     if slot
                         .as_ref()
-                        .is_some_and(|(n, _)| *n == session.draggingSequenceNumber())
-                        && let Some((_, ticket)) = slot.take()
-                        && op.is_empty()
+                        .is_some_and(|a| a.seq == session.draggingSequenceNumber())
+                        && let Some(active) = slot.take()
                     {
-                        ticket.cancel();
+                        if let Some(w) = active.helper {
+                            w.orderOut(None);
+                        }
+                        if op.is_empty() {
+                            active.ticket.cancel();
+                        }
                     }
                 });
             }
@@ -121,7 +130,7 @@ mod mac {
         {
             return;
         }
-        launch(mtm, paths, event, None);
+        launch(mtm, paths, event, None, None);
     }
     fn mouse(window: &NSWindow, kind: NSEventType) -> Option<Retained<NSEvent>> {
         NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
@@ -137,23 +146,62 @@ mod mac {
         }
     }
 
+    fn make_helper_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
+        let loc = NSEvent::mouseLocation();
+        let rect = NSRect::new(
+            NSPoint::new(loc.x - 16.0, loc.y - 16.0),
+            NSSize::new(32.0, 32.0),
+        );
+        // SAFETY: borderless non-activating transparent host window on the main thread
+        // so NSDraggingSession can start even when Rikka is minimized to the menu bar.
+        let window = unsafe {
+            NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(mtm),
+                rect,
+                NSWindowStyleMask::Borderless,
+                NSBackingStoreType::Buffered,
+                false,
+            )
+        };
+        let content = NSView::initWithFrame(
+            NSView::alloc(mtm),
+            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(32.0, 32.0)),
+        );
+        window.setContentView(Some(&content));
+        window.setOpaque(false);
+        window.setAlphaValue(0.0);
+        window.setIgnoresMouseEvents(true);
+        window.setLevel(NSFloatingWindowLevel);
+        window.orderFrontRegardless();
+        window
+    }
+
     pub(super) fn remote(mtm: MainThreadMarker, ticket: DragTicket, paths: &[PathBuf]) {
         let mut guard = CancelOnDrop(Some(ticket));
-        if ACTIVE.with_borrow(Option::is_some) || NSEvent::pressedMouseButtons() != 0 {
+        if ACTIVE.with_borrow(Option::is_some) {
+            tracing::warn!("macOS remote continuous drag skipped: session already active");
             return;
         }
-        let app = NSApplication::sharedApplication(mtm);
-        let Some(window) = app
-            .windows()
-            .iter()
-            .find(|w| w.isVisible() && w.contentView().is_some())
-        else {
+        if NSEvent::pressedMouseButtons() != 0 {
+            tracing::warn!(
+                buttons = NSEvent::pressedMouseButtons(),
+                "macOS remote continuous drag skipped: local mouse button pressed"
+            );
+            return;
+        }
+        let helper = make_helper_window(mtm);
+        let Some(event) = mouse(&helper, NSEventType::LeftMouseDragged) else {
+            helper.orderOut(None);
+            tracing::warn!(
+                "macOS remote continuous drag failed: synthetic mouse event unavailable"
+            );
             return;
         };
-        let Some(event) = mouse(&window, NSEventType::LeftMouseDragged) else {
-            return;
-        };
-        launch(mtm, paths, event, guard.0.take());
+        tracing::info!(
+            paths = paths.len(),
+            "starting macOS remote continuous NSDraggingSession"
+        );
+        launch(mtm, paths, event, guard.0.take(), Some(helper));
     }
     // Drive only Rikka's own tracking loop. Never send a click or key to
     // another app. Common modes keep ticking during AppKit event tracking.
@@ -162,12 +210,19 @@ mod mac {
         window: Retained<NSWindow>,
         ticket: DragTicket,
         seq: isize,
+        helper: Option<Retained<NSWindow>>,
     ) {
-        ACTIVE.with_borrow_mut(|s| *s = Some((seq, ticket.clone())));
+        ACTIVE.with_borrow_mut(|s| {
+            *s = Some(ActiveDrag {
+                seq,
+                ticket: ticket.clone(),
+                helper,
+            });
+        });
         let callback = block2::RcBlock::new(move |timer: std::ptr::NonNull<NSTimer>| {
             // The timer owns this callback for its full lifetime.
             let timer = unsafe { timer.as_ref() };
-            if !ACTIVE.with_borrow(|s| s.as_ref().is_some_and(|(n, _)| *n == seq)) {
+            if !ACTIVE.with_borrow(|s| s.as_ref().is_some_and(|a| a.seq == seq)) {
                 timer.invalidate();
                 return;
             }
@@ -199,9 +254,13 @@ mod mac {
         paths: &[PathBuf],
         event: Retained<NSEvent>,
         ticket: Option<DragTicket>,
+        helper: Option<Retained<NSWindow>>,
     ) {
         let mut guard = CancelOnDrop(ticket);
         let Some(view) = event.window(mtm).and_then(|w| w.contentView()) else {
+            if let Some(w) = helper {
+                w.orderOut(None);
+            }
             return;
         };
         let mut point = view.convertPoint_fromView(event.locationInWindow(), None);
@@ -258,7 +317,15 @@ mod mac {
             if let Some(window) = view.window()
                 && let Some(ticket) = guard.0.take()
             {
-                track_remote(mtm, window, ticket, session.draggingSequenceNumber());
+                track_remote(
+                    mtm,
+                    window,
+                    ticket,
+                    session.draggingSequenceNumber(),
+                    helper,
+                );
+            } else if let Some(w) = helper {
+                w.orderOut(None);
             }
         });
     }
