@@ -16,7 +16,7 @@ use std::{
     ptr::null_mut,
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc::{self, Receiver, SyncSender},
     },
     time::Duration,
@@ -50,6 +50,7 @@ struct Connection {
     alive: Arc<AtomicBool>,
     subs: Arc<Mutex<HashMap<u64, Subscriber>>>,
     last_sent: Mutex<Option<PeerProxyState>>,
+    epoch: AtomicU32,
 }
 
 // SAFETY: Win32 pipe HANDLEs are process-wide kernel handles safe to send/share
@@ -90,14 +91,14 @@ impl Connection {
         ok
     }
 
-    fn sync_aggregated_state(&self) {
+    fn sync_aggregated_state(&self) -> u32 {
         // Serialize the snapshot and its write, not just each pipe write.
         let Ok(mut last) = self.last_sent.lock() else {
-            return;
+            return self.epoch.load(Ordering::Acquire);
         };
         let agg = {
             let Ok(subs) = self.subs.lock() else {
-                return;
+                return self.epoch.load(Ordering::Acquire);
             };
             let mut merged = PeerProxyState::default();
             for sub in subs.values() {
@@ -118,6 +119,7 @@ impl Connection {
 
         if *last != Some(agg) {
             *last = Some(agg);
+            let epoch = self.epoch.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
             let _ = self.write_control(CaptureControl::SetState {
                 remote: agg.remote,
                 grab_keyboard: agg.grab_keyboard,
@@ -126,7 +128,11 @@ impl Connection {
                 watch_local_keys: agg.watch_local_keys,
                 anchor_x: agg.anchor_x,
                 anchor_y: agg.anchor_y,
+                epoch,
             });
+            epoch
+        } else {
+            self.epoch.load(Ordering::Acquire)
         }
     }
 
@@ -213,6 +219,7 @@ fn start_connection() -> Option<Arc<Connection>> {
         alive: alive.clone(),
         subs: subs.clone(),
         last_sent: Mutex::new(None),
+        epoch: AtomicU32::new(0),
     });
 
     // Reader thread: streams CaptureEvents to all active subscribers.
@@ -315,7 +322,7 @@ impl ProxySubscription {
         self.conn.alive.load(Ordering::Acquire)
     }
 
-    pub(crate) fn update_state(&mut self, state: PeerProxyState) {
+    pub(crate) fn update_state(&mut self, state: PeerProxyState) -> u32 {
         // Only a progressing capture loop may renew interception.
         if state.remote && self.last_pulse.elapsed() >= HEARTBEAT_INTERVAL {
             self.last_pulse = std::time::Instant::now();
@@ -325,11 +332,11 @@ impl ProxySubscription {
             && let Some(sub) = subs.get_mut(&self.id)
         {
             if sub.state == state {
-                return;
+                return self.conn.epoch.load(Ordering::Acquire);
             }
             sub.state = state;
         }
-        self.conn.sync_aggregated_state();
+        self.conn.sync_aggregated_state()
     }
 
     pub(crate) fn set_cursor_pos(&self, x: i32, y: i32) {

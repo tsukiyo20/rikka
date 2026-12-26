@@ -27,7 +27,7 @@ use std::{
     ptr::null_mut,
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering},
         mpsc::{self, SyncSender},
     },
     time::Duration,
@@ -72,6 +72,7 @@ struct SharedState {
     watch_local_keys: AtomicBool,
     anchor_x: AtomicI32,
     anchor_y: AtomicI32,
+    epoch: AtomicU32,
     last_heartbeat_ms: AtomicU64,
     events_tx: Mutex<Option<SyncSender<CaptureEvent>>>,
 }
@@ -86,6 +87,7 @@ impl SharedState {
             watch_local_keys: AtomicBool::new(false),
             anchor_x: AtomicI32::new(0),
             anchor_y: AtomicI32::new(0),
+            epoch: AtomicU32::new(0),
             last_heartbeat_ms: AtomicU64::new(0),
             events_tx: Mutex::new(None),
         }
@@ -140,6 +142,7 @@ impl SharedState {
         self.remote.store(false, Ordering::Release);
         self.grab_keyboard.store(false, Ordering::Release);
         self.watch_local_keys.store(false, Ordering::Release);
+        self.epoch.store(0, Ordering::Release);
         if let Ok(mut guard) = self.events_tx.lock() {
             *guard = None;
         }
@@ -171,6 +174,7 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
                     WM_MOUSEMOVE => Some(CaptureEvent::MouseMove {
                         x: info.pt.x,
                         y: info.pt.y,
+                        epoch: st.epoch.load(Ordering::Acquire),
                     }),
                     WM_LBUTTONDOWN => Some(CaptureEvent::MouseButton {
                         button: 0,
@@ -473,6 +477,7 @@ pub fn run_capture_pipe_server() {
                         watch_local_keys,
                         anchor_x,
                         anchor_y,
+                        epoch,
                     } => {
                         st.pass_release.store(pass_release, Ordering::Release);
                         st.anchor_x.store(anchor_x, Ordering::Release);
@@ -482,12 +487,15 @@ pub fn run_capture_pipe_server() {
                             .store(watch_local_keys, Ordering::Release);
                         st.remote.store(remote, Ordering::Release);
                         if remote && pin_cursor {
-                            // SAFETY: position cursor at anchor as SYSTEM.
+                            // SAFETY: position cursor at anchor as SYSTEM before
+                            // publishing `epoch` so any MouseMove tagged with the
+                            // new epoch is guaranteed to be post-warp.
                             unsafe {
                                 let _ = SetCursorPos(anchor_x.saturating_add(1), anchor_y);
                                 let _ = SetCursorPos(anchor_x, anchor_y);
                             }
                         }
+                        st.epoch.store(epoch, Ordering::Release);
                     }
                     CaptureControl::SetCursorPos { x, y } => {
                         // SAFETY: position cursor as SYSTEM.

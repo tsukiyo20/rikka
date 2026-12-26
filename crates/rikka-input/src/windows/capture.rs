@@ -343,7 +343,7 @@ impl WinCapture {
     fn handle_proxy_event(&mut self, ev: crate::windows_ipc::CaptureEvent) {
         use crate::windows_ipc::CaptureEvent;
         match ev {
-            CaptureEvent::MouseMove { x, y } => {
+            CaptureEvent::MouseMove { x, y, .. } => {
                 let info = MSLLHOOKSTRUCT {
                     pt: windows_sys::Win32::Foundation::POINT { x, y },
                     mouseData: 0,
@@ -539,37 +539,30 @@ fn run_proxy_loop(
     stop.mark_ready();
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     let mut was_remote = false;
-    let mut settle_until: Option<Instant> = None;
+    let mut was_pinned = false;
+    let mut wait_epoch: Option<u32> = None;
     let exit = loop {
         // Drain queued events from the SYSTEM capture worker.
         for _ in 0..512 {
             match proxy.rx.try_recv() {
                 Ok(ev) => {
-                    // Right after crossing into a remote screen, the Named Pipe may still
-                    // hold pre-warp MouseMove coordinates near the local edge (e.g. x=0)
-                    // while GetCursorPos() has already moved to `state.anchor` (e.g. x=1920).
-                    // Drop those stale pre-anchor frames so `info.pt - anchor` cannot
-                    // teleport the remote cursor to the far edge.
+                    // Drop any pre-warp MouseMove packets stamped with an older
+                    // state epoch so queued local-edge coordinates cannot compute
+                    // a huge bogus delta against the newly-centered `anchor`.
                     if state.remote
-                        && let Some(until) = settle_until
-                        && let crate::windows_ipc::CaptureEvent::MouseMove { x, y } = ev
+                        && let Some(target) = wait_epoch
+                        && let crate::windows_ipc::CaptureEvent::MouseMove { epoch, .. } = ev
                     {
-                        if Instant::now() >= until {
-                            settle_until = None;
-                        } else if (x - state.anchor.0).abs() > 300
-                            || (y - state.anchor.1).abs() > 300
-                        {
+                        if (epoch.wrapping_sub(target) as i32) < 0 {
                             continue;
-                        } else {
-                            settle_until = None;
                         }
+                        wait_epoch = None;
                     }
                     let before_remote = state.remote;
                     state.handle_proxy_event(ev);
                     if !before_remote && state.remote {
-                        // Immediately break to push `SetState { remote: true }` to the
-                        // SYSTEM worker before consuming more queued pipe packets.
-                        settle_until = Some(Instant::now() + Duration::from_millis(45));
+                        // Immediately break to push `SetState { remote: true, epoch }`
+                        // to the SYSTEM worker before consuming more queued pipe packets.
                         break;
                     }
                 }
@@ -614,21 +607,28 @@ fn run_proxy_loop(
         }
 
         // Sync interception state to the SYSTEM worker.
-        proxy.update_state(PeerProxyState {
+        let pin_cursor = state.remote && !state.dragging && state.close_drop.is_none();
+        let epoch = proxy.update_state(PeerProxyState {
             remote: state.remote,
             grab_keyboard: state.key_active(),
             pass_release: state.dragging,
-            pin_cursor: state.remote && !state.dragging && state.close_drop.is_none(),
+            pin_cursor,
             watch_local_keys: !state.remote && state.receiving.load(Ordering::Acquire),
             anchor_x: state.anchor.0,
             anchor_y: state.anchor.1,
         });
+        if state.remote && (!was_remote || (!was_pinned && pin_cursor)) {
+            wait_epoch = Some(epoch);
+        } else if !state.remote {
+            wait_epoch = None;
+        }
         if was_remote && !state.remote {
             // Ensure cursor returns to the exit seam via SYSTEM privileges even
             // if an elevated window sits under the desktop.
             proxy.set_cursor_pos(state.back.0, state.back.1);
         }
         was_remote = state.remote;
+        was_pinned = pin_cursor;
 
         let next = state.poll_ms(true);
         if next != interval {
