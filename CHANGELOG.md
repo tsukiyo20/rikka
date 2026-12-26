@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.5] - 2026-12-27
+
+### Added
+- **Automatic Stale Temp Staging Cleanup**: Prune `Rikka-*` temporary staging directories older than 24 hours asynchronously on startup so continuous drag and clipboard staging never accumulates on disk.
+
+### Fixed
+- **Windows Center Cursor Flash (Single & Dual Process)**: Hide the Windows hardware cursor in place at the screen edge via `Hider::hide_and_warp` before calling `SetCursorPos(anchor)`, skip redundant cross-process SYSTEM warps when already centered, and re-flush `RikkaCursorAnchor` after SYSTEM warp completion.
+- **Dual-Process Crossing Teleport & Elevated Window Snap-Back**: Guard the post-warp settle window (`50ms`, cleared on the first near-anchor move) against stale pre-warp edge coordinates (`>250px`) and tighten SYSTEM `writer_thread` coalescing to prevent mid-screen Mac teleports and immediate bounce-backs over elevated windows.
+- **No Duplicate `Downloads/` Copy on Reverse Continuous Drag**: Stage `mode == DROP && dest == DropDestination::Continuous` payloads inside `temp_dir()/Rikka-*` so reverse Mac → Win continuous drag handoffs only write to the user's drop target.
+
 ## [1.2.4] - 2026-12-27
 
 ### Fixed
