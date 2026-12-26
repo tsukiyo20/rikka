@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Windows Input Service & Admin Toggle Freeze**: Fixed a reactive lifecycle bug where clicking the **Lock Screen & UAC input service** or **Run as administrator** toggles caused the UI re-render to cancel the background UAC/SCM worker, leaving the switch permanently disabled. Added structured logging and inline Win32 error feedback when installation or removal fails.
 - **Remote-Mouse File Drag Edge Detection**: Forwarded injected left-button drag coordinates on macOS and Windows so dragging a file to a shared screen edge while controlled by a remote mouse reliably triggers the cross-screen drop zone.
 - **No False Edge Popups on Window Drags**: Kept the cross-screen edge receiver invisible until the OS confirms an actual file drag (`!uris.is_empty()`), eliminating false popups when dragging browser/app windows or selecting text near the screen edge.
+- **File Drop Island Layout & Elevated Hint Overflow**: Expanded the File Drop Island height when Windows Administrator mode displays its UIPI hint, moved slot dismiss (`✕`) to the peer header row, and added truncation/`shrink_0` guards so status text and the Paste button never overlap or overflow the card.
 
 ## [1.1.0] - 2026-12-26
 
