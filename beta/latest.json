@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.8-beta.4",
-  "notes": "### Beta 1.2.8-beta.4\n- Export full bounded rolling logs (`rikka.prev.log` + `rikka.log`) as `.log` (`Rikka-diagnostics.log`) on a background thread without 16 KB truncation\n- Add Beta-only return-path diagnostics for Windows elevated-window return cursor tracking\n",
+  "version": "1.2.8-beta.5",
+  "notes": "### Beta 1.2.8-beta.5\n- Fix Windows elevated-window return teleport caused by stale in-flight kernel `WM_MOUSEMOVE` packets still anchored at `(1920, 1080)` arriving ~0.4ms after SYSTEM `SetCursorPos(back)`\n- Fix premature `cursor.show()` during `flush()` before SYSTEM `SetCursorPos(back)` completes over elevated windows\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.4/Rikka-1.2.8-beta.4-macos-aarch64.tar.gz",
-      "sha256": "9637ccc456bb7f566b1427916ecd752ce8af8993e288b9dbbfbd17ca1aa28170",
-      "size": 14636500
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.5/Rikka-1.2.8-beta.5-macos-aarch64.tar.gz",
+      "sha256": "ab8cc03139ebea7d2f34b2c1c91c160fe8282fce054362c84cdf5bfc54f67310",
+      "size": 14637440
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.4/Rikka-1.2.8-beta.4-macos-x86_64.tar.gz",
-      "sha256": "2c157aeb1fe1d2909a50a3578c7878dcac2d738f055b8dad145a63971eaeeedf",
-      "size": 16010400
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.5/Rikka-1.2.8-beta.5-macos-x86_64.tar.gz",
+      "sha256": "f5f46c883c80adc0280175ed706cb2cd7e62426606f4221c2b11764b23b6f323",
+      "size": 16010447
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.4/Rikka-1.2.8-beta.4-windows-x86_64.zip",
-      "sha256": "e32bd6966078d22e99a6c5f825140eb72c40c5960514a74e79f9c58c26230af5",
-      "size": 35146119
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.5/Rikka-1.2.8-beta.5-windows-x86_64.zip",
+      "sha256": "7f0bbd60ec5a76d3c42015ff159d9e71392cc4b9e086aa3a2accaabb3fd69825",
+      "size": 35148121
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.4/Rikka-1.2.8-beta.4-windows-x86_64.msi",
-      "sha256": "967236000bd425480e8ad2287843f66a2d1d4d5d030eb16581d859f4c5071de8",
-      "size": 40394752
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8-beta.5/Rikka-1.2.8-beta.5-windows-x86_64.msi",
+      "sha256": "4d21ba670c516dbd0dfd27ea5114cbf42268b67723cf630dfd01b6c70330432b",
+      "size": 40391680
     }
   }
 }
