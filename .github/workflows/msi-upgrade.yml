@@ -48,7 +48,7 @@ jobs:
           [dependencies]
           dirs = "6"
           serde_json = "1"
-          nsh-updater = "=0.8.1"
+          nsh-updater = "=0.11.0"
           windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"] }
           '@ | Set-Content Cargo.toml
           cargo build
@@ -84,7 +84,7 @@ jobs:
           }
           $feed = Get-Content "$work\latest.json" -Raw | ConvertFrom-Json
           $asset = $feed.platforms.'windows-x86_64-msi'
-          if ($feed.version -ne $env:EXPECTED_VERSION -or !$asset.url.StartsWith("https://github.com/$repo/releases/download/")) {
+          if ($feed.version -ne $env:EXPECTED_VERSION -or (!$asset.url.StartsWith("https://github.com/$repo/releases/download/") -and !$asset.url.StartsWith("https://dl-rikka.tsukiyooo.com/"))) {
             throw "Unexpected feed version or URL: $($feed.version)"
           }
           Invoke-WebRequest $asset.url -OutFile "$work\Rikka.msi"

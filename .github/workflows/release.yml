@@ -23,6 +23,7 @@ jobs:
       contents: write
     env:
       RIKKA_UPDATE_REPO: ${{ github.repository }}
+      RIKKA_MIRROR_URL: https://dl-rikka.tsukiyooo.com
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -116,7 +117,75 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: apps/desktop/release
+      - name: Sync release binaries to Cloudflare R2 before refreshing feeds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: rikka-app-releases
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ACCOUNT_ID:-}" ]; then
+            echo "R2_ACCOUNT_ID secret not set; skipping R2 binary sync."
+            exit 0
+          fi
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          tags=$(python3 - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, "apps/desktop/release")
+          import channels
+          repo = os.environ["GITHUB_REPOSITORY"]
+          pages = json.loads(channels.gh("api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"))
+          selected = channels.select(r for page in pages for r in page)
+          for tag in sorted(set(selected.values())):
+              print(tag)
+          PY
+          )
+          for tag in $tags; do
+            dir="$RUNNER_TEMP/r2-$tag"
+            mkdir -p "$dir"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir"
+            aws s3 sync "$dir/" "s3://${R2_BUCKET}/${tag}/" \
+              --endpoint-url "$endpoint" \
+              --cache-control "public, max-age=31536000, immutable" \
+              --exclude "latest.json*"
+            aws s3 sync "$dir/" "s3://${R2_BUCKET}/${tag}/" \
+              --endpoint-url "$endpoint" \
+              --cache-control "no-cache, max-age=60" \
+              --exclude "*" --include "latest.json*"
+          done
       - name: Refresh feeds explicitly after a GITHUB_TOKEN release
         env:
           GH_TOKEN: ${{ github.token }}
+          RIKKA_MIRROR_URL: https://dl-rikka.tsukiyooo.com
         run: python3 apps/desktop/release/channels.py
+      - name: Sync channel feeds to Cloudflare R2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: rikka-app-releases
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ACCOUNT_ID:-}" ]; then
+            echo "R2_ACCOUNT_ID secret not set; skipping R2 feed sync."
+            exit 0
+          fi
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          feeds="$RUNNER_TEMP/r2-feeds"
+          git clone --depth 1 --branch rikka-updates "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$feeds"
+          for channel in stable beta; do
+            if [ -d "$feeds/$channel" ]; then
+              aws s3 sync "$feeds/$channel/" "s3://${R2_BUCKET}/${channel}/" \
+                --endpoint-url "$endpoint" \
+                --cache-control "no-cache, max-age=60"
+            fi
+          done

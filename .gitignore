@@ -3,3 +3,4 @@ target/
 .nsh/
 *.secret
 __pycache__/
+Binary/
