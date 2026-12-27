@@ -148,6 +148,9 @@ pub struct Strings {
     pub nav_devices: &'static str,
     pub nav_sharing: &'static str,
     pub nav_general: &'static str,
+    pub menu_edit: &'static str,
+    pub menu_view: &'static str,
+    pub menu_window: &'static str,
     pub not_ready: &'static str,
 
     // Edges
@@ -577,8 +580,36 @@ mod tests {
                 t.service_stopped,
                 t.paused_all,
                 t.resume_all,
+                t.menu_edit,
+                t.menu_view,
+                t.menu_window,
+                t.diag_verbose,
+                t.diag_verbose_hint,
+                t.file_reveal,
             ] {
                 assert!(!label.trim().is_empty(), "empty label in {lang:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn newer_copy_is_translated_not_copied_from_english() {
+        let en = strings(Lang::En);
+        for lang in [Lang::ZhHans, Lang::ZhHant, Lang::Ja, Lang::Ko] {
+            let t = strings(lang);
+            for (name, english, local) in [
+                ("menu_edit", en.menu_edit, t.menu_edit),
+                ("menu_view", en.menu_view, t.menu_view),
+                ("menu_window", en.menu_window, t.menu_window),
+                ("diag_verbose", en.diag_verbose, t.diag_verbose),
+                (
+                    "diag_verbose_hint",
+                    en.diag_verbose_hint,
+                    t.diag_verbose_hint,
+                ),
+                ("file_reveal", en.file_reveal, t.file_reveal),
+            ] {
+                assert_ne!(english, local, "{name} is untranslated in {lang:?}");
             }
         }
     }

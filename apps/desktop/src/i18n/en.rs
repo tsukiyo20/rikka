@@ -132,6 +132,9 @@ pub(super) const STRINGS: Strings = Strings {
     nav_devices: "Devices",
     nav_sharing: "Sharing",
     nav_general: "General",
+    menu_edit: "Edit",
+    menu_view: "View",
+    menu_window: "Window",
     not_ready: "Not ready",
 
     edge_left: "Left",

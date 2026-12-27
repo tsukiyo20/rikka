@@ -114,6 +114,9 @@ pub(super) const STRINGS: Strings = Strings {
     nav_devices: "设备",
     nav_sharing: "协同",
     nav_general: "通用",
+    menu_edit: "编辑",
+    menu_view: "显示",
+    menu_window: "窗口",
     not_ready: "未就绪",
 
     edge_left: "左侧",

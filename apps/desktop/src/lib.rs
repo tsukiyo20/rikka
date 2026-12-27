@@ -439,7 +439,7 @@ pub fn App() -> impl IntoElement {
                 desktop::set_application_menu(vec![
                     MenuItem::submenu("Rikka", app_items),
                     MenuItem::submenu(
-                        "Edit",
+                        t.menu_edit,
                         vec![
                             MenuItem::role(MenuRole::Undo),
                             MenuItem::role(MenuRole::Redo),
@@ -451,7 +451,7 @@ pub fn App() -> impl IntoElement {
                         ],
                     ),
                     MenuItem::submenu(
-                        "View",
+                        t.menu_view,
                         vec![
                             MenuItem::new(t.nav_workspace)
                                 .shortcut("cmd+1")
@@ -471,7 +471,7 @@ pub fn App() -> impl IntoElement {
                         ],
                     ),
                     MenuItem::submenu(
-                        "Window",
+                        t.menu_window,
                         vec![
                             MenuItem::role(MenuRole::Minimize),
                             MenuItem::role(MenuRole::Zoom),
