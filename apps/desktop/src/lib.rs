@@ -399,6 +399,73 @@ pub fn App() -> impl IntoElement {
                 state.with(|s| (i18n::current(s.language), pages::files::pending(s)))
             });
             let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
+            effect(move || {
+                use nsh_core::{desktop::MenuRole, element::desktop::MenuItem};
+                let t = i18n::strings(lang_key.get());
+                desktop::set_application_menu(vec![
+                    MenuItem::submenu(
+                        "Rikka",
+                        vec![
+                            MenuItem::role(MenuRole::About),
+                            MenuItem::separator(),
+                            MenuItem::new(t.nav_general)
+                                .shortcut("cmd+,")
+                                .on_select(move || {
+                                    active_tab.set(Tab::General);
+                                    desktop::current_window().show();
+                                    desktop::current_window().focus();
+                                }),
+                            MenuItem::separator(),
+                            MenuItem::role(MenuRole::Hide),
+                            MenuItem::role(MenuRole::HideOthers),
+                            MenuItem::role(MenuRole::ShowAll),
+                            MenuItem::separator(),
+                            MenuItem::role(MenuRole::Quit),
+                        ],
+                    ),
+                    MenuItem::submenu(
+                        "Edit",
+                        vec![
+                            MenuItem::role(MenuRole::Undo),
+                            MenuItem::role(MenuRole::Redo),
+                            MenuItem::separator(),
+                            MenuItem::role(MenuRole::Cut),
+                            MenuItem::role(MenuRole::Copy),
+                            MenuItem::role(MenuRole::Paste),
+                            MenuItem::role(MenuRole::SelectAll),
+                        ],
+                    ),
+                    MenuItem::submenu(
+                        "View",
+                        vec![
+                            MenuItem::new(t.nav_workspace)
+                                .shortcut("cmd+1")
+                                .on_select(move || active_tab.set(Tab::Workspace)),
+                            MenuItem::new(t.nav_devices)
+                                .shortcut("cmd+2")
+                                .on_select(move || active_tab.set(Tab::Devices)),
+                            MenuItem::new(t.nav_sharing)
+                                .shortcut("cmd+3")
+                                .on_select(move || active_tab.set(Tab::Sharing)),
+                            MenuItem::new(t.file_files)
+                                .shortcut("cmd+4")
+                                .on_select(move || active_tab.set(Tab::Files)),
+                            MenuItem::new(t.nav_general)
+                                .shortcut("cmd+5")
+                                .on_select(move || active_tab.set(Tab::General)),
+                        ],
+                    ),
+                    MenuItem::submenu(
+                        "Window",
+                        vec![
+                            MenuItem::role(MenuRole::Minimize),
+                            MenuItem::role(MenuRole::Zoom),
+                            MenuItem::separator(),
+                            MenuItem::role(MenuRole::Close),
+                        ],
+                    ),
+                ]);
+            });
             let access_ok = pages::setup::access_state(dispatch.clone());
             let banner_key = computed(move || {
                 state.with(|s| {

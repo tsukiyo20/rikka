@@ -568,7 +568,7 @@ pub(super) fn modal_overlay(
     t: &'static i18n::Strings,
     dispatch: Dispatcher,
     editor: PanelEditor,
-) -> Option<View> {
+) -> Option<AnyElement> {
     let screen_id = editor.current()?;
     let Some(screen) = s.local_displays.iter().find(|d| d.id == screen_id) else {
         editor.close();
@@ -738,5 +738,7 @@ pub(super) fn modal_overlay(
     }
     actions = actions.child(action(t.ws_done, Kind::Primary, move || editor.close()));
 
-    Some(modal(t.shared_monitor_title, body, actions))
+    Some(modal(t.shared_monitor_title, body, actions, move || {
+        editor.close()
+    }))
 }

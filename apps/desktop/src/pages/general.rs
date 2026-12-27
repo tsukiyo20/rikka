@@ -244,7 +244,7 @@ pub fn page(
             let s = stable_state.get();
             let t = i18n::strings(i18n::current(s.language));
             super::backup::confirm_modal(t, s.backup_status, modal_dispatch.clone())
-                .unwrap_or_else(view)
+                .unwrap_or_else(|| view().into_element())
         }))
 }
 
