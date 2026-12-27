@@ -4,11 +4,11 @@ Put a Mac and a PC side by side. Start with one visible display on each and a te
 
 ## Install and pair
 
-1. Download the same stable version on every computer from the [Rikka website](https://rikka.tsukiyooo.com/#download) or [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest).
+1. Download Rikka for each computer from the [Rikka website](https://rikka.tsukiyooo.com/#download) or [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest).
    - **macOS** — Drag Rikka from the DMG into Applications and start it there. This build is not notarized.
    - **Windows x64** — Run the MSI or extract the entire portable ZIP into its own folder. The Windows build is unsigned.
    - Review the [first-launch instructions](../README.md#installation-and-first-launch-warnings) if the publisher cannot be verified. Stop if the file is reported as damaged or malicious.
-2. Open both apps on a private LAN. Allow local network access on the Mac and private network access on Windows if prompted. Choose whether to launch at login. **Pair later** lets you pair later.
+2. Open both apps on a private LAN. Different releases work together when their protocols are compatible. If Devices reports a protocol mismatch, update the indicated computer. Allow local network access on the Mac and private network access on Windows if prompted. Choose whether to launch at login. **Pair later** lets you pair later.
 3. On the Mac, allow the installed copy of Rikka in **System Settings → Privacy & Security → Accessibility**. Rikka detects the grant automatically. [Review what pairing allows](privacy.md) before continuing.
 4. Select **Devices → Pair** next to the other computer (or use **Connect by IP** if mDNS is blocked on your network). Check all six digits on both screens. If they match and you expected the request, select **Codes Match** on both within 90 seconds. Otherwise cancel.
 

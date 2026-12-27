@@ -37,7 +37,7 @@
 
 https://github.com/user-attachments/assets/93f48941-886b-4676-b7a7-392930e31b1b
 
-**First time?** Install the same version on both computers, compare the pairing codes in Devices and move your pointer across the blue edge in Workspace. [Try your first crossing](https://rikka.tsukiyooo.com/guide/#pair)
+**First time?** Open Rikka on both computers, compare the pairing codes in Devices and move your pointer across the blue edge in Workspace. [Try your first crossing](https://rikka.tsukiyooo.com/guide/#pair)
 
 ## Work across the computers on your desk
 
@@ -143,7 +143,7 @@ xattr -d com.apple.quarantine /Applications/Rikka.app
 
 ### Pair and switch computers
 
-1. **Open Rikka.** Install matching versions on the same trusted local network. Allow local network access and, on macOS, Accessibility.
+1. **Open Rikka.** Connect the computers to the same trusted local network. Different releases can connect if their protocols are compatible. Allow local network access and, on macOS, Accessibility.
 2. **Pair once.** Choose **Devices → Pair**. Confirm on both computers only if all six digits match. Paired devices reconnect automatically. If discovery fails, try **Connect by IP**.
 3. **Cross an edge.** Arrange the computers in **Workspace**. Move through the blue seam, click a text field, type a few words and move back.
 

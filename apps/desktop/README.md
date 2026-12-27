@@ -4,7 +4,7 @@ A native Rust and NSH app for macOS and Windows. This build discovers nearby dev
 
 ## Development builds
 
-Use matching builds on all computers. Starting with 0.1.6 Beta 3, the bundle ID is `com.rikka.app`. Recheck Accessibility and launch at login after upgrading. Fresh installations use the new data directory. Existing installations continue using the database and identity key together under `dev.rikka.desktop` to retain pairings.
+Different app releases can connect when they use the same protocol version. Starting with 0.1.6 Beta 3, the bundle ID is `com.rikka.app`. Recheck Accessibility and launch at login after upgrading. Fresh installations use the new data directory. Existing installations continue using the database and identity key together under `dev.rikka.desktop` to retain pairings.
 
 ## First launch and recovery
 
@@ -38,7 +38,7 @@ Use **Pause All Sharing** in the tray or Sharing settings to disconnect devices,
 
 ## Use three or more computers
 
-Install the same build on all computers. If the keyboard and mouse are attached to A, pair A directly with B and C. In Workspace on A, arrange the visible screens in a row with touching edges. Move from A through B to C and back. A sends input directly to the current destination over its own authenticated connection. B and C need a separate pairing only for direct sharing between them. On A, **Devices → Connect your computers to each other → Connect** can introduce B and C without another code check. Only introduce mutually trusted computers. Each directly paired computer saves the opposite edge and inverse offset, even without monitor wiring. For example, when B is to the right of A, B shows A on its left. Offline edits synchronize on reconnect. Each pair exchanges only its own placement. A third computer does not receive the positions of other peers through A.
+If the keyboard and mouse are attached to A, pair A directly with B and C. In Workspace on A, arrange the visible screens in a row with touching edges. Move from A through B to C and back. A sends input directly to the current destination over its own authenticated connection. B and C need a separate pairing only for direct sharing between them. On A, **Devices → Connect your computers to each other → Connect** can introduce B and C without another code check. Only introduce mutually trusted computers. Each directly paired computer saves the opposite edge and inverse offset, even without monitor wiring. For example, when B is to the right of A, B shows A on its left. Offline edits synchronize on reconnect. Each pair exchanges only its own placement. A third computer does not receive the positions of other peers through A.
 
 Under Sharing, **Control this peer** and **Allow control of this Mac or PC** are independent per-device permissions. Both default to on for trusted peers and persist across restarts. Either end can prevent control in a given direction. Keyboard sharing still requires both ends to enable it. Clipboard and monitor permissions remain separate.
 
@@ -128,7 +128,7 @@ Update both computers and enable keyboard sharing on each. Extended keys are neg
 
 ## Link computers and displays
 
-Install matching builds on all participating computers. In Workspace, open **Link display** or **Match found** for a local output. Select the corresponding output on the peer and the computer whose picture you can see. For a panel connected to several peers, repeat from the same computer for each additional cable. Assign one visible computer per physical display. A computer may own several screens or none. A unique matching EDID fingerprint suggests a connection. Confirm manually if the serial is missing, generic or duplicated. Check the names, numbers and resolutions before linking.
+Use compatible builds that support display linking on all participating computers. In Workspace, open **Link display** or **Match found** for a local output. Select the corresponding output on the peer and the computer whose picture you can see. For a panel connected to several peers, repeat from the same computer for each additional cable. Assign one visible computer per physical display. A computer may own several screens or none. A unique matching EDID fingerprint suggests a connection. Confirm manually if the serial is missing, generic or duplicated. Check the names, numbers and resolutions before linking.
 
 Each linked screen appears once on the canvas after synchronization. Drag the peer group until a blue seam touches the local display. The paired apps save the links, current owners and mirrored placement. **Reset Layout** resets positions and manual hiding. **Unlink** removes one association. If a cable moves or the monitor changes inputs outside Rikka, check the associations again. Use **Ports** on each linked display to record which physical input is wired to each computer. Check the monitor menu or cable labels before saving. A DDC reading identifies the currently selected input, even if it came from the other computer. Leave unknown ports unassigned. A port can belong to only one computer per display. The two apps mirror and save the port assignments. Reconnecting a display to a different peer output clears its wiring settings.
 
