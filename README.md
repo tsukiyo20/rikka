@@ -96,7 +96,7 @@ A clipboard manager can request files before you paste. The receive confirmation
 | Use a Windows keyboard on a Mac | Map Ctrl to Command or customize individual keys |
 | Present or play in full screen | Lock the pointer to the current screen while an app is in full screen |
 | Switch without reaching the edge | Assign a shortcut to change computers and press it again to return |
-| Leave your desk | Enable Sync lock screen on each computer to lock connected computers together |
+| Leave your desk | Choose **Lock All Devices** in the tray. Enable automatic sync on computers that should initiate locking. You can deny remote locking per paired computer in Sharing. Check any unconfirmed devices directly. |
 | Wake another computer | Choose Wake in Devices on supported Wake-on-LAN setups |
 
 </details>

@@ -475,6 +475,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     }
 
     panels.retain(|id, p| trusted.contains_key(id) && p.valid());
+    options.block_lock.retain(|id| trusted.contains_key(id));
     options.block_receive.retain(|id| trusted.contains_key(id));
     options.block_send.retain(|id| trusted.contains_key(id));
     options.game.retain(|id| trusted.contains_key(id));

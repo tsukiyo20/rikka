@@ -6,6 +6,7 @@ mod displays;
 mod input;
 mod pairing;
 mod resilience;
+mod screen_lock;
 mod switching;
 mod transfers;
 mod workspace;

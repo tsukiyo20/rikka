@@ -1,7 +1,7 @@
 //! Cross-platform local screen locking for the Sync Lock feature.
 
 /// Immediately lock the local workstation screen.
-pub(crate) fn lock_local_screen() {
+pub(crate) fn lock_local_screen() -> bool {
     #[cfg(target_os = "macos")]
     {
         use std::ffi::CStr;
@@ -9,7 +9,7 @@ pub(crate) fn lock_local_screen() {
             c"/System/Library/PrivateFrameworks/login.framework/Versions/Current/login";
         const SYM: &CStr = c"SACLockScreenImmediate";
         // SAFETY: dynamically resolves Apple's standard `SACLockScreenImmediate`
-        // C entrypoint (`extern "C" fn()`) and falls back to `pmset displaysleepnow`.
+        // C entrypoint (`extern "C" fn()`) and waits for a separate OS notification.
         let locked = unsafe {
             let handle = libc::dlopen(LIB.as_ptr(), libc::RTLD_LAZY);
             if handle.is_null() {
@@ -27,13 +27,10 @@ pub(crate) fn lock_local_screen() {
                 }
             }
         };
-        if !locked
-            && let Err(err) = std::process::Command::new("/usr/bin/pmset")
-                .arg("displaysleepnow")
-                .status()
-        {
-            tracing::warn!(error = %err, "macOS fallback pmset displaysleepnow failed");
+        if !locked {
+            tracing::warn!("macOS lock API unavailable");
         }
+        locked
     }
 
     #[cfg(windows)]
@@ -43,16 +40,15 @@ pub(crate) fn lock_local_screen() {
         if unsafe { LockWorkStation() } == 0 {
             let err = std::io::Error::last_os_error();
             tracing::warn!(error = %err, "Windows LockWorkStation failed");
+            return false;
         }
+        true
     }
-
-    #[cfg(target_os = "linux")]
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
-        if let Err(err) = std::process::Command::new("loginctl")
+        std::process::Command::new("loginctl")
             .arg("lock-session")
             .status()
-        {
-            tracing::warn!(error = %err, "Linux loginctl lock-session failed");
-        }
+            .is_ok_and(|s| s.success())
     }
 }

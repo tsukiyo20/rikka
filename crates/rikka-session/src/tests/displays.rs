@@ -37,6 +37,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         plan: Default::default(),
         introduced: Default::default(),
         lock_epoch: 0,
+        remote_lock: None,
         enabled: true,
         displays: vec![d.clone()],
     };

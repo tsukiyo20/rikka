@@ -9,6 +9,7 @@ pub struct Diagnostics {
     pub drop_preview: bool,
     pub drop_zone: Option<rikka_core::topology::Rect>,
     pub files: bool,
+    pub remote_lock: Option<bool>,
     pub peer_blocks_input: bool,
     pub peer_willing: bool,
     pub peer_keyboard: bool,
@@ -62,6 +63,8 @@ pub struct Snapshot {
     pub devices: Vec<Device>,
     /// Explicit placements each connected computer announced for its own peers.
     pub neighbors: BTreeMap<Id, BTreeMap<Id, (i32, i32)>>,
+    pub screen_locked: bool,
+    pub lock_results: BTreeMap<Id, LockResult>,
     pub notice: Option<SessionNotice>,
     pub permissions_unsaved: bool,
     pub review_permissions: bool,
@@ -137,6 +140,8 @@ impl Default for Snapshot {
             local_displays: Vec::new(),
             devices: Vec::new(),
             neighbors: Default::default(),
+            screen_locked: false,
+            lock_results: Default::default(),
             notice: None,
             permissions_unsaved: false,
             review_permissions: false,
@@ -385,6 +390,7 @@ impl Hub {
                                 || (self.vault.options.edge_drag_drop && a.files))
                                 && a.direct.preview,
                             files: a.files,
+                            remote_lock: a.screen.allowed,
                             peer_blocks_input: a.blocks_input,
                             peer_willing: a.willing,
                             peer_keyboard: a.keyboard,
@@ -442,6 +448,8 @@ impl Hub {
                 .filter(|(_, a)| a.state == State::Connected && !a.neighbors.is_empty())
                 .map(|(id, a)| (id.clone(), a.neighbors.clone()))
                 .collect(),
+            screen_locked: self.locks.locked,
+            lock_results: self.locks.results.clone(),
             notice: self.notice,
             permissions_unsaved: self.protection.dirty,
             review_permissions: self.protection.review,

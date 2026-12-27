@@ -78,6 +78,20 @@ pub fn init(client: &Client) {
             )
         };
         std::mem::forget(lock_observer);
+        let unlock_client = client.clone();
+        let unlock_block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
+            unlock_client.send(Command::LocalScreenUnlocked)
+        });
+        // SAFETY: the distributed center retains the observer for the process lifetime.
+        let observer = unsafe {
+            dist_center.addObserverForName_object_queue_usingBlock(
+                Some(ns_string!("com.apple.screenIsUnlocked")),
+                None,
+                None,
+                &unlock_block,
+            )
+        };
+        std::mem::forget(observer);
     });
 }
 
@@ -102,7 +116,7 @@ pub fn init(client: &Client) {
             use windows_sys::Win32::System::RemoteDesktop::{
                 NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
             };
-            const WTS_SESSION_LOCK: usize = 0x7;
+            const WTS_SESSION_LOCK: usize = 0x7;const WTS_SESSION_UNLOCK:usize=0x8;
 
             unsafe extern "system" fn wnd_proc(
                 hwnd: HWND,
@@ -117,7 +131,7 @@ pub fn init(client: &Client) {
                     tracing::info!("Windows WTS_SESSION_LOCK received");
                     client.send(rikka_session::Command::LocalScreenLocked);
                 }
-                if msg == WM_POWERBROADCAST
+                if msg==WM_WTSSESSION_CHANGE && wparam.0==WTS_SESSION_UNLOCK && let Some(client)=CLIENT.get(){client.send(rikka_session::Command::LocalScreenUnlocked);} if msg == WM_POWERBROADCAST
                     && let Some(client) = CLIENT.get()
                 {
                     match wparam.0 as u32 {

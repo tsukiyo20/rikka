@@ -134,7 +134,8 @@ struct TrayKey {
     permissions_unsaved: bool,
     all_paused: bool,
     cursor_locked: bool,
-    has_connected: bool,
+    lock_counts: (usize, usize),
+    lock_warnings: Vec<String>,
     share_enabled: bool,
     pending_files: bool,
     ddc_switches: Vec<TrayDdcSwitch>,
@@ -151,6 +152,31 @@ struct TrayKey {
     island_shortcut: String,
 }
 
+pub(crate) fn lock_messages(s: &Snapshot, t: &i18n::Strings) -> Vec<String> {
+    use rikka_session::LockResult::*;
+    s.lock_results
+        .iter()
+        .filter_map(|(id, status)| {
+            let label = match status {
+                Confirmed => return None,
+                Denied => t.lock_denied,
+                Failed => t.lock_failed,
+                Unconfirmed => t.lock_unknown,
+                Legacy => t.lock_legacy,
+                Pending => t.lock_pending,
+            };
+            let name = if id.is_empty() {
+                &s.name
+            } else {
+                s.devices
+                    .iter()
+                    .find(|d| d.id == *id)
+                    .map_or(id, |d| &d.name)
+            };
+            Some(format!("{name} · {label}"))
+        })
+        .collect()
+}
 impl TrayKey {
     fn from_snapshot(
         s: &Snapshot,
@@ -192,10 +218,19 @@ impl TrayKey {
             permissions_unsaved: s.permissions_unsaved,
             all_paused: s.options.all_paused,
             cursor_locked: s.options.cursor_locked,
-            has_connected: s
+            lock_counts: s
                 .devices
                 .iter()
-                .any(|d| d.trusted && matches!(d.state, State::Connected)),
+                .filter(|d| d.trusted && d.state == State::Connected)
+                .fold((1, 1), |(n, total), d| {
+                    (
+                        n + usize::from(
+                            s.diagnostics.get(&d.id).and_then(|d| d.remote_lock) != Some(false),
+                        ),
+                        total + 1,
+                    )
+                }),
+            lock_warnings: lock_messages(s, t),
             share_enabled: s.share_enabled,
             pending_files,
             ddc_switches: ready_ddc_switches(s, t),
@@ -301,9 +336,18 @@ pub fn install(
                 .disabled(!s.ready || s.service_stopped || paused || !s.share_enabled)
                 .on_select(move || lock_dispatch(Command::SetCursorLock(!cursor_locked))),
         ];
-        if key.has_connected {
+        for warning in &key.lock_warnings {
+            menu.push(MenuItem::new(warning.clone()).disabled(true));
+        }
+        let (n, total) = key.lock_counts;
+        if total > 1 {
+            let title = if n == total {
+                format!("{} ({total})", t.tray_lock_all)
+            } else {
+                format!("{} ({n}/{total})", t.lock_available)
+            };
             menu.push(
-                MenuItem::new(t.tray_lock_all)
+                MenuItem::new(title)
                     .disabled(!s.ready || s.service_stopped)
                     .on_select(move || lock_all_dispatch(Command::LockAllPeers)),
             );

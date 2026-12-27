@@ -42,10 +42,13 @@ pub enum Command {
     SetFullscreen(bool),
     SetCursorLock(bool),
     SetSyncLock(bool),
+    SetRemoteLock(Id, bool),
+    LocalScreenUnlocked,
     /// Emitted by the OS power/session listener when this computer locks.
     LocalScreenLocked,
-    /// Immediately lock all connected peers (that opted into sync lock) and this computer.
+    /// Immediately lock all connected peers and this computer.
     LockAllPeers,
+    DismissLockResults,
     SetForwardGestures(bool),
     SetAutoClipboard(bool),
     SetSendInput(Id, bool),
@@ -103,7 +106,11 @@ pub enum Command {
 impl Hub {
     pub(super) fn command(&mut self, cmd: Command, local: &Arc<Local>, tasks: &mut JoinSet<Event>) {
         match cmd {
-            Command::ProbeResults(_) | Command::ReportLocalDisplays(_) => {}
+            Command::ProbeResults(_)
+            | Command::LocalScreenLocked
+            | Command::LocalScreenUnlocked
+            | Command::DismissLockResults
+            | Command::ReportLocalDisplays(_) => {}
             // A language change re-renders the current notice. A successful
             // retry of a failed language change should clear its own error.
             Command::SetLanguage(_) if self.notice != Some(SessionNotice::LanguageNotSaved) => {}
@@ -203,37 +210,13 @@ impl Hub {
                 }
                 return;
             }
-            Command::LocalScreenLocked => {
-                self.focus.release_all();
-                let suppressed = self
-                    .suppress_lock_until
-                    .is_some_and(|until| Instant::now() < until);
-                if self.vault.options.sync_lock && !suppressed {
-                    self.lock_epoch = self.lock_epoch.saturating_add(1);
-                    tracing::info!(
-                        epoch = self.lock_epoch,
-                        "local screen locked; broadcasting sync lock to paired peers"
-                    );
-                } else {
-                    return;
-                }
+            Command::DismissLockResults => {
+                self.locks.results.retain(|_, r| *r == LockResult::Pending);
+                return;
             }
-            Command::LockAllPeers => {
-                self.focus.release_all();
-                self.lock_epoch = self.lock_epoch.saturating_add(1);
-                self.suppress_lock_until = Some(Instant::now() + Duration::from_secs(5));
-                let lock_fn = self.lock_fn;
-                tasks.spawn(async move {
-                    // Brief yield so the QUIC layout update flushes before locking locally.
-                    tokio::time::sleep(Duration::from_millis(120)).await;
-                    let _ = tokio::task::spawn_blocking(lock_fn).await;
-                    Event::SceneWake
-                });
-                tracing::info!(
-                    epoch = self.lock_epoch,
-                    "locking all connected peers and local screen"
-                );
-            }
+            Command::LocalScreenLocked => self.os_locked(tasks),
+            Command::LocalScreenUnlocked => self.os_unlocked(tasks),
+            Command::LockAllPeers => self.broadcast_lock(true, tasks),
             Command::ExportSettings(path) => {
                 if matches!(
                     self.backup_status,
@@ -441,6 +424,7 @@ impl Hub {
             | Command::SetCorners(_)
             | Command::SetFullscreen(_)
             | Command::SetCursorLock(_)
+            | Command::SetRemoteLock(..)
             | Command::SetSyncLock(_)
             | Command::SetForwardGestures(_)
             | Command::SetAutoClipboard(_)

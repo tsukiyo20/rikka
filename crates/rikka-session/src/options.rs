@@ -47,8 +47,8 @@ pub struct Options {
     pub corners: bool,
     pub fullscreen: bool,
     pub cursor_locked: bool,
-    /// When enabled, locking this computer broadcasts a lock signal to paired
-    /// peers, and this computer honors incoming lock signals from paired peers.
+    pub block_lock: BTreeSet<Id>,
+    /// Automatically broadcast local OS lock events.
     pub sync_lock: bool,
     #[serde(default = "default_true")]
     pub forward_gestures: bool,
@@ -91,6 +91,7 @@ impl Default for Options {
             fullscreen: false,
             cursor_locked: false,
             sync_lock: false,
+            block_lock: Default::default(),
             forward_gestures: true,
             auto_clipboard: true,
             speed: BTreeMap::new(),
@@ -117,6 +118,13 @@ impl Hub {
             Command::SetCorners(v) => next.options.corners = v,
             Command::SetFullscreen(v) => next.options.fullscreen = v,
             Command::SetCursorLock(v) => next.options.cursor_locked = v,
+            Command::SetRemoteLock(id, allow) if next.trusted.contains_key(&id) => {
+                if allow {
+                    next.options.block_lock.remove(&id);
+                } else {
+                    next.options.block_lock.insert(id);
+                }
+            }
             Command::SetSyncLock(v) => next.options.sync_lock = v,
             Command::SetForwardGestures(v) => next.options.forward_gestures = v,
             Command::SetAutoClipboard(v) => next.options.auto_clipboard = v,
