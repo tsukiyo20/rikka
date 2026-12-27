@@ -130,6 +130,9 @@ pub(super) const STRINGS: Strings = Strings {
     nav_devices: "デバイス",
     nav_sharing: "共有",
     nav_general: "一般",
+    menu_edit: "編集",
+    menu_view: "表示",
+    menu_window: "ウインドウ",
     not_ready: "準備中",
 
     edge_left: "左",
