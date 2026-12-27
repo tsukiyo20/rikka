@@ -1,4 +1,6 @@
 mod diagnostics;
+#[cfg(target_os = "macos")]
+mod dock;
 pub mod elevated;
 mod i18n;
 pub mod logging;
@@ -32,6 +34,8 @@ use ui::*;
 static CLIENT: OnceLock<Client> = OnceLock::new();
 
 pub fn start_network() {
+    #[cfg(target_os = "macos")]
+    dock::observe_launch();
     let client = CLIENT.get_or_init(|| {
         #[cfg(all(target_os = "macos", feature = "release-updates"))]
         let updated = updates::recovery::just_installed();
@@ -110,7 +114,13 @@ pub fn App() -> impl IntoElement {
     let guide_open = signal(false);
     let onboarding = signal(CLIENT.get().is_some());
     let recovery = signal(false);
-    let window_open = signal(true);
+    #[cfg(target_os = "macos")]
+    let initially_open = !dock::launched_at_login();
+    #[cfg(not(target_os = "macos"))]
+    let initially_open = true;
+    let window_open = signal(initially_open);
+    #[cfg(target_os = "macos")]
+    effect(move || dock::set_visible(window_open.get()));
     let main_window = std::rc::Rc::new(std::cell::RefCell::new(None::<desktop::WindowRef>));
     let state = signal(
         CLIENT
@@ -379,6 +389,8 @@ pub fn App() -> impl IntoElement {
     let main_window_content = main_window;
     app_window()
         .id("main")
+        .default_size(size(px(960.), px(720.)))
+        .restore_bounds(true)
         .attributes(main_window_attributes())
         .open(window_open)
         .on_open_change(move |ev| {
