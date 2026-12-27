@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting an issue! Please check [Troubleshooting](https://github.com/tsukiyolab/rikka/blob/main/docs/start.md#troubleshooting) first.
+        Thanks for reporting an issue! Please check [Troubleshooting](https://rikka.tsukiyooo.com/guide/#help) first.
         If this is a **security vulnerability**, do **not** open a public issue — report it privately via [SECURITY.md](https://github.com/tsukiyolab/rikka/blob/main/SECURITY.md).
 
   - type: textarea
@@ -57,7 +57,7 @@ body:
       label: Diagnostic log (optional)
       description: |
         Reproduce the issue, then use **General → Diagnostic log → Export Log** before quitting.
-        Review the text before pasting. Omit pairing codes, IP addresses, real device names, file paths, screenshots with personal data, and private keys.
+        The .log file can include earlier sessions. Paste only the relevant lines after reviewing them. Omit pairing codes, IP addresses, real device names, file paths, screenshots with personal data, and private keys.
       render: text
 
   - type: checkboxes

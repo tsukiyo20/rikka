@@ -1,0 +1,39 @@
+name: Monitor compatibility
+description: Share a working or unsupported input-switching setup.
+title: "[Monitor] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please omit serial numbers, device IDs, network addresses and personal details. Do not attach raw logs.
+  - type: input
+    id: monitor
+    attributes:
+      label: Monitor make and model
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Connections and software
+      description: List OS, Rikka version, cable, port and any dock or adapter for each computer. Is DDC/CI enabled?
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Which steps worked?
+      multiple: true
+      options:
+        - Read the current input
+        - Switch to another input
+        - Switch back
+        - USB followed the video input
+        - None of the above
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Notes
+      description: Include any manual steps or differences between directions.
