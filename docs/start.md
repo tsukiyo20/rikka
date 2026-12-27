@@ -4,14 +4,17 @@ Put a Mac and a PC side by side. Start with one visible display on each and a te
 
 ## Install and pair
 
-1. Get matching builds from [GitHub Releases](https://github.com/tsukiyolab/rikka/releases).
-   - **macOS:** Drag `Rikka.app` from the DMG into **Applications**. If macOS says the app cannot be opened or is damaged (not notarized), run `xattr -cr /Applications/Rikka.app` in Terminal and open it again.
-   - **Windows x64:** Run the MSI or extract the entire portable ZIP into its own folder. If Windows SmartScreen displays *"Windows protected your PC"* (unsigned build), click **More info → Run anyway**.
-2. Open both apps on a private LAN. Allow local network access on the Mac and private network access on Windows if prompted. Choose whether to launch at login. **Finish setup** lets you pair later.
+1. Download the same stable version on every computer from the [Rikka website](https://rikka.tsukiyooo.com/#download) or [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest).
+   - **macOS** — Drag Rikka from the DMG into Applications and start it there. This build is not notarized.
+   - **Windows x64** — Run the MSI or extract the entire portable ZIP into its own folder. The Windows build is unsigned.
+   - Review the [first-launch instructions](../README.md#installation-and-first-launch-warnings) if the publisher cannot be verified. Stop if the file is reported as damaged or malicious.
+2. Open both apps on a private LAN. Allow local network access on the Mac and private network access on Windows if prompted. Choose whether to launch at login. **Pair later** lets you pair later.
 3. On the Mac, allow the installed copy of Rikka in **System Settings → Privacy & Security → Accessibility**. Rikka detects the grant automatically. [Review what pairing allows](privacy.md) before continuing.
 4. Select **Devices → Pair** next to the other computer (or use **Connect by IP** if mDNS is blocked on your network). Check all six digits on both screens. If they match and you expected the request, select **Codes Match** on both within 90 seconds. Otherwise cancel.
 
 You should see **Connected**. A paired computer can control yours by default. For one-way control, open **Sharing** on the computer with your physical mouse and disable **Allow control of this Mac or PC** for the other computer.
+
+For a third computer, pair it with the computer that has your physical keyboard and mouse. To let the two others pair directly without another code check, use **Connect** under **Devices → Connect your computers to each other**. Only do this if both can safely share input and clipboard data.
 
 ## Move, type and return
 
@@ -24,6 +27,13 @@ Arrange monitors attached to the same computer in its system display settings. R
 - **Clipboard** — New pairings share text, images and files by default. Check **Sharing** on both devices. Copy a small file in Finder or Explorer, then paste into a folder on the other computer. With compatible versions, file contents transfer when an app requests them. [How clipboard sharing works](privacy.md#when-data-leaves-your-computer).
 - **A folder** — In **File transfer**, choose **Folder** on the destination’s card. If prompted, select **Accept** on the receiving computer. Use **Show in folder** when verification finishes.
 - **A break** — Closing the window leaves Rikka running. Use **Pause Mouse and Keyboard** in the tray to stop input alone. **Pause All Sharing** disconnects devices and cancels active transfers. **Resume Sharing** keeps your pairings. Quit from the tray to stop discovery too.
+
+## Daily controls
+
+- **Sharing** lets you customize keys, forward supported gestures and lock the pointer to a full-screen app. Set a switch shortcut if you prefer to change computers without using screen edges.
+- Enable **Sync lock screen** on the computers you want to lock together. Test the interaction before relying on it.
+- **Devices → Wake** appears for an offline trusted computer with a cached network hardware address. Wake-on-LAN also depends on the computer, firmware, power state and network.
+- For a shared physical monitor, [check compatibility](https://rikka.tsukiyooo.com/compatibility/) before configuring its inputs.
 
 ## Troubleshooting
 
