@@ -144,16 +144,16 @@ async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<(), String>
         options = options.channel("beta");
     }
     prompt_for_update(options).await;
-    let Some(offer) = pending.take() else {
-        if !quiet {
-            prompt(
-                format!("Rikka {}", env!("CARGO_PKG_VERSION")),
-                t.msi_current.into(),
-                t,
-                false,
-            )
-            .await;
-        }
+    finish_check(pending.take(), t).await
+}
+
+async fn finish_check(
+    offer: Option<nsh_core::runtime::UpdatePrompt>,
+    t: &'static Strings,
+) -> Result<(), String> {
+    // NSH handles no update, check errors and fallback alerts. No captured
+    // offer does not imply the installed version is current.
+    let Some(offer) = offer else {
         return Ok(());
     };
     if !confirm(&offer.version, offer.notes.as_deref(), t).await {
@@ -200,6 +200,15 @@ pub(super) async fn prompt(title: String, message: String, t: &Strings, install:
 mod tests {
     use super::*;
     use crate::i18n::{Lang, strings};
+    #[test]
+    fn framework_handled_check_finishes_without_a_second_dialog() {
+        use std::task::{Context, Poll, Waker};
+        // No UI host: opening a second modal would require a window or suspend.
+        let mut check = std::pin::pin!(finish_check(None, strings(Lang::ZhHans)));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert_eq!(check.as_mut().poll(&mut cx), Poll::Ready(Ok(())));
+    }
+
     #[component]
     fn ProgressFixture() -> impl IntoElement {
         use crate::ui::{Kind, action};

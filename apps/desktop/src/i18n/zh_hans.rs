@@ -95,7 +95,7 @@ pub(super) const STRINGS: Strings = Strings {
     update_channel: ("更新通道", "正式版", "Beta 也会接收正式版"),
     #[cfg(feature = "release-updates")]
     update_checking: "正在检查更新…",
-    #[cfg(feature = "release-updates")]
+    #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "已是最新版本。",
     #[cfg(feature = "release-updates")]
     update_confirm: "下载并重启",

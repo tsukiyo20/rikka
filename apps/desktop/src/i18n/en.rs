@@ -113,7 +113,7 @@ pub(super) const STRINGS: Strings = Strings {
     update_channel: ("Update channel", "Stable", "Beta includes stable releases"),
     #[cfg(feature = "release-updates")]
     update_checking: "Checking for updates…",
-    #[cfg(feature = "release-updates")]
+    #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "You are up to date.",
     #[cfg(feature = "release-updates")]
     update_confirm: "Download and restart",

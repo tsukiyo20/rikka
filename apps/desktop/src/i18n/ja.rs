@@ -111,7 +111,7 @@ pub(super) const STRINGS: Strings = Strings {
     update_channel: ("更新チャンネル", "安定版", "Beta には安定版も含まれます"),
     #[cfg(feature = "release-updates")]
     update_checking: "更新を確認中…",
-    #[cfg(feature = "release-updates")]
+    #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "最新バージョンです。",
     #[cfg(feature = "release-updates")]
     update_confirm: "ダウンロードして再起動",
