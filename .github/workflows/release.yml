@@ -28,7 +28,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: '0'
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Check release inputs
@@ -113,7 +113,7 @@ jobs:
       group: rikka-updates
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           sparse-checkout: apps/desktop/release

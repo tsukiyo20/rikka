@@ -25,7 +25,7 @@ jobs:
             worker: candidate
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: matrix.worker == 'candidate'
         with:
           persist-credentials: false

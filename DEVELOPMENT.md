@@ -58,6 +58,6 @@ Group code by responsibility and rate of change rather than arbitrary file line 
 To check the Windows desktop code from a Mac with the GNU Windows target and MinGW installed, run the first command below. The second command requires cargo-deny and reports dependency advisories separately from build results.
 
 ```sh
-cargo clippy --locked -p nsh-app-rikka -p rikka-session -p rikka-input --target x86_64-pc-windows-gnu --all-targets -- -D warnings
+cargo +stable clippy --locked --workspace --target x86_64-pc-windows-gnu --all-targets --features release-updates -- -D warnings
 cargo deny --locked check advisories
 ```
