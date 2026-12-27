@@ -118,6 +118,7 @@ pub struct Vault {
     pub local_hidden_displays: BTreeSet<String>,
     #[serde(default)]
     pub beta_updates: bool,
+    pub verbose_input: bool,
     #[serde(default)]
     pub theme_mode: ThemeMode,
     #[serde(default)]
@@ -155,6 +156,7 @@ impl Vault {
             panels: Default::default(),
             local_hidden_displays: BTreeSet::new(),
             beta_updates: false,
+            verbose_input: false,
             theme_mode: ThemeMode::System,
             language: LanguagePref::System,
         })
@@ -398,6 +400,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     let mut panels: BTreeMap<Id, super::PanelPlan> = BTreeMap::new();
     let mut local_hidden_displays = BTreeSet::new();
     let mut beta_updates = false;
+    let mut verbose_input = false;
     let mut theme_mode = ThemeMode::System;
     let mut language = LanguagePref::System;
 
@@ -432,6 +435,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
                 }
             }
             "beta_updates" => beta_updates = v == "true",
+            "verbose_input" => verbose_input = v == "true",
             "theme_mode" => theme_mode = theme_from_str(&v),
             "language" => language = lang_from_str(&v),
             _ => {}
@@ -505,6 +509,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
         hide_offline,
         local_hidden_displays,
         beta_updates,
+        verbose_input,
         theme_mode,
         language,
     })
@@ -549,6 +554,7 @@ pub(crate) fn save_to_path(path: &Path, vault: &Vault) -> Result<()> {
         ("panels", serde_json::to_string(&vault.panels)?),
         ("local_hidden_displays", local_hidden_json),
         ("beta_updates", vault.beta_updates.to_string()),
+        ("verbose_input", vault.verbose_input.to_string()),
         ("theme_mode", theme_to_str(vault.theme_mode).to_owned()),
         ("language", lang_to_str(vault.language).to_owned()),
     ] {

@@ -78,6 +78,7 @@ pub struct Snapshot {
     pub incidents: Vec<(u64, SessionIncident)>,
     pub hide_offline: bool,
     pub beta_updates: bool,
+    pub verbose_input: bool,
     pub theme_mode: ThemeMode,
     pub language: LanguagePref,
 }
@@ -155,6 +156,7 @@ impl Default for Snapshot {
             incidents: vec![],
             hide_offline: false,
             beta_updates: false,
+            verbose_input: false,
             theme_mode: ThemeMode::System,
             language: LanguagePref::System,
         }
@@ -463,6 +465,7 @@ impl Hub {
             incidents: self.incidents.recent.iter().copied().collect(),
             hide_offline: self.vault.hide_offline,
             beta_updates: self.vault.beta_updates,
+            verbose_input: self.vault.verbose_input,
             theme_mode: self.vault.theme_mode,
             language: self.vault.language,
         };
