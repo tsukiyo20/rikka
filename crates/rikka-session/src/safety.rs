@@ -23,6 +23,8 @@ impl Command {
                 | Self::SetShareEnabled(false)
                 | Self::SetKeyboard(false)
                 | Self::SetSendInput(_, false)
+                | Self::SetRemoteLock(_, false)
+                | Self::SetSyncLock(false)
                 | Self::SetReceiveInput(_, false)
                 | Self::SetClipboard(_, false)
                 | Self::SetAutoClipboard(false)
@@ -45,6 +47,11 @@ impl Command {
                     | Self::SetShareEnabled(_)
                     | Self::SetKeyboard(_)
                     | Self::SetSendInput(..)
+                    | Self::SetRemoteLock(..)
+                    | Self::SetSyncLock(_)
+                    | Self::LocalScreenLocked
+                    | Self::LocalScreenUnlocked
+                    | Self::LockAllPeers
                     | Self::SetReceiveInput(..)
                     | Self::SetClipboard(..)
                     | Self::SetAutoClipboard(_)

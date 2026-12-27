@@ -74,7 +74,8 @@ impl Hub {
                 keyboard: s.keyboard,
                 plan: self.vault.panels.get(id).cloned().unwrap_or_default(),
                 introduced: s.options.introductions.get(id).cloned().unwrap_or_default(),
-                lock_epoch: self.lock_epoch,
+                lock_epoch: a.screen.legacy_out,
+                remote_lock: Some(!s.options.block_lock.contains(id)),
                 enabled: s.share_enabled
                     && !d.hidden
                     && a.recovery.waiting.is_none()

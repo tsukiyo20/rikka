@@ -76,6 +76,8 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             let receive = dispatch.clone();
             let send_id = peer.id.clone();
             let receive_id = peer.id.clone();
+            let lock = dispatch.clone();
+            let lock_id = peer.id.clone();
             let game = dispatch.clone();
             let game_id = peer.id.clone();
             let speed = dispatch.clone();
@@ -147,6 +149,16 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                     move |v| {
                                         receive(Command::SetReceiveInput(receive_id.clone(), v))
                                     },
+                                ),
+                            ))
+                            .child(line())
+                            .child(setting_row(
+                                t.remote_lock,
+                                t.remote_lock_hint,
+                                toggle_switch(
+                                    t.remote_lock,
+                                    !s.options.block_lock.contains(&peer.id),
+                                    move |v| lock(Command::SetRemoteLock(lock_id.clone(), v)),
                                 ),
                             ))
                             .child(line())
@@ -640,6 +652,8 @@ mod tests {
 
         app.press("保护屏幕四角").unwrap();
         app.press("全屏时锁定鼠标").unwrap();
+        app.press("自动同步锁屏").unwrap();
+        app.press("允许远程锁屏").unwrap();
         app.press("控制对方电脑").unwrap();
         app.press("允许对方控制本机").unwrap();
         app.press("共享剪贴板").unwrap();
@@ -664,6 +678,8 @@ mod tests {
                 }),
                 Command::SetCorners(false),
                 Command::SetFullscreen(true),
+                Command::SetSyncLock(true),
+                Command::SetRemoteLock(_, false),
                 Command::SetSendInput(_, false),
                 Command::SetReceiveInput(_, false),
                 Command::SetClipboard(_, true),

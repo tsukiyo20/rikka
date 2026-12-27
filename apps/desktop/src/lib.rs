@@ -349,6 +349,20 @@ pub fn App() -> impl IntoElement {
                 } else if active_since.is_empty() {
                     island.close_if_progress();
                 }
+                if !value.screen_locked
+                    && value.lock_results.values().any(|v| {
+                        !matches!(
+                            v,
+                            rikka_session::LockResult::Pending
+                                | rikka_session::LockResult::Confirmed
+                        )
+                    })
+                    && state.with_untracked(|old| {
+                        old.screen_locked || old.lock_results != value.lock_results
+                    })
+                {
+                    reopen_window();
+                }
                 if (value.permissions_unsaved || value.review_permissions)
                     && state
                         .with_untracked(|old| !old.permissions_unsaved && !old.review_permissions)
@@ -476,6 +490,19 @@ pub fn App() -> impl IntoElement {
                         s.permissions_unsaved,
                         s.review_permissions,
                         s.options.all_paused,
+                    )
+                })
+            });
+            let lock_dispatch = dispatch.clone();
+            let lock_banner = computed(move || {
+                state.with(|s| {
+                    let lang = i18n::current(s.language);
+                    (
+                        lang,
+                        crate::tray::lock_messages(s, i18n::strings(lang)),
+                        s.lock_results
+                            .values()
+                            .any(|v| *v == rikka_session::LockResult::Pending),
                     )
                 })
             });
@@ -734,6 +761,32 @@ pub fn App() -> impl IntoElement {
                             dispatch(Command::SetAllPaused(false))
                         }))
                     }
+                }))
+                .child(dynamic(move || {
+                    let (lang, messages, pending) = lock_banner.get();
+                    if messages.is_empty() {
+                        return view();
+                    }
+                    let mut rows = view().flex_1().flex_col();
+                    for msg in messages {
+                        rows = rows.child(caption(msg));
+                    }
+                    let bar = view()
+                        .flex_row()
+                        .items_center()
+                        .px(px(18.))
+                        .py(px(8.))
+                        .bg(theme::banner_bg())
+                        .child(rows);
+                    if pending {
+                        return bar;
+                    }
+                    let dismiss = lock_dispatch.clone();
+                    bar.child(action(
+                        i18n::strings(lang).file_dismiss,
+                        Kind::Quiet,
+                        move || dismiss(Command::DismissLockResults),
+                    ))
                 }))
                 .child(ui::modal_host())
         })

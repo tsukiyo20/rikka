@@ -12,6 +12,8 @@ mod network_policy;
 pub use identity::application_id;
 mod layout;
 mod lock;
+mod screen;
+pub use screen::LockResult;
 mod notice;
 pub use notice::SessionNotice;
 mod options;
@@ -166,7 +168,7 @@ struct Active {
     app_version: String,
     introduced: BTreeSet<Id>,
     neighbors: BTreeMap<Id, (i32, i32)>,
-    seen_lock_epoch: Option<u64>,
+    screen: screen::PeerLock,
     conn: quinn::Connection,
     permit: Option<oneshot::Sender<()>>,
     state: State,
@@ -216,9 +218,8 @@ struct Hub {
     incidents: recovery::Incidents,
     save: fn(&Vault) -> Result<()>,
     run_share: ShareRunner,
-    lock_epoch: u64,
-    suppress_lock_until: Option<Instant>,
-    lock_fn: fn(),
+    locks: screen::Locks,
+    lock_fn: fn() -> bool,
 }
 impl Hub {
     fn new(vault: Vault, save: fn(&Vault) -> Result<()>) -> Self {
@@ -262,8 +263,7 @@ impl Hub {
             incidents: Default::default(),
             save,
             run_share,
-            lock_epoch: 0,
-            suppress_lock_until: None,
+            locks: Default::default(),
             lock_fn: lock::lock_local_screen,
         }
     }
@@ -420,6 +420,12 @@ impl Hub {
                 self.live.remove(&id);
                 self.retry.remove(&id);
             }
+            Event::Screen(id, n, msg) if self.live.get(&id).is_some_and(|a| a.generation == n) => {
+                layout::listen(tasks, self.live[&id].conn.clone(), id.clone(), n);
+                self.screen_message(id, msg, tasks);
+            }
+            Event::LockTimeout(k) => self.lock_timeout(k, tasks),
+            Event::LockFailed(k) => self.lock_failed(k, tasks),
             Event::Layout(id, n, layout)
                 if self.live.get(&id).is_some_and(|a| a.generation == n) =>
             {
@@ -453,6 +459,9 @@ impl Hub {
     }
 }
 enum Event {
+    Screen(Id, u64, screen::Message),
+    LockTimeout(u64),
+    LockFailed(u64),
     Backup(Result<Option<backup::Preferences>>),
     FileCopy(Id, u64, u64, u64, Vec<std::path::PathBuf>),
     File(Id, u64, u8, u64, quinn::RecvStream),

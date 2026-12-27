@@ -54,10 +54,12 @@ pub(super) struct Layout {
     /// a consistent N-device arrangement without a second manual layout.
     #[serde(default)]
     pub neighbors: BTreeMap<Id, (i32, i32)>,
-    /// Monotonic counter incremented when the sender locks its screen while
-    /// sync-lock is enabled or when the user invokes "Lock All Devices".
+    /// Compatibility only. Never incremented for peers supporting explicit requests.
     #[serde(default)]
     pub lock_epoch: u64,
+    #[serde(default)]
+    // Absent on old builds. Only send the new stream type after negotiation.
+    pub remote_lock: Option<bool>,
     pub enabled: bool,
 }
 
@@ -357,6 +359,10 @@ pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id
             let mut rx = conn.accept_uni().await?;
             let mut first = [0];
             timeout(Duration::from_secs(5), rx.read_exact(&mut first)).await??;
+            if first[0] == screen::TAG {
+                let data = timeout(Duration::from_secs(2), rx.read_to_end(256)).await??;
+                return Ok(Event::Screen(id.clone(), n, serde_json::from_slice(&data)?));
+            }
             if matches!(
                 first[0],
                 files::OFFER
@@ -455,32 +461,7 @@ impl Hub {
         a.introduced.clone_from(&layout.introduced);
         a.relay = layout.relay && layout.handoff;
         a.neighbors.clone_from(&layout.neighbors);
-        let should_lock = match a.seen_lock_epoch {
-            None => {
-                // Record initial epoch on connect without triggering a stale lock.
-                a.seen_lock_epoch = Some(layout.lock_epoch);
-                false
-            }
-            Some(prev) if layout.lock_epoch > prev => {
-                a.seen_lock_epoch = Some(layout.lock_epoch);
-                true
-            }
-            Some(_) => false,
-        };
-        if should_lock && self.vault.options.sync_lock {
-            self.suppress_lock_until = Some(Instant::now() + Duration::from_secs(5));
-            self.focus.release_all();
-            let lock_fn = self.lock_fn;
-            tracing::info!(
-                peer = %id,
-                epoch = layout.lock_epoch,
-                "received sync lock from paired peer; locking local screen"
-            );
-            tasks.spawn_blocking(move || {
-                lock_fn();
-                Event::SceneWake
-            });
-        }
+        self.lock_capability(&id, layout.remote_lock, layout.lock_epoch, tasks);
         self.apply_layout(id, layout, local);
     }
 

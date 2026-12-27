@@ -100,6 +100,7 @@ impl Hub {
         self.history.remove(id);
         next.trusted.remove(id);
         next.options.block_receive.remove(id);
+        next.options.block_lock.remove(id);
         next.options.block_send.remove(id);
         next.options.game.remove(id);
         next.options.drop_destinations.remove(id);
@@ -296,7 +297,7 @@ impl Hub {
                 app_version: String::new(),
                 introduced: Default::default(),
                 neighbors: Default::default(),
-                seen_lock_epoch: None,
+                screen: Default::default(),
                 willing: false,
                 recovery: Default::default(),
                 generation: n,
