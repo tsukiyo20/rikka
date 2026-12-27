@@ -41,7 +41,7 @@ pub(crate) struct Capture {
     #[cfg(target_os = "macos")]
     pub(crate) detached: bool,
     #[cfg(target_os = "macos")]
-    pub(crate) hidden: bool,
+    pub(crate) cursor: crate::mac::cursor::Cursor,
     #[cfg(target_os = "macos")]
     pub(crate) pinch_accum: f64,
     #[cfg(target_os = "macos")]
@@ -68,7 +68,9 @@ impl Capture {
             || self.control.remote_focus()
             || self.rest.is_some()
             || self.close_drop.is_some()
-            || (!wakeable && self.control.handoff && self.control.keyboard.load(Ordering::Acquire))
+            || (!wakeable
+                && self.control.handoff
+                && (cfg!(target_os = "macos") || self.control.keyboard.load(Ordering::Acquire)))
         {
             10
         } else {
@@ -111,7 +113,7 @@ impl Capture {
             #[cfg(target_os = "macos")]
             detached: false,
             #[cfg(target_os = "macos")]
-            hidden: false,
+            cursor: Default::default(),
             #[cfg(target_os = "macos")]
             pinch_accum: 0.0,
             #[cfg(target_os = "macos")]
@@ -213,6 +215,12 @@ impl Capture {
         }
         self.dirty = false;
         self.rest = None;
+        if kind == EXIT && crate::verbose_diagnostics() {
+            crate::handoff::record(crate::handoff::Event::Queued(
+                frame.at.motion.epoch,
+                Instant::now(),
+            ));
+        }
         self.out.try_send(frame)?;
         Ok(())
     }
@@ -224,6 +232,7 @@ impl Capture {
         Ok(())
     }
     pub(crate) fn flush(&mut self, now: Instant) -> Result<()> {
+        #[cfg(windows)]
         if !self.remote {
             self.idle_cursor(
                 self.control.focus.parked_by(&self.control) && !self.control.is_stopped(),
@@ -342,7 +351,14 @@ impl Capture {
             self.held != 0 || (self.key_active() && self.captured.held())
         };
         match self.routes.step(at, delta, held) {
-            Step::Return(back) => {
+            Step::Return { back, edge } => {
+                // A fast sample can overshoot the seam, and the previous MOVE
+                // may still be rate-limited. Carry the final pixel on EXIT itself.
+                if !self.dragging && self.held == 0 && edge != at {
+                    self.source
+                        .sample(edge.0 - at.0, edge.1 - at.1)
+                        .ok_or("motion overflow")?;
+                }
                 self.back = back;
                 if peer_dragging_file && self.held != 0 {
                     self.held = 0;

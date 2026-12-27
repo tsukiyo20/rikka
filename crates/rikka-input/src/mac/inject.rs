@@ -136,6 +136,38 @@ impl MacMouse {
         }
     }
 
+    // The sender has already mapped the overshoot to its own desktop.
+    // Never infer a seam from the virtual desktop's bounding box.
+    fn exit_target(&self, f: Frame) -> Option<CGPoint> {
+        if self.game || self.held.iter().any(|v| *v) {
+            return None;
+        }
+        let x = i32::try_from(f.at.motion.x)
+            .ok()?
+            .checked_add(self.origin.0)?;
+        let y = i32::try_from(f.at.motion.y)
+            .ok()?
+            .checked_add(self.origin.1)?;
+        let target = CGPoint::new(x.into(), y.into());
+        if target.x == self.last.x && target.y == self.last.y {
+            return None;
+        }
+        let routes = self.stop.routes.try_read().ok()?;
+        let routes = routes.as_ref()?;
+        if routes.origin != self.origin {
+            return None;
+        }
+        routes
+            .local
+            .iter()
+            .any(|r| {
+                (r.x..r.right()).contains(&x)
+                    && (r.y..r.bottom()).contains(&y)
+                    && (x == r.x || x == r.right() - 1 || y == r.y || y == r.bottom() - 1)
+            })
+            .then_some(target)
+    }
+
     fn button_event(kind: u32, pos: CGPoint, button: u32, click_state: i64) -> Event {
         // SAFETY: creating a standalone CoreGraphics button event.
         let ev = unsafe { CGEventCreateMouseEvent(null_mut(), kind, pos, button) };
@@ -184,6 +216,7 @@ impl MouseSink for MacMouse {
                 wake_display();
                 if crate::verbose_diagnostics() {
                     tracing::info!(
+                        handoff_epoch = f.at.motion.epoch,
                         x = f.at.motion.x,
                         y = f.at.motion.y,
                         origin_x = self.origin.0,
@@ -197,13 +230,6 @@ impl MouseSink for MacMouse {
                 if crate::verbose_diagnostics() {
                     tracing::info!(game = self.game, "verbose mac inject GAME");
                 }
-            }
-            if f.kind == EXIT && crate::verbose_diagnostics() {
-                tracing::info!(
-                    last_x = self.last.x,
-                    last_y = self.last.y,
-                    "verbose mac inject EXIT"
-                );
             }
             let pos = CGPoint::new(
                 f.at.motion.x as f64 + self.origin.0 as f64,
@@ -286,6 +312,26 @@ impl MouseSink for MacMouse {
             }
             Ok(())
         })
+    }
+    fn finish_exit(&mut self, f: Frame) {
+        if let Some(target) = self.exit_target(f) {
+            // Warp does not post a synthetic move or echo through the event tap.
+            // A failure must not delay hiding or abort the input session.
+            let start = crate::verbose_diagnostics().then(Instant::now);
+            let success = CGDisplay::warp_mouse_cursor_position(target).is_ok();
+            if let Some(start) = start {
+                let warp_us = start.elapsed().as_micros() as u64;
+                let gap = (target.x - self.last.x)
+                    .abs()
+                    .max((target.y - self.last.y).abs()) as u32;
+                crate::handoff::record(crate::handoff::Event::Edge(
+                    f.at.motion.epoch,
+                    gap,
+                    success,
+                    warp_us,
+                ));
+            }
+        }
     }
     fn release_buttons(&mut self) {
         objc2::rc::autoreleasepool(|_| {
@@ -504,4 +550,45 @@ fn click_tracker_increments_and_sets_click_state_on_cgevent() {
         );
         CFRelease(ev.cast());
     }
+}
+
+#[test]
+fn exit_target_uses_actual_display_edges_and_skips_drag_or_game() {
+    use rikka_core::{pointer::Source, topology::Rect};
+    let stop = StopHandle::new();
+    *stop.routes.write().unwrap() = Some(Routes {
+        origin: (-1920, 0),
+        local: vec![Rect::new(0, 0, 1080, 1920)],
+        ..Default::default()
+    });
+    let mut mouse = MacMouse::new((-1920, 0), stop);
+    mouse.last = CGPoint::new(1052., 600.);
+    let exit = |x, y| Frame {
+        kind: EXIT,
+        at: Source::new(1).sample(x, y).unwrap(),
+        value: 0,
+    };
+    let edge = exit(2999, 600);
+    assert_eq!(
+        mouse.exit_target(edge).map(|p| (p.x, p.y)),
+        Some((1079., 600.))
+    );
+    assert!(mouse.exit_target(exit(1919, 600)).is_none());
+    assert!(mouse.exit_target(exit(2990, 600)).is_none());
+    {
+        let mut routes = mouse.stop.routes.write().unwrap();
+        assert!(mouse.exit_target(edge).is_none());
+        routes.as_mut().unwrap().origin = (0, 0);
+    }
+    assert!(mouse.exit_target(edge).is_none());
+    mouse.stop.routes.write().unwrap().as_mut().unwrap().origin = mouse.origin;
+    mouse.game = true;
+    assert!(mouse.exit_target(edge).is_none());
+    mouse.game = false;
+    mouse.held[0] = true;
+    let while_held = mouse.exit_target(edge);
+    mouse.held[0] = false;
+    assert!(while_held.is_none());
+    mouse.last = CGPoint::new(1079., 600.);
+    assert!(mouse.exit_target(edge).is_none());
 }

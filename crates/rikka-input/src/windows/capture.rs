@@ -180,6 +180,7 @@ impl WinCapture {
             let mut cur = windows_sys::Win32::Foundation::POINT::default();
             let cur_ok = unsafe { GetCursorPos(&raw mut cur) != 0 };
             tracing::info!(
+                handoff_epoch = self.epoch,
                 back_x = self.back.0,
                 back_y = self.back.1,
                 anchor_x = self.anchor.0,

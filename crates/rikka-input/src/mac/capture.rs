@@ -27,18 +27,7 @@ fn is_physical_reclaim_event(event_type: u32, dx: i32, dy: i32, source_pid: i32)
 
 impl Capture {
     pub(crate) fn idle_cursor(&mut self, parked: bool) {
-        if parked == self.hidden {
-            return;
-        }
-        allow_background_cursor();
-        // SAFETY: passing kCGNullDirectDisplay (0) applies cursor visibility across all displays.
-        if parked {
-            self.hidden = unsafe { CGDisplayHideCursor(0) } == 0;
-        } else if unsafe { CGDisplayShowCursor(0) } == 0 {
-            self.hidden = false;
-            // Reset WindowServer's association when restoring local visibility.
-            let _ = CGDisplay::associate_mouse_and_mouse_cursor_position(true);
-        }
+        self.cursor.update(parked, Instant::now(), &self.control);
     }
     fn enter(&mut self, p: (i32, i32), delta: (i32, i32)) -> Result<bool> {
         if !self.control.can_send() {
@@ -596,6 +585,12 @@ pub fn run_capture(
         if stop.is_stopped() {
             break Ok(());
         }
+        // Service an EXIT wake before tap health checks or keyboard reconfiguration.
+        // Re-read ownership on every retry, including physical take-back and shutdown.
+        if !state.remote || state.cursor.deadline().is_some() {
+            let hide = state.remote || state.control.focus.parked_by(&state.control);
+            state.cursor.update(hide, now, &state.control);
+        }
         // CFRunLoop also wakes immediately on local input.
         let poll = Duration::from_millis(state.poll_ms(wake.is_some()).into());
         check = check.min(now + poll);
@@ -688,10 +683,18 @@ pub fn run_capture(
         } else {
             check
         };
+        // Only a pending transition needs another clock read; leave the active
+        // motion loop's sampling cost unchanged.
+        let wait = match state.cursor.deadline() {
+            Some(cursor) => deadline
+                .min(cursor)
+                .saturating_duration_since(Instant::now()),
+            None => deadline.saturating_duration_since(now),
+        };
         // Drain CoreFoundation/ObjC autoreleased objects created during CGEventTap dispatch
         // on this dedicated Rust thread so CFData buffers do not accumulate unboundedly.
         objc2::rc::autoreleasepool(|_| {
-            CFRunLoop::run_in_mode(mode, deadline.saturating_duration_since(now), true);
+            CFRunLoop::run_in_mode(mode, wait, true);
         });
     };
     unsafe {
@@ -708,7 +711,7 @@ pub fn run_capture(
 
 // The public cursor APIs may be ignored for background apps. Resolve
 // WindowServer's optional per-connection property without a hard dependency.
-fn allow_background_cursor() {
+pub(super) fn allow_background_cursor() {
     use core_foundation::{boolean::CFBoolean, string::CFString};
     unsafe extern "C" {
         fn dlsym(handle: *mut c_void, name: *const std::ffi::c_char) -> *mut c_void;
