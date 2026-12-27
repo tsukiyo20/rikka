@@ -428,6 +428,9 @@ impl Drop for Capture {
         if self.remote && self.ordered(EXIT, 0).is_err() {
             self.control.stop();
         }
+        #[cfg(target_os = "macos")]
+        self.restore_on_shutdown();
+        #[cfg(not(target_os = "macos"))]
         self.restore();
     }
 }

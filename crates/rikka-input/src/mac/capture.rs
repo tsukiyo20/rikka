@@ -27,7 +27,8 @@ fn is_physical_reclaim_event(event_type: u32, dx: i32, dy: i32, source_pid: i32)
 
 impl Capture {
     pub(crate) fn idle_cursor(&mut self, parked: bool) {
-        self.cursor.update(parked, Instant::now(), &self.control);
+        self.cursor
+            .update(parked, self.remote, Instant::now(), &self.control);
     }
     fn enter(&mut self, p: (i32, i32), delta: (i32, i32)) -> Result<bool> {
         if !self.control.can_send() {
@@ -126,6 +127,18 @@ impl Capture {
         self.idle_cursor(true);
     }
     pub(crate) fn restore(&mut self) {
+        self.restore_target();
+        // Recheck parking against the home session after a multi-device hop.
+        self.idle_cursor(false);
+    }
+
+    pub(crate) fn restore_on_shutdown(&mut self) {
+        self.restore_target();
+        // Never re-hide on behalf of a retiring session.
+        self.cursor.release(Instant::now(), &self.control);
+    }
+
+    fn restore_target(&mut self) {
         if self.remote {
             self.captured = Default::default();
             self.relative.set(false, 0);
@@ -149,7 +162,6 @@ impl Capture {
             }
         }
 
-        self.idle_cursor(false);
         self.reset_target();
     }
 
@@ -589,7 +601,7 @@ pub fn run_capture(
         // Re-read ownership on every retry, including physical take-back and shutdown.
         if !state.remote || state.cursor.deadline().is_some() {
             let hide = state.remote || state.control.focus.parked_by(&state.control);
-            state.cursor.update(hide, now, &state.control);
+            state.cursor.update(hide, state.remote, now, &state.control);
         }
         // CFRunLoop also wakes immediately on local input.
         let poll = Duration::from_millis(state.poll_ms(wake.is_some()).into());

@@ -57,7 +57,30 @@ impl Cursor {
         }
     }
 
-    pub fn update(&mut self, hide: bool, now: Instant, stop: &StopHandle) {
+    pub fn update(&mut self, hide: bool, remote: bool, now: Instant, stop: &StopHandle) {
+        // Only the tap thread changes remote. The network can change parking
+        // or stop the session while CoreGraphics is servicing our request.
+        self.reconcile(
+            hide,
+            now,
+            || !stop.is_stopped() && (remote || stop.focus.parked_by(stop)),
+            |cursor, target| cursor.apply(target, now, stop),
+        );
+    }
+
+    pub fn release(&mut self, now: Instant, stop: &StopHandle) {
+        if self.due(false, now) {
+            self.apply(false, now, stop);
+        }
+    }
+
+    fn reconcile(
+        &mut self,
+        hide: bool,
+        now: Instant,
+        mut desired: impl FnMut() -> bool,
+        mut apply: impl FnMut(&mut Self, bool),
+    ) {
         if hide == self.hidden && self.retry.is_none() && self.verify.is_none() {
             return;
         }
@@ -80,6 +103,22 @@ impl Cursor {
             }
             return;
         }
+        apply(self, hide);
+        if self.hidden != hide {
+            return; // Failed. Keep the existing backoff.
+        }
+        let latest = desired();
+        if latest != hide && self.due(latest, Instant::now()) {
+            apply(self, latest);
+            // Yield to input even if ownership flipped again. Reconcile on
+            // the next turn without waiting for the normal health check.
+            if self.hidden == latest && desired() != latest {
+                self.retry = Some(Instant::now());
+            }
+        }
+    }
+
+    fn apply(&mut self, hide: bool, now: Instant, stop: &StopHandle) {
         if hide && self.failures == 0 && crate::verbose_diagnostics() && stop.focus.parked_by(stop)
         {
             self.trace = stop
@@ -176,5 +215,117 @@ mod tests {
         assert!(c.deadline().is_none());
         assert!(c.due(false, t));
         c.complete(false, 0, t);
+    }
+
+    // Never call the real WindowServer from a simulated cursor's destructor.
+    fn simulated(hidden: bool) -> std::mem::ManuallyDrop<Cursor> {
+        let mut cursor = std::mem::ManuallyDrop::new(Cursor::default());
+        cursor.hidden = hidden;
+        cursor
+    }
+
+    #[test]
+    fn stable_motion_skips_both_recheck_and_system_calls() {
+        let mut c = simulated(false);
+        let t = Instant::now();
+        let mut reads = 0;
+        let mut calls = 0;
+        for target in [true, false] {
+            for _ in 0..8000 {
+                c.reconcile(
+                    target,
+                    t,
+                    || {
+                        reads += 1;
+                        target
+                    },
+                    |c, h| {
+                        calls += 1;
+                        c.complete(h, 0, t);
+                    },
+                );
+            }
+        }
+        assert_eq!((reads, calls), (2, 2));
+    }
+
+    #[test]
+    fn reversals_during_hide_or_show_are_balanced_immediately() {
+        for initial in [true, false] {
+            let mut c = simulated(initial);
+            let t = Instant::now();
+            let mut calls = vec![];
+            c.reconcile(
+                !initial,
+                t,
+                || initial,
+                |c, h| {
+                    calls.push(h);
+                    c.complete(h, 0, t);
+                },
+            );
+            assert_eq!(calls, [!initial, initial]);
+            assert_eq!(c.hidden, initial);
+            assert!(c.deadline().is_none());
+        }
+    }
+
+    #[test]
+    fn failed_compensation_retries_only_the_outstanding_transition() {
+        for initial in [true, false] {
+            let mut c = simulated(initial);
+            let t = Instant::now();
+            c.reconcile(
+                !initial,
+                t,
+                || initial,
+                |c, h| c.complete(h, i32::from(h == initial), t),
+            );
+            assert_eq!(c.hidden, !initial);
+            assert_eq!(c.deadline(), Some(t + Duration::from_millis(2)));
+            c.reconcile(initial, t, || panic!(), |_, _| panic!());
+            let later = t + Duration::from_millis(2);
+            c.reconcile(
+                initial,
+                later,
+                || initial,
+                |c, h| {
+                    assert_eq!(h, initial);
+                    c.complete(h, 0, later);
+                },
+            );
+            assert_eq!(c.hidden, initial);
+            assert!(c.deadline().is_none());
+        }
+    }
+
+    #[test]
+    fn repeated_reversals_yield_after_one_correction_then_converge() {
+        let mut c = simulated(false);
+        let mut calls = vec![];
+        for _ in 0..64 {
+            let t = Instant::now();
+            let mut targets = [false, true].into_iter();
+            c.reconcile(
+                true,
+                t,
+                || targets.next().unwrap(),
+                |c, h| {
+                    calls.push(h);
+                    c.complete(h, 0, t);
+                },
+            );
+            assert_eq!(calls, [true, false]);
+            calls.clear();
+            assert!(c.deadline().unwrap() <= Instant::now());
+        }
+        c.reconcile(
+            true,
+            Instant::now(),
+            || true,
+            |c, h| c.complete(h, 0, Instant::now()),
+        );
+        assert!(c.hidden);
+        assert!(c.deadline().is_none());
     }
 }
