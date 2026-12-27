@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.8",
-  "notes": "## What's Changed in v1.2.8\n\n### Changed\n- **Full `.log` Diagnostics Export**: Diagnostics export now saves as `Rikka-diagnostics.log` and includes the complete bounded rolling logs (`rikka.prev.log` + `rikka.log`) read on a background thread without 16 KB truncation.\n\n### Fixed\n- **Windows Smooth Dual-Window Cursor Hiding & Zero Edge Stutter**: Replaced single-window edge-to-center hider transitions with dual 64\u00d764 edge + center hider windows and message-loop `GetCursorInfo` warp confirmation outside `WH_MOUSE_LL`, eliminating both center cursor flashes and DWM edge stutter on fast flicks.\n- **Windows Elevated-Window Return Teleport**: Added a 50ms post-return guard in both the SYSTEM input worker and local mouse hook to swallow stale in-flight kernel `WM_MOUSEMOVE` packets still anchored at the center after `SetCursorPos(back)`, and deferred premature cursor reveal until SYSTEM `SetCursorPos(back)` completes.\n- **Windows SYSTEM Input Service Reconnect Deadlock**: Called `CancelIoEx` on synchronous Named Pipe event handles before joining worker threads and disconnecting pipes so `RikkaInputService` reconnects cleanly after peer restarts or updates.\n- **Dropped UI Button Clicks Under Live Telemetry**: Decoupled 2-second RTT/jitter telemetry updates from structural UI snapshots so native buttons on macOS and Windows (e.g. Check for Updates, More, Done) are never rebuilt mid-click.\n",
+  "version": "1.2.9-beta.1",
+  "notes": "### Beta 1.2.9-beta.1\n- **Verified Screen Locking**: Separated manual remote locking permissions per device from automatic lock broadcasts, negotiated lock requests over QUIC with OS-confirmed lock/unlock status, and surfaced per-device results in the tray and status banner.\n- **NSH UI & Accessibility Polish**: Centralized all theme tokens, added keyboard focus rings (`.focus_visible`), replaced all UI text characters with unified SVG icons, honored system Reduce Motion, upgraded modals to native `nsh_base::dialog()`, and added a localized desktop application menu.\n- **Localized Session Notices**: Localized session notices across all 5 languages and refreshed bilingual setup and sharing guides.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8/Rikka-1.2.8-macos-aarch64.tar.gz",
-      "sha256": "97f97de2b7b890480c38331bf24a5ceeee3399ac9cb27ad96cfea96b88d96b10",
-      "size": 14636544
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.9-beta.1/Rikka-1.2.9-beta.1-macos-aarch64.tar.gz",
+      "sha256": "16315c03cd79d8af2349ab927fb0c22f0654db6293616833df5282a4343317a4",
+      "size": 14680171
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8/Rikka-1.2.8-macos-x86_64.tar.gz",
-      "sha256": "a1bf8bb8597346ceedcb6e1e6f2b9a7e8a4001e7b1f8a89be15c4540941a2a07",
-      "size": 16009714
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.9-beta.1/Rikka-1.2.9-beta.1-macos-x86_64.tar.gz",
+      "sha256": "58813574c9b9e9e8ed41330e5716fe845078227fbb14056ca397dbfc6abba894",
+      "size": 16056908
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8/Rikka-1.2.8-windows-x86_64.zip",
-      "sha256": "c62f8e43122e75f639224c6813a0f024cba1bcfacb647e2a5f5d6aabcb708390",
-      "size": 35148378
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.9-beta.1/Rikka-1.2.9-beta.1-windows-x86_64.zip",
+      "sha256": "5fb39de680e56769f95a984e535d409c530a47bad6af5cb6619725a927f7a233",
+      "size": 35167415
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.8/Rikka-1.2.8-windows-x86_64.msi",
-      "sha256": "343d7824e1c54bf7e86b707e33cdf867482e59785a61cadbbe1444c02c5df752",
-      "size": 40392192
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.9-beta.1/Rikka-1.2.9-beta.1-windows-x86_64.msi",
+      "sha256": "bddce02e5d682a2ed02974c72f3984c23d1f955562b8a23b0d003cd96f5220bb",
+      "size": 40413696
     }
   }
 }
