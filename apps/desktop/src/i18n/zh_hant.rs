@@ -74,6 +74,8 @@ pub(super) const STRINGS: Strings = Strings {
     diag_hint: "匯出狀態、效能資料與本機日誌，可能包含先前的執行紀錄。分享前請檢查內容。",
     diag_saved: "診斷記錄已儲存",
     diag_error: "無法儲存 .log 檔案。請選擇有寫入權限的資料夾。",
+    diag_verbose: "詳細除錯日誌",
+    diag_verbose_hint: "開啟後記錄詳細的跨屏與輸入事件以利排查問題，關閉後無額外效能開銷。",
     #[cfg(feature = "release-updates")]
     update_interrupted: "上次更新未完成，目前版本仍可使用。可重新檢查並下載更新。",
     #[cfg(feature = "release-updates")]

@@ -4,8 +4,8 @@ use crate::{
     ui::{Kind, action, setting_row},
 };
 use nsh_core::{
-    element::{Owner, blocking},
-    file_dialog::FileDialog,
+    element::{Owner, blocking, reveal_path},
+    file_dialog::{FileDialog, FileFilter},
     prelude::*,
 };
 use rikka_session::{FilePhase, ShareState, Snapshot, State};
@@ -180,21 +180,21 @@ fn ensure_log_extension(path: &Path) -> std::path::PathBuf {
     }
 }
 
-fn save(path: &Path, report: &str) -> io::Result<()> {
+fn save(path: &Path, report: &str) -> io::Result<std::path::PathBuf> {
     let target = ensure_log_extension(path);
     let mut tmp =
         tempfile::NamedTempFile::new_in(target.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
     tmp.write_all(report.as_bytes())?;
     tmp.as_file().sync_all()?;
     tmp.persist(&target)?;
-    Ok(())
+    Ok(target)
 }
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub enum Export {
     #[default]
     Idle,
     Busy,
-    Saved,
+    Saved(std::path::PathBuf),
     Failed,
 }
 
@@ -203,59 +203,75 @@ pub fn export_state() -> Signal<Export> {
 }
 
 pub fn row(t: &'static Strings, state: Signal<Snapshot>, status: Signal<Export>) -> View {
-    let hint = match status.get() {
+    let current = status.get();
+    let hint = match &current {
         Export::Idle => t.diag_hint,
         Export::Busy => "…",
-        Export::Saved => t.diag_saved,
+        Export::Saved(_) => t.diag_saved,
         Export::Failed => t.diag_error,
     };
-    setting_row(
-        t.diag_log,
-        hint,
-        action(t.diag_export, Kind::Quiet, move || {
-            if matches!(status.get_untracked(), Export::Busy) {
-                return;
-            }
-            status.set(Export::Busy);
-            let mut report = LOG.lock().unwrap().report(&state.get_untracked());
-            Owner::detached().run(|| {
-                spawn(async move {
-                    let result = match FileDialog::new()
-                        .file_name("Rikka-diagnostics.log")
-                        .save_file()
-                        .await
+    let mut controls = view().flex_row().items_center().gap(px(8.));
+    if let Export::Saved(saved_path) = current {
+        controls = controls.child(action(t.file_reveal, Kind::Quiet, move || {
+            drop(reveal_path(&saved_path));
+        }));
+    }
+    controls = controls.child(action(t.diag_export, Kind::Quiet, move || {
+        if matches!(status.get_untracked(), Export::Busy) {
+            return;
+        }
+        status.set(Export::Busy);
+        let mut report = LOG.lock().unwrap().report(&state.get_untracked());
+        Owner::detached().run(|| {
+            spawn(async move {
+                let result = match FileDialog::new()
+                    .file_name("Rikka-diagnostics.log")
+                    .filter(FileFilter::new("Log", ["log"]))
+                    .save_file()
+                    .await
+                {
+                    Ok(Some(path)) => match blocking(move || {
+                        let full = crate::logging::full_logs();
+                        if !full.is_empty() {
+                            report.push_str("\n--- full log ---\n");
+                            report.push_str(&full);
+                        }
+                        let bytes = report.len();
+                        save(&path, &report).map(|saved| (saved, bytes))
+                    })
+                    .await
                     {
-                        Ok(Some(path)) => match blocking(move || {
-                            let full = crate::logging::full_logs();
-                            if !full.is_empty() {
-                                report.push_str("\n--- full log ---\n");
-                                report.push_str(&full);
-                            }
-                            save(&path, &report)
-                        })
-                        .await
-                        {
-                            Ok(Ok(())) => Export::Saved,
-                            Ok(Err(err)) => {
-                                tracing::warn!(error = %err, "failed to write diagnostics report");
-                                Export::Failed
-                            }
-                            Err(err) => {
-                                tracing::warn!(error = ?err, "diagnostics export worker failed");
-                                Export::Failed
-                            }
-                        },
-                        Ok(None) => Export::Idle,
-                        Err(err) => {
-                            tracing::warn!(error = ?err, "diagnostics save dialog failed");
+                        Ok(Ok((saved, bytes))) => {
+                            tracing::info!(
+                                path = %saved.display(),
+                                bytes,
+                                "exported diagnostics report"
+                            );
+                            Export::Saved(saved)
+                        }
+                        Ok(Err(err)) => {
+                            tracing::warn!(error = %err, "failed to write diagnostics report");
                             Export::Failed
                         }
-                    };
-                    status.set(result);
-                })
-            });
-        }),
-    )
+                        Err(err) => {
+                            tracing::warn!(error = ?err, "diagnostics export worker failed");
+                            Export::Failed
+                        }
+                    },
+                    Ok(None) => {
+                        tracing::info!("diagnostics report export cancelled");
+                        Export::Idle
+                    }
+                    Err(err) => {
+                        tracing::warn!(error = %err, "diagnostics save dialog failed");
+                        Export::Failed
+                    }
+                };
+                status.set(result);
+            })
+        });
+    }));
+    setting_row(t.diag_log, hint, controls)
 }
 
 #[test]

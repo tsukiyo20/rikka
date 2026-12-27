@@ -1,7 +1,10 @@
 use crate::{
     i18n,
     pages::devices::Dispatcher,
-    ui::{caption, dot, group, line, page_shell, pill, section_label, segmented, setting_row},
+    ui::{
+        caption, dot, group, line, page_shell, pill, section_label, segmented, setting_row,
+        toggle_switch,
+    },
 };
 use nsh_core::prelude::*;
 use rikka_session::{Command, LanguagePref, ShareState, Snapshot, State, ThemeMode};
@@ -15,6 +18,7 @@ pub fn page(
     let login = super::setup::Login::new();
     let input_service = super::setup::InputServiceToggle::new();
     let diag_open = signal(false);
+    let verbose_logs = signal(rikka_session::verbose_diagnostics());
     let export_status = crate::diagnostics::export_state();
     let modal_dispatch = dispatch.clone();
     // Ignore 2-second RTT/jitter/loss telemetry ticks for the main General page
@@ -236,6 +240,15 @@ pub fn page(
                                 .child(line())
                                 .child(details)
                                 .child(line())
+                                .child(setting_row(
+                                    t.diag_verbose,
+                                    t.diag_verbose_hint,
+                                    toggle_switch(t.diag_verbose, verbose_logs.get(), move |on| {
+                                        rikka_session::set_verbose_diagnostics(on);
+                                        verbose_logs.set(on);
+                                    }),
+                                ))
+                                .child(line())
                                 .child(crate::diagnostics::row(t, state, export_status))
                         }),
                 )
@@ -290,6 +303,11 @@ mod tests {
         app.wait_for("外观模式").unwrap();
         app.press("权限与链路诊断").unwrap();
         app.wait_for("诊断日志").unwrap();
+        rikka_session::set_verbose_diagnostics(false);
+        app.press("详细调试日志").unwrap();
+        assert!(rikka_session::verbose_diagnostics());
+        app.press("详细调试日志").unwrap();
+        assert!(!rikka_session::verbose_diagnostics());
         let folder = tempfile::tempdir().unwrap();
         let output = folder.path().join("report.log");
         app.on_save_dialog(Some(output.clone())).unwrap();

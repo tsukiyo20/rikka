@@ -108,6 +108,8 @@ pub struct Strings {
     pub diag_hint: &'static str,
     pub diag_saved: &'static str,
     pub diag_error: &'static str,
+    pub diag_verbose: &'static str,
+    pub diag_verbose_hint: &'static str,
     #[cfg(feature = "release-updates")]
     pub update_interrupted: &'static str,
     #[cfg(feature = "release-updates")]

@@ -74,6 +74,8 @@ pub(super) const STRINGS: Strings = Strings {
     diag_hint: "导出状态、性能数据和本地日志，可能包含之前运行的记录。分享前请检查内容。",
     diag_saved: "诊断日志已保存",
     diag_error: "无法保存 .log 文件。请选择有写入权限的文件夹。",
+    diag_verbose: "详细调试日志",
+    diag_verbose_hint: "开启后记录详细的穿屏与输入事件以便排查问题，关闭后无额外性能开销。",
     #[cfg(feature = "release-updates")]
     update_interrupted: "上次更新未完成，当前版本仍可使用。可重新检查并下载更新。",
     #[cfg(feature = "release-updates")]

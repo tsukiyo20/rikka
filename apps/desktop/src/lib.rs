@@ -416,27 +416,28 @@ pub fn App() -> impl IntoElement {
             effect(move || {
                 use nsh_core::{desktop::MenuRole, element::desktop::MenuItem};
                 let t = i18n::strings(lang_key.get());
+                let mut app_items = vec![
+                    MenuItem::role(MenuRole::About),
+                    MenuItem::separator(),
+                    MenuItem::new(t.nav_general)
+                        .shortcut("cmd+,")
+                        .on_select(move || {
+                            active_tab.set(Tab::General);
+                            desktop::current_window().show();
+                            desktop::current_window().focus();
+                        }),
+                ];
+                #[cfg(target_os = "macos")]
+                {
+                    app_items.push(MenuItem::separator());
+                    app_items.push(MenuItem::role(MenuRole::Hide));
+                    app_items.push(MenuItem::role(MenuRole::HideOthers));
+                    app_items.push(MenuItem::role(MenuRole::ShowAll));
+                }
+                app_items.push(MenuItem::separator());
+                app_items.push(MenuItem::role(MenuRole::Quit));
                 desktop::set_application_menu(vec![
-                    MenuItem::submenu(
-                        "Rikka",
-                        vec![
-                            MenuItem::role(MenuRole::About),
-                            MenuItem::separator(),
-                            MenuItem::new(t.nav_general)
-                                .shortcut("cmd+,")
-                                .on_select(move || {
-                                    active_tab.set(Tab::General);
-                                    desktop::current_window().show();
-                                    desktop::current_window().focus();
-                                }),
-                            MenuItem::separator(),
-                            MenuItem::role(MenuRole::Hide),
-                            MenuItem::role(MenuRole::HideOthers),
-                            MenuItem::role(MenuRole::ShowAll),
-                            MenuItem::separator(),
-                            MenuItem::role(MenuRole::Quit),
-                        ],
-                    ),
+                    MenuItem::submenu("Rikka", app_items),
                     MenuItem::submenu(
                         "Edit",
                         vec![
