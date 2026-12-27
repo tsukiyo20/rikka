@@ -1,47 +1,57 @@
 //! In-app centered modal sheets and confirmation dialog host.
 use super::controls::{Kind, action, caption};
 use crate::theme;
-use nsh_core::prelude::*;
+use nsh_core::{element::Accessible, prelude::*};
 
-pub fn modal(title: impl Into<SharedString>, body: View, actions: View) -> View {
-    view()
-        .absolute()
-        .left(px(0.))
-        .top(px(-38.))
-        .right(px(0.))
-        .bottom(px(0.))
-        .pt(px(38.))
-        .items_center()
-        .justify_center()
-        .bg(theme::scrim())
+pub fn modal(
+    title: impl Into<SharedString>,
+    body: View,
+    actions: View,
+    on_cancel: impl Fn() + 'static,
+) -> AnyElement {
+    let title = title.into();
+    nsh_base::dialog()
+        .label(title.clone())
+        .close_on_escape(true)
+        .on_cancel(on_cancel)
         .child(
             view()
-                .w(px(400.))
-                .max_w(px(440.))
-                .rounded(px(14.))
-                .bg(theme::modal_bg())
-                .border_1()
-                .border_color(theme::card_border())
-                .shadow_lg()
-                .flex_col()
-                .gap(px(14.))
-                .p(px(20.))
+                .flex_1()
+                .w_full()
+                .h_full()
+                .items_center()
+                .justify_center()
+                .bg(theme::scrim())
                 .child(
-                    text(title.into())
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme::ink())
-                        .text_size(px(14.5)),
-                )
-                .child(scroll().max_h(px(380.)).child(body))
-                .child(
-                    actions
-                        .w_full()
-                        .flex_row()
-                        .gap(px(8.))
-                        .items_center()
-                        .justify_end(),
+                    view()
+                        .w(px(400.))
+                        .max_w(px(440.))
+                        .rounded(px(14.))
+                        .bg(theme::modal_bg())
+                        .border_1()
+                        .border_color(theme::card_border())
+                        .shadow_lg()
+                        .flex_col()
+                        .gap(px(14.))
+                        .p(px(20.))
+                        .child(
+                            text(title)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::ink())
+                                .text_size(px(14.5)),
+                        )
+                        .child(scroll().max_h(px(380.)).child(body))
+                        .child(
+                            actions
+                                .w_full()
+                                .flex_row()
+                                .gap(px(8.))
+                                .items_center()
+                                .justify_end(),
+                        ),
                 ),
         )
+        .into_element()
 }
 
 #[allow(dead_code)]
@@ -139,7 +149,7 @@ pub async fn confirm_dialog(
 pub fn modal_host() -> impl IntoElement {
     dynamic(|| {
         let Some(prompt) = nsh_core::element::global::<ModalSlot>().get().0 else {
-            return view();
+            return view().into_element();
         };
         let mut actions = view();
         if let Some(cancel) = prompt.cancel_label {
@@ -156,6 +166,12 @@ pub fn modal_host() -> impl IntoElement {
                 resolve_modal(&answer, true);
             },
         ));
-        modal(prompt.title, view().child(caption(prompt.message)), actions)
+        let on_cancel_answer = prompt.answer.clone();
+        modal(
+            prompt.title,
+            view().child(caption(prompt.message)),
+            actions,
+            move || resolve_modal(&on_cancel_answer, false),
+        )
     })
 }

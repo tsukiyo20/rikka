@@ -423,7 +423,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         ))
         .child(dynamic(move || {
             let Some((target, dev_name)) = forget.get() else {
-                return view();
+                return view().into_element();
             };
             let t = i18n::strings(i18n::current(state.get().language));
             let confirm_dispatch = dispatch.clone();
@@ -436,6 +436,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                         forget.set(None);
                         confirm_dispatch(Command::Forget(target.clone()));
                     })),
+                move || forget.set(None),
             )
         }))
 }

@@ -595,6 +595,8 @@ fn stale_or_other_local_link_still_allows_rebinding_peer_display() {
 #[test]
 fn popup_menu_callback_survives_mid_menu_snapshot_update() {
     static MID_MENU_COMMANDS: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+    static TRIGGER_DDC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    TRIGGER_DDC.store(false, std::sync::atomic::Ordering::Release);
 
     #[component]
     fn MidMenuRedrawFixture() -> impl IntoElement {
@@ -662,27 +664,22 @@ fn popup_menu_callback_survives_mid_menu_snapshot_update() {
                 log.lock().unwrap().push(cmd);
             }
         });
+        spawn(async move {
+            loop {
+                next_frame().await;
+                if TRIGGER_DDC.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                    state.update(|s| {
+                        s.local_displays[0].probe.input = rikka_session::InputStatus::Source(17);
+                    });
+                    break;
+                }
+            }
+        });
         app_window().id("mid-menu").content(move || {
             view()
                 .flex_1()
                 .relative()
                 .child(page(state, dispatch.clone(), || {}))
-                .child(
-                    view()
-                        .absolute()
-                        .top(px(4.))
-                        .right(px(4.))
-                        .child(crate::ui::action(
-                            "模拟DDC刷新",
-                            crate::ui::Kind::Quiet,
-                            move || {
-                                state.update(|s| {
-                                    s.local_displays[0].probe.input =
-                                        rikka_session::InputStatus::Source(17);
-                                });
-                            },
-                        )),
-                )
         })
     }
 
@@ -696,8 +693,10 @@ fn popup_menu_callback_survives_mid_menu_snapshot_update() {
     app.press("去配置").unwrap();
     app.wait_for("共享显示器设置").unwrap();
     app.press("对应的对端屏幕").unwrap();
-    // Force workspace dynamic() to re-run while the popup menu is still open.
-    app.press("模拟DDC刷新").unwrap();
+    // Force workspace dynamic() to re-run from a background probe while the
+    // native modal dialog and popup menu are still open.
+    TRIGGER_DDC.store(true, std::sync::atomic::Ordering::Release);
+    app.wait_for("共享显示器设置").unwrap();
     app.choose_menu_item("推荐匹配 · Tsuki · TCL R32U81 (3840×2160)")
         .unwrap();
     let commands = MID_MENU_COMMANDS.get().unwrap().lock().unwrap();

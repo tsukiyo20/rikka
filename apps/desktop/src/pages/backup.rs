@@ -54,11 +54,12 @@ pub fn row(t: &'static Strings, status: Status, send: Dispatcher) -> View {
     )
 }
 
-pub fn confirm_modal(t: &'static Strings, status: Status, send: Dispatcher) -> Option<View> {
+pub fn confirm_modal(t: &'static Strings, status: Status, send: Dispatcher) -> Option<AnyElement> {
     if status != Status::Confirm {
         return None;
     }
     let cancel = send.clone();
+    let esc_cancel = send.clone();
     Some(modal(
         t.apply_backup,
         view().child(caption(t.scope)),
@@ -69,5 +70,6 @@ pub fn confirm_modal(t: &'static Strings, status: Status, send: Dispatcher) -> O
             .child(action(t.restore, Kind::Primary, move || {
                 send(Command::ConfirmImport(true))
             })),
+        move || esc_cancel(Command::ConfirmImport(false)),
     ))
 }

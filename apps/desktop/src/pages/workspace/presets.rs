@@ -264,7 +264,7 @@ impl Picker {
         s: &Snapshot,
         t: &'static i18n::Strings,
         send: Dispatcher,
-    ) -> Option<View> {
+    ) -> Option<AnyElement> {
         let cancel = action(t.dev_cancel, Kind::Quiet, move || {
             self.dialog.set(Dialog::Closed)
         });
@@ -314,7 +314,9 @@ impl Picker {
                         });
                         self.dialog.set(Dialog::Closed);
                     }));
-                Some(crate::ui::modal(title, body, actions))
+                Some(crate::ui::modal(title, body, actions, move || {
+                    self.dialog.set(Dialog::Closed)
+                }))
             }
             Dialog::Remove(name) => {
                 let body = view().child(crate::ui::caption(format!("{} · {name}", t.ws_remove)));
@@ -325,7 +327,12 @@ impl Picker {
                             send(Command::DeletePreset(name.clone()));
                             self.dialog.set(Dialog::Closed);
                         }));
-                Some(crate::ui::modal(t.preset_delete, body, actions))
+                Some(crate::ui::modal(
+                    t.preset_delete,
+                    body,
+                    actions,
+                    move || self.dialog.set(Dialog::Closed),
+                ))
             }
             Dialog::Switch(name, scene) => {
                 let title = format!("{name} · {} ({})", t.ws_confirm, scene.count());
@@ -340,12 +347,15 @@ impl Picker {
                             send(Command::SwitchPreset(scene.clone()));
                             self.dialog.set(Dialog::Closed);
                         }));
-                Some(crate::ui::modal(title, body, actions))
+                Some(crate::ui::modal(title, body, actions, move || {
+                    self.dialog.set(Dialog::Closed)
+                }))
             }
             Dialog::Unavailable => Some(crate::ui::modal(
                 t.ws_default,
                 view().child(crate::ui::caption(t.scene_wait)),
                 view().child(cancel),
+                move || self.dialog.set(Dialog::Closed),
             )),
         }
     }
