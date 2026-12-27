@@ -62,7 +62,7 @@ async fn named_layout_restores_owners_and_relay_needs_local_opt_in() -> Result<(
     a.command(assign(false));
     a.command(Command::SavePreset("Solo".into()));
     a.command(Command::ActivatePreset("Studio".into()));
-    assert!(!a.hub.notice.is_empty());
+    assert_eq!(a.hub.notice, Some(SessionNotice::CheckInputs));
     assert!(!a.hub.snapshot(&a.local).local_displays[0].hidden);
     a.command(Command::ApplyPreset("Studio".into()));
     assert!(a.hub.snapshot(&a.local).local_displays[0].hidden);
@@ -75,7 +75,7 @@ async fn named_layout_restores_owners_and_relay_needs_local_opt_in() -> Result<(
         target: None,
     });
     a.command(Command::ApplyPreset("Studio".into()));
-    assert!(!a.hub.notice.is_empty());
+    assert_eq!(a.hub.notice, Some(SessionNotice::SetupChanged));
     assert!(a.hub.vault.panels[&peer].links.is_empty());
     a.command(Command::Forget(peer));
     assert!(a.hub.vault.presets.is_empty());
@@ -91,9 +91,9 @@ async fn workspace_keys_are_local_unique_and_persistent() -> Result<()> {
     assert!(node.hub.snapshot(&node.local).shortcuts.is_empty());
     node.command(Command::BindPreset("Solo".into(), 3));
     node.command(Command::BindPreset("Split".into(), 3));
-    assert!(!node.hub.notice.is_empty());
+    assert_eq!(node.hub.notice, Some(SessionNotice::ShortcutUnavailable));
     node.command(Command::BindPreset("Split".into(), 10));
-    assert!(!node.hub.notice.is_empty());
+    assert_eq!(node.hub.notice, Some(SessionNotice::ShortcutUnavailable));
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("bindings.db");
     store::save_to_path(&path, &node.hub.vault)?;
@@ -285,7 +285,7 @@ async fn selected_workspace_persists_pins_and_local_edits() -> Result<()> {
     }
     assert_eq!(a.hub.snapshot(&a.local).pinned.len(), 3);
     a.command(Command::PinPreset("Four".into(), true));
-    assert!(!a.hub.notice.is_empty());
+    assert_eq!(a.hub.notice, Some(SessionNotice::PinLimit));
     a.command(Command::PinPreset("One".into(), false));
     a.command(Command::PinPreset("Four".into(), true));
     a.command(Command::RenamePreset("Four".into(), "Office".into()));

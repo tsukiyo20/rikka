@@ -313,12 +313,11 @@ impl Client {
                     s.ready = false;
                     s.recovery = false;
                     s.devices.clear();
-                    s.notice = if err.to_string().contains("already running") {
-                        "Rikka 已在运行，请切换到原窗口。"
+                    s.notice = Some(if err.to_string().contains("already running") {
+                        SessionNotice::AlreadyRunning
                     } else {
-                        "启动失败，请检查本地数据目录写入权限和局域网权限后重新打开。"
-                    }
-                    .into()
+                        SessionNotice::StartupFailed
+                    });
                 });
             }
         });

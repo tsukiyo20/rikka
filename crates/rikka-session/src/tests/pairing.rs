@@ -111,10 +111,10 @@ async fn mdns_pair_and_reconnect() -> Result<()> {
         };
         let (n, c) = {
             let update = ay
-                .wait_for(|s| code(s, &b.id).is_some() || !s.notice.is_empty())
+                .wait_for(|s| code(s, &b.id).is_some() || s.notice.is_some())
                 .await?;
             code(&update, &b.id)
-                .ok_or_else(|| format!("pairing failed before confirmation: {}", update.notice))?
+                .ok_or_else(|| format!("pairing failed before confirmation: {:?}", update.notice))?
         };
         let (m, d) = code(&*by.wait_for(|s| code(s, &a.id).is_some()).await?, &a.id).unwrap();
         assert_eq!(c, d);
@@ -220,7 +220,7 @@ async fn failed_forget_still_revokes_this_session() -> Result<()> {
     assert!(stop.is_stopped());
     assert!(!a.hub.live.contains_key(&id));
     assert!(!a.hub.vault.trusted.contains_key(&id));
-    assert!(!a.hub.notice.is_empty());
+    assert_eq!(a.hub.notice, Some(SessionNotice::UnpairNotSaved));
     assert!(safety::pending(&mut marker)?);
     a.command(Command::Scan);
     assert!(a.hub.snapshot(&a.local).permissions_unsaved);
@@ -348,5 +348,43 @@ async fn introduced_computers_pair_without_codes_and_forgetting_revokes_the_intr
     assert!(!a.hub.vault.options.introductions.contains_key(&bid));
     assert!(!a.hub.vault.options.introductions.contains_key(&cid));
     let _ = aid;
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_address_produces_a_localizable_notice() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    a.command(Command::ConnectAddress("bad host".into()));
+    for lang in [
+        LanguagePref::En,
+        LanguagePref::Ja,
+        LanguagePref::Ko,
+        LanguagePref::ZhHant,
+        LanguagePref::ZhHans,
+    ] {
+        a.command(Command::SetLanguage(lang));
+        let state = a.hub.snapshot(&a.local);
+        assert_eq!(state.language, lang);
+        assert_eq!(state.notice, Some(SessionNotice::InvalidAddress));
+    }
+    a.command(Command::Scan);
+    assert_eq!(a.hub.snapshot(&a.local).notice, None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn retrying_language_change_clears_the_save_error() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    a.hub.save = |_| Err("disk full".into());
+    a.command(Command::SetLanguage(LanguagePref::Ko));
+    assert_eq!(
+        a.hub.snapshot(&a.local).notice,
+        Some(SessionNotice::LanguageNotSaved)
+    );
+    a.hub.save = |_| Ok(());
+    a.command(Command::SetLanguage(LanguagePref::Ko));
+    let state = a.hub.snapshot(&a.local);
+    assert_eq!(state.language, LanguagePref::Ko);
+    assert_eq!(state.notice, None);
     Ok(())
 }

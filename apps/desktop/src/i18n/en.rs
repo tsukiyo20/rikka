@@ -1,6 +1,64 @@
 use super::Strings;
+use rikka_session::SessionNotice::*;
 
 pub(super) const STRINGS: Strings = Strings {
+    notice: |message| match message {
+        AlreadyRunning => "Rikka is already running. Switch to its open window.",
+        StartupFailed => {
+            "Rikka couldn’t start. Check access to local storage and the local network, then reopen Rikka."
+        }
+        DirectConnectionFailed => {
+            "Couldn’t connect. Check the IP address, port (default 24810) and firewall."
+        }
+        PeerUnavailable => {
+            "Check that the other computer is online and allows local network access."
+        }
+        PairingEnded => "Pairing was cancelled or timed out.",
+        TrustNotSaved => "Couldn’t save this pairing. The connection was closed.",
+        PortConflict => "Monitor ports conflict. Check the cable assignments.",
+        LayoutNotSaved => "Couldn’t save the display layout.",
+        PreferencesNotSaved => "Couldn’t save sharing preferences.",
+        InvalidAddress => "Enter an IP address or hostname, such as 192.168.1.10.",
+        IntroductionFailed => "To connect these computers, make sure both are paired and online.",
+        UnpairNotSaved => {
+            "Unpaired for now. Check your disk and save settings again before restarting."
+        }
+        MacMappingNotSaved => "Couldn’t save Mac keyboard mapping.",
+        KeyboardNotSaved => "Couldn’t save keyboard sharing settings.",
+        SharingToggleNotSaved => "Couldn’t save the sharing switch state.",
+        SharingNotSaved => "Couldn’t save sharing settings.",
+        EdgeNotSaved => "Couldn’t save the crossing edge.",
+        PositionNotSaved => "Couldn’t save the computer’s position.",
+        VisibilityNotSaved => "Couldn’t save computer visibility.",
+        OfflineNotSaved => "Couldn’t save the setting for hiding offline computers.",
+        DisplayNotSaved => "Couldn’t save display visibility.",
+        WiringNotSaved => {
+            "Couldn’t save wiring or layout. Move the pointer back here, check connections and reopen the menu."
+        }
+        LinkConflict => "Couldn’t link displays. Check for duplicate displays or ports.",
+        ChannelNotSaved => "Couldn’t save the update channel.",
+        AppearanceNotSaved => "Couldn’t save appearance settings.",
+        LanguageNotSaved => "Couldn’t save the language setting.",
+        ResetFailed => "Couldn’t reset the layout.",
+        PairTarget => "Pair with the destination computer first.",
+        InvalidNewPreset => {
+            "Use a unique name of 1–48 characters. You can save up to 64 workspaces."
+        }
+        PinLimit => "You can pin up to three workspaces.",
+        PresetGone => "This workspace has been deleted.",
+        InvalidPresetName => "Use a unique workspace name of 1–48 characters.",
+        ShortcutUnavailable => "Choose a different workspace shortcut.",
+        CheckInputs => {
+            "Check display connections, input sources and switching permissions on both computers."
+        }
+        SetupChanged => {
+            "Computers or cables have changed. Check the setup and save the workspace again."
+        }
+        ReturnFirst => "Move the pointer back to this computer first.",
+        WorkspaceNotSaved => {
+            "Couldn’t save the workspace. Check available disk space and write permissions."
+        }
+    },
     setup_preferences: "Default features",
     setup_motion: "Move past the screen edge to control a paired computer.",
     setup_clipboard_hint: "Newly paired devices share new text, images and files by default.",
@@ -31,9 +89,9 @@ pub(super) const STRINGS: Strings = Strings {
     troubleshoot: "If discovery fails, check the firewall, VPN and guest Wi-Fi isolation.",
     diag_export: "Export Log",
     diag_log: "Diagnostic log",
-    diag_hint: "Export session status, performance metrics, and local rolling diagnostic logs without device names, addresses or shared content.",
+    diag_hint: "Export status, performance data and recent logs. They may include earlier sessions. Review the file before sharing.",
     diag_saved: "Diagnostic log saved",
-    diag_error: "Could not save. Choose a writable .txt file.",
+    diag_error: "Couldn’t save the .log file. Choose a folder you can write to.",
     #[cfg(feature = "release-updates")]
     update_interrupted: "The last update did not finish. You can keep using this version or check for updates again.",
     #[cfg(feature = "release-updates")]
@@ -63,6 +121,8 @@ pub(super) const STRINGS: Strings = Strings {
     update_downloading: "Downloading",
     #[cfg(feature = "release-updates")]
     update_error: "Could not update Rikka",
+    #[cfg(feature = "release-updates")]
+    update_help: "Check your connection and free disk space, then check for updates again. If the problem continues, export a diagnostic log from General.",
     updates: "Check for Updates",
     found_count: "Nearby devices",
     no_route: "No local IPv4 address detected. Check Wi-Fi or Ethernet.",

@@ -28,7 +28,9 @@ pub fn resolve(pref: LanguagePref, sys: Locale) -> Lang {
             let tag = sys.as_str();
             match sys.language() {
                 "zh" => {
-                    if tag.contains("Hant")
+                    if tag.contains("Hans") {
+                        Lang::ZhHans
+                    } else if tag.contains("Hant")
                         || tag.ends_with("-TW")
                         || tag.ends_with("-HK")
                         || tag.ends_with("-MO")
@@ -71,6 +73,7 @@ pub fn edge_short(lang: Lang, edge: Edge) -> &'static str {
 }
 
 pub struct Strings {
+    pub notice: fn(rikka_session::SessionNotice) -> &'static str,
     // Navigation & sidebar
     pub setup_preferences: &'static str,
     pub setup_motion: &'static str,
@@ -134,6 +137,8 @@ pub struct Strings {
     pub update_downloading: &'static str,
     #[cfg(feature = "release-updates")]
     pub update_error: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_help: &'static str,
     pub updates: &'static str,
     pub found_count: &'static str,
     pub no_route: &'static str,
@@ -497,6 +502,10 @@ mod tests {
             Lang::ZhHant
         );
         assert_eq!(
+            resolve(LanguagePref::System, Locale::parse("zh-Hans-HK").unwrap()),
+            Lang::ZhHans
+        );
+        assert_eq!(
             resolve(LanguagePref::System, Locale::parse("zh-HK").unwrap()),
             Lang::ZhHant
         );
@@ -520,6 +529,28 @@ mod tests {
             resolve(LanguagePref::Ja, Locale::parse("en-US").unwrap()),
             Lang::Ja
         );
+    }
+
+    #[test]
+    fn common_failures_have_distinct_translations() {
+        use rikka_session::SessionNotice::*;
+        for notice in [
+            InvalidAddress,
+            DirectConnectionFailed,
+            PairingEnded,
+            WorkspaceNotSaved,
+            LanguageNotSaved,
+        ] {
+            let mut translations = std::collections::HashSet::new();
+            for lang in [Lang::En, Lang::ZhHans, Lang::ZhHant, Lang::Ja, Lang::Ko] {
+                let text = (strings(lang).notice)(notice);
+                assert!(!text.trim().is_empty(), "empty {notice:?} in {lang:?}");
+                assert!(
+                    translations.insert(text),
+                    "duplicate {notice:?} in {lang:?}"
+                );
+            }
+        }
     }
 
     #[test]

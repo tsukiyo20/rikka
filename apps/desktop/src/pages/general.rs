@@ -65,8 +65,8 @@ pub fn page(
                 if let ShareState::Unavailable(msg) = &s.share_state {
                     rows = rows.child(caption(t.input_issue(msg)));
                 }
-                if !s.notice.is_empty() {
-                    rows = rows.child(caption(s.notice.clone()));
+                if let Some(notice) = s.notice {
+                    rows = rows.child(caption((t.notice)(notice)));
                 }
                 rows
             });

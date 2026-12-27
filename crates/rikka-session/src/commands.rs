@@ -102,11 +102,12 @@ pub enum Command {
 
 impl Hub {
     pub(super) fn command(&mut self, cmd: Command, local: &Arc<Local>, tasks: &mut JoinSet<Event>) {
-        if !matches!(
-            cmd,
-            Command::ProbeResults(_) | Command::ReportLocalDisplays(_)
-        ) {
-            self.notice.clear();
+        match cmd {
+            Command::ProbeResults(_) | Command::ReportLocalDisplays(_) => {}
+            // A language change re-renders the current notice. A successful
+            // retry of a failed language change should clear its own error.
+            Command::SetLanguage(_) if self.notice != Some(SessionNotice::LanguageNotSaved) => {}
+            _ => self.notice = None,
         }
         if (self.scene.is_some() || self.switch_job.is_some())
             && matches!(
@@ -299,7 +300,7 @@ impl Hub {
                     return;
                 }
                 let Some((host, port)) = wire::parse_connect_target(&raw) else {
-                    self.notice = "地址格式无效，请输入 IP 或主机名（如 192.168.1.10）。".into();
+                    self.notice = Some(SessionNotice::InvalidAddress);
                     return;
                 };
                 let local = local.clone();
@@ -349,7 +350,7 @@ impl Hub {
             }
             Command::Introduce(a, b) => {
                 if self.introduce(&a, &b).is_err() {
-                    self.notice = "无法互相连接，请确认两台电脑都已配对并在线。".into();
+                    self.notice = Some(SessionNotice::IntroductionFailed);
                 }
             }
             Command::Allow(id, n) => {
@@ -413,8 +414,7 @@ impl Hub {
                 self.live.remove(&id);
                 self.dialing.remove(&id);
                 if self.remove_trusted(&local.id, &id).is_err() {
-                    self.notice =
-                        "本次运行已解除配对，但保存失败。重启前请检查磁盘并重新保存设置。".into()
+                    self.notice = Some(SessionNotice::UnpairNotSaved)
                 }
             }
             cmd @ (Command::SetRelay(_)
@@ -432,7 +432,7 @@ impl Hub {
                     None
                 };
                 if let Err(err) = self.workspace(&local.id, cmd) {
-                    self.notice = err.to_string();
+                    self.notice = Some(err);
                 } else if let Some(name) = apply {
                     self.window_command(local, name, WindowAction::Restore, tasks);
                 }
@@ -465,14 +465,14 @@ impl Hub {
                 let mut next = self.vault.clone();
                 next.mac_shortcuts = enabled;
                 if self.persist(next).is_err() {
-                    self.notice = "保存 Mac 键盘映射设置失败。".into();
+                    self.notice = Some(SessionNotice::MacMappingNotSaved);
                 }
             }
             Command::SetKeyboard(enabled) => {
                 let mut next = self.vault.clone();
                 next.keyboard = enabled;
                 if self.commit(next, !enabled).is_err() {
-                    self.notice = "保存键盘共享设置失败。".into();
+                    self.notice = Some(SessionNotice::KeyboardNotSaved);
                 }
             }
             Command::SetShareEnabled(enabled) => {
@@ -482,7 +482,7 @@ impl Hub {
                 }
                 next.share_enabled = enabled;
                 if self.commit(next, !enabled).is_err() {
-                    self.notice = "保存共享开关失败。".into();
+                    self.notice = Some(SessionNotice::SharingToggleNotSaved);
                     if !enabled {
                         self.reconcile(local, tasks);
                     }
@@ -498,7 +498,7 @@ impl Hub {
                     let mut next = self.vault.clone();
                     next.share_config = config;
                     if self.persist(next).is_err() {
-                        self.notice = "保存共享配置失败。".into();
+                        self.notice = Some(SessionNotice::SharingNotSaved);
                         return;
                     }
                     self.retry_inputs();
@@ -506,13 +506,13 @@ impl Hub {
             }
             Command::SetPeerEdge(id, edge) => {
                 if self.place_peer(&local.id, &id, edge, None).is_err() {
-                    self.notice = "保存设备方位失败。".into();
+                    self.notice = Some(SessionNotice::EdgeNotSaved);
                     return;
                 }
             }
             Command::SetPeerPosition(id, x, y, edge) => {
                 if self.place_peer(&local.id, &id, edge, Some((x, y))).is_err() {
-                    self.notice = "保存设备位置失败。".into();
+                    self.notice = Some(SessionNotice::PositionNotSaved);
                     return;
                 }
             }
@@ -521,7 +521,7 @@ impl Hub {
                 if let Some(dev) = next.trusted.get_mut(&id) {
                     dev.hidden = hidden;
                     if self.save_arrangement(next).is_err() {
-                        self.notice = "保存设备可见性失败。".into();
+                        self.notice = Some(SessionNotice::VisibilityNotSaved);
                     }
                 }
             }
@@ -529,7 +529,7 @@ impl Hub {
                 let mut next = self.vault.clone();
                 next.hide_offline = hide;
                 if self.persist(next).is_err() {
-                    self.notice = "保存离线设备隐藏设置失败。".into();
+                    self.notice = Some(SessionNotice::OfflineNotSaved);
                 }
             }
             Command::SetDisplayHidden {
@@ -555,7 +555,7 @@ impl Hub {
                     }
                 }
                 if self.save_arrangement(next).is_err() {
-                    self.notice = "保存显示器可见性失败。".into();
+                    self.notice = Some(SessionNotice::DisplayNotSaved);
                 }
             }
             Command::EditPanel {
@@ -564,8 +564,7 @@ impl Hub {
                 edit,
             } => {
                 if self.edit_panel(&local.id, &peer, &expected, edit).is_err() {
-                    self.notice =
-                        "接线或布局未保存。请将鼠标移回本机，检查连接并重新打开菜单。".into();
+                    self.notice = Some(SessionNotice::WiringNotSaved);
                 }
             }
             Command::ConfigurePanel {
@@ -577,7 +576,7 @@ impl Hub {
                     .configure_panel(&local.id, &peer, screen, target)
                     .is_err()
                 {
-                    self.notice = "无法关联，请检查屏幕和端口是否重复。".into();
+                    self.notice = Some(SessionNotice::LinkConflict);
                 }
             }
             Command::ProbeResults(results) => self.refresh_probes(&local.id, results),
@@ -586,21 +585,21 @@ impl Hub {
                 let mut next = self.vault.clone();
                 next.beta_updates = enabled;
                 if self.persist(next).is_err() {
-                    self.notice = "保存更新通道失败。".into();
+                    self.notice = Some(SessionNotice::ChannelNotSaved);
                 }
             }
             Command::SetThemeMode(mode) => {
                 let mut next = self.vault.clone();
                 next.theme_mode = mode;
                 if self.persist(next).is_err() {
-                    self.notice = "保存外观设置失败。".into();
+                    self.notice = Some(SessionNotice::AppearanceNotSaved);
                 }
             }
             Command::SetLanguage(lang) => {
                 let mut next = self.vault.clone();
                 next.language = lang;
                 if self.persist(next).is_err() {
-                    self.notice = "保存语言设置失败。".into();
+                    self.notice = Some(SessionNotice::LanguageNotSaved);
                 }
             }
             Command::ResetLayout => {
@@ -614,7 +613,7 @@ impl Hub {
                     next.sync_placement(&local.id, id);
                 }
                 if self.save_arrangement(next).is_err() {
-                    self.notice = "重置布局失败。".into();
+                    self.notice = Some(SessionNotice::ResetFailed);
                 }
             }
             Command::Scan => {
