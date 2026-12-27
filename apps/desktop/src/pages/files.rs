@@ -9,7 +9,6 @@ use crate::{
 };
 pub use edges::install_edges;
 pub use island::{IslandController, format_shortcut, install_island, shortcut_recorder_with};
-use nsh_base::button;
 use nsh_core::{
     element::{desktop::MenuItem, reveal_path},
     file_dialog::FileDialog,
@@ -279,44 +278,41 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
     };
     let id = id.to_owned();
     let tx = dispatch.clone();
-    let picker = button()
-        .accessibility_label(t.file_destination)
-        .on_press(move || {
-            let select = |d: Dest| {
-                let tx = tx.clone();
-                let id = id.clone();
-                move || tx(Command::SetDropDestination(id.clone(), d.clone()))
-            };
-            let tx_folder = tx.clone();
-            let id_folder = id.clone();
-            let menu = vec![
-                MenuItem::new(t.file_downloads)
-                    .checked(dest == Dest::Downloads)
-                    .on_select(select(Dest::Downloads)),
-                MenuItem::new(t.file_desktop)
-                    .checked(dest == Dest::Desktop)
-                    .on_select(select(Dest::Desktop)),
-                MenuItem::new(t.file_choose)
-                    .checked(matches!(dest, Dest::Folder(_)))
-                    .on_select(move || {
-                        let tx = tx_folder.clone();
-                        let id = id_folder.clone();
-                        spawn(async move {
-                            if let Ok(Some(path)) = FileDialog::new().open_folder().await {
-                                tx(Command::SetDropDestination(id, Dest::Folder(path)));
-                            }
-                        });
-                    }),
-                MenuItem::new(t.file_app)
-                    .checked(dest == Dest::Application)
-                    .on_select(select(Dest::Application)),
-                MenuItem::new(t.file_continuous)
-                    .checked(dest == Dest::Continuous)
-                    .on_select(select(Dest::Continuous)),
-            ];
-            crate::ui::open_popup_menu(menu);
-        })
-        .child(crate::ui::select_pill(current_label));
+    let picker = crate::ui::menu_picker(t.file_destination, current_label, move || {
+        let select = |d: Dest| {
+            let tx = tx.clone();
+            let id = id.clone();
+            move || tx(Command::SetDropDestination(id.clone(), d.clone()))
+        };
+        let tx_folder = tx.clone();
+        let id_folder = id.clone();
+        let menu = vec![
+            MenuItem::new(t.file_downloads)
+                .checked(dest == Dest::Downloads)
+                .on_select(select(Dest::Downloads)),
+            MenuItem::new(t.file_desktop)
+                .checked(dest == Dest::Desktop)
+                .on_select(select(Dest::Desktop)),
+            MenuItem::new(t.file_choose)
+                .checked(matches!(dest, Dest::Folder(_)))
+                .on_select(move || {
+                    let tx = tx_folder.clone();
+                    let id = id_folder.clone();
+                    spawn(async move {
+                        if let Ok(Some(path)) = FileDialog::new().open_folder().await {
+                            tx(Command::SetDropDestination(id, Dest::Folder(path)));
+                        }
+                    });
+                }),
+            MenuItem::new(t.file_app)
+                .checked(dest == Dest::Application)
+                .on_select(select(Dest::Application)),
+            MenuItem::new(t.file_continuous)
+                .checked(dest == Dest::Continuous)
+                .on_select(select(Dest::Continuous)),
+        ];
+        crate::ui::open_popup_menu(menu);
+    });
 
     let mut left = view()
         .flex_1()
@@ -364,35 +360,32 @@ fn island_destination(s: &Snapshot, t: &'static Strings, dispatch: &Dispatcher) 
         _ => None,
     };
     let tx = dispatch.clone();
-    let picker = button()
-        .accessibility_label(t.island_dest_title)
-        .on_press(move || {
-            let select = |d: Dest| {
-                let tx = tx.clone();
-                move || tx(Command::SetIslandDestination(d.clone()))
-            };
-            let tx_folder = tx.clone();
-            let menu = vec![
-                MenuItem::new(t.file_downloads)
-                    .checked(dest == Dest::Downloads)
-                    .on_select(select(Dest::Downloads)),
-                MenuItem::new(t.file_desktop)
-                    .checked(dest == Dest::Desktop)
-                    .on_select(select(Dest::Desktop)),
-                MenuItem::new(t.file_choose)
-                    .checked(matches!(dest, Dest::Folder(_)))
-                    .on_select(move || {
-                        let tx = tx_folder.clone();
-                        spawn(async move {
-                            if let Ok(Some(path)) = FileDialog::new().open_folder().await {
-                                tx(Command::SetIslandDestination(Dest::Folder(path)));
-                            }
-                        });
-                    }),
-            ];
-            crate::ui::open_popup_menu(menu);
-        })
-        .child(crate::ui::select_pill(current_label));
+    let picker = crate::ui::menu_picker(t.island_dest_title, current_label, move || {
+        let select = |d: Dest| {
+            let tx = tx.clone();
+            move || tx(Command::SetIslandDestination(d.clone()))
+        };
+        let tx_folder = tx.clone();
+        let menu = vec![
+            MenuItem::new(t.file_downloads)
+                .checked(dest == Dest::Downloads)
+                .on_select(select(Dest::Downloads)),
+            MenuItem::new(t.file_desktop)
+                .checked(dest == Dest::Desktop)
+                .on_select(select(Dest::Desktop)),
+            MenuItem::new(t.file_choose)
+                .checked(matches!(dest, Dest::Folder(_)))
+                .on_select(move || {
+                    let tx = tx_folder.clone();
+                    spawn(async move {
+                        if let Ok(Some(path)) = FileDialog::new().open_folder().await {
+                            tx(Command::SetIslandDestination(Dest::Folder(path)));
+                        }
+                    });
+                }),
+        ];
+        crate::ui::open_popup_menu(menu);
+    });
 
     let mut left = view()
         .flex_1()

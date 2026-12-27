@@ -1,0 +1,22 @@
+//! Shared Apple-style desktop UI layer built on `nsh-base` primitives.
+//!
+//! Feature pages compose controls from this module and never import `nsh_base`
+//! controls or raw visual literals directly.
+mod controls;
+mod icons;
+mod modal;
+mod motion;
+
+pub use controls::{
+    Kind, action, action_button, caption, choice_menu, compact_icon_button, ghost_button, group,
+    header_menu_button, heading, icon_button, line, menu_picker, nav, nav_badged, nav_frosted_pill,
+    open_popup_menu, page_header, page_shell, page_title, pill, pin_code, section_label, segmented,
+    segmented_owned, setting_row, text_input, toggle_switch,
+};
+pub use icons::{
+    ARROW_RIGHT, BRAND, CHEVRON_DOWN, CHEVRON_UP, CLOSE, DEVICES, FILES, LAYOUT, MORE_HORIZONTAL,
+    RADIO, SHARING, SLIDERS, dot, glyph,
+};
+#[allow(unused_imports)]
+pub use modal::{confirm_dialog, modal, modal_host};
+pub use motion::spring_to;

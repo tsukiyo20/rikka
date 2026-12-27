@@ -332,23 +332,11 @@ fn tile_menu(
             .text_size(px(11.)),
         )
     };
-    row.child(
-        nsh_base::button()
-            .accessibility_label(label)
-            .on_press(move || crate::ui::open_popup_menu(menu.clone()))
-            .w(px(24.))
-            .h(px(24.))
-            .rounded(px(12.))
-            .items_center()
-            .justify_center()
-            .bg(theme::quiet_bg())
-            .hover(|s| s.opacity(0.84))
-            .child(crate::ui::glyph(
-                crate::ui::MORE_HORIZONTAL,
-                12.,
-                theme::muted(),
-            )),
-    )
+    row.child(crate::ui::compact_icon_button(
+        label,
+        crate::ui::MORE_HORIZONTAL,
+        move || crate::ui::open_popup_menu(menu.clone()),
+    ))
 }
 
 fn screen(os: &str, online: Option<bool>, active: bool) -> View {

@@ -15,6 +15,7 @@ pub fn page(
     let login = super::setup::Login::new();
     let input_service = super::setup::InputServiceToggle::new();
     let diag_open = signal(false);
+    let export_status = crate::diagnostics::export_state();
     let modal_dispatch = dispatch.clone();
     // Ignore 2-second RTT/jitter/loss telemetry ticks for the main General page
     // so buttons (Check for Updates, Export Logs, toggles) are never torn down mid-click.
@@ -172,14 +173,12 @@ pub fn page(
                     view()
                         .flex_col()
                         .gap(px(8.))
-                        .child(
-                            nsh_base::button()
-                                .accessibility_label(t.gen_section_diag)
-                                .on_press(move || diag_open.set(!diag_open.get_untracked()))
+                        .child(crate::ui::ghost_button(
+                            t.gen_section_diag,
+                            view()
                                 .flex_row()
                                 .items_center()
                                 .gap(px(6.))
-                                .hover(|s| s.opacity(0.8))
                                 .child(section_label(t.gen_section_diag))
                                 .child(crate::ui::glyph(
                                     if diag_open.get() {
@@ -190,7 +189,8 @@ pub fn page(
                                     13.,
                                     crate::theme::muted(),
                                 )),
-                        )
+                            move || diag_open.set(!diag_open.get_untracked()),
+                        ))
                         .child(if !diag_open.get() {
                             view()
                         } else {
@@ -236,7 +236,7 @@ pub fn page(
                                 .child(line())
                                 .child(details)
                                 .child(line())
-                                .child(crate::diagnostics::row(t, state))
+                                .child(crate::diagnostics::row(t, state, export_status))
                         }),
                 )
         }))))
