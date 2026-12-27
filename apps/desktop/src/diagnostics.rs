@@ -4,7 +4,7 @@ use crate::{
     ui::{Kind, action, setting_row},
 };
 use nsh_core::{
-    element::{Owner, blocking, global},
+    element::{Owner, blocking},
     file_dialog::FileDialog,
     prelude::*,
 };
@@ -189,16 +189,20 @@ fn save(path: &Path, report: &str) -> io::Result<()> {
     tmp.persist(&target)?;
     Ok(())
 }
-#[derive(Clone, Default)]
-enum Export {
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Export {
     #[default]
     Idle,
     Busy,
     Saved,
     Failed,
 }
-pub fn row(t: &'static Strings, state: Signal<Snapshot>) -> View {
-    let status = global::<Export>();
+
+pub fn export_state() -> Signal<Export> {
+    signal(Export::Idle)
+}
+
+pub fn row(t: &'static Strings, state: Signal<Snapshot>, status: Signal<Export>) -> View {
     let hint = match status.get() {
         Export::Idle => t.diag_hint,
         Export::Busy => "…",

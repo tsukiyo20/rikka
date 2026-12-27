@@ -32,22 +32,19 @@ pub(super) fn relay_row(
     setting_row(
         t.relay_target,
         t.relay_hint,
-        nsh_base::button()
-            .accessibility_label(t.relay_target)
-            .on_press(move || {
-                let menu = options
-                    .iter()
-                    .map(|(id, name)| {
-                        let target = id.clone();
-                        let send = dispatch.clone();
-                        MenuItem::new(name.clone())
-                            .checked(id == &selected)
-                            .on_select(move || send(Command::SetRelay(target.clone())))
-                    })
-                    .collect();
-                crate::ui::open_popup_menu(menu);
-            })
-            .child(crate::ui::select_pill(title)),
+        crate::ui::menu_picker(t.relay_target, title, move || {
+            let menu = options
+                .iter()
+                .map(|(id, name)| {
+                    let target = id.clone();
+                    let send = dispatch.clone();
+                    MenuItem::new(name.clone())
+                        .checked(id == &selected)
+                        .on_select(move || send(Command::SetRelay(target.clone())))
+                })
+                .collect();
+            crate::ui::open_popup_menu(menu);
+        }),
     )
 }
 

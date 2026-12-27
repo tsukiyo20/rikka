@@ -2,7 +2,6 @@
 use crate::{
     i18n,
     pages::devices::Dispatcher,
-    theme,
     ui::{Kind, action},
 };
 use nsh_core::prelude::*;
@@ -255,32 +254,9 @@ impl Picker {
             menu.push(MenuItem::separator());
             menu.push(MenuItem::submenu(t.preset_delete, entries(Menu::Delete)));
         }
-        view().child(
-            nsh_base::button()
-                .accessibility_label(title.to_owned())
-                .on_press(move || crate::ui::open_popup_menu(menu.clone()))
-                .flex_row()
-                .items_center()
-                .gap(px(7.))
-                .h(px(34.))
-                .px(px(6.))
-                .rounded(px(8.))
-                .hover(|s| s.bg(theme::quiet_bg()))
-                .active(|s| s.opacity(0.75))
-                .child(
-                    text(title.to_owned())
-                        .max_w(px(200.))
-                        .truncate()
-                        .text_size(px(18.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme::ink()),
-                )
-                .child(crate::ui::glyph(
-                    crate::ui::CHEVRON_DOWN,
-                    14.,
-                    theme::muted(),
-                )),
-        )
+        view().child(crate::ui::header_menu_button(title.to_owned(), move || {
+            crate::ui::open_popup_menu(menu.clone())
+        }))
     }
 
     pub(super) fn prompt(

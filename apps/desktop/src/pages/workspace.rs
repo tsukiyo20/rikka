@@ -135,14 +135,12 @@ pub fn page(
                 .bg(theme::surface())
                 .border_1()
                 .border_color(theme::card_border())
-                .child(
-                    nsh_base::button()
-                        .accessibility_label(t.nav_devices)
-                        .on_press(open)
+                .child(crate::ui::ghost_button(
+                    t.nav_devices,
+                    view()
                         .flex_row()
                         .items_center()
                         .gap(px(8.))
-                        .hover(|s| s.opacity(0.8))
                         .child(dot(count > 0))
                         .child(
                             text(if trusted.is_empty() {
@@ -153,7 +151,8 @@ pub fn page(
                             .text_color(theme::ink())
                             .text_size(px(13.)),
                         ),
-                )
+                    open,
+                ))
                 .child(if s.options.all_paused {
                     view()
                         .flex_row()

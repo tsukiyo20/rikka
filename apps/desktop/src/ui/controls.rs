@@ -1,7 +1,11 @@
-//! Shared Apple-style desktop controls built on nsh-base primitives.
+//! Shared styled controls, layout primitives, and navigation components.
+use super::{
+    icons::{CHEVRON_DOWN, glyph},
+    motion::{DURATION_FAST, DURATION_NORMAL},
+};
 use crate::theme;
 use nsh_base::{button, switch};
-use nsh_core::{element::ImageSrc, prelude::*};
+use nsh_core::prelude::*;
 
 fn focus_ring<S: Styled>(s: S) -> S {
     s.ring(px(2.))
@@ -118,7 +122,7 @@ pub fn toggle_switch(
         .items_center()
         .justify_start()
         .transition_colors()
-        .duration(140.)
+        .duration(DURATION_NORMAL)
         .focus_visible(focus_ring)
         .bg(if checked {
             theme::switch_on()
@@ -141,6 +145,15 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
     selected: T,
     on_select: impl Fn(T) + Clone + 'static,
 ) -> View {
+    let owned: Vec<(SharedString, T)> = items.iter().map(|&(l, v)| (l.into(), v)).collect();
+    segmented_owned(&owned, selected, on_select)
+}
+
+pub fn segmented_owned<T: Copy + PartialEq + 'static>(
+    items: &[(SharedString, T)],
+    selected: T,
+    on_select: impl Fn(T) + Clone + 'static,
+) -> View {
     let mut track = view()
         .flex_row()
         .items_center()
@@ -148,11 +161,12 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
         .gap(px(2.))
         .rounded(px(8.))
         .bg(theme::segment_track());
-    for &(label, value) in items {
+    for (label, value) in items {
+        let value = *value;
         let is_active = value == selected;
         let on_select = on_select.clone();
         let mut item = button()
-            .accessibility_label(label)
+            .accessibility_label(label.clone())
             .on_press(move || on_select(value))
             .h(px(26.))
             .px(px(11.))
@@ -160,7 +174,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
             .items_center()
             .justify_center()
             .transition_colors()
-            .duration(120.)
+            .duration(DURATION_FAST)
             .focus_visible(focus_ring)
             .active(|s| s.opacity(0.75));
         if is_active {
@@ -173,7 +187,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
         }
         track = track.child(
             item.child(
-                text(label)
+                text(label.clone())
                     .text_size(px(12.5))
                     .font_weight(if is_active {
                         FontWeight::SEMIBOLD
@@ -226,14 +240,28 @@ pub enum Kind {
 }
 
 pub fn action(label: &'static str, kind: Kind, press: impl Fn() + 'static) -> impl IntoElement {
+    action_button(label, kind, false, press)
+}
+
+pub fn action_button(
+    label: impl Into<SharedString>,
+    kind: Kind,
+    disabled: bool,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let label = label.into();
     let (fill, fg) = match kind {
         Kind::Primary => (theme::primary_bg(), theme::primary_fg()),
         Kind::Quiet => (theme::quiet_bg(), theme::ink()),
         Kind::Delete => (theme::delete_bg(), theme::delete_fg()),
     };
     let mut btn = button()
-        .accessibility_label(label)
-        .on_press(press)
+        .accessibility_label(label.clone())
+        .on_press(move || {
+            if !disabled {
+                press();
+            }
+        })
         .flex_none()
         .min_h(px(30.))
         .px(px(13.))
@@ -241,36 +269,74 @@ pub fn action(label: &'static str, kind: Kind, press: impl Fn() + 'static) -> im
         .items_center()
         .justify_center()
         .transition_colors()
-        .duration(130.)
+        .duration(DURATION_FAST)
         .focus_visible(focus_ring)
         .bg(fill)
-        .active(|s| s.opacity(0.76))
         .child(
             text(label)
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(px(12.5))
                 .text_color(fg),
         );
-    btn = match kind {
-        Kind::Quiet => btn.hover(|s| s.bg(theme::quiet_hover_bg())),
-        Kind::Primary => btn.hover(|s| s.opacity(0.88)),
-        Kind::Delete => btn.hover(|s| s.opacity(0.86)),
-    };
+    if disabled {
+        btn = btn.opacity(0.45);
+    } else {
+        btn = btn.active(|s| s.opacity(0.76));
+        btn = match kind {
+            Kind::Quiet => btn.hover(|s| s.bg(theme::quiet_hover_bg())),
+            Kind::Primary => btn.hover(|s| s.opacity(0.88)),
+            Kind::Delete => btn.hover(|s| s.opacity(0.86)),
+        };
+    }
     btn
 }
 
-pub const BRAND: &str = include_str!("../Rikka-mark.svg");
-pub const DEVICES: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="2" y="4" width="20" height="14" rx="2.5"/><path d="M12 18v3M7 21h10"/></svg>"#;
-pub const LAYOUT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 4v16"/></svg>"#;
-pub const SHARING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M9 8l-4 4 4 4"/><path d="M15 8l4 4-4 4"/></svg>"#;
-pub const FILES: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Z"/><path d="M9 13h6m-3-3 3 3-3 3"/></svg>"#;
-pub const SLIDERS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>"#;
-pub const RADIO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><circle cx="12" cy="12" r="1.8" fill="currentColor"/><path d="M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/></svg>"#;
-pub const CHEVRON_DOWN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>"#;
-pub const CHEVRON_UP: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>"#;
-pub const CLOSE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>"#;
-pub const MORE_HORIZONTAL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>"#;
-pub const ARROW_RIGHT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>"#;
+/// Borderless inline button with consistent hover opacity and keyboard focus ring.
+pub fn ghost_button(
+    a11y_label: impl Into<SharedString>,
+    content: impl IntoElement,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .accessibility_label(a11y_label.into())
+        .on_press(press)
+        .rounded(px(6.))
+        .focus_visible(focus_ring)
+        .hover(|s| s.opacity(0.8))
+        .active(|s| s.opacity(0.72))
+        .child(content)
+}
+
+/// Prominent workspace/preset header dropdown trigger with chevron icon.
+pub fn header_menu_button(
+    title: impl Into<SharedString>,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let title = title.into();
+    button()
+        .accessibility_label(title.clone())
+        .on_press(press)
+        .flex_row()
+        .items_center()
+        .gap(px(7.))
+        .h(px(34.))
+        .px(px(6.))
+        .rounded(px(8.))
+        .transition_colors()
+        .duration(DURATION_FAST)
+        .focus_visible(focus_ring)
+        .hover(|s| s.bg(theme::quiet_bg()))
+        .active(|s| s.opacity(0.75))
+        .child(
+            text(title)
+                .max_w(px(200.))
+                .truncate()
+                .text_size(px(18.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme::ink()),
+        )
+        .child(glyph(CHEVRON_DOWN, 14., theme::muted()))
+}
 
 pub fn pill(label: impl Into<SharedString>) -> View {
     view()
@@ -312,67 +378,26 @@ pub fn select_pill(label: impl Into<SharedString>) -> View {
         .child(glyph(CHEVRON_DOWN, 12., theme::muted()))
 }
 
+/// Focusable dropdown trigger button backed by `select_pill`.
+pub fn menu_picker(
+    a11y_label: impl Into<SharedString>,
+    current_label: impl Into<SharedString>,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .accessibility_label(a11y_label.into())
+        .rounded(px(7.))
+        .focus_visible(focus_ring)
+        .on_press(press)
+        .child(select_pill(current_label))
+}
+
 /// Opens a native popup menu detached from the caller's reactive owner so
 /// background `Snapshot` updates (e.g. DDC probe completion) cannot dispose
 /// `on_select` callbacks while the menu is open on screen.
 pub fn open_popup_menu(items: Vec<nsh_core::element::desktop::MenuItem>) {
     nsh_core::element::Owner::detached().run(|| {
         drop(nsh_core::element::desktop::popup_menu(items));
-    });
-}
-
-pub fn glyph(mark: &'static str, size: f32, fg: AdaptiveColor) -> Svg {
-    svg(ImageSrc::svg_markup(mark))
-        .w(px(size))
-        .h(px(size))
-        .text_color(fg)
-}
-
-pub fn dot(online: bool) -> View {
-    view().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(if online {
-        theme::status_online()
-    } else {
-        theme::status_offline()
-    })
-}
-
-/// Smoothly glides an `AnimatedValue` to `target` with a critically-damped spring
-/// on the GPU compositor thread, exiting cleanly once settled (0% idle CPU).
-/// Honors the system's Reduce Motion preference by snapping immediately.
-pub fn spring_to(val: AnimatedValue, token: Signal<u64>, current: Signal<f32>, target: f32) {
-    let run = token.get_untracked().wrapping_add(1);
-    token.set(run);
-    if nsh_core::element::reduce_motion() {
-        current.set(target);
-        val.set(target);
-        return;
-    }
-    spawn(async move {
-        let mut pos = current.get_untracked();
-        let mut vel = 0.0_f32;
-        let mut last = std::time::Instant::now();
-        let omega = 22.0_f32;
-        while token.get_untracked() == run {
-            next_frame().await;
-            if token.get_untracked() != run {
-                break;
-            }
-            let now = std::time::Instant::now();
-            let dt = (now - last).as_secs_f32().clamp(0.001, 0.033);
-            last = now;
-            let disp = pos - target;
-            let acc = -omega * omega * disp - 2.0 * omega * vel;
-            vel += acc * dt;
-            pos += vel * dt;
-            if (pos - target).abs() < 0.2 && vel.abs() < 0.5 {
-                pos = target;
-                current.set(pos);
-                val.set(pos);
-                break;
-            }
-            current.set(pos);
-            val.set(pos);
-        }
     });
 }
 
@@ -423,7 +448,7 @@ fn nav_item(
         .items_center()
         .rounded(px(8.))
         .transition_colors()
-        .duration(130.)
+        .duration(DURATION_FAST)
         .focus_visible(focus_ring)
         .bg(move || {
             if own_pill && selected() {
@@ -486,23 +511,18 @@ pub fn choice_menu<T: Copy + PartialEq + 'static, const N: usize>(
         .find(|(_, v)| *v == value)
         .map_or("—", |(label, _)| *label);
     let select = std::rc::Rc::new(select);
-    button()
-        .accessibility_label(title)
-        .rounded(px(7.))
-        .focus_visible(focus_ring)
-        .on_press(move || {
-            let menu = choices
-                .iter()
-                .map(|&(name, v)| {
-                    let select = select.clone();
-                    MenuItem::new(name)
-                        .checked(v == value)
-                        .on_select(move || select(v))
-                })
-                .collect();
-            open_popup_menu(menu)
-        })
-        .child(select_pill(label))
+    menu_picker(title, label, move || {
+        let menu = choices
+            .iter()
+            .map(|&(name, v)| {
+                let select = select.clone();
+                MenuItem::new(name)
+                    .checked(v == value)
+                    .on_select(move || select(v))
+            })
+            .collect();
+        open_popup_menu(menu)
+    })
 }
 
 pub fn icon_button(
@@ -519,12 +539,35 @@ pub fn icon_button(
         .items_center()
         .justify_center()
         .transition_colors()
-        .duration(120.)
+        .duration(DURATION_FAST)
         .focus_visible(focus_ring)
         .bg(theme::quiet_bg())
         .hover(|s| s.bg(theme::quiet_hover_bg()))
         .active(|s| s.opacity(0.74))
         .child(glyph(mark, 14., theme::ink()))
+}
+
+/// Compact 24×24 icon button for dense card rows and canvas headers.
+pub fn compact_icon_button(
+    label: impl Into<SharedString>,
+    mark: &'static str,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    button()
+        .accessibility_label(label.into())
+        .on_press(press)
+        .w(px(24.))
+        .h(px(24.))
+        .rounded(px(12.))
+        .items_center()
+        .justify_center()
+        .transition_colors()
+        .duration(DURATION_FAST)
+        .focus_visible(focus_ring)
+        .bg(theme::quiet_bg())
+        .hover(|s| s.opacity(0.84))
+        .active(|s| s.opacity(0.72))
+        .child(glyph(mark, 12., theme::muted()))
 }
 
 pub fn text_input(
@@ -546,161 +589,4 @@ pub fn text_input(
         .focus_visible(focus_ring)
         .text_color(theme::ink())
         .text_size(px(13.))
-}
-
-pub fn modal(title: impl Into<SharedString>, body: View, actions: View) -> View {
-    view()
-        .absolute()
-        .left(px(0.))
-        .top(px(-38.))
-        .right(px(0.))
-        .bottom(px(0.))
-        .pt(px(38.))
-        .items_center()
-        .justify_center()
-        .bg(theme::scrim())
-        .child(
-            view()
-                .w(px(400.))
-                .max_w(px(440.))
-                .rounded(px(14.))
-                .bg(theme::modal_bg())
-                .border_1()
-                .border_color(theme::card_border())
-                .shadow_lg()
-                .flex_col()
-                .gap(px(14.))
-                .p(px(20.))
-                .child(
-                    text(title.into())
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme::ink())
-                        .text_size(px(14.5)),
-                )
-                .child(scroll().max_h(px(380.)).child(body))
-                .child(
-                    actions
-                        .w_full()
-                        .flex_row()
-                        .gap(px(8.))
-                        .items_center()
-                        .justify_end(),
-                ),
-        )
-}
-
-#[allow(dead_code)]
-#[derive(Default)]
-struct OneshotState {
-    result: Option<bool>,
-    waker: Option<std::task::Waker>,
-}
-
-#[allow(dead_code)]
-struct Oneshot(std::rc::Rc<std::cell::RefCell<OneshotState>>);
-
-impl Drop for Oneshot {
-    fn drop(&mut self) {
-        if self.0.borrow().result.is_none() {
-            let slot = nsh_core::element::global::<ModalSlot>();
-            if slot
-                .get_untracked()
-                .0
-                .as_ref()
-                .is_some_and(|p| std::rc::Rc::ptr_eq(&p.answer, &self.0))
-            {
-                slot.set(ModalSlot(None));
-            }
-        }
-    }
-}
-
-impl std::future::Future for Oneshot {
-    type Output = bool;
-    fn poll(
-        self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<bool> {
-        let mut s = self.0.borrow_mut();
-        if let Some(v) = s.result.take() {
-            std::task::Poll::Ready(v)
-        } else {
-            s.waker = Some(cx.waker().clone());
-            std::task::Poll::Pending
-        }
-    }
-}
-
-#[derive(Clone)]
-struct ModalPrompt {
-    title: String,
-    message: String,
-    confirm_label: &'static str,
-    cancel_label: Option<&'static str>,
-    confirm_kind: Kind,
-    answer: std::rc::Rc<std::cell::RefCell<OneshotState>>,
-}
-
-#[derive(Clone, Default)]
-struct ModalSlot(Option<ModalPrompt>);
-
-fn resolve_modal(answer: &std::rc::Rc<std::cell::RefCell<OneshotState>>, value: bool) {
-    nsh_core::element::global::<ModalSlot>().set(ModalSlot(None));
-    let mut s = answer.borrow_mut();
-    if s.result.is_none() {
-        s.result = Some(value);
-        if let Some(w) = s.waker.take() {
-            w.wake();
-        }
-    }
-}
-
-/// Present a centered in-app confirmation modal and await the user's choice.
-#[allow(dead_code)]
-pub async fn confirm_dialog(
-    title: String,
-    message: String,
-    confirm_label: &'static str,
-    cancel_label: Option<&'static str>,
-    confirm_kind: Kind,
-) -> bool {
-    let slot = nsh_core::element::global::<ModalSlot>();
-    if let Some(prev) = slot.get_untracked().0 {
-        resolve_modal(&prev.answer, false);
-    }
-    let answer = std::rc::Rc::new(std::cell::RefCell::new(OneshotState::default()));
-    slot.set(ModalSlot(Some(ModalPrompt {
-        title,
-        message,
-        confirm_label,
-        cancel_label,
-        confirm_kind,
-        answer: answer.clone(),
-    })));
-    Oneshot(answer).await
-}
-
-/// Global in-app modal host mounted at the top of the main window.
-pub fn modal_host() -> impl IntoElement {
-    dynamic(|| {
-        let Some(prompt) = nsh_core::element::global::<ModalSlot>().get().0 else {
-            return view();
-        };
-        let mut actions = view();
-        if let Some(cancel) = prompt.cancel_label {
-            let answer = prompt.answer.clone();
-            actions = actions.child(action(cancel, Kind::Quiet, move || {
-                resolve_modal(&answer, false);
-            }));
-        }
-        let answer = prompt.answer.clone();
-        actions = actions.child(action(
-            prompt.confirm_label,
-            prompt.confirm_kind,
-            move || {
-                resolve_modal(&answer, true);
-            },
-        ));
-        modal(prompt.title, view().child(caption(prompt.message)), actions)
-    })
 }

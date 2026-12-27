@@ -4,9 +4,11 @@ use crate::{
     i18n,
     pages::devices::Dispatcher,
     theme,
-    ui::{Kind, action, caption, group, line, modal, toggle_switch},
+    ui::{
+        Kind, action, action_button, caption, group, line, menu_picker, modal, segmented_owned,
+        toggle_switch,
+    },
 };
-use nsh_base::button;
 use nsh_core::{element::desktop::MenuItem, prelude::*};
 use rikka_session::{
     Command, Device, DisplayInfo, InputStatus, PanelEdit, PanelLink, PanelPlan, Snapshot, State,
@@ -127,39 +129,7 @@ fn dynamic_action(
     disabled: bool,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    let (fill, fg) = match kind {
-        Kind::Primary => (theme::primary_bg(), theme::primary_fg()),
-        Kind::Quiet => (theme::quiet_bg(), theme::ink()),
-        Kind::Delete => (theme::delete_bg(), theme::delete_fg()),
-    };
-    let mut btn = button()
-        .accessibility_label(label.clone())
-        .on_press(move || {
-            if !disabled {
-                press();
-            }
-        })
-        .flex_none()
-        .min_h(px(28.))
-        .px(px(13.))
-        .rounded(px(7.))
-        .items_center()
-        .justify_center()
-        .transition_colors()
-        .duration(120.)
-        .bg(fill)
-        .child(
-            text(label)
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(px(12.5))
-                .text_color(fg),
-        );
-    if disabled {
-        btn = btn.opacity(0.45);
-    } else {
-        btn = btn.hover(|s| s.opacity(0.86)).active(|s| s.opacity(0.7));
-    }
-    btn
+    action_button(label, kind, disabled, press)
 }
 
 fn short_peer_name(name: &str) -> &str {
@@ -432,10 +402,10 @@ fn peer_display_picker(
         }
     }
 
-    button()
-        .max_w(px(210.))
-        .accessibility_label(t.shared_monitor_peer)
-        .on_press(move || {
+    view().max_w(px(210.)).child(menu_picker(
+        t.shared_monitor_peer,
+        current_label,
+        move || {
             let menu = items
                 .iter()
                 .map(|(name, checked, cmds)| {
@@ -451,8 +421,8 @@ fn peer_display_picker(
                 })
                 .collect();
             crate::ui::open_popup_menu(menu);
-        })
-        .child(crate::ui::select_pill(current_label))
+        },
+    ))
 }
 
 fn owner_segmented(
@@ -461,53 +431,11 @@ fn owner_segmented(
     on_peer: bool,
     on_select: impl Fn(bool) + Clone + 'static,
 ) -> View {
-    let mut track = view()
-        .flex_row()
-        .items_center()
-        .p(px(2.))
-        .gap(px(2.))
-        .rounded(px(8.))
-        .bg(theme::segment_track());
-    for (label, value) in [(local_label.to_owned(), false), (peer_label, true)] {
-        let is_active = value == on_peer;
-        let on_select = on_select.clone();
-        let mut item = button()
-            .accessibility_label(label.clone())
-            .on_press(move || on_select(value))
-            .h(px(26.))
-            .px(px(10.))
-            .rounded(px(6.))
-            .items_center()
-            .justify_center()
-            .transition_colors()
-            .duration(120.)
-            .active(|s| s.opacity(0.75));
-        if is_active {
-            item = item
-                .bg(theme::segment_thumb())
-                .border_1()
-                .border_color(theme::card_border());
-        } else {
-            item = item.hover(|s| s.opacity(0.8));
-        }
-        track = track.child(
-            item.child(
-                text(label)
-                    .text_size(px(12.))
-                    .font_weight(if is_active {
-                        FontWeight::SEMIBOLD
-                    } else {
-                        FontWeight::MEDIUM
-                    })
-                    .text_color(if is_active {
-                        theme::ink()
-                    } else {
-                        theme::muted()
-                    }),
-            ),
-        );
-    }
-    track
+    segmented_owned(
+        &[(local_label.into(), false), (peer_label.into(), true)],
+        on_peer,
+        on_select,
+    )
 }
 
 fn port_picker(
@@ -585,23 +513,20 @@ fn port_picker(
         })
         .collect();
 
-    button()
-        .accessibility_label(accessibility)
-        .on_press(move || {
-            let menu = choices
-                .iter()
-                .map(|(name, checked, disabled, cmd)| {
-                    let dispatch = dispatch.clone();
-                    let cmd = cmd.clone();
-                    MenuItem::new(name.clone())
-                        .checked(*checked)
-                        .disabled(*disabled)
-                        .on_select(move || dispatch(cmd.clone()))
-                })
-                .collect();
-            crate::ui::open_popup_menu(menu);
-        })
-        .child(crate::ui::select_pill(current_label))
+    menu_picker(accessibility, current_label, move || {
+        let menu = choices
+            .iter()
+            .map(|(name, checked, disabled, cmd)| {
+                let dispatch = dispatch.clone();
+                let cmd = cmd.clone();
+                MenuItem::new(name.clone())
+                    .checked(*checked)
+                    .disabled(*disabled)
+                    .on_select(move || dispatch(cmd.clone()))
+            })
+            .collect();
+        crate::ui::open_popup_menu(menu);
+    })
 }
 
 fn compact_row(

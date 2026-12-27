@@ -1,7 +1,6 @@
 //! On-demand native floating File Drop Island supporting 1 to N connected peers,
 //! spring entrance animation, and a user-customizable global shortcut.
 use super::*;
-use nsh_base::button;
 use nsh_core::{
     desktop::window::{WindowAttributes, WindowKind, WindowPointerEvents, WindowPosition},
     element::desktop,
@@ -811,30 +810,29 @@ pub fn shortcut_recorder_with(
                 }
             }
         })
-        .child(
-            button()
-                .accessibility_label(a11y_label)
-                .on_press(move || recording.update(|v| *v = !*v))
-                .child(dynamic(move || {
-                    if recording.get() {
-                        view()
-                            .px(px(10.))
-                            .py(px(5.))
-                            .rounded(px(7.))
-                            .bg(theme::accent_tint())
-                            .border_1()
-                            .border_color(theme::accent())
-                            .child(
-                                text(t.island_shortcut_record)
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme::accent()),
-                            )
-                    } else {
-                        crate::ui::pill(label.clone())
-                    }
-                })),
-        )
+        .child(crate::ui::ghost_button(
+            a11y_label,
+            dynamic(move || {
+                if recording.get() {
+                    view()
+                        .px(px(10.))
+                        .py(px(5.))
+                        .rounded(px(7.))
+                        .bg(theme::accent_tint())
+                        .border_1()
+                        .border_color(theme::accent())
+                        .child(
+                            text(t.island_shortcut_record)
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::accent()),
+                        )
+                } else {
+                    crate::ui::pill(label.clone())
+                }
+            }),
+            move || recording.update(|v| *v = !*v),
+        ))
 }
 
 /// Live shortcut recorder control for the File Transfer page.
