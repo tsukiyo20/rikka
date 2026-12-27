@@ -12,6 +12,8 @@ mod network_policy;
 pub use identity::application_id;
 mod layout;
 mod lock;
+mod notice;
+pub use notice::SessionNotice;
 mod options;
 mod pairing;
 mod panels;
@@ -201,7 +203,7 @@ struct Hub {
     /// a cached MAC receive at most one Wake-on-LAN magic packet (never re-waking
     /// a machine the user intentionally put to sleep later).
     wol_armed: bool,
-    notice: String,
+    notice: Option<SessionNotice>,
     seq: u64,
     shares: BTreeMap<Id, ShareSession>,
     last_switched: Option<Id>,
@@ -247,7 +249,7 @@ impl Hub {
             history: BTreeMap::new(),
             retry: BTreeMap::new(),
             wol_armed: true,
-            notice: String::new(),
+            notice: None,
             seq: 0,
             shares: BTreeMap::new(),
             last_switched: None,
@@ -344,7 +346,7 @@ impl Hub {
             Event::DirectDialed(Some(link)) => self.attach(link, tasks),
             Event::DirectDialed(None) => {
                 tracing::info!("direct IP dial failed");
-                self.notice = "连接失败，请确认对方 IP、端口 (24810) 及防火墙设置。".into();
+                self.notice = Some(SessionNotice::DirectConnectionFailed);
             }
             Event::Dialed(id, n, manual, link) if self.dialing.get(&id) == Some(&n) => {
                 self.dialing.remove(&id);
@@ -355,7 +357,7 @@ impl Hub {
                 } else {
                     tracing::info!(peer = %id, manual, "outbound dial to peer failed");
                     if manual && !self.vouched(&id) {
-                        self.notice = "连接失败，请确认对方在线并允许局域网访问。".into()
+                        self.notice = Some(SessionNotice::PeerUnavailable)
                     }
                 }
             }
@@ -365,7 +367,7 @@ impl Hub {
                 };
                 if !ok || a.conn.close_reason().is_some() {
                     if matches!(a.state, State::Confirm(..) | State::Waiting(..)) {
-                        self.notice = "配对已取消或超时。".into()
+                        self.notice = Some(SessionNotice::PairingEnded)
                     }
                     self.live.remove(&id);
                     return;
@@ -379,7 +381,7 @@ impl Hub {
                             .is_some_and(|p| !p.os.is_empty() && t.os != p.os)
                 });
                 if need_save && self.upsert_trusted(&id, name).is_err() {
-                    self.notice = "无法保存信任，连接已关闭。".into();
+                    self.notice = Some(SessionNotice::TrustNotSaved);
                     self.live.remove(&id);
                     return;
                 }
@@ -404,7 +406,7 @@ impl Hub {
                 }
                 // Backoff belongs to a failed attempt, never a confirmed link.
                 self.retry.remove(&id);
-                self.notice.clear();
+                self.notice = None;
             }
             Event::Closed(id, n) if self.live.get(&id).is_some_and(|a| a.generation == n) => {
                 let reason = Disconnect::reason(&self.live[&id].conn);

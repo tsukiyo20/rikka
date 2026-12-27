@@ -541,7 +541,7 @@ impl Hub {
                     }
                 }
                 if !next.wiring_valid() {
-                    self.notice = "显示器端口冲突，请重新检查接线。".into();
+                    self.notice = Some(SessionNotice::PortConflict);
                     return;
                 }
             }
@@ -550,17 +550,17 @@ impl Hub {
                     a.pending_layout = Some(layout);
                 }
                 self.incidents.push(SessionIncident::LayoutSaveFailed);
-                self.notice = "无法保存显示器布局".into();
+                self.notice = Some(SessionNotice::LayoutNotSaved);
                 return;
             }
         }
         if let Some(a) = self.live.get_mut(&id) {
             a.willing = layout.enabled;
             a.received_displays = true;
-            if self.notice == "无法保存显示器布局"
+            if self.notice == Some(SessionNotice::LayoutNotSaved)
                 && !self.live.values().any(|peer| peer.pending_layout.is_some())
             {
-                self.notice.clear();
+                self.notice = None;
             }
         }
         if newer && let Some(plan) = self.vault.panels.get(&id) {

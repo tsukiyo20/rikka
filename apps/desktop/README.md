@@ -4,11 +4,11 @@ A native Rust and NSH app for macOS and Windows. This build discovers nearby dev
 
 ## Development builds
 
-Use matching builds on all computers. Starting with 0.1.6 Beta 3, the bundle ID is `com.rikka.app`. Recheck Accessibility and launch at login after upgrading. Fresh installations use the new data directory. Existing installations continue using the database and identity key together under `dev.rikka.desktop` to retain pairings.
+Different app releases can connect when they use the same protocol version. Starting with 0.1.6 Beta 3, the bundle ID is `com.rikka.app`. Recheck Accessibility and launch at login after upgrading. Fresh installations use the new data directory. Existing installations continue using the database and identity key together under `dev.rikka.desktop` to retain pairings.
 
 ## First launch and recovery
 
-First launch opens a dedicated setup window. Choose launch at login and review mouse and keyboard sharing, then check permissions. Choose **Finish setup** to pair later in Devices. Computers upgrading from the earlier inline guide also see this flow once, with saved preferences preserved. You can skip it or reopen it from **General**. On macOS, choose **Open Settings** and allow Rikka in Accessibility. Returning to Rikka refreshes the permission automatically. **Check again** retries the input session. If Accessibility already lists an older ad hoc build as enabled, quit Rikka, remove that entry with **−**, add the current app with **+**, enable it and reopen Rikka. Windows may restrict input to elevated windows.
+First launch opens a dedicated setup window. Choose launch at login and review mouse and keyboard sharing, then check permissions. Choose **Pair later** to pair later in Devices. Computers upgrading from the earlier inline guide also see this flow once, with saved preferences preserved. You can skip it or reopen it from **General**. On macOS, choose **Open Settings** and allow Rikka in Accessibility. Returning to Rikka refreshes the permission automatically. **Check again** retries the input session. If Accessibility already lists an older ad hoc build as enabled, quit Rikka, remove that entry with **−**, add the current app with **+**, enable it and reopen Rikka. Windows may restrict input to elevated windows.
 
 **Workspace** shows the manufacturer code, model, rotation and approximate panel size when available. The editable canvas draws measured panels to physical scale and shows their dimensions directly. Unmeasured panels retain their aspect ratio and show resolution instead. Dragged positions are converted back to system coordinates for pointer routing. Arrange screens attached to a single computer in the operating system's display settings. Rikka moves each computer as a group and keeps the relative screen positions supplied by the OS.
 
@@ -34,11 +34,11 @@ If a device does not appear, choose Rescan (重新搜索). Check that both apps 
 
 Use **Pause Mouse and Keyboard** in the tray to stop input while keeping paired devices connected. Clipboard and file transfers can continue.
 
-Use **Pause All Sharing** in the tray or Sharing settings to disconnect devices, cancel active transfers and suspend scene automation. Nearby discovery stays available. Pausing preserves pairings and per-device preferences across restarts. **Resume Sharing** allows automatic reconnection with the saved permissions. Monitor input grants for the previous connection expire on disconnect.
+Use **Pause All Sharing** in the tray or Sharing settings to disconnect devices, cancel active transfers and suspend scene automation. Nearby discovery stays available. Pausing preserves pairings and per-device preferences across restarts. **Resume Sharing** allows automatic reconnection with the saved permissions. Check monitor permissions separately. Eligible linked displays can regain switching permissions automatically when devices reconnect.
 
 ## Use three or more computers
 
-Install the same build on all computers. If the keyboard and mouse are attached to A, pair A directly with B and C. In Workspace on A, arrange the visible screens in a row with touching edges. Move from A through B to C and back. A sends input directly to the current destination over its own authenticated connection. B and C need a separate pairing only if they also need to control each other. Each directly paired computer saves the opposite edge and inverse offset, even without monitor wiring. For example, when B is to the right of A, B shows A on its left. Offline edits synchronize on reconnect. Each pair exchanges only its own placement. A third computer does not receive the positions of other peers through A.
+If the keyboard and mouse are attached to A, pair A directly with B and C. In Workspace on A, arrange the visible screens in a row with touching edges. Move from A through B to C and back. A sends input directly to the current destination over its own authenticated connection. B and C need a separate pairing only for direct sharing between them. On A, **Devices → Connect your computers to each other → Connect** can introduce B and C without another code check. Only introduce mutually trusted computers. Each directly paired computer saves the opposite edge and inverse offset, even without monitor wiring. For example, when B is to the right of A, B shows A on its left. Offline edits synchronize on reconnect. Each pair exchanges only its own placement. A third computer does not receive the positions of other peers through A.
 
 Under Sharing, **Control this peer** and **Allow control of this Mac or PC** are independent per-device permissions. Both default to on for trusted peers and persist across restarts. Either end can prevent control in a given direction. Keyboard sharing still requires both ends to enable it. Clipboard and monitor permissions remain separate.
 
@@ -128,7 +128,7 @@ Update both computers and enable keyboard sharing on each. Extended keys are neg
 
 ## Link computers and displays
 
-Install matching builds on all participating computers. In Workspace, open **Link display** or **Match found** for a local output. Select the corresponding output on the peer and the computer whose picture you can see. For a panel connected to several peers, repeat from the same computer for each additional cable. Assign one visible computer per physical display. A computer may own several screens or none. A unique matching EDID fingerprint suggests a connection. Confirm manually if the serial is missing, generic or duplicated. Check the names, numbers and resolutions before linking.
+Use compatible builds that support display linking on all participating computers. In Workspace, open **Link display** or **Match found** for a local output. Select the corresponding output on the peer and the computer whose picture you can see. For a panel connected to several peers, repeat from the same computer for each additional cable. Assign one visible computer per physical display. A computer may own several screens or none. A unique matching EDID fingerprint suggests a connection. Confirm manually if the serial is missing, generic or duplicated. Check the names, numbers and resolutions before linking.
 
 Each linked screen appears once on the canvas after synchronization. Drag the peer group until a blue seam touches the local display. The paired apps save the links, current owners and mirrored placement. **Reset Layout** resets positions and manual hiding. **Unlink** removes one association. If a cable moves or the monitor changes inputs outside Rikka, check the associations again. Use **Ports** on each linked display to record which physical input is wired to each computer. Check the monitor menu or cable labels before saving. A DDC reading identifies the currently selected input, even if it came from the other computer. Leave unknown ports unassigned. A port can belong to only one computer per display. The two apps mirror and save the port assignments. Reconnecting a display to a different peer output clears its wiring settings.
 
@@ -143,7 +143,7 @@ Test fast movement across the seam, a local drag, a non-overlapping edge and Esc
 ## Switch a physical input (beta)
 
 1. Keep access to the monitor buttons. Enable DDC/CI and verify both computers can display a picture on their respective ports. Start with a screen that leaves another recovery path. A built-in KVM may also move your keyboard and mouse.
-2. On both computers open **Workspace → Ports** for the same linked panel. Check the current owner and both cable assignments. Choose **Allow both computers to switch inputs this session** on each side. This grants the paired computer permission to switch this panel in either direction, even when input sharing is paused. Uncheck it to revoke. Disconnecting or changing cables in the app clears permission.
+2. On both computers open **Workspace → Ports** for the same linked panel. Check the current owner and both cable assignments. Review **Allow both computers to switch inputs** on each side. Eligible links with both ports assigned can enable this automatically, including after a reconnect. This allows physical switching in either direction even when input sharing is paused. Turn it off to block switching for that panel.
 3. Reopen **Ports** and select **Switch input to** with the intended computer and port. The current owner checks the live source before writing VCP 0x60. The destination polls for up to eight seconds. Only its confirmation allows the owner to save the new assignment. The reading confirms the selected port. Check the actual picture and USB devices separately.
 4. If confirmation fails, the writer attempts to restore the previous port only if it still reads the requested target. A lost DDC link, application exit or unplug can prevent recovery. Use the physical menu, refresh both apps and reconcile the owner manually if needed. Avoid concurrent changes while a switch is pending.
 
@@ -183,7 +183,7 @@ Save a workspace, then open **Workspace → Scene automation → Add rule**. Sel
 - **Device connects** fires for a new authenticated connection with the chosen paired computer.
 - **Return to this display arrangement** records the current system display IDs, origins, sizes, scale factors and primary display. It reacts when that arrangement returns. This does not rewrite OS display settings.
 
-Rules are local and off until created. A new rule applies a preset and restores its saved local windows when current panel assignments already match. If ownership must change, Rikka skips the preset unless **Allow automatic input switching** is enabled in the rule's **•••** menu and all affected panels have current grants from both computers. Grants expire on disconnect. Reconnecting alone cannot authorize a physical input change. Changing a rule's target clears its input switching permission. Deleting a preset removes its rules.
+Rules are local and off until created. A new rule applies a preset and restores its saved local windows when current panel assignments already match. If ownership must change, Rikka skips the preset unless **Allow automatic input switching** is enabled in the rule's **•••** menu and all affected panels have current grants from both computers. Eligible panels may allow switching again on reconnect. Review the rule and the panel settings separately. Changing a rule's target clears its input switching permission. Deleting a preset removes its rules.
 
 Conditions are sampled about every 750 ms and must remain stable for at least 1.5 seconds. An active condition fires once. If multiple conditions become ready together, foreground apps take priority, followed by connections and then display arrangements. A manual layout operation suppresses automation for 10 seconds. Automatic runs have an eight-second cooldown. Remote focus, game input, window operations or a switch in progress also block new runs. Skipped triggers are discarded. Leave and re-enter the condition to try again.
 
@@ -197,7 +197,7 @@ Each linked display must still be enumerated by the operating system. Manual hid
 
 ## Implementation
 
-The Rust session worker advertises and browses `_rikka._udp.local.`. Each side signs a TLS exporter binding with its persistent Ed25519 key. First contact requires both confirmations. Reconnection verifies both saved identities. The smaller public key initiates automatic connections to prevent duplicate sessions. A new identity after a reset requires fresh approval. SQLite holds trusted public keys, topology and preferences. Windows protects the local signing key with user-scoped DPAPI. On macOS, Rikka seals the signing key with AES-256-GCM. A separate random key lives in `~/Library/Application Support/com.rikka.app/rikka.identity-key` with mode 0600 inside a 0700 directory. The app makes no Keychain requests. A copy of the database alone cannot recover the signing key. Anyone who can read both files can decrypt it. Protect backups of both files. Trust records and preferences remain readable in SQLite.
+The Rust session worker advertises and browses `_rikka._udp.local.`. Each side signs a TLS exporter binding with its persistent Ed25519 key. Direct pairing requires both confirmations. An explicit introduction by a shared trusted computer can replace the code check. Reconnection verifies both saved identities. The smaller public key initiates automatic connections to prevent duplicate sessions. A new identity after a reset requires fresh approval. SQLite holds trusted public keys, topology and preferences. Windows protects the local signing key with user-scoped DPAPI. On macOS, Rikka seals the signing key with AES-256-GCM. A separate random key lives in `~/Library/Application Support/com.rikka.app/rikka.identity-key` with mode 0600 inside a 0700 directory. The app makes no Keychain requests. A copy of the database alone cannot recover the signing key. Anyone who can read both files can decrypt it. Protect backups of both files. Trust records and preferences remain readable in SQLite.
 
 Existing plaintext SQLite identities migrate on first open. Migration preserves the public key. Missing keys or failed authentication stop startup to prevent silently replacing an existing identity. Restore the matching key and database together.
 
@@ -205,9 +205,9 @@ If Rikka cannot save an unpairing, it still disconnects the device and removes t
 
 ## Export diagnostics
 
-In **General → Permissions & Link Diagnostics**, select **Export Log** and save a local .txt file. Rikka keeps up to 128 state changes and update events in memory for this run. The report includes elapsed time, platform, build version, connection counts, sharing state, failures, and aggregate network and input measurements. Peer numbers apply only to the current export.
+In **General → Permissions & Link Diagnostics**, select **Export Log** and save a local `.log` file. Rikka keeps up to 128 state changes and update events in memory for this run. The report includes elapsed time, platform, build version, connection counts, sharing state, failures, and aggregate network and input measurements. Peer numbers apply only to the current export.
 
-The report excludes device names and IDs, network addresses, file names and paths, clipboard contents, key events, and raw error messages. Nothing is uploaded. Review the file before sharing it. The live diagnostics panel can show names and addresses, so a screenshot of the panel has different privacy properties.
+Starting with 1.2.8 the report also contains both rolling logs in full, including diagnostic warnings that may come from earlier sessions. Rikka does not upload the report. Check it for identifying information and remove private details before sharing. The live diagnostics panel can show names and addresses, so a screenshot of the panel has different privacy properties.
 
 ## Test the workspace
 
@@ -245,7 +245,7 @@ apps/desktop/release/local-sign.sh --init
 
 The packager automatically reuses the certificate and private key in `~/.config/rikka/mac-signing/`. Keep an encrypted offline backup of both files. The private key is unencrypted on disk with owner-only access. The script imports the identity into a temporary keychain for codesign and removes it after signing. It does not grant system trust. A missing or expired key in that directory stops packaging. Setting `RIKKA_DEVELOPER_ID` takes precedence for distribution builds.
 
-A local signature does not provide notarization or Gatekeeper approval. Recheck Accessibility when changing the signing identity or bundle ID. The Windows test binary is unsigned. The separate [pointer experiment](../pointer/README.md) has its own session and permissions.
+A local signature does not provide notarization or Gatekeeper approval. Recheck Accessibility when changing the signing identity or bundle ID. The Windows test binary is unsigned.
 
 
 ### Idle capture checks

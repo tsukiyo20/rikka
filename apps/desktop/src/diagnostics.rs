@@ -258,7 +258,7 @@ pub fn row(t: &'static Strings, state: Signal<Snapshot>) -> View {
 fn reports_exclude_identifiers_free_text_and_file_names() {
     let mut s = Snapshot {
         name: "PRIVATE".into(),
-        notice: "PRIVATE".into(),
+        notice: Some(rikka_session::SessionNotice::TrustNotSaved),
         share_state: ShareState::Unavailable(rikka_session::InputFailure::Capture),
         incidents: vec![(1, rikka_session::SessionIncident::Retrying)],
         ..Default::default()

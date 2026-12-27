@@ -35,12 +35,21 @@ fn ids(list: &[DisplayInfo]) -> BTreeSet<Id> {
     list.iter().map(|d| d.id.clone()).collect()
 }
 impl Hub {
-    pub(super) fn workspace(&mut self, local: &Id, cmd: Command) -> Result<()> {
+    pub(super) fn workspace(
+        &mut self,
+        local: &Id,
+        cmd: Command,
+    ) -> std::result::Result<(), SessionNotice> {
         let revoke = cmd.restricts();
         let v = self.prepare_workspace(local, cmd)?;
         self.commit(v, revoke)
+            .map_err(|_| SessionNotice::WorkspaceNotSaved)
     }
-    pub(super) fn prepare_workspace(&self, local: &Id, cmd: Command) -> Result<Vault> {
+    pub(super) fn prepare_workspace(
+        &self,
+        local: &Id,
+        cmd: Command,
+    ) -> std::result::Result<Vault, SessionNotice> {
         let mut v = self.vault.clone();
         match cmd {
             Command::SetRelay(target) => {
@@ -48,7 +57,7 @@ impl Hub {
                     .as_ref()
                     .is_some_and(|id| !v.trusted.contains_key(id))
                 {
-                    return Err("请先配对目标设备。".into());
+                    return Err(SessionNotice::PairTarget);
                 }
                 v.relay_outputs = if target.is_some() {
                     ids(&self.local_displays)
@@ -65,7 +74,7 @@ impl Hub {
                     || v.presets.len() >= 64
                     || v.presets.contains_key(name)
                 {
-                    return Err("请使用不重复的工作空间名称（1–48 个字符，最多 64 份）。".into());
+                    return Err(SessionNotice::InvalidNewPreset);
                 }
                 let devices = v
                     .trusted
@@ -118,9 +127,12 @@ impl Hub {
             }
             Command::PinPreset(name, pin) => {
                 if pin && v.presets.values().filter(|p| p.pinned).count() >= 3 {
-                    return Err("最多固定三个工作空间。".into());
+                    return Err(SessionNotice::PinLimit);
                 }
-                v.presets.get_mut(&name).ok_or("工作空间已删除。")?.pinned = pin;
+                v.presets
+                    .get_mut(&name)
+                    .ok_or(SessionNotice::PresetGone)?
+                    .pinned = pin;
             }
             Command::RenamePreset(old, new) => {
                 let new = new.trim();
@@ -129,9 +141,9 @@ impl Hub {
                     || new.chars().count() > 48
                     || v.presets.contains_key(new)
                 {
-                    return Err("请使用不重复的工作空间名称（1–48 个字符）。".into());
+                    return Err(SessionNotice::InvalidPresetName);
                 }
-                let preset = v.presets.remove(&old).ok_or("工作空间已删除。")?;
+                let preset = v.presets.remove(&old).ok_or(SessionNotice::PresetGone)?;
                 v.presets.insert(new.into(), preset);
                 for rule in &mut v.options.rules {
                     if rule.preset == old {
@@ -143,33 +155,40 @@ impl Hub {
                 if slot > 9
                     || (slot != 0 && v.presets.iter().any(|(n, p)| *n != name && p.slot == slot))
                 {
-                    return Err("快捷键已被其他工作空间使用。".into());
+                    return Err(SessionNotice::ShortcutUnavailable);
                 }
-                v.presets.get_mut(&name).ok_or("工作空间已删除。")?.slot = slot;
+                v.presets
+                    .get_mut(&name)
+                    .ok_or(SessionNotice::PresetGone)?
+                    .slot = slot;
             }
             Command::DeletePreset(name) => {
                 v.presets.remove(&name);
             }
             Command::ActivatePreset(ref name) if !self.same_inputs(name) => {
-                return Err("请检查屏幕连接、输入源和双方切换授权。".into());
+                return Err(SessionNotice::CheckInputs);
             }
             Command::ActivatePreset(name) | Command::ApplyPreset(name) => {
                 for (key, p) in &mut v.presets {
                     p.selected = key == &name;
                 }
-                let preset = v.presets.get(&name).ok_or("工作空间已删除。")?.clone();
-                let changed = "设备或接线已变化，请核对后重新保存工作空间。";
+                let preset = v
+                    .presets
+                    .get(&name)
+                    .ok_or(SessionNotice::PresetGone)?
+                    .clone();
+                let changed = SessionNotice::SetupChanged;
                 if self
                     .shares
                     .values()
                     .any(|s| s.stop.engaged.load(std::sync::atomic::Ordering::Acquire))
                 {
-                    return Err("请先将控制权移回本机。".into());
+                    return Err(SessionNotice::ReturnFirst);
                 }
                 if ids(&self.local_displays) != preset.screens
                     || preset.devices.len() != v.trusted.len()
                 {
-                    return Err(changed.into());
+                    return Err(changed);
                 }
                 v.local_hidden_displays = preset.hidden;
                 for (id, placement) in preset.devices {
@@ -177,7 +196,7 @@ impl Hub {
                     if ids(&d.displays) != placement.outputs
                         || v.panels.get(&id).map_or(0, |p| p.links.len()) != placement.owners.len()
                     {
-                        return Err(changed.into());
+                        return Err(changed);
                     }
                     d.edge = placement.edge;
                     d.pos = placement.pos;

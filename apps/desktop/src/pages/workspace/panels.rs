@@ -657,9 +657,9 @@ pub(super) fn modal_overlay(
         screen.name,
         format_resolution(screen, &s.os)
     )));
-    if !s.notice.is_empty() {
+    if let Some(notice) = s.notice {
         body = body.child(
-            text(s.notice.clone())
+            text((t.notice)(notice))
                 .text_size(px(12.))
                 .text_color(theme::delete_fg()),
         );

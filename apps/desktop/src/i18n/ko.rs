@@ -1,6 +1,58 @@
 use super::Strings;
+use rikka_session::SessionNotice::*;
 
 pub(super) const STRINGS: Strings = Strings {
+    notice: |message| match message {
+        AlreadyRunning => "Rikka가 이미 실행 중입니다. 기존 창으로 전환하세요.",
+        StartupFailed => {
+            "시작할 수 없습니다. 로컬 데이터 폴더 쓰기 권한과 로컬 네트워크 권한을 확인한 뒤 다시 여세요."
+        }
+        DirectConnectionFailed => {
+            "연결할 수 없습니다. 상대방의 IP 주소, 포트(기본값 24810)와 방화벽을 확인하세요."
+        }
+        PeerUnavailable => "상대 컴퓨터가 온라인이고 로컬 네트워크 접근을 허용했는지 확인하세요.",
+        PairingEnded => "페어링이 취소되었거나 시간이 초과되었습니다.",
+        TrustNotSaved => "페어링을 저장할 수 없어 연결을 종료했습니다.",
+        PortConflict => "모니터 포트가 중복됩니다. 케이블 설정을 확인하세요.",
+        LayoutNotSaved => "디스플레이 배치를 저장하지 못했습니다.",
+        PreferencesNotSaved => "공유 환경설정을 저장하지 못했습니다.",
+        InvalidAddress => "IP 주소(예 192.168.1.10) 또는 호스트 이름을 입력하세요.",
+        IntroductionFailed => "두 컴퓨터가 모두 페어링되어 있고 온라인인지 확인하세요.",
+        UnpairNotSaved => {
+            "페어링을 해제했지만 저장하지 못했습니다. 다시 시작하기 전에 디스크를 확인하고 설정을 다시 저장하세요."
+        }
+        MacMappingNotSaved => "Mac 키 매핑을 저장하지 못했습니다.",
+        KeyboardNotSaved => "키보드 공유 설정을 저장하지 못했습니다.",
+        SharingToggleNotSaved => "공유 활성화 상태를 저장하지 못했습니다.",
+        SharingNotSaved => "공유 설정을 저장하지 못했습니다.",
+        EdgeNotSaved => "기기의 연결 방향을 저장하지 못했습니다.",
+        PositionNotSaved => "컴퓨터 위치를 저장하지 못했습니다.",
+        VisibilityNotSaved => "컴퓨터 표시 설정을 저장하지 못했습니다.",
+        OfflineNotSaved => "오프라인 컴퓨터 숨김 설정을 저장하지 못했습니다.",
+        DisplayNotSaved => "모니터 표시 설정을 저장하지 못했습니다.",
+        WiringNotSaved => {
+            "배선 또는 배치를 저장하지 못했습니다. 포인터를 이 컴퓨터로 옮기고 연결을 확인한 뒤 메뉴를 다시 여세요."
+        }
+        LinkConflict => "연결할 수 없습니다. 모니터 또는 포트가 중복되는지 확인하세요.",
+        ChannelNotSaved => "업데이트 채널을 저장하지 못했습니다.",
+        AppearanceNotSaved => "외관 설정을 저장하지 못했습니다.",
+        LanguageNotSaved => "언어 설정을 저장하지 못했습니다.",
+        ResetFailed => "배치를 초기화하지 못했습니다.",
+        PairTarget => "먼저 대상 컴퓨터와 페어링하세요.",
+        InvalidNewPreset => {
+            "1~48자의 고유한 이름을 입력하세요. 작업 공간은 최대 64개까지 저장할 수 있습니다."
+        }
+        PinLimit => "작업 공간은 최대 3개까지 고정할 수 있습니다.",
+        PresetGone => "이 작업 공간은 삭제되었습니다.",
+        InvalidPresetName => "1~48자의 고유한 작업 공간 이름을 입력하세요.",
+        ShortcutUnavailable => "다른 작업 공간 단축키를 선택하세요.",
+        CheckInputs => "모니터 연결, 입력 소스와 양쪽의 전환 권한을 확인하세요.",
+        SetupChanged => "기기 또는 배선이 변경되었습니다. 확인 후 작업 공간을 다시 저장하세요.",
+        ReturnFirst => "먼저 이 컴퓨터로 제어권을 가져오세요.",
+        WorkspaceNotSaved => {
+            "작업 공간을 저장하지 못했습니다. 디스크 공간과 쓰기 권한을 확인하세요."
+        }
+    },
     setup_preferences: "기본 기능 확인",
     setup_motion: "화면 가장자리를 넘어 이동하면 페어링한 컴퓨터를 제어합니다.",
     setup_clipboard_hint: "새로 페어링한 기기는 기본적으로 새로 복사한 텍스트, 이미지, 파일을 공유합니다.",
@@ -31,9 +83,9 @@ pub(super) const STRINGS: Strings = Strings {
     troubleshoot: "기기가 없으면 방화벽, VPN 및 게스트 Wi-Fi 격리를 확인하세요.",
     diag_export: "로그 내보내기",
     diag_log: "진단 로그",
-    diag_hint: "상태, 성능 통계 및 로컬 진단 로그를 내보냅니다. 기기 이름, 주소, 공유 내용은 제외됩니다.",
+    diag_hint: "상태, 성능 데이터 및 최근 로그를 내보냅니다. 이전 실행 기록도 포함될 수 있으니 공유하기 전에 내용을 확인하세요.",
     diag_saved: "진단 로그 저장됨",
-    diag_error: "저장할 수 없습니다. 쓰기 가능한 .txt 파일을 선택하세요.",
+    diag_error: ".log 파일을 저장할 수 없습니다. 쓰기 권한이 있는 폴더를 선택하세요.",
     #[cfg(feature = "release-updates")]
     update_interrupted: "지난 업데이트가 완료되지 않았습니다. 현재 버전을 계속 사용하거나 업데이트를 다시 확인할 수 있습니다.",
     #[cfg(feature = "release-updates")]
@@ -67,6 +119,8 @@ pub(super) const STRINGS: Strings = Strings {
     update_downloading: "다운로드 중",
     #[cfg(feature = "release-updates")]
     update_error: "Rikka 업데이트 실패",
+    #[cfg(feature = "release-updates")]
+    update_help: "네트워크 연결과 디스크 여유 공간을 확인한 후 업데이트를 다시 확인하세요. 문제가 계속되면 일반 설정에서 진단 로그를 내보낼 수 있습니다.",
     updates: "업데이트 확인",
     found_count: "주변 기기",
     no_route: "로컬 IPv4 주소가 없습니다. 연결을 확인하세요.",

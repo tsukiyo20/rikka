@@ -441,7 +441,7 @@ async fn wiring_conflict_cannot_delay_peer_input_block() -> Result<()> {
         &a.local,
         &mut a.tasks,
     );
-    assert!(a.hub.notice.contains("端口冲突"));
+    assert_eq!(a.hub.notice, Some(SessionNotice::PortConflict));
     assert!(!a.hub.vault.panels.contains_key(&id));
     assert!(!stop.can_send());
     Ok(())
@@ -585,7 +585,7 @@ async fn configure_panel_replaces_stale_local_display_link_for_same_remote() -> 
         screen: new_local_id.clone(),
         target: Some((remote_id.clone(), false)),
     });
-    assert!(a.hub.notice.is_empty());
+    assert!(a.hub.notice.is_none());
     let links = &a.hub.vault.panels[&bid].links;
     assert_eq!(links.len(), 1);
     assert_eq!(links[0].local, new_local_id);

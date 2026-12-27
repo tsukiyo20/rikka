@@ -62,7 +62,7 @@ pub struct Snapshot {
     pub devices: Vec<Device>,
     /// Explicit placements each connected computer announced for its own peers.
     pub neighbors: BTreeMap<Id, BTreeMap<Id, (i32, i32)>>,
-    pub notice: String,
+    pub notice: Option<SessionNotice>,
     pub permissions_unsaved: bool,
     pub review_permissions: bool,
     pub service_stopped: bool,
@@ -137,7 +137,7 @@ impl Default for Snapshot {
             local_displays: Vec::new(),
             devices: Vec::new(),
             neighbors: Default::default(),
-            notice: String::new(),
+            notice: None,
             permissions_unsaved: false,
             review_permissions: false,
             service_stopped: false,
@@ -442,7 +442,7 @@ impl Hub {
                 .filter(|(_, a)| a.state == State::Connected && !a.neighbors.is_empty())
                 .map(|(id, a)| (id.clone(), a.neighbors.clone()))
                 .collect(),
-            notice: self.notice.clone(),
+            notice: self.notice,
             permissions_unsaved: self.protection.dirty,
             review_permissions: self.protection.review,
             service_stopped: false,

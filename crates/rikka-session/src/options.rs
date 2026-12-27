@@ -220,7 +220,7 @@ impl Hub {
             _ => return false,
         }
         if self.commit(next, revoke).is_err() {
-            self.notice = "无法保存协同设置。".into();
+            self.notice = Some(SessionNotice::PreferencesNotSaved);
         }
         true
     }

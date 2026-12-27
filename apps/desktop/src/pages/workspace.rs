@@ -79,8 +79,8 @@ pub fn page(
         if let Some(message) = switch_message(&s, t) {
             messages = messages.child(caption(message));
         }
-        if !s.notice.is_empty() {
-            messages = messages.child(caption(s.notice.clone()));
+        if let Some(notice) = s.notice {
+            messages = messages.child(caption((t.notice)(notice)));
         }
         let connected_trusted: Vec<_> = trusted
             .iter()

@@ -172,8 +172,9 @@ fn device_lists(
     dispatch: Dispatcher,
 ) -> View {
     let mut content = view().w_full().flex_col().gap(px(18.));
-    if !s.notice.is_empty() {
-        content = content.child(group().child(view().py(px(14.)).child(caption(s.notice))));
+    if let Some(notice) = s.notice {
+        content =
+            content.child(group().child(view().py(px(14.)).child(caption((t.notice)(notice)))));
         if !s.ready {
             return content;
         }
@@ -447,6 +448,48 @@ mod tests {
     use nsh_testing::{Headless, windowed_root};
     use rikka_session::LanguagePref;
     use std::sync::{Mutex, OnceLock};
+
+    #[component]
+    fn NoticeFixture() -> impl IntoElement {
+        let state = signal(Snapshot {
+            ready: true,
+            language: LanguagePref::En,
+            notice: Some(rikka_session::SessionNotice::PairingEnded),
+            ..Default::default()
+        });
+        view()
+            .flex_col()
+            .child(action("next", Kind::Quiet, move || {
+                state.update(|s| {
+                    s.language = match s.language {
+                        LanguagePref::En => LanguagePref::Ja,
+                        LanguagePref::Ja => LanguagePref::Ko,
+                        LanguagePref::Ko => LanguagePref::ZhHant,
+                        _ => LanguagePref::ZhHans,
+                    }
+                })
+            }))
+            .child(page(state, Arc::new(|_| {})))
+    }
+
+    #[test]
+    fn visible_notice_follows_language_changes_without_a_new_session_event() {
+        let mut app = Headless::start(EngineConfig::new(windowed_root::<NoticeFixture>())).unwrap();
+        use i18n::Lang::*;
+        let mut previous = None;
+        for language in [En, Ja, Ko, ZhHant, ZhHans] {
+            if previous.is_some() {
+                app.press("next").unwrap();
+            }
+            let message =
+                (i18n::strings(language).notice)(rikka_session::SessionNotice::PairingEnded);
+            app.wait_for(message).unwrap();
+            if let Some(old) = previous {
+                assert!(!app.screen().texts().contains(&old));
+            }
+            previous = Some(message);
+        }
+    }
 
     static RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
 

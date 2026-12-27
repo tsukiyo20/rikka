@@ -1,6 +1,62 @@
 use super::Strings;
+use rikka_session::SessionNotice::*;
 
 pub(super) const STRINGS: Strings = Strings {
+    notice: |message| match message {
+        AlreadyRunning => "Rikka はすでに起動しています。既存のウインドウに切り替えてください。",
+        StartupFailed => {
+            "起動できません。データフォルダへの書き込みとローカルネットワークの権限を確認し、再起動してください。"
+        }
+        DirectConnectionFailed => {
+            "接続できません。相手の IP アドレス、ポート（既定は 24810）、ファイアウォールを確認してください。"
+        }
+        PeerUnavailable => {
+            "相手がオンラインで、ローカルネットワークへのアクセスを許可しているか確認してください。"
+        }
+        PairingEnded => "ペアリングがキャンセルされたか、時間切れになりました。",
+        TrustNotSaved => "ペアリングを保存できなかったため、接続を終了しました。",
+        PortConflict => "モニターの端子が重複しています。配線の設定を確認してください。",
+        LayoutNotSaved => "ディスプレイ配置を保存できませんでした。",
+        PreferencesNotSaved => "共有設定を保存できませんでした。",
+        InvalidAddress => "IP アドレス（例 192.168.1.10）またはホスト名を入力してください。",
+        IntroductionFailed => "両方のパソコンがペアリング済みでオンラインか確認してください。",
+        UnpairNotSaved => {
+            "ペアリング解除を保存できませんでした。再起動前にディスクを確認し、設定を保存し直してください。"
+        }
+        MacMappingNotSaved => "Mac のキー割り当てを保存できませんでした。",
+        KeyboardNotSaved => "キーボードの共有設定を保存できませんでした。",
+        SharingToggleNotSaved => "共有のオン・オフを保存できませんでした。",
+        SharingNotSaved => "共有設定を保存できませんでした。",
+        EdgeNotSaved => "移動先の辺を保存できませんでした。",
+        PositionNotSaved => "パソコンの位置を保存できませんでした。",
+        VisibilityNotSaved => "パソコンの表示設定を保存できませんでした。",
+        OfflineNotSaved => "オフラインのパソコンを隠す設定を保存できませんでした。",
+        DisplayNotSaved => "モニターの表示設定を保存できませんでした。",
+        WiringNotSaved => {
+            "配線または配置を保存できません。ポインタをこのパソコンに戻し、接続を確認してメニューを開き直してください。"
+        }
+        LinkConflict => "リンクできません。モニターや端子の重複を確認してください。",
+        ChannelNotSaved => "更新チャンネルを保存できませんでした。",
+        AppearanceNotSaved => "外観設定を保存できませんでした。",
+        LanguageNotSaved => "言語設定を保存できませんでした。",
+        ResetFailed => "配置をリセットできませんでした。",
+        PairTarget => "先に相手のパソコンとペアリングしてください。",
+        InvalidNewPreset => {
+            "1〜48 文字の重複しない名前を入力してください。ワークスペースは最大 64 件です。"
+        }
+        PinLimit => "固定できるワークスペースは 3 件までです。",
+        PresetGone => "このワークスペースは削除されました。",
+        InvalidPresetName => "1〜48 文字で重複しないワークスペース名を入力してください。",
+        ShortcutUnavailable => "別のワークスペースのショートカットを選んでください。",
+        CheckInputs => "モニターの接続、入力、両方の切替権限を確認してください。",
+        SetupChanged => {
+            "デバイスまたは配線が変わりました。確認してワークスペースを保存し直してください。"
+        }
+        ReturnFirst => "先に操作をこのパソコンに戻してください。",
+        WorkspaceNotSaved => {
+            "ワークスペースを保存できません。空き容量と書き込み権限を確認してください。"
+        }
+    },
     setup_preferences: "デフォルト機能",
     setup_motion: "画面の端を越えると、ペアリングしたコンピュータを操作できます。",
     setup_clipboard_hint: "新しくペアリングした端末では、コピーしたテキスト、画像、ファイルを標準で共有します。",
@@ -31,9 +87,9 @@ pub(super) const STRINGS: Strings = Strings {
     troubleshoot: "見つからない場合はファイアウォール、VPN、ゲスト Wi-Fi の分離設定を確認してください。",
     diag_export: "ログを書き出す",
     diag_log: "診断ログ",
-    diag_hint: "状態、性能統計、およびローカル診断ログを書き出します。デバイス名、アドレス、共有内容は含みません。",
+    diag_hint: "状態、性能データ、ログを書き出します。以前の起動時の記録も含まれる場合があります。共有する前に内容をご確認ください。",
     diag_saved: "診断ログを保存しました",
-    diag_error: "保存できません。書き込み可能な .txt ファイルを選択してください。",
+    diag_error: ".log ファイルを保存できませんでした。書き込み可能なフォルダを選択してください。",
     #[cfg(feature = "release-updates")]
     update_interrupted: "前回の更新が完了しませんでした。このまま使用するか、更新を再確認してください。",
     #[cfg(feature = "release-updates")]
@@ -63,6 +119,8 @@ pub(super) const STRINGS: Strings = Strings {
     update_downloading: "ダウンロード中",
     #[cfg(feature = "release-updates")]
     update_error: "Rikka を更新できませんでした",
+    #[cfg(feature = "release-updates")]
+    update_help: "ネットワーク接続とディスクの空き容量を確認してから、もう一度アップデートを確認してください。問題が続く場合は「一般」から診断ログを書き出せます。",
     updates: "更新を確認",
     found_count: "近くのデバイス",
     no_route: "ローカル IPv4 がありません。接続を確認してください。",

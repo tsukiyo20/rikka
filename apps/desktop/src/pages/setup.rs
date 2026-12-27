@@ -102,12 +102,12 @@ pub fn permission(t: &'static Strings, allowed: Signal<bool>, _send: Dispatcher)
 #[derive(Clone, Copy)]
 pub(super) struct Login {
     login_enabled: Signal<bool>,
-    login_notice: Signal<String>,
+    login_failed: Signal<bool>,
 }
 impl Login {
     pub(super) fn new() -> Self {
         let login_enabled = signal(false);
-        let login_notice = signal(String::new());
+        let login_failed = signal(false);
 
         spawn(async move {
             let reg = desktop::launch_at_login().await;
@@ -134,28 +134,26 @@ impl Login {
 
         Self {
             login_enabled,
-            login_notice,
+            login_failed,
         }
     }
     pub(super) fn row(self, t: &'static Strings) -> View {
         let Self {
             login_enabled,
-            login_notice,
+            login_failed,
         } = self;
         let enabled = login_enabled.get();
-        let note = login_notice.get();
-        let login_subtitle = if note.is_empty() {
-            t.gen_login_desc.to_owned()
+        let login_subtitle = if login_failed.get() {
+            t.gen_login_unavail
         } else {
-            note
+            t.gen_login_desc
         };
-        let unavail_msg = t.gen_login_unavail;
 
         setting_row(
             t.gen_login_title,
             login_subtitle,
             toggle_switch(t.gen_login_title, enabled, move |next| {
-                login_notice.set(String::new());
+                login_failed.set(false);
                 spawn(async move {
                     #[cfg(windows)]
                     {
@@ -188,7 +186,7 @@ impl Login {
                                 }
                                 Err(_) => {
                                     login_enabled.set(auto);
-                                    login_notice.set(unavail_msg.into());
+                                    login_failed.set(true);
                                 }
                             }
                             return;
@@ -199,7 +197,7 @@ impl Login {
                             login_enabled.set(desktop::launch_at_login().await);
                         }
                         Err(_) => {
-                            login_notice.set(unavail_msg.into());
+                            login_failed.set(true);
                         }
                     }
                 });
@@ -214,7 +212,7 @@ pub(super) struct InputServiceToggle {
     installed: Signal<bool>,
     running: Signal<bool>,
     busy: Signal<bool>,
-    notice: Signal<String>,
+    failed: Signal<bool>,
 }
 impl InputServiceToggle {
     pub(super) fn new() -> Self {
@@ -222,7 +220,7 @@ impl InputServiceToggle {
         let installed = signal(false);
         let running = signal(false);
         let busy = signal(false);
-        let notice = signal(String::new());
+        let failed = signal(false);
         #[cfg(windows)]
         spawn(async move {
             if let Ok((inst, run)) = nsh_core::element::blocking(crate::service::status).await {
@@ -235,7 +233,7 @@ impl InputServiceToggle {
             installed,
             running,
             busy,
-            notice,
+            failed,
         }
     }
     pub(super) fn row(self, t: &'static Strings) -> Option<View> {
@@ -247,18 +245,16 @@ impl InputServiceToggle {
             installed,
             running,
             busy,
-            notice,
+            failed,
         } = self;
         let is_on = installed.get();
         let is_running = running.get();
         let is_busy = busy.get();
-        let note = notice.get();
-        let subtitle = if note.is_empty() {
-            t.gen_service_desc.to_owned()
+        let subtitle = if failed.get() {
+            t.gen_service_failed
         } else {
-            note
+            t.gen_service_desc
         };
-        let fail_msg = t.gen_service_failed;
         let mut controls = view().flex_row().items_center().gap(px(8.));
         if is_on && is_running {
             controls = controls.child(dot(true)).child(caption(t.gen_running));
@@ -269,7 +265,7 @@ impl InputServiceToggle {
                     return;
                 }
                 busy.set(true);
-                notice.set(String::new());
+                failed.set(false);
                 tracing::info!(
                     next,
                     elevated = crate::elevated::is_elevated(),
@@ -307,7 +303,7 @@ impl InputServiceToggle {
                                         error = %err,
                                         "Windows input service toggle failed"
                                     );
-                                    notice.set(format!("{fail_msg} ({err})"));
+                                    failed.set(true);
                                 }
                             }
                         }
@@ -374,11 +370,7 @@ pub fn guide(
                 ),
         );
         if !s.ready {
-            return header.child(caption(if s.notice.is_empty() {
-                t.dev_preparing.to_owned()
-            } else {
-                s.notice
-            }));
+            return header.child(caption(s.notice.map_or(t.dev_preparing, t.notice)));
         }
         if !pairing.get() {
             let mut prefs = group().child(login.row(t));
@@ -478,13 +470,11 @@ pub fn guide(
                     .items_center()
                     .gap(px(10.))
                     .child(view().flex_1().child(caption(if s.network_denied {
-                        t.network_denied.to_owned()
+                        t.network_denied
                     } else if s.lan_available == Some(false) {
-                        t.no_route.to_owned()
-                    } else if s.notice.is_empty() {
-                        t.troubleshoot.to_owned()
+                        t.no_route
                     } else {
-                        s.notice
+                        s.notice.map_or(t.troubleshoot, t.notice)
                     })))
                     .child(action(t.setup_back, Kind::Quiet, move || {
                         pairing.set(false)
