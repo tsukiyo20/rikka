@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.9] - 2026-12-27
+
+### Added
+- **Verified Screen Locking & Per-Device Remote Lock Permissions**: Separated automatic lock broadcasts from per-peer remote lock permissions, negotiated connection-scoped lock requests over QUIC with OS-confirmed lock/unlock status, and surfaced per-device results (including denied, failed, unconfirmed, or legacy peers) in the tray menu and status banner.
+- **Desktop Application Menu**: Added a localized native desktop application menu (Rikka / Edit / View with `Cmd+1..5` & `Cmd+,` shortcuts / Window).
+
+### Changed
+- **NSH UI Layer, Accessibility & Motion Polish**: Centralized all theme tokens, added visible keyboard focus rings (`.focus_visible`), replaced all UI text characters with unified SVG icons, honored system Reduce Motion in spring animations, split `src/ui/` into modular components, and upgraded all in-app modals to native `nsh_base::dialog()` with Escape dismissal and focus trapping.
+- **Localized Session Notices & Setup Guides**: Localized desktop session notices across all 5 languages and refreshed bilingual setup and sharing guides.
+
 ## [1.2.8] - 2026-12-27
 
 ### Changed
