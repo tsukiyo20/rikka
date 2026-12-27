@@ -182,9 +182,28 @@ impl MouseSink for MacMouse {
                 self.game = false;
                 self.clicks.reset();
                 wake_display();
+                if crate::verbose_diagnostics() {
+                    tracing::info!(
+                        x = f.at.motion.x,
+                        y = f.at.motion.y,
+                        origin_x = self.origin.0,
+                        origin_y = self.origin.1,
+                        "verbose mac inject ENTER"
+                    );
+                }
             }
             if f.kind == GAME {
                 self.game = f.value == 1;
+                if crate::verbose_diagnostics() {
+                    tracing::info!(game = self.game, "verbose mac inject GAME");
+                }
+            }
+            if f.kind == EXIT && crate::verbose_diagnostics() {
+                tracing::info!(
+                    last_x = self.last.x,
+                    last_y = self.last.y,
+                    "verbose mac inject EXIT"
+                );
             }
             let pos = CGPoint::new(
                 f.at.motion.x as f64 + self.origin.0 as f64,

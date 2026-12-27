@@ -151,6 +151,13 @@ impl Capture {
                 let (x, y) = self.back;
                 let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(x.into(), y.into()));
             }
+            if crate::verbose_diagnostics() {
+                tracing::info!(
+                    back_x = self.back.0,
+                    back_y = self.back.1,
+                    "verbose mac capture restore"
+                );
+            }
         }
 
         self.idle_cursor(false);
@@ -202,6 +209,13 @@ impl Capture {
                 field(Field::MOUSE_EVENT_DELTA_Y),
                 source_pid,
             ) {
+                if crate::verbose_diagnostics() {
+                    tracing::info!(
+                        event_type = t,
+                        source_pid,
+                        "verbose mac physical input take_back"
+                    );
+                }
                 self.control.take_back(&self.out)?;
             }
             return Ok(false);

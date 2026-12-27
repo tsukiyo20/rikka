@@ -90,6 +90,8 @@ pub(super) const STRINGS: Strings = Strings {
     diag_hint: "状態、性能データ、ログを書き出します。以前の起動時の記録も含まれる場合があります。共有する前に内容をご確認ください。",
     diag_saved: "診断ログを保存しました",
     diag_error: ".log ファイルを保存できませんでした。書き込み可能なフォルダを選択してください。",
+    diag_verbose: "詳細デバッグログ",
+    diag_verbose_hint: "トラブルシューティング用にカーソルと入力イベントを詳しく記録します。オフ時は負荷ゼロです。",
     #[cfg(feature = "release-updates")]
     update_interrupted: "前回の更新が完了しませんでした。このまま使用するか、更新を再確認してください。",
     #[cfg(feature = "release-updates")]

@@ -92,6 +92,8 @@ pub(super) const STRINGS: Strings = Strings {
     diag_hint: "Export status, performance data and recent logs. They may include earlier sessions. Review the file before sharing.",
     diag_saved: "Diagnostic log saved",
     diag_error: "Couldn’t save the .log file. Choose a folder you can write to.",
+    diag_verbose: "Verbose debug logs",
+    diag_verbose_hint: "Record detailed cursor and input events for troubleshooting. Zero overhead when off.",
     #[cfg(feature = "release-updates")]
     update_interrupted: "The last update did not finish. You can keep using this version or check for updates again.",
     #[cfg(feature = "release-updates")]

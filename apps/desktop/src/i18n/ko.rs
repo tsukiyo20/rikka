@@ -86,6 +86,8 @@ pub(super) const STRINGS: Strings = Strings {
     diag_hint: "상태, 성능 데이터 및 최근 로그를 내보냅니다. 이전 실행 기록도 포함될 수 있으니 공유하기 전에 내용을 확인하세요.",
     diag_saved: "진단 로그 저장됨",
     diag_error: ".log 파일을 저장할 수 없습니다. 쓰기 권한이 있는 폴더를 선택하세요.",
+    diag_verbose: "상세 디버그 로그",
+    diag_verbose_hint: "문제 해결을 위해 커서 및 입력 이벤트를 자세히 기록합니다. 끄면 성능 영향이 없습니다.",
     #[cfg(feature = "release-updates")]
     update_interrupted: "지난 업데이트가 완료되지 않았습니다. 현재 버전을 계속 사용하거나 업데이트를 다시 확인할 수 있습니다.",
     #[cfg(feature = "release-updates")]
