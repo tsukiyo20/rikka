@@ -11,6 +11,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+import release_notes
 from channels import archives, rank, validate
 
 
@@ -80,9 +81,11 @@ def prepare(build, key, notes):
             )
             platforms[platform] = dict(url=download_url,
                                        sha256=hashlib.sha256(payload).hexdigest(), size=len(payload))
+        base = f"{mirror}/{tag}" if mirror else f"https://github.com/{repo}/releases/download/{tag}"
+        fields = release_notes.prepare(notes, output, base)
         manifest = output / "latest.json"
         manifest.write_text(json.dumps(dict(id=info["id"], version=version,
-                                           notes=notes.read_text(), platforms=platforms), indent=2))
+                                           platforms=platforms, **fields), indent=2))
         validate(repo, tag, manifest.read_bytes(), mirror=mirror or None)
         # The NSH CLI accepts ZIP and tar.gz only. Use the same NSH library
         # to sign the complete manifest, including the Windows Installer entry.

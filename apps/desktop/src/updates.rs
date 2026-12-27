@@ -3,6 +3,8 @@ mod installer;
 #[cfg(all(windows, feature = "release-updates"))]
 mod msi;
 #[cfg(feature = "release-updates")]
+mod notes;
+#[cfg(feature = "release-updates")]
 pub(crate) mod progress;
 #[cfg(feature = "release-updates")]
 pub(crate) mod recovery;
@@ -69,9 +71,9 @@ fn channels() -> bool {
 }
 
 #[cfg(feature = "release-updates")]
-pub(crate) fn check(quiet: bool, beta: bool, t: &'static crate::i18n::Strings) {
+pub(crate) fn check(quiet: bool, beta: bool, lang: crate::i18n::Lang) {
     if available() && !(quiet && recovery::interrupted()) {
-        progress::check(quiet, beta && channels(), t);
+        progress::check(quiet, beta && channels(), lang);
     }
 }
 
@@ -85,11 +87,12 @@ fn available() -> bool {
 }
 
 pub(crate) fn version_row(
-    t: &'static crate::i18n::Strings,
+    lang: crate::i18n::Lang,
     beta: bool,
     dispatch: crate::pages::devices::Dispatcher,
 ) -> nsh_core::prelude::View {
     use crate::ui::*;
+    let t = crate::i18n::strings(lang);
     #[cfg(feature = "release-updates")]
     if available() {
         use nsh_core::prelude::*;
@@ -99,7 +102,7 @@ pub(crate) fn version_row(
             setting_row(
                 "Rikka",
                 env!("CARGO_PKG_VERSION"),
-                action(t.updates, Kind::Quiet, move || check(false, beta, t)),
+                action(t.updates, Kind::Quiet, move || check(false, beta, lang)),
             )
         };
         if channels() {

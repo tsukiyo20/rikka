@@ -99,7 +99,7 @@ impl std::future::Future for Oneshot {
 #[derive(Clone)]
 struct ModalPrompt {
     title: String,
-    message: String,
+    body: std::rc::Rc<dyn Fn() -> View>,
     confirm_label: &'static str,
     cancel_label: Option<&'static str>,
     confirm_kind: Kind,
@@ -129,6 +129,23 @@ pub async fn confirm_dialog(
     cancel_label: Option<&'static str>,
     confirm_kind: Kind,
 ) -> bool {
+    confirm_body(
+        title,
+        move || view().child(caption(message.clone())),
+        confirm_label,
+        cancel_label,
+        confirm_kind,
+    )
+    .await
+}
+
+pub async fn confirm_body(
+    title: String,
+    body: impl Fn() -> View + 'static,
+    confirm_label: &'static str,
+    cancel_label: Option<&'static str>,
+    confirm_kind: Kind,
+) -> bool {
     let slot = nsh_core::element::global::<ModalSlot>();
     if let Some(prev) = slot.get_untracked().0 {
         resolve_modal(&prev.answer, false);
@@ -136,7 +153,7 @@ pub async fn confirm_dialog(
     let answer = std::rc::Rc::new(std::cell::RefCell::new(OneshotState::default()));
     slot.set(ModalSlot(Some(ModalPrompt {
         title,
-        message,
+        body: std::rc::Rc::new(body),
         confirm_label,
         cancel_label,
         confirm_kind,
@@ -167,11 +184,8 @@ pub fn modal_host() -> impl IntoElement {
             },
         ));
         let on_cancel_answer = prompt.answer.clone();
-        modal(
-            prompt.title,
-            view().child(caption(prompt.message)),
-            actions,
-            move || resolve_modal(&on_cancel_answer, false),
-        )
+        modal(prompt.title, (prompt.body)(), actions, move || {
+            resolve_modal(&on_cancel_answer, false)
+        })
     })
 }

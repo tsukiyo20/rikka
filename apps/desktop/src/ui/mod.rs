@@ -18,5 +18,5 @@ pub use icons::{
     RADIO, SHARING, SLIDERS, dot, glyph,
 };
 #[allow(unused_imports)]
-pub use modal::{confirm_dialog, modal, modal_host};
+pub use modal::{confirm_body, confirm_dialog, modal, modal_host};
 pub use motion::spring_to;

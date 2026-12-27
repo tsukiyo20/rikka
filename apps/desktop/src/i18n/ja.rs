@@ -108,6 +108,8 @@ pub(super) const STRINGS: Strings = Strings {
     restored: "復元しました",
     backup_error: "JSON ファイルとアクセス権を確認してください。",
     #[cfg(feature = "release-updates")]
+    update_available: "新しいバージョンがあります",
+    #[cfg(feature = "release-updates")]
     update_channel: ("更新チャンネル", "安定版", "Beta には安定版も含まれます"),
     #[cfg(feature = "release-updates")]
     update_checking: "更新を確認中…",

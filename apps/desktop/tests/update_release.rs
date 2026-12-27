@@ -53,6 +53,11 @@ fn signed_release() {
                 .check(&manifest, Some(&signature), platform)
                 .unwrap()
                 .unwrap();
+            for (locale, file) in &update.localized_notes {
+                let path = release.join(format!("notes.{locale}.md"));
+                let text = nsh_updater::open_notes(file, fs::read(path).unwrap()).unwrap();
+                assert!(!text.trim().is_empty());
+            }
             let archive = release.join(update.url.rsplit('/').next().unwrap());
             let mut verify = Download::new(update.sha256.as_deref().unwrap(), update.size);
             verify.update(&fs::read(&archive).unwrap()).unwrap();
