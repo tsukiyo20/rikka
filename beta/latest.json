@@ -1,27 +1,27 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.9",
-  "notes": "## What's Changed in v1.2.9\n\n### Added\n- **Verified Screen Locking & Per-Device Remote Lock Permissions**: Separated automatic lock broadcasts from per-peer remote lock permissions, negotiated connection-scoped lock requests over QUIC with OS-confirmed lock/unlock status, and surfaced per-device results (including denied, failed, unconfirmed, or legacy peers) in the tray menu and status banner.\n- **Desktop Application Menu**: Added a localized native desktop application menu (Rikka / Edit / View with `Cmd+1..5` & `Cmd+,` shortcuts / Window).\n\n### Changed\n- **NSH UI Layer, Accessibility & Motion Polish**: Centralized all theme tokens, added visible keyboard focus rings (`.focus_visible`), replaced all UI text characters with unified SVG icons, honored system Reduce Motion in spring animations, split `src/ui/` into modular components, and upgraded all in-app modals to native `nsh_base::dialog()` with Escape dismissal and focus trapping.\n- **Localized Session Notices & Setup Guides**: Localized desktop session notices across all 5 languages and refreshed bilingual setup and sharing guides.\n",
+  "version": "1.2.10-beta.1",
+  "notes": "- Restore the saved window size when reopening Rikka.\n- Hide the macOS Dock icon when the main window closes and restore it on reopen. Menu bar controls remain available.\n- Localize application menu titles and improve diagnostic log export.\n",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.9/Rikka-1.2.9-macos-aarch64.tar.gz",
-      "sha256": "fb22ed8337188fb74ad6339172645033ba390cf97323955bc0a93faaee48a7ce",
-      "size": 14679826
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.1/Rikka-1.2.10-beta.1-macos-aarch64.tar.gz",
+      "sha256": "f461f25eda50c449a0b238ee4a45b787f5a58b5bc71ae10305ac7650e4b2fbed",
+      "size": 14655139
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.9/Rikka-1.2.9-macos-x86_64.tar.gz",
-      "sha256": "8c30ef941458666d1f6a94bc79d9fdfbba1be09c0c60a1cddd10466b5132c331",
-      "size": 16055851
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.1/Rikka-1.2.10-beta.1-macos-x86_64.tar.gz",
+      "sha256": "54c23f062ba2c4eebc3098a933346d43908562ff82e7d2576aa7b4ea09f2aa03",
+      "size": 16035318
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.9/Rikka-1.2.9-windows-x86_64.zip",
-      "sha256": "ddb7b4dc000de46aeac6d013d5dacd65e5f514e0f0ebcd85e56926f370d7f575",
-      "size": 35164360
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.1/Rikka-1.2.10-beta.1-windows-x86_64.zip",
+      "sha256": "69c7e12080ba0d3192f0a49e4c908274477e791646d23dfa97771d7bfeacd765",
+      "size": 35127449
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.9/Rikka-1.2.9-windows-x86_64.msi",
-      "sha256": "805ab90fa41c2392896503f6aa25887b47be23ed6206b0b725d69df7fc2cf1f2",
-      "size": 40425984
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.1/Rikka-1.2.10-beta.1-windows-x86_64.msi",
+      "sha256": "76b78f3180f7559b3474042899d95c9b1d065c628f23373663d1ef79b3fe4b65",
+      "size": 40358400
     }
   }
 }
