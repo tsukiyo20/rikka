@@ -116,7 +116,8 @@ pub fn init(client: &Client) {
             use windows_sys::Win32::System::RemoteDesktop::{
                 NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
             };
-            const WTS_SESSION_LOCK: usize = 0x7;const WTS_SESSION_UNLOCK:usize=0x8;
+            const WTS_SESSION_LOCK: u32 = 0x7;
+            const WTS_SESSION_UNLOCK: u32 = 0x8;
 
             unsafe extern "system" fn wnd_proc(
                 hwnd: HWND,
@@ -124,25 +125,23 @@ pub fn init(client: &Client) {
                 wparam: WPARAM,
                 lparam: LPARAM,
             ) -> LRESULT {
-                if msg == WM_WTSSESSION_CHANGE
-                    && wparam.0 == WTS_SESSION_LOCK
-                    && let Some(client) = CLIENT.get()
-                {
-                    tracing::info!("Windows WTS_SESSION_LOCK received");
-                    client.send(rikka_session::Command::LocalScreenLocked);
-                }
-                if msg==WM_WTSSESSION_CHANGE && wparam.0==WTS_SESSION_UNLOCK && let Some(client)=CLIENT.get(){client.send(rikka_session::Command::LocalScreenUnlocked);} if msg == WM_POWERBROADCAST
-                    && let Some(client) = CLIENT.get()
-                {
-                    match wparam.0 as u32 {
-                        PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => {
+                if let Some(client) = CLIENT.get() {
+                    match (msg, wparam.0 as u32) {
+                        (WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK) => {
+                            tracing::info!("Windows WTS_SESSION_LOCK received");
+                            client.send(rikka_session::Command::LocalScreenLocked);
+                        }
+                        (WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK) => {
+                            client.send(rikka_session::Command::LocalScreenUnlocked);
+                        }
+                        (WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND) => {
                             tracing::info!(
                                 event = wparam.0,
                                 "Windows power resume broadcast received; triggering LAN rescan"
                             );
                             client.send(rikka_session::Command::Scan);
                         }
-                        PBT_APMSUSPEND => {
+                        (WM_POWERBROADCAST, PBT_APMSUSPEND) => {
                             tracing::info!(
                                 "Windows power suspend broadcast received; releasing focus"
                             );
