@@ -3,6 +3,12 @@ use crate::theme;
 use nsh_base::{button, switch};
 use nsh_core::{element::ImageSrc, prelude::*};
 
+fn focus_ring<S: Styled>(s: S) -> S {
+    s.ring(px(2.))
+        .ring_color(theme::focus_ring())
+        .ring_offset(px(1.))
+}
+
 pub fn line() -> View {
     view().w_full().h(px(0.5)).flex_none().bg(theme::divider())
 }
@@ -113,6 +119,7 @@ pub fn toggle_switch(
         .justify_start()
         .transition_colors()
         .duration(140.)
+        .focus_visible(focus_ring)
         .bg(if checked {
             theme::switch_on()
         } else {
@@ -154,6 +161,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
             .justify_center()
             .transition_colors()
             .duration(120.)
+            .focus_visible(focus_ring)
             .active(|s| s.opacity(0.75));
         if is_active {
             item = item
@@ -234,6 +242,7 @@ pub fn action(label: &'static str, kind: Kind, press: impl Fn() + 'static) -> im
         .justify_center()
         .transition_colors()
         .duration(130.)
+        .focus_visible(focus_ring)
         .bg(fill)
         .active(|s| s.opacity(0.76))
         .child(
@@ -257,6 +266,11 @@ pub const SHARING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 
 pub const FILES: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7Z"/><path d="M9 13h6m-3-3 3 3-3 3"/></svg>"#;
 pub const SLIDERS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>"#;
 pub const RADIO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><circle cx="12" cy="12" r="1.8" fill="currentColor"/><path d="M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/></svg>"#;
+pub const CHEVRON_DOWN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>"#;
+pub const CHEVRON_UP: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>"#;
+pub const CLOSE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>"#;
+pub const MORE_HORIZONTAL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></svg>"#;
+pub const ARROW_RIGHT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>"#;
 
 pub fn pill(label: impl Into<SharedString>) -> View {
     view()
@@ -274,10 +288,13 @@ pub fn pill(label: impl Into<SharedString>) -> View {
         )
 }
 
-/// Interactive dropdown trigger pill with primary ink contrast so pickers never
-/// appear disabled in dark mode.
+/// Interactive dropdown trigger pill with primary ink contrast and a drawn
+/// chevron icon so pickers never appear disabled or rely on text glyphs.
 pub fn select_pill(label: impl Into<SharedString>) -> View {
     view()
+        .flex_row()
+        .items_center()
+        .gap(px(5.))
         .px(px(10.))
         .py(px(4.))
         .rounded(px(7.))
@@ -292,6 +309,7 @@ pub fn select_pill(label: impl Into<SharedString>) -> View {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::ink()),
         )
+        .child(glyph(CHEVRON_DOWN, 12., theme::muted()))
 }
 
 /// Opens a native popup menu detached from the caller's reactive owner so
@@ -320,9 +338,15 @@ pub fn dot(online: bool) -> View {
 
 /// Smoothly glides an `AnimatedValue` to `target` with a critically-damped spring
 /// on the GPU compositor thread, exiting cleanly once settled (0% idle CPU).
+/// Honors the system's Reduce Motion preference by snapping immediately.
 pub fn spring_to(val: AnimatedValue, token: Signal<u64>, current: Signal<f32>, target: f32) {
     let run = token.get_untracked().wrapping_add(1);
     token.set(run);
+    if nsh_core::element::reduce_motion() {
+        current.set(target);
+        val.set(target);
+        return;
+    }
     spawn(async move {
         let mut pos = current.get_untracked();
         let mut vel = 0.0_f32;
@@ -400,6 +424,7 @@ fn nav_item(
         .rounded(px(8.))
         .transition_colors()
         .duration(130.)
+        .focus_visible(focus_ring)
         .bg(move || {
             if own_pill && selected() {
                 theme::nav_pill_bg()
@@ -463,6 +488,8 @@ pub fn choice_menu<T: Copy + PartialEq + 'static, const N: usize>(
     let select = std::rc::Rc::new(select);
     button()
         .accessibility_label(title)
+        .rounded(px(7.))
+        .focus_visible(focus_ring)
         .on_press(move || {
             let menu = choices
                 .iter()
@@ -475,12 +502,12 @@ pub fn choice_menu<T: Copy + PartialEq + 'static, const N: usize>(
                 .collect();
             open_popup_menu(menu)
         })
-        .child(pill(format!("{label}  ⌄")))
+        .child(select_pill(label))
 }
 
 pub fn icon_button(
     label: &'static str,
-    symbol: &'static str,
+    mark: &'static str,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
     button()
@@ -493,10 +520,11 @@ pub fn icon_button(
         .justify_center()
         .transition_colors()
         .duration(120.)
+        .focus_visible(focus_ring)
         .bg(theme::quiet_bg())
         .hover(|s| s.bg(theme::quiet_hover_bg()))
         .active(|s| s.opacity(0.74))
-        .child(text(symbol).text_size(px(10.)).text_color(theme::ink()))
+        .child(glyph(mark, 14., theme::ink()))
 }
 
 pub fn text_input(
@@ -515,6 +543,7 @@ pub fn text_input(
         .bg(theme::pin_bg())
         .border_1()
         .border_color(theme::card_border())
+        .focus_visible(focus_ring)
         .text_color(theme::ink())
         .text_size(px(13.))
 }
@@ -529,7 +558,7 @@ pub fn modal(title: impl Into<SharedString>, body: View, actions: View) -> View 
         .pt(px(38.))
         .items_center()
         .justify_center()
-        .bg(rgb(0x000000).alpha(0.36))
+        .bg(theme::scrim())
         .child(
             view()
                 .w(px(400.))

@@ -70,7 +70,7 @@ pub fn page(
                     ))
                     .child(crate::ui::icon_button(
                         t.island_title,
-                        "•••",
+                        crate::ui::MORE_HORIZONTAL,
                         move || {
                             let mut items = Vec::new();
                             if let Some(ctrl) = island {
@@ -316,7 +316,7 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
             ];
             crate::ui::open_popup_menu(menu);
         })
-        .child(crate::ui::select_pill(format!("{current_label}  ⌄")));
+        .child(crate::ui::select_pill(current_label));
 
     let mut left = view()
         .flex_1()
@@ -392,7 +392,7 @@ fn island_destination(s: &Snapshot, t: &'static Strings, dispatch: &Dispatcher) 
             ];
             crate::ui::open_popup_menu(menu);
         })
-        .child(crate::ui::select_pill(format!("{current_label}  ⌄")));
+        .child(crate::ui::select_pill(current_label));
 
     let mut left = view()
         .flex_1()

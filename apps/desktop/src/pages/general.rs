@@ -181,7 +181,15 @@ pub fn page(
                                 .gap(px(6.))
                                 .hover(|s| s.opacity(0.8))
                                 .child(section_label(t.gen_section_diag))
-                                .child(caption(if diag_open.get() { "⌃" } else { "⌄" })),
+                                .child(crate::ui::glyph(
+                                    if diag_open.get() {
+                                        crate::ui::CHEVRON_UP
+                                    } else {
+                                        crate::ui::CHEVRON_DOWN
+                                    },
+                                    13.,
+                                    crate::theme::muted(),
+                                )),
                         )
                         .child(if !diag_open.get() {
                             view()
@@ -290,9 +298,9 @@ mod tests {
         let log = std::fs::read_to_string(output).unwrap();
         assert!(log.contains("peak_rtt_ms="));
         app.press("深色").unwrap();
-        app.press("简体中文  ⌄").unwrap();
+        app.press("简体中文").unwrap();
         app.choose_menu_item("日本語").unwrap();
-        app.press("简体中文  ⌄").unwrap();
+        app.press("简体中文").unwrap();
         app.choose_menu_item("English").unwrap();
 
         let commands = RECORDED.get().unwrap().lock().unwrap();

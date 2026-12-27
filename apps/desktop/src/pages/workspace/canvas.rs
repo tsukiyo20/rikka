@@ -343,7 +343,11 @@ fn tile_menu(
             .justify_center()
             .bg(theme::quiet_bg())
             .hover(|s| s.opacity(0.84))
-            .child(text("•••").text_size(px(9.)).text_color(theme::muted())),
+            .child(crate::ui::glyph(
+                crate::ui::MORE_HORIZONTAL,
+                12.,
+                theme::muted(),
+            )),
     )
 }
 

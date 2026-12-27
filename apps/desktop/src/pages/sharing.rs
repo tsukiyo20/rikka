@@ -476,7 +476,11 @@ fn remap_panel(
                                 }
                             },
                         ))
-                        .child(crate::ui::caption("→"))
+                        .child(crate::ui::glyph(
+                            crate::ui::ARROW_RIGHT,
+                            13.,
+                            crate::theme::muted(),
+                        ))
                         .child(crate::ui::choice_menu(
                             t.remap_to,
                             choices,
@@ -631,7 +635,7 @@ mod tests {
         app.press("键盘跟随鼠标").unwrap();
         app.press("Mac 键盘自动映射").unwrap();
         app.press("左侧").unwrap();
-        app.press("500 Hz  ⌄").unwrap();
+        app.press("500 Hz").unwrap();
         app.choose_menu_item("1000 Hz").unwrap();
 
         app.press("保护屏幕四角").unwrap();
@@ -640,7 +644,7 @@ mod tests {
         app.press("允许对方控制本机").unwrap();
         app.press("共享剪贴板").unwrap();
         app.press("游戏模式（Beta）").unwrap();
-        app.press("100%  ⌄").unwrap();
+        app.press("100%").unwrap();
         app.choose_menu_item("125%").unwrap();
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(

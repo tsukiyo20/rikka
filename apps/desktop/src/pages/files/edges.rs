@@ -236,7 +236,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                 .flex_1()
                 // 1/255 alpha is visually invisible while keeping Windows layered
                 // DWM hit-testing active so OLE IDropTarget receives DragEnter.
-                .bg(rgba(0x0000_0001))
+                .bg(crate::theme::hit_test_clear())
                 .on_file_drag_enter(move |ev: &FileDragEvent| {
                     if !ev.uris.is_empty() {
                         tracing::info!(

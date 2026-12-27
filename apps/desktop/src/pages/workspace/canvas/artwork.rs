@@ -2,75 +2,11 @@
 //! etched system icon watermarks. Uses `currentColor` + `AdaptiveColor` so both
 //! surface gradients and emblems adapt cleanly across light and dark modes, and
 //! `preserveAspectRatio="xMidYMid meet"` so landscape and portrait tiles never distort.
-use nsh_core::prelude::*;
-
-fn adaptive(light: u32, dark: u32) -> AdaptiveColor {
-    AdaptiveColor {
-        light: rgb(light).into(),
-        dark: rgb(dark).into(),
-    }
-}
-
-pub struct Palette {
-    pub start: AdaptiveColor,
-    pub end: AdaptiveColor,
-    pub border: AdaptiveColor,
-    pub top_border: AdaptiveColor,
-    pub watermark: AdaptiveColor,
-}
+use crate::theme::CanvasPalette as Palette;
 
 /// Adaptive matte hardware palette by OS.
 pub fn palette(os: &str) -> Palette {
-    match os {
-        "macos" => Palette {
-            start: adaptive(0xf3f5f9, 0x2f333b),
-            end: adaptive(0xe5eaf2, 0x23262c),
-            border: AdaptiveColor {
-                light: rgb(0x000000).alpha(0.09).into(),
-                dark: rgb(0xffffff).alpha(0.11).into(),
-            },
-            top_border: AdaptiveColor {
-                light: rgb(0xffffff).alpha(0.90).into(),
-                dark: rgb(0xffffff).alpha(0.22).into(),
-            },
-            watermark: AdaptiveColor {
-                light: rgb(0x1d1d1f).alpha(0.06).into(),
-                dark: rgb(0xffffff).alpha(0.08).into(),
-            },
-        },
-        "windows" => Palette {
-            start: adaptive(0xedf4fc, 0x243042),
-            end: adaptive(0xdce9f9, 0x1b2433),
-            border: AdaptiveColor {
-                light: rgb(0x007aff).alpha(0.16).into(),
-                dark: rgb(0x5ac8fa).alpha(0.22).into(),
-            },
-            top_border: AdaptiveColor {
-                light: rgb(0xffffff).alpha(0.90).into(),
-                dark: rgb(0xa0d7ff).alpha(0.26).into(),
-            },
-            watermark: AdaptiveColor {
-                light: rgb(0x0067c0).alpha(0.07).into(),
-                dark: rgb(0xffffff).alpha(0.08).into(),
-            },
-        },
-        _ => Palette {
-            start: adaptive(0xf0f3f6, 0x292d33),
-            end: adaptive(0xe2e7ec, 0x1f2227),
-            border: AdaptiveColor {
-                light: rgb(0x000000).alpha(0.09).into(),
-                dark: rgb(0xffffff).alpha(0.11).into(),
-            },
-            top_border: AdaptiveColor {
-                light: rgb(0xffffff).alpha(0.90).into(),
-                dark: rgb(0xffffff).alpha(0.20).into(),
-            },
-            watermark: AdaptiveColor {
-                light: rgb(0x1d1d1f).alpha(0.06).into(),
-                dark: rgb(0xffffff).alpha(0.08).into(),
-            },
-        },
-    }
+    crate::theme::canvas_palette(os)
 }
 
 /// Centered system emblem watermark SVG colored via `currentColor`.

@@ -27,7 +27,7 @@ fn empty_workspace_shows_local_only_and_navigates_tabs() {
     app.wait_for("Appearance").unwrap();
     app.press("Light").unwrap();
     app.press("Dark").unwrap();
-    app.wait_for("Auto  ⌄").unwrap();
+    app.wait_for("Auto").unwrap();
 }
 
 #[test]
