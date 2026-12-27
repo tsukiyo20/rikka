@@ -275,7 +275,11 @@ impl Picker {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme::ink()),
                 )
-                .child(text("⌄").text_size(px(14.)).text_color(theme::muted())),
+                .child(crate::ui::glyph(
+                    crate::ui::CHEVRON_DOWN,
+                    14.,
+                    theme::muted(),
+                )),
         )
     }
 

@@ -133,6 +133,56 @@ pub fn pin_bg() -> AdaptiveColor {
     adaptive_alpha(0x000000, 0.045, 0xffffff, 0.07)
 }
 
+/// Visible keyboard focus ring color (WCAG-compliant contrast in light & dark).
+pub fn focus_ring() -> AdaptiveColor {
+    adaptive_alpha(0x007aff, 0.55, 0x0a84ff, 0.65)
+}
+
+/// Backdrop scrim behind modal sheets.
+pub fn scrim() -> AdaptiveColor {
+    adaptive_alpha(0x000000, 0.36, 0x000000, 0.48)
+}
+
+/// Non-zero transparent alpha required by Win32 layered windows to receive pointer hits.
+pub fn hit_test_clear() -> Rgba {
+    rgba(0x0000_0001)
+}
+
+pub struct CanvasPalette {
+    pub start: AdaptiveColor,
+    pub end: AdaptiveColor,
+    pub border: AdaptiveColor,
+    pub top_border: AdaptiveColor,
+    pub watermark: AdaptiveColor,
+}
+
+/// Adaptive matte hardware palette by OS for workspace display tiles.
+pub fn canvas_palette(os: &str) -> CanvasPalette {
+    match os {
+        "macos" => CanvasPalette {
+            start: adaptive(0xf3f5f9, 0x2f333b),
+            end: adaptive(0xe5eaf2, 0x23262c),
+            border: adaptive_alpha(0x000000, 0.09, 0xffffff, 0.11),
+            top_border: adaptive_alpha(0xffffff, 0.90, 0xffffff, 0.22),
+            watermark: adaptive_alpha(0x1d1d1f, 0.06, 0xffffff, 0.08),
+        },
+        "windows" => CanvasPalette {
+            start: adaptive(0xedf4fc, 0x243042),
+            end: adaptive(0xdce9f9, 0x1b2433),
+            border: adaptive_alpha(0x007aff, 0.16, 0x5ac8fa, 0.22),
+            top_border: adaptive_alpha(0xffffff, 0.90, 0xa0d7ff, 0.26),
+            watermark: adaptive_alpha(0x0067c0, 0.07, 0xffffff, 0.08),
+        },
+        _ => CanvasPalette {
+            start: adaptive(0xf0f3f6, 0x292d33),
+            end: adaptive(0xe2e7ec, 0x1f2227),
+            border: adaptive_alpha(0x000000, 0.09, 0xffffff, 0.11),
+            top_border: adaptive_alpha(0xffffff, 0.90, 0xffffff, 0.20),
+            watermark: adaptive_alpha(0x1d1d1f, 0.06, 0xffffff, 0.08),
+        },
+    }
+}
+
 /// Clean native macOS grouped card surface without heavy web shadows.
 pub fn sheet() -> View {
     view()

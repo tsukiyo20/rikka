@@ -452,7 +452,7 @@ fn peer_display_picker(
                 .collect();
             crate::ui::open_popup_menu(menu);
         })
-        .child(crate::ui::select_pill(format!("{current_label}  ⌄")))
+        .child(crate::ui::select_pill(current_label))
 }
 
 fn owner_segmented(
@@ -601,7 +601,7 @@ fn port_picker(
                 .collect();
             crate::ui::open_popup_menu(menu);
         })
-        .child(crate::ui::select_pill(format!("{current_label}  ⌄")))
+        .child(crate::ui::select_pill(current_label))
 }
 
 fn compact_row(

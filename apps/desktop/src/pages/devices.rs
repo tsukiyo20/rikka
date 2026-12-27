@@ -149,7 +149,7 @@ fn device_row(
         let trigger_name = name;
         row = row.child(crate::ui::icon_button(
             t.dev_unpair,
-            "•••",
+            crate::ui::MORE_HORIZONTAL,
             move || {
                 use nsh_core::element::desktop::MenuItem;
                 let id = trigger_id.clone();
@@ -593,11 +593,11 @@ mod tests {
             assert!(texts.contains(&digit));
         }
         app.press("验证码一致").unwrap();
-        app.press("•••").unwrap();
+        app.press("解除配对").unwrap();
         app.choose_menu_item("解除配对").unwrap();
         app.wait_for("确认解除").unwrap();
         app.press("确认解除").unwrap();
-        app.wait_for("•••").unwrap();
+        app.wait_for("解除配对").unwrap();
 
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(

@@ -111,7 +111,7 @@ pub fn page(
                 .child(picker.header(&s, t, dispatch.clone()))
                 .child(crate::ui::icon_button(
                     t.ws_details,
-                    "•••",
+                    crate::ui::MORE_HORIZONTAL,
                     move || details.set(true),
                 ));
             let mut content = view()

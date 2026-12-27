@@ -153,7 +153,7 @@ fn rule_row(s: &Snapshot, t: &'static Strings, rule: &Rule, send: Dispatcher) ->
         )
         .child(crate::ui::icon_button(
             t.auto_title,
-            "•••",
+            crate::ui::MORE_HORIZONTAL,
             move || crate::ui::open_popup_menu(menu.clone()),
         ))
         .child(toggle_switch(t.auto_enabled, rule.enabled, move |on| {

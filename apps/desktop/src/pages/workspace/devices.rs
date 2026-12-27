@@ -4,7 +4,7 @@ use crate::{
     i18n,
     pages::devices::Dispatcher,
     theme,
-    ui::{Kind, action, caption, group, heading, line, pill, segmented, setting_row},
+    ui::{Kind, action, caption, group, heading, line, segmented, setting_row},
 };
 use nsh_core::prelude::*;
 use rikka_session::{Command, Device, Edge, Snapshot, State};
@@ -28,7 +28,7 @@ pub(super) fn relay_row(
         .find(|(id, _)| id == &selected)
         .map(|(_, name)| name.as_str())
         .unwrap_or(t.relay_off);
-    let title = format!("{label}  ⌄");
+    let title = label.to_owned();
     setting_row(
         t.relay_target,
         t.relay_hint,
@@ -47,7 +47,7 @@ pub(super) fn relay_row(
                     .collect();
                 crate::ui::open_popup_menu(menu);
             })
-            .child(pill(title)),
+            .child(crate::ui::select_pill(title)),
     )
 }
 

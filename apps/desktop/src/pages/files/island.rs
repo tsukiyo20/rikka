@@ -422,9 +422,11 @@ pub(super) fn island_surface(
                     if peers.len() >= 2 {
                         right = right.child(crate::ui::pill(format!("{}", peers.len())));
                     }
-                    right = right.child(crate::ui::icon_button(t.file_dismiss, "✕", move || {
-                        close_btn()
-                    }));
+                    right = right.child(crate::ui::icon_button(
+                        t.file_dismiss,
+                        crate::ui::CLOSE,
+                        close_btn,
+                    ));
                     header = header.child(right);
 
                     if peers.is_empty() {
@@ -534,7 +536,7 @@ fn peer_drop_slot(
                 let dismiss_send = send_act.clone();
                 let dismiss_pid = slot_id.clone();
                 peer_header = peer_header.child(view().flex_shrink_0().child(
-                    crate::ui::icon_button(t.file_dismiss, "✕", move || {
+                    crate::ui::icon_button(t.file_dismiss, crate::ui::CLOSE, move || {
                         dismiss_send(Command::File(dismiss_pid.clone(), Act::Cancel(n)))
                     }),
                 ));
