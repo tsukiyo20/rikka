@@ -14,6 +14,7 @@ use std::sync::{
 const LIMIT: usize = 16 * 1024 * 1024;
 mod codec;
 pub(crate) mod lazy;
+mod monitor;
 mod protocol;
 use codec::{decode, encode};
 use protocol::run;
@@ -157,12 +158,20 @@ fn revision() -> u64 {
         0
     }
 }
+#[cfg(target_os = "macos")]
+static PASTEBOARD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub(super) async fn native<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
+    #[cfg(target_os = "macos")]
+    let guard = PASTEBOARD.lock().await;
     tokio::task::spawn_blocking(move || {
         #[cfg(target_os = "macos")]
         {
+            // AppKit maintains a mutable type cache on the shared pasteboard.
+            // Do not enumerate it concurrently from different blocking workers.
+            let _guard = guard;
             objc2::rc::autoreleasepool(|_| work())
         }
         #[cfg(not(target_os = "macos"))]
@@ -172,10 +181,20 @@ pub(super) async fn native<T: Send + 'static>(
     })
     .await?
 }
-#[derive(Clone, Default)]
+#[derive(Clone)]
+#[cfg_attr(not(test), derive(Default))]
 pub(super) struct Board {
     #[cfg(test)]
     pub simulated: Option<Arc<Mutex<Simulated>>>,
+}
+// Parallel session tests must never read or write the user's pasteboard.
+#[cfg(test)]
+impl Default for Board {
+    fn default() -> Self {
+        Self {
+            simulated: Some(Default::default()),
+        }
+    }
 }
 #[cfg(test)]
 #[derive(Default)]

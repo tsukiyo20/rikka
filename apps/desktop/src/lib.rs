@@ -185,6 +185,12 @@ pub fn App() -> impl IntoElement {
         desktop::quit();
     });
 
+    #[cfg(target_os = "macos")]
+    {
+        let assertion = std::cell::RefCell::new(None);
+        let needed = computed(move || state.with(power::activity::needed));
+        effect(move || power::activity::update(&mut assertion.borrow_mut(), needed.get()));
+    }
     let last_appearance = std::cell::Cell::new(None);
     effect(move || {
         let (show, rec, appearance) = state.with(|snapshot| {

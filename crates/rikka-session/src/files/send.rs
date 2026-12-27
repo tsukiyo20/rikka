@@ -16,14 +16,23 @@ impl Work {
         let halt = self.halt.clone();
         let automatic = self.mode != OFFER;
         let lazy = cfg!(any(windows, target_os = "macos")) && self.lazy_files && gesture.is_some();
-        let source = clipboard::native(move || {
-            use clipboard_rs::{Clipboard, ClipboardContext};
-            let paths = match action {
-                FileAction::Paste => ClipboardContext::new()?
+        let action = if matches!(action, FileAction::Paste) {
+            let paths = clipboard::native(|| {
+                use clipboard_rs::{Clipboard, ClipboardContext};
+                Ok(ClipboardContext::new()?
                     .get_files()?
                     .into_iter()
                     .map(PathBuf::from)
-                    .collect(),
+                    .collect())
+            })
+            .await?;
+            FileAction::Send(paths)
+        } else {
+            action
+        };
+        // Scanning or staging a large folder must never hold the pasteboard lock.
+        let source = tokio::task::spawn_blocking(move || {
+            let paths = match action {
                 FileAction::Send(paths) => paths,
                 FileAction::Drop(uris) | FileAction::EdgeDrop(_, uris) => uris
                     .into_iter()
@@ -45,7 +54,7 @@ impl Work {
             }
             batch::Source::scan(paths, &halt, automatic).map(Prepared::Snapshot)
         })
-        .await?;
+        .await??;
         let batch = match source {
             Prepared::Snapshot(batch) => batch,
             Prepared::Deferred(file) => {

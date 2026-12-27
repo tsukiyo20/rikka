@@ -24,30 +24,27 @@ impl Drop for Direct {
 }
 
 fn watch_files(tasks: &mut JoinSet<Event>, id: Id, a: &Active, mut last: Option<u64>) {
-    #[cfg(test)]
-    const POLL_INTERVAL: Duration = Duration::from_millis(80);
-    #[cfg(not(test))]
-    const POLL_INTERVAL: Duration = Duration::from_millis(450);
-
     let generation = a.generation;
     let grant = a.direct.grant;
     let live = a.direct.live.clone();
     let board = a.clip.board.clone();
     tasks.spawn(async move {
-        if last.is_some() {
-            tokio::time::sleep(POLL_INTERVAL).await;
+        if last.is_none() {
+            last = board.current().await.ok();
         }
+        let mut monitor = board.monitor(false);
         while live.load(Ordering::Acquire) {
-            if let Ok(now) = board.current().await {
-                if last.is_some_and(|old| old != now)
-                    && let Ok(paths) = board.file_paths(now).await
-                    && !paths.is_empty()
-                {
-                    return Event::FileCopy(id, generation, grant, now, paths);
-                }
-                last = Some(now);
+            let Some(now) = monitor.next().await else {
+                break;
+            };
+            if last.is_some_and(|old| old != now)
+                && live.load(Ordering::Acquire)
+                && let Ok(paths) = board.file_paths(now).await
+                && !paths.is_empty()
+            {
+                return Event::FileCopy(id, generation, grant, now, paths);
             }
-            tokio::time::sleep(POLL_INTERVAL).await;
+            last = Some(now);
         }
         Event::FileCopy(id, generation, grant, 0, vec![])
     });

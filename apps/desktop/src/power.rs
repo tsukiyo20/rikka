@@ -4,6 +4,68 @@
 use rikka_session::Client;
 
 #[cfg(target_os = "macos")]
+pub(crate) mod activity {
+    use objc2::{
+        rc::Retained,
+        runtime::{NSObjectProtocol, ProtocolObject},
+    };
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, ns_string};
+    use rikka_session::{FilePhase, Snapshot, State, SwitchStatus};
+
+    pub struct Assertion(Retained<ProtocolObject<dyn NSObjectProtocol>>);
+
+    impl Drop for Assertion {
+        fn drop(&mut self) {
+            // SAFETY: this token came from beginActivity and is ended once.
+            unsafe { NSProcessInfo::processInfo().endActivity(&self.0) };
+        }
+    }
+
+    pub fn needed(s: &Snapshot) -> bool {
+        s.switch_status == SwitchStatus::Pending
+            || s.transfers.values().any(|t| {
+                matches!(
+                    t.phase,
+                    FilePhase::Preparing
+                        | FilePhase::Sending
+                        | FilePhase::Receiving
+                        | FilePhase::Verifying
+                )
+            })
+            || (!s.options.all_paused
+                && !s.service_stopped
+                && s.share_enabled
+                && s.devices.iter().any(|d| d.state == State::Connected))
+    }
+
+    pub fn update(token: &mut Option<Assertion>, needed: bool) {
+        if !needed {
+            *token = None;
+        } else if token.is_none() {
+            *token = Some(Assertion(
+                NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+                    NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+                    ns_string!("Keep Rikka input, display switching and transfers responsive"),
+                ),
+            ));
+        }
+    }
+
+    #[test]
+    fn release_idle_assertion_but_keep_active_work_responsive() {
+        let mut s = Snapshot::default();
+        assert!(!needed(&s));
+        s.switch_status = SwitchStatus::Pending;
+        assert!(needed(&s));
+        s.switch_status = SwitchStatus::Idle;
+        s.transfers.insert("peer".into(), Default::default());
+        assert!(needed(&s));
+        s.transfers.values_mut().next().unwrap().phase = FilePhase::Done;
+        assert!(!needed(&s));
+    }
+}
+
+#[cfg(target_os = "macos")]
 pub fn init(client: &Client) {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
@@ -12,21 +74,9 @@ pub fn init(client: &Client) {
             NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidWakeNotification,
             NSWorkspaceWillSleepNotification,
         };
-        use objc2_foundation::{
-            NSActivityOptions, NSDistributedNotificationCenter, NSNotification, NSProcessInfo,
-            ns_string,
-        };
+        use objc2_foundation::{NSDistributedNotificationCenter, NSNotification, ns_string};
         use rikka_session::Command;
         use std::ptr::NonNull;
-
-        // Disable App Nap throttling while still allowing macOS idle system sleep.
-        let process = NSProcessInfo::processInfo();
-        let activity = process.beginActivityWithOptions_reason(
-            NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
-            ns_string!("Keep Rikka LAN input and clipboard sessions responsive"),
-        );
-        // Intentionally leaked for the lifetime of the process so App Nap stays off.
-        std::mem::forget(activity);
 
         let center = NSWorkspace::sharedWorkspace().notificationCenter();
         // SAFETY: notifications are delivered on the workspace notification center;

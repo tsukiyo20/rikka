@@ -588,6 +588,7 @@ pub fn run_capture(
     let mut keyboard: Option<(CFMachPort, _, Box<TapCtx>)> = None;
     let mut secure_input_active = false;
     let mut check = Instant::now();
+    let mut tap_check = check;
     let result = loop {
         let now = Instant::now();
         if state.failed {
@@ -615,20 +616,25 @@ pub fn run_capture(
                 state.held = 0;
                 state.restore();
             }
-            if !unsafe { CGEventTapIsEnabled(raw) } {
-                unsafe { CGEventTapEnable(raw, true) };
+            // Disabled taps already re-enable in the native callback. Avoid
+            // two synchronous WindowServer round trips on every fast check.
+            if now >= tap_check {
+                tap_check = now + Duration::from_millis(250);
                 if !unsafe { CGEventTapIsEnabled(raw) } {
-                    tracing::warn!("macOS mouse CGEventTap became disabled");
-                    break Err("mouse tap disabled".into());
+                    unsafe { CGEventTapEnable(raw, true) };
+                    if !unsafe { CGEventTapIsEnabled(raw) } {
+                        tracing::warn!("macOS mouse CGEventTap became disabled");
+                        break Err("mouse tap disabled".into());
+                    }
                 }
-            }
-            if let Some((port, _, _)) = &keyboard
-                && !unsafe { CGEventTapIsEnabled(port.as_concrete_TypeRef()) }
-            {
-                unsafe { CGEventTapEnable(port.as_concrete_TypeRef(), true) };
-                if !unsafe { CGEventTapIsEnabled(port.as_concrete_TypeRef()) } {
-                    tracing::warn!("macOS keyboard CGEventTap became disabled");
-                    break Err("keyboard tap disabled".into());
+                if let Some((port, _, _)) = &keyboard
+                    && !unsafe { CGEventTapIsEnabled(port.as_concrete_TypeRef()) }
+                {
+                    unsafe { CGEventTapEnable(port.as_concrete_TypeRef(), true) };
+                    if !unsafe { CGEventTapIsEnabled(port.as_concrete_TypeRef()) } {
+                        tracing::warn!("macOS keyboard CGEventTap became disabled");
+                        break Err("keyboard tap disabled".into());
+                    }
                 }
             }
             let secure = unsafe { IsSecureEventInputEnabled() };

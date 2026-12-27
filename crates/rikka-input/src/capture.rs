@@ -65,7 +65,11 @@ impl Capture {
         if self.remote
             || self.dirty
             || self.dragging
-            || self.control.remote_focus()
+            // On macOS incoming focus transitions signal the CFRunLoop.
+            // Keep outgoing, drag and fallback deadlines unchanged.
+            || (self.control.remote_focus()
+                && !(cfg!(target_os = "macos") && wakeable
+                    && self.receiving.load(Ordering::Acquire)))
             || self.rest.is_some()
             || self.close_drop.is_some()
             || (!wakeable && self.control.handoff && self.control.keyboard.load(Ordering::Acquire))

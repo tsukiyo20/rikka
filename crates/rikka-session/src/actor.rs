@@ -387,17 +387,22 @@ pub(super) async fn run_actor(
     let mut verify = Instant::now() + Duration::from_secs(15);
     let mut last_wall = std::time::SystemTime::now();
     let mut hotplug = hotplug::Hotplug::default();
+    let mut publish = true;
     loop {
-        hub.observe_ready();
-        let next = hub.snapshot(&local);
-        updates.send_if_modified(|old| {
-            if *old != next {
-                *old = next;
-                true
-            } else {
-                false
-            }
-        });
+        if publish {
+            hub.observe_ready();
+            let next = hub.snapshot(&local);
+            updates.send_if_modified(|old| {
+                if *old != next {
+                    *old = next;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        // Only skip work after events known to have no visible state change.
+        publish = true;
         tokio::select! {
             _ = hub.drop_changed.notified() => {
                 for (id, a) in &mut hub.live {
@@ -410,7 +415,17 @@ pub(super) async fn run_actor(
             }
             _ = hub.drag_ready.notified() => {},
             _ = hub.input_ready.notified() => {},
-            _ = progress.tick(), if hub.files.values().any(files::Job::running) => {},
+            _ = progress.tick(), if hub.files.values().any(files::Job::running) => {
+                // Preparing, waiting for confirmation and stalled transfers
+                // often span many ticks without a single byte changing.
+                let previous = updates.borrow();
+                publish = hub.files.len() != previous.transfers.len()
+                    || hub.files.iter().any(|(id, job)| {
+                        let status = job.status.borrow();
+                        previous.transfers.get(id) != Some(&*status)
+                            || job.rejected.load(std::sync::atomic::Ordering::Acquire)
+                    });
+            },
             cmd = hotplug.settled() => hub.command(cmd,&local,&mut tasks),
             cmd = next_command(&mut commands, &shutdown) => {
                 let Some(cmd) = cmd else { break };
@@ -419,13 +434,18 @@ pub(super) async fn run_actor(
                     discovery.on_wake(&local, &mut hub);
                     verify = Instant::now();
                 }
-                if let Some(cmd)=hotplug.filter(cmd){hub.command(cmd, &local, &mut tasks)}
+                if let Some(cmd) = hotplug.filter(cmd) {
+                    hub.command(cmd, &local, &mut tasks);
+                } else {
+                    publish = false;
+                }
             }
             event = discovery.event() => match event {
                 Some(event) => discover(&mut hub, &local, event),
                 None => discovery.disconnected(&mut hub),
             },
             Some(incoming) = local.ep.accept(), if tasks.len() < 64 => {
+                publish = false; // A handshake is visible only after identification.
                 if hub.vault.options.all_paused {incoming.refuse(); continue;}
                 let node = local.clone();
                 tasks.spawn(async move {
@@ -454,7 +474,10 @@ pub(super) async fn run_actor(
                     }
                 }
             },
-            _ = rules.tick(), if hub.watching() => hub.poll_rules(&mut tasks),
+            _ = rules.tick(), if hub.watching() => {
+                hub.poll_rules(&mut tasks);
+                publish = false;
+            },
             _ = tick.tick() => {
                 let now_wall = std::time::SystemTime::now();
                 if sleep_detected(last_wall, now_wall) {

@@ -571,6 +571,16 @@ async fn idle_keyboard_handoff_uses_slow_watchdog_until_focus_changes() -> Resul
     assert_eq!(state.poll_ms(false), 10);
     stop.engaged.store(true, Ordering::Release);
     assert_eq!(state.poll_ms(true), 10);
+    #[cfg(target_os = "macos")]
+    {
+        state.receiving.store(true, Ordering::Release);
+        assert_eq!(state.poll_ms(true), 500);
+        assert_eq!(state.poll_ms(false), 10);
+        state.dragging = true;
+        assert_eq!(state.poll_ms(true), 10);
+        state.dragging = false;
+        state.receiving.store(false, Ordering::Release);
+    }
     stop.engaged.store(false, Ordering::Release);
     state.dirty = true;
     assert_eq!(state.poll_ms(true), 10);
@@ -656,7 +666,9 @@ async fn measure_idle_watchdog() -> Result<()> {
     let source = crate::wake::mac::Source::new(&CFRunLoop::get_current()).unwrap();
     let _registration = stop.wake.register(move || source.signal());
     let mode = unsafe { kCFRunLoopDefaultMode };
-    for wakeable in [false, true] {
+    for (wakeable, incoming) in [(false, false), (true, false), (true, true)] {
+        stop.engaged.store(incoming, Ordering::Release);
+        state.receiving.store(incoming, Ordering::Release);
         let interval = Duration::from_millis(state.poll_ms(wakeable).into());
         let start = Instant::now();
         let mut timeouts = 0;
@@ -667,7 +679,7 @@ async fn measure_idle_watchdog() -> Result<()> {
         }
         let elapsed = start.elapsed().as_secs_f64();
         eprintln!(
-            "wakeable={wakeable} interval={interval:?} timeouts={timeouts} elapsed={elapsed:.3}s timeouts/s={:.1}",
+            "wakeable={wakeable} incoming={incoming} interval={interval:?} timeouts={timeouts} elapsed={elapsed:.3}s timeouts/s={:.1}",
             timeouts as f64 / elapsed
         );
     }
@@ -708,5 +720,96 @@ async fn handshake_responder_drains_stale_abandoned_streams() -> Result<()> {
     let (_, _, seen_a) = resp_res?;
     assert_eq!(seen_b, screen_b);
     assert_eq!(seen_a, screen_a);
+    Ok(())
+}
+
+mod perf;
+
+#[tokio::test]
+async fn idle_receiver_releases_held_input_on_policy_change() -> Result<()> {
+    #[derive(Clone)]
+    struct Sink(mpsc::UnboundedSender<u8>);
+    impl crate::inject::MouseSink for Sink {
+        fn inject(&mut self, f: Frame) -> Result<()> {
+            self.0.send(f.kind)?;
+            Ok(())
+        }
+        fn release_buttons(&mut self) {
+            let _ = self.0.send(UP);
+        }
+    }
+    impl crate::inject::KeySink for Sink {
+        fn apply(&mut self, f: Frame) -> Result<()> {
+            self.0.send(f.kind)?;
+            Ok(())
+        }
+        fn release(&mut self) -> Result<()> {
+            self.0.send(KEY_UP)?;
+            Ok(())
+        }
+    }
+    let (_server, a, _client, b) = quic_pair().await?;
+    let mut tx = a.open_uni().await?;
+    let mut src = Source::new(7);
+    let enter = Frame {
+        kind: ENTER,
+        at: src.sample(2, 8).unwrap(),
+        value: 0,
+    };
+    tx.write_all(&enter.bytes()).await?;
+    let rx = b.accept_uni().await?;
+    let mut stop = StopHandle::new();
+    stop.handoff = true;
+    stop.set_keyboard(true);
+    let (reply, mut replies) = mpsc::channel(2);
+    assert!(stop.replies.set(reply.downgrade()).is_ok());
+    let (log, mut events) = mpsc::unbounded_channel();
+    let token = stop.clone();
+    let task = tokio::spawn(async move {
+        crate::inject::run(
+            &b,
+            rx,
+            Screen {
+                width: 100,
+                height: 100,
+            },
+            Default::default(),
+            token,
+            Sink(log.clone()),
+            Sink(log),
+        )
+        .await
+    });
+    for (kind, usage) in [(DOWN, 0), (KEY_DOWN, 1)] {
+        let f = Frame {
+            kind,
+            at: src.button(Button { usage, down: true }).unwrap().at,
+            value: usage.into(),
+        };
+        tx.write_all(&f.bytes()).await?;
+    }
+    for kind in [ENTER, DOWN, KEY_DOWN] {
+        assert_eq!(
+            timeout(Duration::from_secs(2), events.recv()).await?,
+            Some(kind)
+        );
+    }
+    // No more traffic. Both transitions must beat the 250 ms watchdog.
+    stop.set_keyboard(false);
+    assert_eq!(
+        timeout(Duration::from_millis(100), events.recv()).await?,
+        Some(KEY_UP)
+    );
+    stop.set_input_blocks(false, true);
+    assert_eq!(
+        timeout(Duration::from_millis(100), events.recv()).await?,
+        Some(UP)
+    );
+    assert_eq!(
+        timeout(Duration::from_millis(100), replies.recv()).await?,
+        Some(Frame::reclaim(7))
+    );
+    tx.finish()?;
+    timeout(Duration::from_secs(2), task).await???;
     Ok(())
 }

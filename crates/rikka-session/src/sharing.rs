@@ -143,18 +143,15 @@ impl Hub {
                 hz: a.quality.rate(s.share_config.hz),
             };
             let permissions = |stop: &StopHandle| {
-                use std::sync::atomic::Ordering::Release;
                 let edge_drop_ready = a.direct.enabled
                     || (s.options.edge_drag_drop && a.files && a.direct.edge_drop != Some(false));
                 stop.enable_file_drop(
                     edge_drop_ready && !a.blocks_input && !s.options.block_send.contains(id),
                 );
-                stop.block_send.store(
+                stop.set_input_blocks(
                     a.blocks_input || s.options.cursor_locked || s.options.block_send.contains(id),
-                    Release,
+                    s.options.block_receive.contains(id),
                 );
-                stop.block_receive
-                    .store(s.options.block_receive.contains(id), Release);
             };
             let session = self.shares.entry(id.clone()).or_insert_with(|| {
                 self.seq += 1;
@@ -230,10 +227,7 @@ impl Hub {
                 s.keyboard && a.game && s.options.game.contains(id),
                 std::sync::atomic::Ordering::Release,
             );
-            session.stop.keyboard.store(
-                s.keyboard && a.keyboard,
-                std::sync::atomic::Ordering::Release,
-            );
+            session.stop.set_keyboard(s.keyboard && a.keyboard);
             session
                 .stop
                 .rate

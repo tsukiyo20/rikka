@@ -81,25 +81,15 @@ pub(super) async fn run(
     let mut seen = board.current().await?;
     status.store(true, Ordering::Release);
     let (out, mut inbox) = mpsc::channel(1);
-    // macOS NSPasteboard::changeCount queries pboard over Mach IPC; poll calmly
-    // in production to minimize background wakeups while staying faster than a
-    // human copy -> switch screen -> paste cycle.
-    #[cfg(test)]
-    const POLL_INTERVAL: Duration = Duration::from_millis(80);
-    #[cfg(all(not(test), target_os = "macos"))]
-    const POLL_INTERVAL: Duration = Duration::from_millis(150);
-    #[cfg(all(not(test), not(target_os = "macos")))]
-    const POLL_INTERVAL: Duration = Duration::from_millis(100);
-    let mut timer = tokio::time::interval(POLL_INTERVAL);
-    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut monitor = board.monitor(true);
     let mut serial = 0;
     let mut offered = None;
     let mut pending = None;
     let manage = async {
         loop {
             tokio::select! {
-                _=timer.tick()=>{
-                    let now=board.current().await?;
+                sample=monitor.next()=>{
+                    let now=sample.ok_or("clipboard monitor stopped")?;
                     if now==seen {continue}
                     // Check offerability before advancing `seen` so a transient OS clipboard
                     // lock (e.g. Windows OpenClipboard contention) retries on the next tick.

@@ -48,7 +48,9 @@ pub(crate) async fn run(
     // Drop both native sinks before releasing the focus lease on cancellation.
     let (mut mouse, mut keys) = (mouse, keys);
     let mut gate = Gate::default();
-    let mut tick = tokio::time::interval(Duration::from_millis(16));
+    // The receiver gets an explicit notification on policy changes and
+    // reclaim. Keep a watchdog for direct atomic writes by external callers.
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut bytes = [0; LEN];
     let mut used = 0;
@@ -56,15 +58,11 @@ pub(crate) async fn run(
         let f = tokio::select! {
             biased;
             _ = stop.cancelled() => return Ok(()),
+            _ = stop.receive_changed.notified(), if lease.is_some() => None,
             _ = tick.tick(), if lease.is_some() => {
-                stop.revoke_if_blocked()?;
-                if stop.reclaim.load(Ordering::Acquire) != 0 {
-                    mouse.release_buttons();
-                    keys.release()?;
-                } else if !stop.keyboard.load(Ordering::Acquire) {
-                    keys.release()?;
-                }
-                continue;
+                #[cfg(test)]
+                stop.idle_checks.fetch_add(1, Ordering::Relaxed);
+                None
             }
             // read is cancellation safe; keep a partial frame across datagrams.
             n = rx.read(&mut bytes[used..]) => {
@@ -72,14 +70,25 @@ pub(crate) async fn run(
                 used += n;
                 if used < LEN { continue }
                 used = 0;
-                Frame::parse(&bytes, screen, false)?
+                Some(Frame::parse(&bytes, screen, false)?)
             }
-            packet = conn.read_datagram() => Frame::parse(&packet?, screen, true)?
+            packet = conn.read_datagram() => Some(Frame::parse(&packet?, screen, true)?)
+        };
+        let Some(f) = f else {
+            stop.revoke_if_blocked()?;
+            if stop.reclaim.load(Ordering::Acquire) != 0 {
+                mouse.release_buttons();
+                keys.release()?;
+            } else if !stop.keyboard.load(Ordering::Acquire) {
+                keys.release()?;
+            }
+            continue;
         };
         if f.kind == RECLAIM {
             if stop.handoff {
                 stop.returning
                     .fetch_max(f.at.motion.epoch, Ordering::AcqRel);
+                stop.wake.signal();
             }
             continue;
         }

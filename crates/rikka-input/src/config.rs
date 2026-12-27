@@ -77,6 +77,7 @@ pub struct StopHandle {
     pub drop_changed: Arc<Notify>,
     stopped: Arc<AtomicBool>,
     notify: Arc<Notify>,
+    pub(crate) receive_changed: Arc<Notify>,
     pub focus: Focus,
     pub block_send: Arc<AtomicBool>,
     pub block_receive: Arc<AtomicBool>,
@@ -102,6 +103,8 @@ pub struct StopHandle {
     pub extended_gestures: bool,
     pub forward_gestures: Arc<AtomicBool>,
     pub peer_mac: bool,
+    #[cfg(test)]
+    pub(crate) idle_checks: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) incoming: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) reclaim: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) returning: Arc<std::sync::atomic::AtomicU64>,
@@ -114,6 +117,23 @@ pub struct StopHandle {
 impl StopHandle {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Wake the hook and the sole receiver on transitions, never on motion.
+    pub fn set_keyboard(&self, enabled: bool) {
+        if self.keyboard.swap(enabled, Ordering::AcqRel) != enabled {
+            self.receive_changed.notify_one();
+            self.wake.signal();
+        }
+    }
+
+    pub fn set_input_blocks(&self, send: bool, receive: bool) {
+        if self.block_send.swap(send, Ordering::AcqRel) != send {
+            self.wake.signal();
+        }
+        if self.block_receive.swap(receive, Ordering::AcqRel) != receive {
+            self.receive_changed.notify_one();
+        }
     }
 
     pub fn can_send(&self) -> bool {
@@ -194,6 +214,7 @@ impl StopHandle {
                         .compare_exchange(epoch, 0, Ordering::AcqRel, Ordering::Relaxed);
                 return Ok(());
             }
+            self.receive_changed.notify_one();
             out.try_send(crate::Frame::reclaim(epoch))?;
         }
         Ok(())
