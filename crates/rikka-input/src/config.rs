@@ -85,6 +85,8 @@ pub struct StopHandle {
     pub rate: Arc<std::sync::atomic::AtomicU32>,
     pub(crate) fullscreen: Arc<AtomicBool>,
     pub(crate) fullscreen_changed: Arc<Notify>,
+    #[cfg(target_os = "macos")]
+    pub(crate) exit_trace: Arc<std::sync::Mutex<Option<crate::mac::cursor::Exit>>>,
     pub(crate) wake: Arc<crate::wake::Wake>,
     pub(crate) locked: Arc<AtomicBool>,
     pub inject_us: Arc<std::sync::atomic::AtomicU32>,

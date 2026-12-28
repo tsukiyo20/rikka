@@ -303,7 +303,7 @@ fn move_by(r: Rect, (x, y): (i32, i32)) -> Rect {
 #[derive(Debug, PartialEq)]
 pub(crate) enum Step {
     Move((i32, i32)),
-    Return((i32, i32)),
+    Return { back: (i32, i32), edge: (i32, i32) },
 }
 
 impl Routes {
@@ -604,7 +604,10 @@ impl Routes {
                     Side::Bottom if next.1 < r.y => (at_x, (l.bottom() - 2).min(landing_y)),
                     _ => continue,
                 };
-                return Step::Return(clamp(l, point));
+                return Step::Return {
+                    back: clamp(l, point),
+                    edge: end,
+                };
             }
         }
         Step::Move(end)
@@ -627,7 +630,13 @@ mod tests {
         };
         assert!(a.enter((-1, 299), (1, 0)).is_none());
         assert_eq!(a.enter((-1, 300), (1, 0)).unwrap().0, (2, 0));
-        assert_eq!(a.step((0, 299), (-4, 0), false), Step::Return((-4, 599)));
+        assert_eq!(
+            a.step((0, 299), (-4, 0), false),
+            Step::Return {
+                back: (-4, 599),
+                edge: (0, 299)
+            }
+        );
         assert_eq!(a.step((0, 300), (-4, 0), false), Step::Move((0, 300)));
         assert_eq!(a.step((0, 299), (-4, 0), true), Step::Move((0, 299)));
         assert_eq!(a.step((599, 99), (4, 0), false), Step::Move((603, 99)));
@@ -650,7 +659,10 @@ mod tests {
         assert!(!r.accepts(1080, 500));
         assert_eq!(
             r.step((1922, 300), (-30, 0), false),
-            Step::Return((-28, 500))
+            Step::Return {
+                back: (-28, 500),
+                edge: (1920, 300)
+            }
         );
     }
     #[test]
@@ -907,7 +919,10 @@ fn mixed_dpi_4k_windows_and_retina_mac_share_full_seam_without_jumps() {
     // Returning from macOS at y = 270 lands back at Windows y = 540 (zero vertical jump).
     assert_eq!(
         win_to_mac.step((1, 270), (-4, 0), false),
-        Step::Return((3833, 540))
+        Step::Return {
+            back: (3833, 540),
+            edge: (0, 270)
+        }
     );
 
     // Reverse direction: macOS local (1920x1080 @ 1x) with Windows remote (3840x2160 @ 2x)
@@ -924,7 +939,10 @@ fn mixed_dpi_4k_windows_and_retina_mac_share_full_seam_without_jumps() {
     assert_eq!(mac_to_win.enter((1919, 540), (1, 0)).unwrap().0, (2, 1080));
     assert_eq!(
         mac_to_win.step((1, 100), (-4, 0), false),
-        Step::Return((1917, 50))
+        Step::Return {
+            back: (1917, 50),
+            edge: (0, 100)
+        }
     );
 }
 

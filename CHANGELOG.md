@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Preserve the last display edge coordinate on fast pointer returns to another computer. On macOS, prioritize cursor handoff and retry failed visibility changes without waiting for the idle timer.
+
+### Added
+- Verbose input diagnostics now include cursor handoff timing and rolling latency percentiles.
+
 ## [1.2.9] - 2026-12-27
 
 ### Added

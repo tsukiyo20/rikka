@@ -5,6 +5,8 @@ mod fullscreen;
 mod keys;
 pub mod protocol;
 pub use failure::InputFailure;
+#[cfg(any(windows, target_os = "macos"))]
+mod handoff;
 pub mod session;
 mod wake;
 pub mod windows_ipc;
@@ -31,6 +33,8 @@ static VERBOSE_DIAGNOSTICS: std::sync::atomic::AtomicBool =
 
 /// Apply the local input diagnostics preference, off by default on every channel.
 pub fn set_verbose_diagnostics(enabled: bool) {
+    #[cfg(any(windows, target_os = "macos"))]
+    handoff::configure(enabled);
     let prev = VERBOSE_DIAGNOSTICS.swap(enabled, std::sync::atomic::Ordering::Relaxed);
     if prev != enabled {
         tracing::info!(enabled, "verbose input diagnostics toggled");
