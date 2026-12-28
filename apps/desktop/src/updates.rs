@@ -16,6 +16,8 @@ mod msi;
 #[cfg(feature = "release-updates")]
 mod notes;
 #[cfg(feature = "release-updates")]
+mod package;
+#[cfg(feature = "release-updates")]
 pub(crate) mod progress;
 #[cfg(feature = "release-updates")]
 pub(crate) mod recovery;
@@ -111,6 +113,37 @@ fn version_setting(
     crate::ui::setting_row("Rikka", version_label(version), control)
 }
 
+#[cfg(feature = "release-updates")]
+fn feedback_labels(
+    result: Option<progress::Outcome>,
+    label: &'static str,
+    t: &'static crate::i18n::Strings,
+) -> (Option<&'static str>, &'static str) {
+    match result {
+        Some(progress::Outcome::Current) => (Some(t.update_current), label),
+        Some(progress::Outcome::Failed) => (Some(t.update_check_failed), t.update_retry),
+        None => (None, label),
+    }
+}
+
+#[cfg(feature = "release-updates")]
+fn manual_row(
+    feedback: Option<progress::Outcome>,
+    label: &'static str,
+    t: &'static crate::i18n::Strings,
+    check: impl Fn() + 'static,
+) -> nsh_core::prelude::View {
+    use crate::ui::{Kind, action, setting_row};
+    let (hint, label) = feedback_labels(feedback, label, t);
+    let version = version_label(env!("CARGO_PKG_VERSION"));
+    let subtitle = match (feedback, hint) {
+        (Some(progress::Outcome::Current), Some(message)) => format!("{version} · ✓ {message}"),
+        (_, Some(message)) => format!("{version} · {message}"),
+        _ => version,
+    };
+    setting_row("Rikka", subtitle, action(label, Kind::Quiet, check))
+}
+
 pub(crate) fn version_row(
     lang: crate::i18n::Lang,
     beta: bool,
@@ -131,9 +164,11 @@ pub(crate) fn version_row(
             } else {
                 t.updates
             };
-            version_setting(
-                env!("CARGO_PKG_VERSION"),
-                action(label, Kind::Quiet, move || check(false, beta, lang)),
+            manual_row(
+                progress::feedback(beta && channels()),
+                label,
+                t,
+                move || check(false, beta, lang),
             )
         };
         let version = if let Some(v) = offer {
@@ -180,6 +215,44 @@ pub(crate) fn version_row(
 #[cfg(all(test, feature = "release-updates"))]
 mod tests {
     use super::build_expected;
+    #[test]
+    fn manual_feedback_and_retry_follow_the_live_app_language() {
+        use super::{feedback_labels, progress::Outcome};
+        use crate::i18n::{Lang, strings};
+        for (lang, current, failed, retry) in [
+            (
+                Lang::En,
+                "Up to date",
+                "Couldn’t check for updates",
+                "Check Again",
+            ),
+            (Lang::ZhHans, "已是最新版本", "检查更新失败", "重新检查"),
+            (Lang::ZhHant, "已是最新版本", "檢查更新失敗", "重新檢查"),
+            (
+                Lang::Ja,
+                "最新バージョンです",
+                "更新を確認できませんでした",
+                "再確認",
+            ),
+            (
+                Lang::Ko,
+                "최신 버전입니다",
+                "업데이트를 확인하지 못했습니다",
+                "다시 확인",
+            ),
+        ] {
+            let t = strings(lang);
+            assert_eq!(feedback_labels(None, t.updates, t), (None, t.updates));
+            assert_eq!(
+                feedback_labels(Some(Outcome::Current), t.updates, t),
+                (Some(current), t.updates)
+            );
+            assert_eq!(
+                feedback_labels(Some(Outcome::Failed), t.updates, t),
+                (Some(failed), retry)
+            );
+        }
+    }
 
     #[test]
     fn expected_config_honors_mirror_url_and_falls_back_to_github_raw() {

@@ -1,15 +1,15 @@
 //! One update task per app. The status strip stays mounted across tab changes.
+use super::feed::Check;
 use crate::{
     i18n::Strings,
     theme,
     ui::{Kind, caption, confirm_dialog},
 };
+
 use nsh_core::{
-    element::{Owner, desktop, global},
+    element::{Owner, blocking, desktop, global},
     prelude::*,
-    runtime::{UpdatePromptOptions, prompt_for_update, set_update_presenter},
 };
-use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone, Default)]
 struct Status {
@@ -105,17 +105,37 @@ pub(super) fn check(quiet: bool, beta: bool, lang: crate::i18n::Lang) {
         super::schedule::start(beta);
         return;
     }
+    let id = global::<Feedback>().get_untracked().id.wrapping_add(1);
+    global::<Feedback>().set(Feedback {
+        id,
+        beta,
+        result: None,
+    });
     super::schedule::manual(beta);
     super::recovery::dismiss();
     crate::diagnostics::update("checking");
     stage(t.update_checking);
     Owner::detached().run(|| {
         spawn(async move {
-            let result = run(quiet, beta, t, locale).await;
+            let checked = blocking(move || super::feed::manual(beta, locale)).await;
+            let result = match checked {
+                Ok(Ok(Check::Current)) => {
+                    super::schedule::current(beta);
+                    show_result(id, beta, Outcome::Current);
+                    Ok(())
+                }
+                Ok(Ok(Check::Return(offer))) => super::rollback::try_return(t, offer).await,
+                Ok(Ok(Check::Upgrade(offer))) => upgrade(offer, beta, t).await,
+                _ => {
+                    crate::diagnostics::update("check unavailable");
+                    show_result(id, beta, Outcome::Failed);
+                    Ok(())
+                }
+            };
             global::<Status>().set(Status::default());
             global::<Busy>().set(Busy::default());
             if let Err(e) = result {
-                tracing::warn!(error = %e, quiet, beta, "update flow failed");
+                tracing::warn!(error = %e, beta, "update flow failed");
                 super::recovery::failed();
                 prompt(t.update_error.into(), t.update_help.into(), t, false).await;
             }
@@ -123,78 +143,80 @@ pub(super) fn check(quiet: bool, beta: bool, lang: crate::i18n::Lang) {
     });
 }
 
-async fn run(
-    quiet: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Outcome {
+    Current,
+    Failed,
+}
+
+#[derive(Clone, Default)]
+struct Feedback {
+    id: u64,
     beta: bool,
+    result: Option<Outcome>,
+}
+
+impl Feedback {
+    fn visible(&self, beta: bool) -> Option<Outcome> {
+        self.result.filter(|_| self.beta == beta)
+    }
+    fn expire(&mut self, id: u64) {
+        if self.id == id && self.result == Some(Outcome::Current) {
+            self.result = None;
+        }
+    }
+}
+
+pub(super) fn feedback(beta: bool) -> Option<Outcome> {
+    global::<Feedback>().get().visible(beta)
+}
+
+fn show_result(id: u64, beta: bool, result: Outcome) {
+    global::<Feedback>().set(Feedback {
+        id,
+        beta,
+        result: Some(result),
+    });
+    if result == Outcome::Current {
+        spawn(async move {
+            nsh_core::element::timer(std::time::Duration::from_secs(4)).await;
+            global::<Feedback>().update(|f| f.expire(id));
+        });
+    }
+}
+
+async fn upgrade(
+    offer: super::feed::Offer,
+    _beta: bool,
     t: &'static Strings,
-    locale: &'static str,
-) -> Result<(), String> {
-    if super::channels()
-        && super::rollback::eligible(quiet, beta, env!("CARGO_PKG_VERSION"))
-        && super::rollback::try_return(t)
-            .await
-            .map_err(|e| e.to_string())?
-    {
+) -> super::installer::Result<()> {
+    let asset = &offer.asset;
+    if !confirm(&asset.version, asset.notes.as_deref(), t).await {
+        super::schedule::later(&asset.version);
+        return Ok(());
+    }
+    if !super::schedule::can_restart(t).await {
         return Ok(());
     }
     #[cfg(windows)]
-    if super::msi::installed() {
-        return super::msi::run(quiet, beta, t, locale)
-            .await
-            .map_err(|e| e.to_string());
-    }
-    // NSH invokes its presenter synchronously when a verified offer is ready.
-    let pending = Rc::new(RefCell::new(None));
-    let slot = pending.clone();
-    set_update_presenter(move |offer| {
-        if !offer.can_install {
-            return false;
-        }
-        *slot.borrow_mut() = Some(offer.clone());
-        true
-    });
-    let mut options = UpdatePromptOptions::default().quiet(quiet).locale(locale);
-    if beta {
-        options = options.channel("beta");
-    }
-    prompt_for_update(options).await;
-    finish_check(pending.take(), t).await
-}
-
-async fn finish_check(
-    offer: Option<nsh_core::runtime::UpdatePrompt>,
-    t: &'static Strings,
-) -> Result<(), String> {
-    // NSH handles no update, check errors and fallback alerts. No captured
-    // offer does not imply the installed version is current.
-    let Some(offer) = offer else {
-        return Ok(());
-    };
-    if !confirm(&offer.version, offer.notes.as_deref(), t).await {
-        super::schedule::later(&offer.version);
-        return Ok(());
-    }
-    if !super::schedule::can_restart(t).await {
-        return Ok(());
+    if offer.msi {
+        return super::msi::run(offer, _beta, t).await;
     }
     desktop::main_window().show();
-    super::recovery::mark(&offer.version, false).map_err(|e| e.to_string())?;
-    download(t, 0, None);
-    offer
-        .download(move |n, total| download(t, n, total))
-        .await?;
+    let version = asset.version.clone();
+    super::recovery::mark(&version, false)?;
+    let staged = super::package::stage(offer.asset, t).await?;
+    stage(t.update_verify);
     if !super::schedule::can_restart(t).await {
+        super::recovery::dismiss();
         return Ok(());
     }
-    super::recovery::mark(&offer.version, true).map_err(|e| e.to_string())?;
+    super::recovery::mark(&version, true)?;
     stage(t.update_install);
-    nsh_core::element::timer(std::time::Duration::from_millis(100)).await;
-    if !super::schedule::can_restart(t).await {
-        return Ok(());
-    }
-    // Clear session.lock cleanly before the updater terminates and relaunches the app.
-    let _ = nsh_core::element::blocking(crate::stop_network).await;
-    offer.install_and_restart().await
+    super::package::finish(staged).await?;
+    blocking(crate::stop_network).await?;
+    desktop::restart();
+    Ok(())
 }
 
 pub(super) async fn confirm(version: &str, notes: Option<&str>, t: &'static Strings) -> bool {
@@ -234,12 +256,47 @@ mod tests {
     use super::*;
     use crate::i18n::{Lang, strings};
     #[test]
-    fn framework_handled_check_finishes_without_a_second_dialog() {
-        use std::task::{Context, Poll, Waker};
-        // No UI host: opening a second modal would require a window or suspend.
-        let mut check = std::pin::pin!(finish_check(None, strings(Lang::ZhHans)));
-        let mut cx = Context::from_waker(Waker::noop());
-        assert_eq!(check.as_mut().poll(&mut cx), Poll::Ready(Ok(())));
+    fn result_is_channel_scoped_and_old_timers_cannot_clear_new_feedback() {
+        let mut f = Feedback {
+            id: 2,
+            beta: true,
+            result: Some(Outcome::Current),
+        };
+        assert_eq!(f.visible(false), None);
+        f.expire(1);
+        assert_eq!(f.visible(true), Some(Outcome::Current));
+        f.expire(2);
+        assert_eq!(f.visible(true), None);
+        f.result = Some(Outcome::Failed);
+        f.expire(2);
+        assert_eq!(f.visible(true), Some(Outcome::Failed));
+    }
+
+    #[component]
+    fn FeedbackFixture() -> impl IntoElement {
+        let t = strings(Lang::ZhHans);
+        desktop::window().id("main").content(move || {
+            show_result(1, false, Outcome::Failed);
+            dynamic(move || {
+                crate::updates::manual_row(feedback(false), t.updates, t, move || {
+                    show_result(2, false, Outcome::Current)
+                })
+            })
+        })
+    }
+
+    #[test]
+    fn retry_replaces_inline_failure_with_localized_success() {
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, windowed_root};
+        let mut app =
+            Headless::start(EngineConfig::new(windowed_root::<FeedbackFixture>())).unwrap();
+        let version = crate::updates::version_label(env!("CARGO_PKG_VERSION"));
+        app.wait_for(&format!("{version} · 检查更新失败")).unwrap();
+        app.press("重新检查").unwrap();
+        app.wait_for(&format!("{version} · ✓ 已是最新版本"))
+            .unwrap();
+        app.wait_for(strings(Lang::ZhHans).updates).unwrap();
     }
 
     #[component]

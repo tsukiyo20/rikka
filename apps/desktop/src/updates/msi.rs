@@ -1,7 +1,7 @@
 //! MSI installations share the signed NSH feed but never unpack the portable ZIP.
-use super::feed::{DOWNLOAD_TIMEOUT, get};
+use super::feed::{DOWNLOAD_TIMEOUT, Offer, get, transient};
 use super::installer::{self, Result};
-use super::progress::{self, prompt};
+use super::progress;
 use crate::i18n::Strings;
 use nsh_core::element::{blocking, desktop, timer};
 use std::{
@@ -25,63 +25,6 @@ fn worker() -> Option<PathBuf> {
 
 pub(super) fn installed() -> bool {
     worker().is_some() && super::expected().is_some()
-}
-
-struct Offer {
-    asset: nsh_updater::Available,
-    manifest: Vec<u8>,
-    signature: Vec<u8>,
-}
-
-fn metadata(url: &str, max: u64) -> Result<Vec<u8>> {
-    super::feed::metadata(url, max)
-}
-
-fn find(beta: bool, locale: &str) -> Result<Option<Offer>> {
-    let value = super::expected().ok_or("Missing release settings")?;
-    let mut config = nsh_updater::Config::parse(&serde_json::to_vec(&value)?)?;
-    if beta {
-        config = config.channel("beta")?;
-    }
-    let manifest = metadata(&config.manifest_url(), 1024 * 1024)?;
-    let signature = metadata(&config.signature_url().ok_or("Missing key")?, 1024)?;
-    Ok(
-        installer::check(&config, &manifest, &signature, beta)?.map(|mut asset| {
-            super::notes::localize(&mut asset, locale, |url| metadata(url, 64 * 1024).ok());
-            Offer {
-                asset,
-                manifest,
-                signature,
-            }
-        }),
-    )
-}
-
-fn transient(error: &(dyn std::error::Error + Send + Sync + 'static)) -> bool {
-    use std::io::ErrorKind::*;
-    let network_io = |e: &std::io::Error| {
-        matches!(
-            e.kind(),
-            TimedOut
-                | ConnectionReset
-                | ConnectionAborted
-                | ConnectionRefused
-                | BrokenPipe
-                | UnexpectedEof
-        )
-    };
-    if let Some(e) = error.downcast_ref::<ureq::Error>() {
-        return match e {
-            ureq::Error::Io(io) => network_io(io),
-            ureq::Error::Timeout(_)
-            | ureq::Error::ConnectionFailed
-            | ureq::Error::StatusCode(408 | 429 | 500..=599) => true,
-            _ => false,
-        };
-    }
-    error
-        .downcast_ref::<std::io::Error>()
-        .is_some_and(network_io)
 }
 
 fn download(offer: Offer, progress: Arc<AtomicU64>) -> Result<tempfile::TempDir> {
@@ -154,40 +97,7 @@ pub(super) fn launch_worker(path: &Path, mode: &str) -> Result<std::process::Chi
     Ok(child)
 }
 
-pub(super) async fn run(
-    quiet: bool,
-    beta: bool,
-    t: &'static Strings,
-    locale: &'static str,
-) -> Result<()> {
-    let offer = match blocking(move || find(beta, locale)).await? {
-        Ok(Some(offer)) => offer,
-        Err(err) if quiet => {
-            tracing::warn!(error = %err, beta, "background MSI update check failed");
-            crate::diagnostics::update("check unavailable");
-            return Ok(());
-        }
-        Err(e) => return Err(e),
-        Ok(None) => {
-            if !quiet {
-                prompt(
-                    format!("Rikka {}", env!("CARGO_PKG_VERSION")),
-                    t.msi_current.into(),
-                    t,
-                    false,
-                )
-                .await;
-            }
-            return Ok(());
-        }
-    };
-    if !progress::confirm(&offer.asset.version, offer.asset.notes.as_deref(), t).await {
-        super::schedule::later(&offer.asset.version);
-        return Ok(());
-    }
-    if !super::schedule::can_restart(t).await {
-        return Ok(());
-    }
+pub(super) async fn run(offer: Offer, beta: bool, t: &'static Strings) -> Result<()> {
     desktop::main_window().show();
     let version = offer.asset.version.clone();
     super::recovery::mark(&version, false)?;
@@ -230,19 +140,4 @@ pub(super) async fn run(
     let _ = blocking(crate::stop_network).await;
     desktop::quit();
     Ok(())
-}
-
-#[test]
-fn only_transient_transfer_errors_are_retried() {
-    assert!(transient(&ureq::Error::StatusCode(503)));
-    assert!(transient(&std::io::Error::from(
-        std::io::ErrorKind::ConnectionReset
-    )));
-    assert!(!transient(&ureq::Error::StatusCode(403)));
-    assert!(!transient(&std::io::Error::from(
-        std::io::ErrorKind::StorageFull
-    )));
-    assert!(!transient(&std::io::Error::from(
-        std::io::ErrorKind::InvalidData
-    )));
 }

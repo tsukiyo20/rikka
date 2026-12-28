@@ -130,8 +130,10 @@ pub(super) const STRINGS: Strings = Strings {
     ),
     #[cfg(feature = "release-updates")]
     update_checking: "업데이트 확인 중…",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_current: "최신 버전입니다.",
+    #[cfg(feature = "release-updates")]
+    update_current: "최신 버전입니다",
+    #[cfg(feature = "release-updates")]
+    update_check_failed: "업데이트를 확인하지 못했습니다",
     #[cfg(feature = "release-updates")]
     update_confirm: "다운로드 후 다시 시작",
     #[cfg(feature = "release-updates")]
