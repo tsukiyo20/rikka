@@ -2,9 +2,9 @@
 rust-version.workspace = true
 license.workspace = true
 name = "nsh-app-rikka"
-version = "1.2.10-beta.1"
+version.workspace = true
+publish.workspace = true
 edition = "2024"
-publish = false
 default-run = "nsh-app-rikka"
 
 
@@ -50,6 +50,9 @@ path = "release/sign-feed.rs"
 name = "msi-worker"
 path = "src/updates/worker.rs"
 required-features = ["release-updates"]
+
+[build-dependencies]
+serde_json.workspace = true
 
 [dev-dependencies]
 nsh-updater = "=0.11.1"

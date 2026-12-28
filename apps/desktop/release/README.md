@@ -16,11 +16,15 @@ Use headings, paragraphs, lists, emphasis, inline code and HTTPS links. Omit HTM
 
 ## GitHub Actions
 
-Update the package version in Cargo.toml, Cargo.lock and nsh.json. Increase the build in nsh.json and Info.plist. Open a pull request against `main`. Merge it after the required macOS, Windows and quality checks pass. Keep `main` at the merged commit until publishing finishes. Select **Actions → Build and release Rikka → Run workflow** on main. Leave **Publish** unchecked for a build and signature test. To release, enable **Publish** and provide all five Markdown inputs. The version determines the channel. A beta suffix creates a prerelease. The workflow checks eleven draft uploads against their local SHA-256 digests, publishes the release, then refreshes the feeds explicitly. Check that the channels job finishes. If only that job fails, rerun **Refresh update channels**. Inspect an incomplete draft before retrying. The workflow never overwrites an existing tag or draft.
+Run the version command below before opening a release PR. Open a pull request against `main`. Merge it after the required macOS, Windows and quality checks pass. Keep `main` at the merged commit until publishing finishes. Select **Actions → Build and release Rikka → Run workflow** on main. Leave **Publish** unchecked for a build and signature test. To release, enable **Publish** and provide all five Markdown inputs. The version determines the channel. A beta suffix creates a prerelease. The workflow checks eleven draft uploads against their local SHA-256 digests, publishes the release, then refreshes the feeds explicitly. Check that the channels job finishes. If only that job fails, rerun **Refresh update channels**. Inspect an incomplete draft before retrying. The workflow never overwrites an existing tag or draft.
 
 The GitHub environment `release` allows deployments from the main branch only. It holds `RIKKA_MAC_PRIVATE_KEY` and `RIKKA_MAC_CERTIFICATE` in PEM format and `RIKKA_UPDATE_SECRET` for the NSH feed. Keep offline backups and review changes to main before signing, especially workflows and packaging scripts. The checked-in update public key must match the secret.
 
 To exercise a published Beta update on a clean Windows runner, run **Verify Windows MSI upgrade** with the target version (without v) and the SHA-256 of Rikka.exe from the corresponding ZIP. Both jobs install Beta 3, fetch the public Beta feed and simulate app exit after the worker verifies the update. The default path uses the shipped worker. The path with spaces uses the worker from the selected commit compiled with the Beta 3 version, because the shipped Beta 3 and Beta 4 workers quote paths with spaces incorrectly. Both jobs check the replacement executable and relaunch. Test the in-app UI separately.
+
+## Version and build number
+
+Run `python3 apps/desktop/release/bump.py --version X.Y.Z` from the repository root. For a Beta, use `X.Y.Z-beta.N` instead. Use Python 3.11 or newer. All workspace members inherit the version and publishing policy from the root Cargo.toml. The command updates that manifest, local Cargo.lock entries, nsh.json and Info.plist together. Keep protocol and schema versions independent. The release after 1.2.10-beta.1 (Build 46) uses Build 10047. Each subsequent release advances by one across both channels. Repeating the same version keeps its build.
 
 ## Local packaging
 
@@ -30,7 +34,7 @@ The macOS app, Windows x64 portable folder and MSI installation share one signed
 
 Use the macOS [packaging prerequisites](../README.md#local-builds-and-rollback), NSH CLI and GitHub CLI. Run from the repository root. For the upstream release, reuse the key matching `rikka-update.pub`. For a new distribution, create a key once with `(umask 077 && nsh keygen "$HOME/rikka-update")`. Keep secrets out of release assets, logs and unprotected workflows.
 
-Set the exact version in the desktop Cargo.toml and nsh.json, refresh Cargo.lock and increment the build in nsh.json and Info.plist. Use the numeric part in Info.plist. MSI ProductVersion uses major.minor.build for both beta and stable releases. Keep the build increasing, including when promoting a beta. Commit and push the matching source before publishing.
+Use the same bump command as for GitHub Actions. MSI ProductVersion uses major.minor.build for both beta and stable releases. Keep the build increasing, including when promoting a beta. Commit and push the matching source before publishing.
 
 ```sh
 export RIKKA_UPDATE_REPO=tsukiyolab/rikka

@@ -3326,11 +3326,11 @@ dependencies = [
 
 [[package]]
 name = "rikka-core"
-version = "0.1.0"
+version = "1.2.10-beta.1"
 
 [[package]]
 name = "rikka-input"
-version = "0.1.0"
+version = "1.2.10-beta.1"
 dependencies = [
  "core-foundation",
  "core-graphics",
@@ -3348,14 +3348,14 @@ dependencies = [
 
 [[package]]
 name = "rikka-lab"
-version = "0.1.0"
+version = "1.2.10-beta.1"
 dependencies = [
  "rikka-core",
 ]
 
 [[package]]
 name = "rikka-link"
-version = "0.1.0"
+version = "1.2.10-beta.1"
 dependencies = [
  "libc",
  "quinn",
@@ -3369,7 +3369,7 @@ dependencies = [
 
 [[package]]
 name = "rikka-session"
-version = "0.1.0"
+version = "1.2.10-beta.1"
 dependencies = [
  "base64 0.22.1",
  "clipboard-rs",
