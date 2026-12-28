@@ -25,11 +25,6 @@
   </p>
 </div>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/desk-dark.webp">
-  <img src="docs/media/desk-light.webp" alt="两台 Mac 和一台 Windows 电脑并排摆放的桌面示意">
-</picture>
-
 <p align="center">
   <a href="https://rikka.tsukiyooo.com/zh-CN/#demo">在浏览器里试一试</a>　·　
   <a href="#首次安装与安全提示">首次安装提示</a>　·　<a href="https://github.com/tsukiyolab/rikka/releases/latest">GitHub 备用下载</a>
