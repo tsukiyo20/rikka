@@ -413,10 +413,11 @@ pub fn nav_frosted_pill() -> View {
 pub fn nav(
     label: &'static str,
     mark: &'static str,
+    badge: bool,
     selected: impl Fn() -> bool + Copy + 'static,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    nav_item(label, mark, false, true, selected, press)
+    nav_item(label, mark, badge, true, selected, press)
 }
 
 pub fn nav_badged(

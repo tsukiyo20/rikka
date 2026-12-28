@@ -10,6 +10,10 @@ on:
         description: SHA-256 of the release Rikka.exe
         required: true
         type: string
+      stable_exe_sha256:
+        description: Optional SHA-256 of Stable Rikka.exe to verify a Beta to Stable return
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -48,7 +52,8 @@ jobs:
           [dependencies]
           dirs = "6"
           serde_json = "1"
-          nsh-updater = "=0.11.0"
+          semver = "1"
+          nsh-updater = "=0.11.1"
           windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"] }
           '@ | Set-Content Cargo.toml
           cargo build
@@ -57,6 +62,7 @@ jobs:
         env:
           WORKER: ${{ matrix.worker }}
           APP_FOLDER: ${{ matrix.folder }}
+          STABLE_EXE_SHA256: ${{ inputs.stable_exe_sha256 }}
           EXPECTED_VERSION: ${{ inputs.expected_version }}
           EXPECTED_EXE_SHA256: ${{ inputs.expected_exe_sha256 }}
         run: |
@@ -130,3 +136,32 @@ jobs:
           $new = Get-Process -Name Rikka | Where-Object Path -eq $exe
           if (!$new) { throw 'No relaunched app at the original location' }
           Write-Host "Verified $($feed.version) at $exe, relaunched as PID $($new.Id)"
+          if (!$env:STABLE_EXE_SHA256) { return }
+          if ($env:STABLE_EXE_SHA256 -notmatch '^[0-9a-f]{64}$' -or $feed.version -notmatch '-beta\.') {
+            throw 'Return test requires an installed Beta and a Stable executable SHA-256'
+          }
+          $work = New-Item -ItemType Directory -Path "$cache\msi-return" -Force
+          Copy-Item "$dest\RikkaUpdate.exe" "$cache\RikkaUpdate.exe" -Force
+          foreach ($file in 'latest.json','latest.json.sig') {
+            Invoke-WebRequest "https://raw.githubusercontent.com/$repo/rikka-updates/stable/$file" -OutFile "$work\$file"
+          }
+          $stable = Get-Content "$work\latest.json" -Raw | ConvertFrom-Json
+          $asset = $stable.platforms.'windows-x86_64-msi'
+          if ($stable.returnToStable.protocol -ne 1 -or (!$asset.url.StartsWith("https://github.com/$repo/releases/download/") -and !$asset.url.StartsWith("https://dl-rikka.tsukiyooo.com/"))) {
+            throw 'Expected a compatible Stable MSI'
+          }
+          Invoke-WebRequest $asset.url -OutFile "$work\Rikka.msi"
+          $info = [Diagnostics.ProcessStartInfo]::new("$cache\RikkaUpdate.exe","$($new.Id) return-stable")
+          $info.WorkingDirectory = $work.FullName
+          $info.UseShellExecute = $false
+          $info.RedirectStandardOutput = $true
+          $worker = [Diagnostics.Process]::Start($info)
+          $ready = $worker.StandardOutput.ReadLineAsync()
+          if (!$ready.Wait(30000) -or $ready.Result -ne 'READY') { throw 'Stable package rejected' }
+          $new.Kill()
+          $new.WaitForExit()
+          if (!$worker.WaitForExit(60000) -or $worker.ExitCode -ne 0) { throw 'Return failed' }
+          if ((Get-FileHash $exe).Hash -ne $env:STABLE_EXE_SHA256) { throw 'Stable executable mismatch' }
+          if (!(Get-Process -Name Rikka | Where-Object Path -eq $exe)) { throw 'Stable did not restart in place' }
+          if (Test-Path "$work\Rikka.msi") { throw 'Stable package left in cache' }
+          Write-Host "Verified return to $($stable.version) at $exe"

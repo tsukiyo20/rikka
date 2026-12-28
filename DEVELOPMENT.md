@@ -24,6 +24,16 @@ The [pointer state machine](crates/rikka-core/src/pointer.rs) keeps one pending 
 
 Each focus change starts a new epoch. The caller must release keys held by the previous session. The keyboard state machine assumes reliable, ordered transitions.
 
+### Diagnose a delayed cursor handoff
+
+Enable detailed debug logs on both computers and reproduce a few slow and fast crossings. Match the sender’s `handoff_epoch` and the receiver’s `epoch` within the same device pair and process lifetime. For an ordinary Windows mouse returning from a Mac, Windows sends EXIT and macOS handles it.
+
+- `EXIT stream write` records local queue and QUIC write durations. The RTT is a connection estimate. A completed write does not confirm delivery.
+- `EXIT received` records the receiver transition, including input cleanup. `EXIT macOS edge correction` reports the gap in logical coordinates and the time spent moving to a previously unapplied edge point.
+- `EXIT macOS hide completed` reports receive-to-hide time, including cleanup, dispatch to the hook thread, preparation (including retry delays), and the final CoreGraphics call. The optional visibility hint is a legacy system query, not a measurement of the displayed frame.
+
+Percentiles use the latest 128 local samples in microseconds. Logging is asynchronous and may drop samples when full. Do not subtract timestamps across computers. To isolate the macOS run loop without moving the pointer, run `cargo test --locked -p rikka-input measure_mac_handoff_wake -- --ignored --nocapture`.
+
 ## Continuous integration
 
 Pull requests and pushes to main run [CI](.github/workflows/ci.yml) with read-only repository access and no release signing keys. The jobs run native tests on macOS and Windows, check the Intel Mac target, and verify formatting, release scripts, installer tables and dependency advisories. Unmaintained dependencies produce warnings. Signing and publication remain separate.

@@ -168,6 +168,13 @@ async fn motion_during_partial_enter_and_cursor_after_exit() -> Result<()> {
     stop.handoff = true;
     let receiving = Arc::new(AtomicBool::new(false));
     let log = Arc::new(Mutex::new(vec![]));
+    let (wake, mut observed) = tokio::sync::mpsc::unbounded_channel();
+    let focus = stop.focus.clone();
+    let receiver = receiving.clone();
+    let control = stop.clone();
+    let _registration = stop.wake.register(move || {
+        let _ = wake.send((receiver.load(Ordering::Acquire), focus.parked_by(&control)));
+    });
     let task = tokio::spawn(mock_inject(
         b,
         rx,
@@ -199,13 +206,18 @@ async fn motion_during_partial_enter_and_cursor_after_exit() -> Result<()> {
         kind: EXIT,
         ..motion
     };
-    tx.write_all(&exit.bytes()).await?;
-    timeout(Duration::from_secs(2), async {
-        while !stop.focus.parked_by(&stop) {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await?;
+    assert_eq!(observed.try_recv()?, (true, false));
+    // A fragmented EXIT must not park early. Only a validated frame may
+    // publish the transition, and publication must precede the wake.
+    tx.write_all(&exit.bytes()[..5]).await?;
+    tokio::task::yield_now().await;
+    assert!(observed.try_recv().is_err());
+    tx.write_all(&exit.bytes()[5..]).await?;
+    assert_eq!(
+        timeout(Duration::from_secs(2), observed.recv()).await?,
+        Some((false, true))
+    );
+    assert!(observed.try_recv().is_err());
     assert!(!receiving.load(Ordering::Acquire));
     tx.finish()?;
     timeout(Duration::from_secs(2), task).await???;
@@ -708,5 +720,105 @@ async fn handshake_responder_drains_stale_abandoned_streams() -> Result<()> {
     let (_, _, seen_a) = resp_res?;
     assert_eq!(seen_b, screen_b);
     assert_eq!(seen_a, screen_a);
+    Ok(())
+}
+
+#[tokio::test]
+async fn back_to_back_exits_publish_each_handoff_without_waiting_for_a_peer_ack() -> Result<()> {
+    let (_server, a, _client, b) = quic_pair().await?;
+    let mut tx = a.open_uni().await?;
+    let mut stop = StopHandle::new();
+    stop.handoff = true;
+    let receiving = Arc::new(AtomicBool::new(false));
+    let (send, mut wakes) = tokio::sync::mpsc::unbounded_channel();
+    let control = stop.clone();
+    let active = receiving.clone();
+    let _registration = stop.wake.register(move || {
+        let _ = send.send((
+            active.load(Ordering::Acquire),
+            control.focus.parked_by(&control),
+        ));
+    });
+    let mut bytes = Vec::new();
+    for epoch in 1..=256 {
+        let at = Source::new(epoch).sample(5, 6).unwrap();
+        for kind in [ENTER, EXIT] {
+            bytes.extend_from_slice(&Frame { kind, at, value: 0 }.bytes());
+        }
+    }
+    tx.write_all(&bytes).await?;
+    let rx = b.accept_uni().await?;
+    let log = Arc::new(Mutex::new(vec![]));
+    let task = tokio::spawn(mock_inject(
+        b,
+        rx,
+        Screen {
+            width: 100,
+            height: 100,
+        },
+        receiving,
+        stop.clone(),
+        log.clone(),
+    ));
+    timeout(Duration::from_secs(3), async {
+        for _ in 0..256 {
+            assert_eq!(wakes.recv().await, Some((true, false)));
+            assert_eq!(wakes.recv().await, Some((false, true)));
+        }
+    })
+    .await?;
+    assert_eq!(log.lock().unwrap().len(), 256);
+    assert!(stop.focus.parked_by(&stop));
+    tx.finish()?;
+    timeout(Duration::from_secs(2), task).await???;
+    assert!(!stop.focus.parked_by(&stop));
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn overshoot_carries_last_remote_pixel_on_exit_without_extra_frame() -> Result<()> {
+    use crate::{
+        capture::Capture,
+        routing::{Motion, Routes},
+    };
+    let (_server, conn, _client, _peer) = quic_pair().await?;
+    let screen = Screen {
+        width: 1080,
+        height: 1920,
+    };
+    for (edge, start, delta, end) in [
+        (crate::Edge::Left, (1052, 600), (42, 3), (1079, 603)),
+        (crate::Edge::Right, (22, 600), (-30, 0), (0, 600)),
+        (crate::Edge::Top, (400, 1905), (0, 22), (400, 1919)),
+        (crate::Edge::Bottom, (400, 15), (0, -20), (400, 0)),
+    ] {
+        let (tx, mut rx) = mpsc::channel(1);
+        let stop = StopHandle::new();
+        let routes = Routes::single(screen, screen, edge);
+        let mut hook = Capture::new(
+            conn.clone(),
+            tx,
+            stop.clone(),
+            Arc::default(),
+            routes.clone(),
+            500,
+        );
+        hook.lease = stop.focus.acquire();
+        hook.motion = Motion::start(&routes, (10, 10));
+        assert!(hook.begin(start)?);
+        let enter = rx.try_recv()?;
+        hook.dirty = true;
+        hook.absolute(delta.0, delta.1)?;
+        let exit = Frame::parse(&rx.try_recv()?.bytes(), screen, false)?;
+        assert_eq!(exit.kind, EXIT);
+        assert_eq!((exit.at.motion.x, exit.at.motion.y), end);
+        let mut gate = crate::Gate::default();
+        gate.apply(enter, |_| Ok(()))?;
+        gate.apply(exit, |_| {
+            panic!("EXIT must not be injected as a regular move")
+        })?;
+        assert!(!gate.is_active() && !hook.remote && rx.try_recv().is_err());
+    }
     Ok(())
 }

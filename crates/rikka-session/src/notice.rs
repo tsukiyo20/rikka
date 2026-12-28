@@ -27,6 +27,7 @@ pub enum SessionNotice {
     LinkConflict,
     ChannelNotSaved,
     AppearanceNotSaved,
+    DiagnosticsNotSaved,
     LanguageNotSaved,
     ResetFailed,
     PairTarget,

@@ -7,7 +7,19 @@ on:
         type: boolean
         default: false
       notes:
-        description: Release notes (required for publication)
+        description: English GitHub Release Markdown (required for publication)
+        type: string
+      notes_zh_hans:
+        description: zh-Hans Markdown (required for publication)
+        type: string
+      notes_zh_hant:
+        description: zh-Hant Markdown (required for publication)
+        type: string
+      notes_ja:
+        description: ja Markdown (required for publication)
+        type: string
+      notes_ko:
+        description: ko Markdown (required for publication)
         type: string
 permissions: {}
 concurrency:
@@ -34,11 +46,31 @@ jobs:
       - name: Check release inputs
         env:
           NOTES: ${{ inputs.notes }}
+          NOTES_ZH_HANS: ${{ inputs.notes_zh_hans }}
+          NOTES_ZH_HANT: ${{ inputs.notes_zh_hant }}
+          NOTES_JA: ${{ inputs.notes_ja }}
+          NOTES_KO: ${{ inputs.notes_ko }}
           PUBLISH: ${{ inputs.publish }}
         run: |
           test "$(uname -m)" = arm64
           if [[ "$PUBLISH" == true ]]; then test -n "$NOTES"; fi
           printf '%s\n' "${NOTES:-Build verification only}" > "$RUNNER_TEMP/notes.md"
+          if [[ "$PUBLISH" == true || -n "$NOTES_ZH_HANS" ]]; then
+            test -n "$NOTES_ZH_HANS"
+            printf '%s\n' "$NOTES_ZH_HANS" > "$RUNNER_TEMP/notes.zh-Hans.md"
+          fi
+          if [[ "$PUBLISH" == true || -n "$NOTES_ZH_HANT" ]]; then
+            test -n "$NOTES_ZH_HANT"
+            printf '%s\n' "$NOTES_ZH_HANT" > "$RUNNER_TEMP/notes.zh-Hant.md"
+          fi
+          if [[ "$PUBLISH" == true || -n "$NOTES_JA" ]]; then
+            test -n "$NOTES_JA"
+            printf '%s\n' "$NOTES_JA" > "$RUNNER_TEMP/notes.ja.md"
+          fi
+          if [[ "$PUBLISH" == true || -n "$NOTES_KO" ]]; then
+            test -n "$NOTES_KO"
+            printf '%s\n' "$NOTES_KO" > "$RUNNER_TEMP/notes.ko.md"
+          fi
           echo "RIKKA_BUILD=$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
           echo "RIKKA_UPDATE_PUBLIC_KEY=$(cat apps/desktop/release/rikka-update.pub)" >> "$GITHUB_ENV"
       - name: Test signing identity on a small native bundle
@@ -149,6 +181,7 @@ jobs:
             dir="$RUNNER_TEMP/r2-$tag"
             mkdir -p "$dir"
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir"
+            python3 apps/desktop/release/release_notes.py "$dir"
             aws s3 sync "$dir/" "s3://${R2_BUCKET}/${tag}/" \
               --endpoint-url "$endpoint" \
               --cache-control "public, max-age=31536000, immutable" \

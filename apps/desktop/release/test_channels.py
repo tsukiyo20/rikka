@@ -1,3 +1,4 @@
+import hashlib
 import json
 import unittest
 from unittest.mock import patch
@@ -64,11 +65,18 @@ class Channels(unittest.TestCase):
             if args[0] == "release":
                 tag = args[2]
                 dest = channels.Path(args[args.index("-D")+1])
+                if "notes.ja.md" in args:
+                    (dest / "notes.ja.md").write_bytes("改善".encode())
+                    return ""
                 dest.mkdir()
                 platforms = {p: dict(url=f"https://github.com/a/b/releases/download/{tag}/{n}",
                                      sha256="a"*64, size=42)
                              for p, n in channels.archives(tag[1:]).items()}
                 data = dict(id="com.rikka.app", version=tag[1:], platforms=platforms)
+                if "-beta." in tag:
+                    data["localizedNotes"] = {"ja": {
+                        "url": f"https://github.com/a/b/releases/download/{tag}/notes.ja.md",
+                        "sha256": hashlib.sha256("改善".encode()).hexdigest()}}
                 (dest / "latest.json").write_text(json.dumps(data))
                 (dest / "latest.json.sig").write_text("signature")
             elif payload:

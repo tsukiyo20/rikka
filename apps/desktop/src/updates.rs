@@ -1,11 +1,26 @@
-#[cfg(all(feature = "release-updates", any(windows, test)))]
+#[cfg(feature = "release-updates")]
+mod feed;
+#[cfg(feature = "release-updates")]
+pub(crate) mod schedule;
+#[cfg(feature = "release-updates")]
+pub(crate) use schedule::notice;
+#[cfg(not(feature = "release-updates"))]
+pub(crate) fn notice() -> Option<String> {
+    None
+}
+
+#[cfg(feature = "release-updates")]
 mod installer;
 #[cfg(all(windows, feature = "release-updates"))]
 mod msi;
 #[cfg(feature = "release-updates")]
+mod notes;
+#[cfg(feature = "release-updates")]
 pub(crate) mod progress;
 #[cfg(feature = "release-updates")]
 pub(crate) mod recovery;
+#[cfg(feature = "release-updates")]
+mod rollback;
 // Keep the update origin and signing key pinned in the executable.
 #[cfg(feature = "release-updates")]
 fn build_expected(
@@ -69,9 +84,9 @@ fn channels() -> bool {
 }
 
 #[cfg(feature = "release-updates")]
-pub(crate) fn check(quiet: bool, beta: bool, t: &'static crate::i18n::Strings) {
+pub(crate) fn check(quiet: bool, beta: bool, lang: crate::i18n::Lang) {
     if available() && !(quiet && recovery::interrupted()) {
-        progress::check(quiet, beta && channels(), t);
+        progress::check(quiet, beta && channels(), lang);
     }
 }
 
@@ -84,24 +99,64 @@ fn available() -> bool {
     assets().is_some()
 }
 
+// Display only. Feed comparison and LAN discovery use the unmodified SemVer.
+fn version_label(version: &str) -> String {
+    format!("{version} (Build {})", env!("RIKKA_BUILD_NUMBER"))
+}
+
+fn version_setting(
+    version: &str,
+    control: impl nsh_core::prelude::IntoElement,
+) -> nsh_core::prelude::View {
+    crate::ui::setting_row("Rikka", version_label(version), control)
+}
+
 pub(crate) fn version_row(
-    t: &'static crate::i18n::Strings,
+    lang: crate::i18n::Lang,
     beta: bool,
     dispatch: crate::pages::devices::Dispatcher,
 ) -> nsh_core::prelude::View {
     use crate::ui::*;
+    let t = crate::i18n::strings(lang);
     #[cfg(feature = "release-updates")]
     if available() {
         use nsh_core::prelude::*;
+        let (auto, failed, offer) = schedule::preferences();
         let version = if let Some(phase) = progress::busy() {
-            setting_row("Rikka", env!("CARGO_PKG_VERSION"), pill(phase))
+            version_setting(env!("CARGO_PKG_VERSION"), pill(phase))
         } else {
-            setting_row(
-                "Rikka",
+            let label = if channels() && rollback::eligible(false, beta, env!("CARGO_PKG_VERSION"))
+            {
+                t.return_stable.0
+            } else {
+                t.updates
+            };
+            version_setting(
                 env!("CARGO_PKG_VERSION"),
-                action(t.updates, Kind::Quiet, move || check(false, beta, t)),
+                action(label, Kind::Quiet, move || check(false, beta, lang)),
             )
         };
+        let version = if let Some(v) = offer {
+            view()
+                .flex_col()
+                .child(version)
+                .child(pill(format!("{} · {v}", t.new_release)))
+        } else {
+            version
+        };
+        let version = view()
+            .flex_col()
+            .child(setting_row(
+                t.auto_updates,
+                if failed {
+                    t.auto_save_error
+                } else {
+                    t.auto_update_hint
+                },
+                toggle_switch(t.auto_updates, auto, schedule::toggle),
+            ))
+            .child(line())
+            .child(version);
         if channels() {
             let (title, stable, hint) = t.update_channel;
             return view()
@@ -119,11 +174,7 @@ pub(crate) fn version_row(
         return version;
     }
     let _ = (t.updates, beta, dispatch);
-    setting_row(
-        "Rikka",
-        env!("CARGO_PKG_VERSION"),
-        pill(std::env::consts::ARCH),
-    )
+    version_setting(env!("CARGO_PKG_VERSION"), pill(std::env::consts::ARCH))
 }
 
 #[cfg(all(test, feature = "release-updates"))]
@@ -155,4 +206,17 @@ mod tests {
             "https://raw.githubusercontent.com/tsukiyolab/rikka/rikka-updates/stable/latest.json"
         );
     }
+}
+
+#[cfg(all(test, feature = "release-updates"))]
+#[test]
+fn build_is_visible_but_not_part_of_the_update_version() {
+    let info: serde_json::Value = serde_json::from_str(include_str!("../nsh.json")).unwrap();
+    let version = info["version"].as_str().unwrap();
+    assert_eq!(
+        version_label(env!("CARGO_PKG_VERSION")),
+        format!("{version} (Build {})", info["build"])
+    );
+    let config = build_expected(Some("key"), Some("org/repo"), None, None).unwrap();
+    assert_eq!(config["version"], version);
 }

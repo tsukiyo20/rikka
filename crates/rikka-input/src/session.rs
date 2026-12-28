@@ -264,6 +264,8 @@ where
         })
         .map_err(|err| InputFailure::Capture.wrap()(err.into()))?;
 
+    #[cfg(any(windows, target_os = "macos"))]
+    let writer_conn = conn.clone();
     let writer_stop = stop.clone();
     let writer = async move {
         let mut res: Result<()> = Ok(());
@@ -273,9 +275,21 @@ where
                 _ = writer_stop.cancelled() => break,
                 frame = out_rx.recv() => {
                     let Some(frame) = frame else { break };
+                    #[cfg(any(windows, target_os = "macos"))]
+                    let exit = (frame.kind == crate::EXIT && crate::verbose_diagnostics())
+                        .then(std::time::Instant::now);
                     if let Err(err) = tx.write_all(&frame.bytes()).await {
                         res = Err(err.into());
                         break;
+                    }
+                    #[cfg(any(windows, target_os = "macos"))]
+                    if let Some(start) = exit {
+                        crate::handoff::record(crate::handoff::Event::Written(
+                            frame.at.motion.epoch,
+                            start,
+                            std::time::Instant::now(),
+                            writer_conn.rtt().as_micros() as u64,
+                        ));
                     }
                 }
             }

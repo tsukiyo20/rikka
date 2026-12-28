@@ -59,7 +59,10 @@ write_lproj "ko" \
 plist="$bundle/Contents/Info.plist"
 bash apps/desktop/release/mac-profile.sh "$plist"
 app_name="$(plutil -extract CFBundleName raw "$plist").app"
-version="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/Cargo.toml)"
+version="$(cargo metadata --no-deps --format-version 1 --locked | python3 -c '
+import json, sys
+print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "nsh-app-rikka"))
+')"
 [[ "$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$bundle/Contents/Info.plist")" == "${version%%-*}" ]]
 build="$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$bundle/Contents/Info.plist")"
 python3 - "$version" "$build" <<'CHECK'
@@ -125,5 +128,7 @@ if [[ $# -gt 0 ]]; then
   worker=(-D UpdateWorker=1)
 fi
 (cd "$tmp/msi" && wixl ${worker[@]+"${worker[@]}"} -D AppIcon=1 -D "ProductVersion=$msi_version" -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)
-python3 apps/desktop/release/msi_ui.py "$out/Rikka-Windows-x64.msi"
+ui_args=()
+if [[ $# -gt 0 && "$version" != *-* ]]; then ui_args+=(--stable); fi
+python3 apps/desktop/release/msi_ui.py "$out/Rikka-Windows-x64.msi" ${ui_args[@]+"${ui_args[@]}"}
 (cd "$tmp" && zip -qr "$out/Rikka-Windows-x64.zip" Rikka)

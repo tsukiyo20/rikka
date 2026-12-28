@@ -18,7 +18,6 @@ pub fn page(
     let login = super::setup::Login::new();
     let input_service = super::setup::InputServiceToggle::new();
     let diag_open = signal(false);
-    let verbose_logs = signal(rikka_session::verbose_diagnostics());
     let export_status = crate::diagnostics::export_state();
     let modal_dispatch = dispatch.clone();
     // Ignore 2-second RTT/jitter/loss telemetry ticks for the main General page
@@ -32,6 +31,7 @@ pub fn page(
             let lang = i18n::current(s.language);
             let t = i18n::strings(lang);
             let theme_dispatch = dispatch.clone();
+            let verbose_dispatch = dispatch.clone();
             let lang_dispatch = dispatch.clone();
 
             let trusted_count = s.devices.iter().filter(|d| d.trusted).count();
@@ -160,7 +160,7 @@ pub fn page(
                         ))
                         .child(line())
                         .child(crate::updates::version_row(
-                            t,
+                            lang,
                             s.beta_updates,
                             dispatch.clone(),
                         ))
@@ -243,9 +243,8 @@ pub fn page(
                                 .child(setting_row(
                                     t.diag_verbose,
                                     t.diag_verbose_hint,
-                                    toggle_switch(t.diag_verbose, verbose_logs.get(), move |on| {
-                                        rikka_session::set_verbose_diagnostics(on);
-                                        verbose_logs.set(on);
+                                    toggle_switch(t.diag_verbose, s.verbose_input, move |on| {
+                                        verbose_dispatch(Command::SetVerboseInput(on));
                                     }),
                                 ))
                                 .child(line())
@@ -282,7 +281,10 @@ mod tests {
             theme_mode: ThemeMode::System,
             ..Snapshot::default()
         });
-        let dispatch: Dispatcher = Arc::new(|cmd| {
+        let dispatch: Dispatcher = Arc::new(move |cmd| {
+            if let Command::SetVerboseInput(on) = cmd {
+                state.update(|s| s.verbose_input = on);
+            }
             if let Some(log) = RECORDED.get() {
                 log.lock().unwrap().push(cmd);
             }
@@ -303,11 +305,8 @@ mod tests {
         app.wait_for("外观模式").unwrap();
         app.press("权限与链路诊断").unwrap();
         app.wait_for("诊断日志").unwrap();
-        rikka_session::set_verbose_diagnostics(false);
         app.press("详细调试日志").unwrap();
-        assert!(rikka_session::verbose_diagnostics());
         app.press("详细调试日志").unwrap();
-        assert!(!rikka_session::verbose_diagnostics());
         let folder = tempfile::tempdir().unwrap();
         let output = folder.path().join("report.log");
         app.on_save_dialog(Some(output.clone())).unwrap();
@@ -325,6 +324,8 @@ mod tests {
         assert!(matches!(
             commands.as_slice(),
             [
+                Command::SetVerboseInput(true),
+                Command::SetVerboseInput(false),
                 Command::SetThemeMode(ThemeMode::Dark),
                 Command::SetLanguage(LanguagePref::Ja),
                 Command::SetLanguage(LanguagePref::En),

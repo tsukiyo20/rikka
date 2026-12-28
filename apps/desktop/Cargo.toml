@@ -2,13 +2,17 @@
 rust-version.workspace = true
 license.workspace = true
 name = "nsh-app-rikka"
-version = "1.2.10-beta.1"
+version.workspace = true
+publish.workspace = true
 edition = "2024"
-publish = false
 default-run = "nsh-app-rikka"
 
 
 [dependencies]
+serde = { workspace = true, optional = true }
+ureq = { version = "3.5", optional = true, default-features = false, features = ["rustls"] }
+nsh-updater = { version = "=0.11.1", optional = true }
+semver = { version = "1", optional = true }
 rikka-session = { workspace = true }
 rikka-core = { workspace = true }
 nsh-core = { version = "=0.11.1", features = ["svg"] }
@@ -34,11 +38,9 @@ nsh-platform-macos = { version = "=0.11.1", default-features = false, features =
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Graphics_Gdi", "Win32_Devices_Display", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Services", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.62"
+tokio = { workspace = true, optional = true, features = ["sync"] }
 windows = {version="0.62",features=["Win32_Foundation","Win32_System_Com","Win32_Graphics_Gdi","Win32_System_Com_StructuredStorage","Win32_System_DataExchange","Win32_System_Memory","Win32_System_Ole","Win32_System_Threading","Win32_System_SystemServices","Win32_UI_Shell","Win32_UI_Shell_Common","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse"]}
 nsh-platform-windows = { version = "=0.11.1", default-features = false, features = ["svg"] }
-
-ureq = { version = "3.5", optional = true, default-features = false, features = ["rustls"] }
-nsh-updater = { version = "=0.11.1", optional = true }
 
 [[example]]
 name = "sign-feed"
@@ -49,13 +51,16 @@ name = "msi-worker"
 path = "src/updates/worker.rs"
 required-features = ["release-updates"]
 
+[build-dependencies]
+serde_json.workspace = true
+
 [dev-dependencies]
 nsh-updater = "=0.11.1"
 nsh-engine = { version = "=0.11.1", default-features = false }
 nsh-testing = "=0.11.1"
 
 [features]
-release-updates = ["nsh-core/updater", "nsh-platform-macos/updater", "nsh-platform-windows/updater", "nsh-platform-windows/net", "dep:serde_json", "dep:ureq", "dep:nsh-updater"]
+release-updates = ["dep:tokio", "windows/Networking_Connectivity", "nsh-core/updater", "nsh-platform-macos/updater", "nsh-platform-windows/updater", "nsh-platform-windows/net", "dep:serde", "dep:serde_json", "dep:semver", "dep:ureq", "dep:nsh-updater"]
 
 [lints]
 workspace = true

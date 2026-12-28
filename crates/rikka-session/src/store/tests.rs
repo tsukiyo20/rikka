@@ -177,3 +177,39 @@ fn vault_debug_redacts_secret_and_panel_version_bounds_prevent_overflow() -> Res
     assert!(plan.valid());
     Ok(())
 }
+
+#[test]
+fn verbose_input_is_opt_in_across_restarts_and_upgrades() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = dir.path().join(DB_NAME);
+    let mut vault = load_from_path(&db)?;
+    assert!(!vault.verbose_input);
+    for enabled in [true, false, true] {
+        vault.verbose_input = enabled;
+        save_to_path(&db, &vault)?;
+        vault = load_from_path(&db)?;
+        assert_eq!(vault.verbose_input, enabled);
+    }
+    open_db(&db)?.execute("DELETE FROM settings WHERE key='verbose_input'", [])?;
+    assert!(!load_from_path(&db)?.verbose_input);
+    Ok(())
+}
+
+#[test]
+fn stable_return_snapshot_includes_wal_and_rejects_future_schema() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let db = open_db(&dir.join(DB_NAME))?;
+    db.execute("INSERT INTO settings VALUES ('test', 'saved')", [])?;
+    backup_for_return(dir)?;
+    db.pragma_update(None, "user_version", 3)?;
+    assert!(backup_for_return(dir).is_err());
+    let backup = Connection::open(dir.join("before-stable.db"))?;
+    assert_eq!(
+        backup.query_row("SELECT value FROM settings WHERE key='test'", [], |r| {
+            r.get::<_, String>(0)
+        })?,
+        "saved"
+    );
+    Ok(())
+}

@@ -36,6 +36,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "연결할 수 없습니다. 모니터 또는 포트가 중복되는지 확인하세요.",
         ChannelNotSaved => "업데이트 채널을 저장하지 못했습니다.",
         AppearanceNotSaved => "외관 설정을 저장하지 못했습니다.",
+        DiagnosticsNotSaved => "디버그 로그 설정을 저장하지 못했습니다.",
         LanguageNotSaved => "언어 설정을 저장하지 못했습니다.",
         ResetFailed => "배치를 초기화하지 못했습니다.",
         PairTarget => "먼저 대상 컴퓨터와 페어링하세요.",
@@ -90,6 +91,15 @@ pub(super) const STRINGS: Strings = Strings {
     diag_verbose_hint: "문제 해결을 위해 커서 및 입력 이벤트를 자세히 기록합니다. 끄면 성능 영향이 없습니다.",
     #[cfg(feature = "release-updates")]
     update_interrupted: "지난 업데이트가 완료되지 않았습니다. 현재 버전을 계속 사용하거나 업데이트를 다시 확인할 수 있습니다.",
+    new_release: "새 버전 사용 가능",
+    #[cfg(feature = "release-updates")]
+    auto_updates: "자동으로 업데이트 확인",
+    #[cfg(feature = "release-updates")]
+    auto_update_hint: "24시간마다 팝업 없이 백그라운드에서 확인합니다.",
+    #[cfg(feature = "release-updates")]
+    auto_save_error: "설정을 저장하지 못했습니다. 다시 시도하세요.",
+    #[cfg(feature = "release-updates")]
+    update_transfer: "파일을 전송 중입니다. 전송이 끝난 후 업데이트를 다시 확인하세요.",
     #[cfg(feature = "release-updates")]
     update_retry: "다시 확인",
     #[cfg(feature = "release-updates")]
@@ -104,14 +114,23 @@ pub(super) const STRINGS: Strings = Strings {
     restored: "설정 복원됨",
     backup_error: "JSON 백업과 파일 권한을 확인하세요.",
     #[cfg(feature = "release-updates")]
+    update_available: "새 버전이 있습니다",
+    #[cfg(feature = "release-updates")]
     update_channel: (
         "업데이트 채널",
         "정식 버전",
         "Beta에는 정식 버전도 포함됩니다",
     ),
     #[cfg(feature = "release-updates")]
-    update_checking: "업데이트 확인 중…",
+    return_stable: (
+        "안정 버전으로 복귀",
+        "설정을 백업하고 이전 안정 버전을 설치한 뒤 다시 시작합니다. 일부 베타 기능과 설정을 사용할 수 없을 수 있습니다.",
+        "다운로드 후 복귀",
+        "안정 버전을 선택한 상태에서 시작 및 파일 전송이 완료된 후 다시 시도하세요.",
+    ),
     #[cfg(feature = "release-updates")]
+    update_checking: "업데이트 확인 중…",
+    #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "최신 버전입니다.",
     #[cfg(feature = "release-updates")]
     update_confirm: "다운로드 후 다시 시작",

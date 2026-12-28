@@ -89,6 +89,9 @@ fn inspect(file: &Path, current: &str) -> io::Result<Recovery> {
     Ok(Recovery::None)
 }
 
+pub(super) fn pending() -> bool {
+    global::<Recovery>().get() != Recovery::None
+}
 pub(super) fn interrupted() -> bool {
     let state = path()
         .and_then(|p| inspect(&p, VERSION).ok())
@@ -140,7 +143,7 @@ pub(crate) fn banner(state: Signal<Snapshot>) -> impl IntoElement {
             )
             .child(action(t.update_later, Kind::Quiet, dismiss))
             .child(action(t.update_retry, Kind::Primary, move || {
-                super::check(false, s.beta_updates, t)
+                super::check(false, s.beta_updates, i18n::current(s.language))
             }))
     })
 }

@@ -50,7 +50,8 @@ pub(crate) mod mac {
             };
             // SAFETY: CoreFoundation copies the context. No borrowed state is retained.
             unsafe {
-                let raw = CFRunLoopSourceCreate(std::ptr::null(), 0, &mut ctx);
+                // Run focus changes before equal-mode, default-order sources.
+                let raw = CFRunLoopSourceCreate(std::ptr::null(), -1, &mut ctx);
                 if raw.is_null() {
                     return None;
                 }
@@ -132,4 +133,45 @@ mod tests {
             assert_eq!(msg.message, WM_NULL);
         }
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+#[ignore = "measures host scheduling latency, without posting mouse events"]
+fn measure_mac_handoff_wake() {
+    use core_foundation::runloop::*;
+    use std::time::{Duration, Instant};
+    let current = CFRunLoop::get_current();
+    let source = mac::Source::new(&current).unwrap();
+    let wake = std::sync::Arc::new(Wake::default());
+    let _registration = wake.register(move || source.signal());
+    let sender = wake.clone();
+    let (ready, rx) = std::sync::mpsc::channel();
+    let (tx, started) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        while rx.recv().is_ok() {
+            std::thread::sleep(Duration::from_millis(2));
+            tx.send(Instant::now()).unwrap();
+            sender.signal();
+        }
+    });
+    let mut samples = vec![];
+    for _ in 0..500 {
+        ready.send(()).unwrap();
+        let result = CFRunLoop::run_in_mode(
+            unsafe { kCFRunLoopDefaultMode },
+            Duration::from_millis(500),
+            true,
+        );
+        let now = Instant::now();
+        assert_eq!(result, CFRunLoopRunResult::HandledSource);
+        samples.push(now.duration_since(started.recv().unwrap()).as_micros());
+    }
+    drop(ready);
+    thread.join().unwrap();
+    samples.sort_unstable();
+    eprintln!(
+        "500 wake samples in us: p50={} p95={} p99={} max={}",
+        samples[249], samples[474], samples[494], samples[499]
+    );
 }

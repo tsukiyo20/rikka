@@ -60,6 +60,7 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
         }
         state.update(|s| match command {
             Command::SetThemeMode(mode) => s.theme_mode = mode,
+            Command::SetVerboseInput(on) => s.verbose_input = on,
             Command::SetLanguage(lang) => s.language = lang,
             Command::ReportLocalDisplays(displays) => s.local_displays = displays,
             Command::SetAllPaused(v) => s.options.all_paused = v,
@@ -179,6 +180,13 @@ pub fn App() -> impl IntoElement {
         island,
         reopen_window.clone(),
         show_files,
+        {
+            let reopen = reopen_window.clone();
+            move || {
+                active_tab.set(Tab::General);
+                reopen();
+            }
+        },
     );
     desktop::on_quit_request(|| {
         stop_network();
@@ -212,6 +220,7 @@ pub fn App() -> impl IntoElement {
 
     #[cfg(feature = "release-updates")]
     {
+        updates::schedule::install(state);
         let checked = signal(false);
         effect(move || {
             if checked.get_untracked() {
@@ -220,7 +229,7 @@ pub fn App() -> impl IntoElement {
             let check_info = state.with(|s| s.ready.then_some((s.beta_updates, s.language)));
             if let Some((beta, language)) = check_info {
                 checked.set(true);
-                updates::check(true, beta, i18n::strings(i18n::current(language)));
+                updates::check(true, beta, i18n::current(language));
             }
         });
     }
@@ -649,6 +658,7 @@ pub fn App() -> impl IntoElement {
                                 nav(
                                     t.nav_general,
                                     SLIDERS,
+                                    updates::notice().is_some(),
                                     move || active_tab.get() == Tab::General,
                                     move || active_tab.set(Tab::General),
                                 )
