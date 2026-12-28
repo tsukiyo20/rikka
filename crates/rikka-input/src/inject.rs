@@ -16,7 +16,7 @@ pub(crate) trait KeySink {
 pub(crate) trait MouseSink {
     fn inject(&mut self, f: Frame) -> Result<()>;
     #[cfg(target_os = "macos")]
-    fn finish_exit(&mut self, _frame: Frame) {}
+    fn finish_exit(&mut self, _frame: Frame, _received: Option<Instant>) {}
     fn release_buttons(&mut self);
 }
 
@@ -141,7 +141,7 @@ pub(crate) async fn run(
                 && stop.reclaim.load(Ordering::Acquire) == 0
                 && !stop.block_receive.load(Ordering::Acquire)
             {
-                mouse.finish_exit(f);
+                mouse.finish_exit(f, exit);
             }
             mouse.release_buttons();
         }
