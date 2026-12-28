@@ -1,45 +1,45 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.10-beta.2",
+  "version": "1.2.10-beta.3",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/Rikka-1.2.10-beta.2-macos-aarch64.tar.gz",
-      "sha256": "3eeb9cc7cad97d275b52506357e03d0c90141cbd6586e0cd1324ff1c1a85ee2e",
-      "size": 17915314
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/Rikka-1.2.10-beta.3-macos-aarch64.tar.gz",
+      "sha256": "0844fa84e4a430ba342d967301b025b78d1a3a231dc248b505442434a0347cad",
+      "size": 17733872
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/Rikka-1.2.10-beta.2-macos-x86_64.tar.gz",
-      "sha256": "ab7a0cbdaee57a0065984adece9ee24157c89b2b36fe9731c5abf69a1e9171e1",
-      "size": 19471932
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/Rikka-1.2.10-beta.3-macos-x86_64.tar.gz",
+      "sha256": "7b134b7890f9c29ebab026d6e12d9eeba924cbf9402c1bc713eabd7366e260a3",
+      "size": 19263040
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/Rikka-1.2.10-beta.2-windows-x86_64.zip",
-      "sha256": "3a2878a8b86f9d310602d7ac0f06e2806014a261c4ffbfc8c3118659d3a9cbcb",
-      "size": 35264819
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/Rikka-1.2.10-beta.3-windows-x86_64.zip",
+      "sha256": "f999bd61adefeee2a1a14617ba29b2ad50eb84f3b1621f10e1638565c0920bbf",
+      "size": 35234263
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/Rikka-1.2.10-beta.2-windows-x86_64.msi",
-      "sha256": "3effb77a67bf8c34494dbd4d87f1d0bfcdebb721bd8664fd6cb9b204ffdbc2c8",
-      "size": 40540672
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/Rikka-1.2.10-beta.3-windows-x86_64.msi",
+      "sha256": "ee2b360d57a701196583c6642c87df172d3cb8d3b1f8bb82acf7cc5bb25141e8",
+      "size": 40505344
     }
   },
-  "notes": "## Rikka 1.2.10 Beta 2 \u00b7 Build 10047\n\n- Improved cursor handoff at screen edges and fixed delayed cursor hiding on macOS.\n- Background update checks now run silently every 24 hours. A badge indicates when an update is available.\n- Fixed duplicate update dialogs. Starting with this build, update notes support Markdown and follow the app language when a translation is available.\n- General now shows the build number. Detailed input logging defaults to off and remembers your choice.\n\nReturning to an older Stable version requires a compatible release starting with 1.2.10. This Beta cannot roll back to 1.2.9.\n",
+  "notes": "## Rikka 1.2.10 Beta 3 \u00b7 Build 10048\n\n- Manual update checks now show results in your app language inside Rikka on macOS and Windows. Failed checks offer a retry.\n- Detailed logging now captures the final pointer movements on both computers during a macOS handoff. It remains off by default. To investigate a pause near the screen edge, enable it on both computers before reproducing the issue.\n\nThis build adds diagnostics only for cursor handoff. Returning to Stable requires version 1.2.10 or later.\n",
   "localizedNotes": {
     "zh-Hans": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/notes.zh-Hans.md",
-      "sha256": "97408ea4fbf598c8c4b33038f2c8f8f66d5f34a8a4a4ab495f7d79b00e6b3fe8"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/notes.zh-Hans.md",
+      "sha256": "c930ec5c84bb6903785d9f44833382e9b0a5f9955b88fe8aa5e729f4a4836535"
     },
     "zh-Hant": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/notes.zh-Hant.md",
-      "sha256": "2417bd3ae417abaf21e2ca1161a391f0be6190acc949efdf9c98d0d2e8ec16b1"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/notes.zh-Hant.md",
+      "sha256": "9e8b2dcaee33a1d2b92fde2cb5b13b662a01b0cbf5cc7070409c68b5fb2c9343"
     },
     "ja": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/notes.ja.md",
-      "sha256": "e9cdd97a35a6d108d67c7d2f6ba7be39b1695cec246a1e7f22b8c4ad08fdac43"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/notes.ja.md",
+      "sha256": "f01aea79c401c5b7a61f487ec0f13c0b71f3644141c5ad07a68d90bf48c7429f"
     },
     "ko": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/notes.ko.md",
-      "sha256": "5ee0df080b56f5175d66c005373c1cad99e34dbdf47ea73e5c6078a3baae9775"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/notes.ko.md",
+      "sha256": "2c0faff9786889d059f60de7d615a51c07aeb6d4fb46cdb11dd1bb8645009ffa"
     }
   }
 }
