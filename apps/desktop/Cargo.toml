@@ -12,6 +12,7 @@ default-run = "nsh-app-rikka"
 serde = { workspace = true, optional = true }
 ureq = { version = "3.5", optional = true, default-features = false, features = ["rustls"] }
 nsh-updater = { version = "=0.11.1", optional = true }
+semver = { version = "1", optional = true }
 rikka-session = { workspace = true }
 rikka-core = { workspace = true }
 nsh-core = { version = "=0.11.1", features = ["svg"] }
@@ -56,7 +57,7 @@ nsh-engine = { version = "=0.11.1", default-features = false }
 nsh-testing = "=0.11.1"
 
 [features]
-release-updates = ["dep:tokio", "windows/Networking_Connectivity", "nsh-core/updater", "nsh-platform-macos/updater", "nsh-platform-windows/updater", "nsh-platform-windows/net", "dep:serde", "dep:serde_json", "dep:ureq", "dep:nsh-updater"]
+release-updates = ["dep:tokio", "windows/Networking_Connectivity", "nsh-core/updater", "nsh-platform-macos/updater", "nsh-platform-windows/updater", "nsh-platform-windows/net", "dep:serde", "dep:serde_json", "dep:semver", "dep:ureq", "dep:nsh-updater"]
 
 [lints]
 workspace = true

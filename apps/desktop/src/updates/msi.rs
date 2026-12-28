@@ -123,6 +123,10 @@ fn download_once(offer: &Offer, progress: &AtomicU64) -> Result<tempfile::TempDi
 // A copy outside INSTALLDIR can wait for clean shutdown without locking
 // files that Windows Installer needs to replace. Reuse the cache on each run.
 fn start_worker(path: &Path, beta: bool) -> Result<std::process::Child> {
+    launch_worker(path, if beta { "beta" } else { "stable" })
+}
+
+pub(super) fn launch_worker(path: &Path, mode: &str) -> Result<std::process::Child> {
     let target = path.parent().ok_or("No cache directory")?.join(WORKER);
     let mut source = fs::File::open(worker().ok_or("Missing update worker")?)?;
     let mut copy = tempfile::NamedTempFile::new_in(path)?;
@@ -131,7 +135,7 @@ fn start_worker(path: &Path, beta: bool) -> Result<std::process::Child> {
     let mut child = Command::new(target)
         .current_dir(path)
         .arg(std::process::id().to_string())
-        .arg(if beta { "beta" } else { "stable" })
+        .arg(mode)
         .stdout(Stdio::piped())
         .spawn()?;
     let mut ready = [0; 6];

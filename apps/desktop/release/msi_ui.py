@@ -37,7 +37,7 @@ def _render_bmp(svg_name: str, out_path: Path, width: int, height: int, fallback
     out_path.write_bytes(_solid_bmp(width, height, fallback_rgb))
 
 
-def install_ui(msi):
+def install_ui(msi, *, stable=False):
     def export(table):
         return subprocess.check_output(["msiinfo", "export", msi, table]).decode().splitlines()
 
@@ -52,6 +52,24 @@ def install_ui(msi):
         header, types, keys, *old = export(table)
         write(table, header, types, keys.split("\t", 1)[1],
               [line.split("\t") for line in old] + rows)
+
+    # wixl emits a detect-only Upgrade row for newer installations. Only
+    # Stable packages can replace them, with explicit worker opt-in. This
+    # property is an installer UX guard, not an authentication mechanism.
+    if stable:
+        def replace_row(table, match, column, change):
+            header, types, keys, *data = export(table)
+            rows = [line.split("\t") for line in data]
+            row, = [r for r in rows if match(r)]
+            row[column] = change(row[column])
+            write(table, header, types, keys.split("\t", 1)[1], rows)
+
+        replace_row("Upgrade", lambda r: r[-1] == "WIX_DOWNGRADE_DETECTED" and r[4] == "2",
+                    4, lambda _: "1")
+        replace_row("LaunchCondition", lambda r: r[0] == "NOT WIX_DOWNGRADE_DETECTED",
+                    0, lambda condition: condition + ' OR RIKKA_RETURN_STABLE = "1"')
+        replace_row("Property", lambda r: r[0] == "SecureCustomProperties",
+                    1, lambda properties: properties + ";RIKKA_RETURN_STABLE")
 
     # Embed branded 24-bit BMP assets into the MSI Binary table.
     with tempfile.TemporaryDirectory() as tmp:
@@ -179,4 +197,4 @@ def install_ui(msi):
 
 
 if __name__ == "__main__":
-    install_ui(sys.argv[1])
+    install_ui(sys.argv[1], stable=sys.argv[2:] == ["--stable"])

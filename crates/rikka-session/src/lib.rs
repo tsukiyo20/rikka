@@ -99,7 +99,9 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-pub use store::{DisplayInfo, InputStatus, LanguagePref, Probe, ThemeMode};
+pub use store::{
+    DisplayInfo, InputStatus, LanguagePref, Probe, ThemeMode, backup_before_stable_return,
+};
 use store::{TrustedDevice, Vault};
 pub use switching::{MonitorIo, SwitchStatus};
 use tokio::{

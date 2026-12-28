@@ -106,6 +106,13 @@ pub(super) const STRINGS: Strings = Strings {
     #[cfg(feature = "release-updates")]
     update_channel: ("更新通道", "正式版", "Beta 也会接收正式版"),
     #[cfg(feature = "release-updates")]
+    return_stable: (
+        "返回正式版",
+        "将备份本机设置，安装较早的正式版并重启。部分测试功能和设置可能不可用。",
+        "下载并回退",
+        "请保持正式版通道，等待连接就绪且文件传输结束后重试。",
+    ),
+    #[cfg(feature = "release-updates")]
     update_checking: "正在检查更新…",
     #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "已是最新版本。",

@@ -122,6 +122,13 @@ pub(super) const STRINGS: Strings = Strings {
         "Beta에는 정식 버전도 포함됩니다",
     ),
     #[cfg(feature = "release-updates")]
+    return_stable: (
+        "안정 버전으로 복귀",
+        "설정을 백업하고 이전 안정 버전을 설치한 뒤 다시 시작합니다. 일부 베타 기능과 설정을 사용할 수 없을 수 있습니다.",
+        "다운로드 후 복귀",
+        "안정 버전을 선택한 상태에서 시작 및 파일 전송이 완료된 후 다시 시도하세요.",
+    ),
+    #[cfg(feature = "release-updates")]
     update_checking: "업데이트 확인 중…",
     #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "최신 버전입니다.",
