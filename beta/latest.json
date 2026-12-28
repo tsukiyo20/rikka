@@ -1,27 +1,45 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.10-beta.1",
-  "notes": "- Restore the saved window size when reopening Rikka.\n- Hide the macOS Dock icon when the main window closes and restore it on reopen. Menu bar controls remain available.\n- Localize application menu titles and improve diagnostic log export.\n",
+  "version": "1.2.10-beta.2",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.1/Rikka-1.2.10-beta.1-macos-aarch64.tar.gz",
-      "sha256": "f461f25eda50c449a0b238ee4a45b787f5a58b5bc71ae10305ac7650e4b2fbed",
-      "size": 14655139
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/Rikka-1.2.10-beta.2-macos-aarch64.tar.gz",
+      "sha256": "3eeb9cc7cad97d275b52506357e03d0c90141cbd6586e0cd1324ff1c1a85ee2e",
+      "size": 17915314
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.1/Rikka-1.2.10-beta.1-macos-x86_64.tar.gz",
-      "sha256": "54c23f062ba2c4eebc3098a933346d43908562ff82e7d2576aa7b4ea09f2aa03",
-      "size": 16035318
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/Rikka-1.2.10-beta.2-macos-x86_64.tar.gz",
+      "sha256": "ab7a0cbdaee57a0065984adece9ee24157c89b2b36fe9731c5abf69a1e9171e1",
+      "size": 19471932
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.1/Rikka-1.2.10-beta.1-windows-x86_64.zip",
-      "sha256": "69c7e12080ba0d3192f0a49e4c908274477e791646d23dfa97771d7bfeacd765",
-      "size": 35127449
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/Rikka-1.2.10-beta.2-windows-x86_64.zip",
+      "sha256": "3a2878a8b86f9d310602d7ac0f06e2806014a261c4ffbfc8c3118659d3a9cbcb",
+      "size": 35264819
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.1/Rikka-1.2.10-beta.1-windows-x86_64.msi",
-      "sha256": "76b78f3180f7559b3474042899d95c9b1d065c628f23373663d1ef79b3fe4b65",
-      "size": 40358400
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/Rikka-1.2.10-beta.2-windows-x86_64.msi",
+      "sha256": "3effb77a67bf8c34494dbd4d87f1d0bfcdebb721bd8664fd6cb9b204ffdbc2c8",
+      "size": 40540672
+    }
+  },
+  "notes": "## Rikka 1.2.10 Beta 2 \u00b7 Build 10047\n\n- Improved cursor handoff at screen edges and fixed delayed cursor hiding on macOS.\n- Background update checks now run silently every 24 hours. A badge indicates when an update is available.\n- Fixed duplicate update dialogs. Starting with this build, update notes support Markdown and follow the app language when a translation is available.\n- General now shows the build number. Detailed input logging defaults to off and remembers your choice.\n\nReturning to an older Stable version requires a compatible release starting with 1.2.10. This Beta cannot roll back to 1.2.9.\n",
+  "localizedNotes": {
+    "zh-Hans": {
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/notes.zh-Hans.md",
+      "sha256": "97408ea4fbf598c8c4b33038f2c8f8f66d5f34a8a4a4ab495f7d79b00e6b3fe8"
+    },
+    "zh-Hant": {
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/notes.zh-Hant.md",
+      "sha256": "2417bd3ae417abaf21e2ca1161a391f0be6190acc949efdf9c98d0d2e8ec16b1"
+    },
+    "ja": {
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/notes.ja.md",
+      "sha256": "e9cdd97a35a6d108d67c7d2f6ba7be39b1695cec246a1e7f22b8c4ad08fdac43"
+    },
+    "ko": {
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.2/notes.ko.md",
+      "sha256": "5ee0df080b56f5175d66c005373c1cad99e34dbdf47ea73e5c6078a3baae9775"
     }
   }
 }
