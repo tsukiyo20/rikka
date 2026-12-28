@@ -2,7 +2,7 @@
 
 ## GitHub Actions
 
-Update the package version in Cargo.toml, Cargo.lock and nsh.json. Increase the build in nsh.json and Info.plist. Open a pull request against `main`. Merge it after the required macOS, Windows and quality checks pass. Keep `main` at the merged commit until publishing finishes. Select **Actions → Build and release Rikka → Run workflow** on main. Leave **Publish** unchecked for a build and signature test. To release, enable **Publish** and enter release notes. The version determines the channel. A beta suffix creates a prerelease. The workflow checks seven draft uploads against their local SHA-256 digests, publishes the release, then refreshes the feeds explicitly. Check that the channels job finishes. If only that job fails, rerun **Refresh update channels**. Inspect an incomplete draft before retrying. The workflow never overwrites an existing tag or draft.
+Run the version command below before opening a release PR. Open a pull request against `main`. Merge it after the required macOS, Windows and quality checks pass. Keep `main` at the merged commit until publishing finishes. Select **Actions → Build and release Rikka → Run workflow** on main. Leave **Publish** unchecked for a build and signature test. To release, enable **Publish** and enter release notes. The version determines the channel. A beta suffix creates a prerelease. The workflow checks seven draft uploads against their local SHA-256 digests, publishes the release, then refreshes the feeds explicitly. Check that the channels job finishes. If only that job fails, rerun **Refresh update channels**. Inspect an incomplete draft before retrying. The workflow never overwrites an existing tag or draft.
 
 The GitHub environment `release` allows deployments from the main branch only. It holds `RIKKA_MAC_PRIVATE_KEY` and `RIKKA_MAC_CERTIFICATE` in PEM format and `RIKKA_UPDATE_SECRET` for the NSH feed. Keep offline backups and review changes to main before signing, especially workflows and packaging scripts. The checked-in update public key must match the secret.
 
@@ -10,7 +10,7 @@ To exercise a published Beta update on a clean Windows runner, run **Verify Wind
 
 ## Version and build number
 
-Run `python3 apps/desktop/release/bump.py --version X.Y.Z` from the repository root. For a Beta, use `X.Y.Z-beta.N` instead. The command updates Cargo.toml, Cargo.lock, nsh.json and Info.plist together. The release after 1.2.10-beta.1 (Build 46) uses Build 10047. Each subsequent release advances by one across both channels. Repeating the same version keeps its build.
+Run `python3 apps/desktop/release/bump.py --version X.Y.Z` from the repository root. For a Beta, use `X.Y.Z-beta.N` instead. Use Python 3.11 or newer. All workspace members inherit the version and publishing policy from the root Cargo.toml. The command updates that manifest, local Cargo.lock entries, nsh.json and Info.plist together. Keep protocol and schema versions independent. The release after 1.2.10-beta.1 (Build 46) uses Build 10047. Each subsequent release advances by one across both channels. Repeating the same version keeps its build.
 
 ## Local packaging
 

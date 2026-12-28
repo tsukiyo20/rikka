@@ -4,6 +4,7 @@ import json
 import plistlib
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 from channels import rank
@@ -26,6 +27,22 @@ def next_build(previous, version):
     return 10047 if build == 46 else build + 1
 
 
+def workspace_names(root, version):
+    workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]
+    shared = workspace["package"]
+    if shared.get("version") != version or shared.get("publish") is not False:
+        raise ValueError("Expected the release version and publish = false in workspace.package")
+    names = set()
+    for member in workspace["members"]:
+        manifest = root / member / "Cargo.toml"
+        package = tomllib.loads(manifest.read_text())["package"]
+        for field in ("version", "publish"):
+            if package.get(field) != {"workspace": True}:
+                raise ValueError(f"{manifest} must inherit {field}")
+        names.add(package["name"])
+    return names
+
+
 def validate(root, previous):
     app = root / APP
     info = json.loads((app / "nsh.json").read_text())
@@ -36,9 +53,12 @@ def validate(root, previous):
     plist = plistlib.loads((app / "Info.plist").read_bytes())
     if (plist["CFBundleVersion"], plist["CFBundleShortVersionString"]) != (str(build), version.split("-")[0]):
         raise ValueError("Info.plist and nsh.json differ")
-    for file in (app / "Cargo.toml", root / "Cargo.lock"):
-        if not re.search(r'^name = "nsh-app-rikka"\nversion = "' + re.escape(version) + r'"$', file.read_text(), re.M):
-            raise ValueError(f"Wrong desktop version in {file}")
+    names = workspace_names(root, version)
+    packages = tomllib.loads((root / "Cargo.lock").read_text())["package"]
+    for name in names:
+        versions = [p["version"] for p in packages if p["name"] == name and "source" not in p]
+        if versions != [version]:
+            raise ValueError(f"Wrong or missing local version for {name} in Cargo.lock")
     return info
 
 
@@ -51,9 +71,25 @@ def bump(root, version):
     if old["version"] == version:
         return build
     changes = {path: json.dumps(dict(old, version=version, build=build), indent=2) + "\n"}
-    for file in (app / "Cargo.toml", root / "Cargo.lock"):
-        prefix = 'name = "nsh-app-rikka"\nversion = "'
-        changes[file] = file.read_text().replace(prefix + old["version"] + '"', prefix + version + '"', 1)
+    manifest = root / "Cargo.toml"
+    before = f'version = "{old["version"]}"'
+    after = f'version = "{version}"'
+    header, section = manifest.read_text().split("[workspace.package]", 1)
+    changes[manifest] = header + "[workspace.package]" + section.replace(before, after, 1)
+    if tomllib.loads(changes[manifest])["workspace"]["package"]["version"] != version:
+        raise ValueError("Unable to update workspace.package.version")
+    lock = root / "Cargo.lock"
+    entries = lock.read_text().split("[[package]]")
+    names = workspace_names(root, old["version"])
+    prefixes = tuple(f'\nname = "{name}"\n{before}\n' for name in names)
+    updated = 0
+    for i, entry in enumerate(entries[1:], 1):
+        if entry.startswith(prefixes) and "\nsource =" not in entry:
+            entries[i] = entry.replace(before, after, 1)
+            updated += 1
+    if updated != len(names):
+        raise ValueError("Unable to update all workspace packages in Cargo.lock")
+    changes[lock] = "[[package]]".join(entries)
     plist = app / "Info.plist"
     body = plist.read_text()
     for key, value in (("CFBundleVersion", str(build)), ("CFBundleShortVersionString", version.split("-")[0])):

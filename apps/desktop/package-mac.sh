@@ -59,7 +59,10 @@ write_lproj "ko" \
 plist="$bundle/Contents/Info.plist"
 bash apps/desktop/release/mac-profile.sh "$plist"
 app_name="$(plutil -extract CFBundleName raw "$plist").app"
-version="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/Cargo.toml)"
+version="$(cargo metadata --no-deps --format-version 1 --locked | python3 -c '
+import json, sys
+print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "nsh-app-rikka"))
+')"
 [[ "$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$bundle/Contents/Info.plist")" == "${version%%-*}" ]]
 build="$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$bundle/Contents/Info.plist")"
 python3 - "$version" "$build" <<'CHECK'
