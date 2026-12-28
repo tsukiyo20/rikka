@@ -813,6 +813,8 @@ async fn overshoot_carries_last_remote_pixel_on_exit_without_extra_frame() -> Re
         let exit = Frame::parse(&rx.try_recv()?.bytes(), screen, false)?;
         assert_eq!(exit.kind, EXIT);
         assert_eq!((exit.at.motion.x, exit.at.motion.y), end);
+        // Even without any MOVE datagrams the final edge sample advances seq.
+        assert_eq!(exit.at.motion.seq, enter.at.motion.seq + 1);
         let mut gate = crate::Gate::default();
         gate.apply(enter, |_| Ok(()))?;
         gate.apply(exit, |_| {

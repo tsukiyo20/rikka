@@ -132,8 +132,10 @@ pub(super) const STRINGS: Strings = Strings {
     ),
     #[cfg(feature = "release-updates")]
     update_checking: "Checking for updates…",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_current: "You are up to date.",
+    #[cfg(feature = "release-updates")]
+    update_current: "Up to date",
+    #[cfg(feature = "release-updates")]
+    update_check_failed: "Couldn’t check for updates",
     #[cfg(feature = "release-updates")]
     update_confirm: "Download and restart",
     #[cfg(feature = "release-updates")]

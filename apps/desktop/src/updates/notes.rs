@@ -20,8 +20,7 @@ pub(super) fn locale(lang: Lang) -> &'static str {
     }
 }
 
-// Portable builds use NSH's equivalent lookup. Only call after signature validation.
-#[cfg(any(windows, test))]
+// Only call after signature validation.
 pub(super) fn localize(
     asset: &mut nsh_updater::Available,
     locale: &str,
@@ -155,7 +154,7 @@ mod tests {
 
 #[cfg(test)]
 #[test]
-fn msi_only_fetches_matching_verified_translation() {
+fn only_fetches_matching_verified_translation() {
     use serde_json::json;
     let data = "修正".as_bytes();
     let config = nsh_updater::Config::parse(

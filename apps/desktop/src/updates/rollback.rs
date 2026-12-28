@@ -1,5 +1,6 @@
 //! An explicit, foreground-only return to Stable. Never called by discovery.
 use super::{
+    feed::Offer,
     installer::{self, Result},
     progress, recovery,
 };
@@ -8,10 +9,9 @@ use crate::{
     ui::{Kind, confirm_dialog},
 };
 use nsh_core::element::{blocking, desktop, timer};
-use nsh_updater::{Available, Config, install::Installation};
+use nsh_updater::install::Installation;
 use std::{
     fs,
-    io::Read,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -26,60 +26,6 @@ pub(super) fn eligible(quiet: bool, beta_channel: bool, version: &str) -> bool {
             .is_ok_and(|v| v > installer::MIN_STABLE && v.pre.as_str().starts_with("beta."))
 }
 
-fn download_url(url: &str, seconds: u64) -> Result<impl Read> {
-    let agent = ureq::Agent::config_builder()
-        .https_only(true)
-        .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_per_read(Some(Duration::from_secs(30)))
-        .timeout_global(Some(Duration::from_secs(seconds)))
-        .build()
-        .new_agent();
-    Ok(agent.get(url).call()?.into_body().into_reader())
-}
-
-fn metadata(url: &str, max: u64) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    download_url(url, 20)?
-        .take(max + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > max {
-        return Err("Oversized stable manifest".into());
-    }
-    Ok(bytes)
-}
-
-struct Offer {
-    asset: Available,
-    #[cfg(windows)]
-    manifest: Vec<u8>,
-    #[cfg(windows)]
-    signature: Vec<u8>,
-}
-
-fn find() -> Result<Option<Offer>> {
-    let config = Config::parse(&serde_json::to_vec(
-        &super::expected().ok_or("No release config")?,
-    )?)?;
-    let manifest = metadata(&config.manifest_url(), 1024 * 1024)?;
-    let signature = metadata(&config.signature_url().ok_or("No signing key")?, 1024)?;
-    let platform = nsh_updater::platform();
-    #[cfg(windows)]
-    let platform = if super::msi::installed() {
-        installer::PLATFORM.into()
-    } else {
-        platform
-    };
-    Ok(
-        installer::stable_target(&config, &manifest, &signature, &platform)?.map(|asset| Offer {
-            asset,
-            #[cfg(windows)]
-            manifest,
-            #[cfg(windows)]
-            signature,
-        }),
-    )
-}
-
 enum Ready {
     Package(nsh_updater::install::Staged),
     #[cfg(windows)]
@@ -88,7 +34,7 @@ enum Ready {
 
 fn prepare(offer: Offer, counter: Arc<AtomicU64>) -> Result<Ready> {
     #[cfg(windows)]
-    let work = if offer.asset.url.ends_with(".msi") {
+    let work = if offer.msi {
         let cache = dirs::data_local_dir()
             .ok_or("Missing cache")?
             .join("com.rikka.app/updates");
@@ -109,7 +55,7 @@ fn prepare(offer: Offer, counter: Arc<AtomicU64>) -> Result<Ready> {
     let mut payload = tempfile::NamedTempFile::new()?;
     installer::copy_verified(
         &offer.asset,
-        download_url(&offer.asset.url, 1800)?,
+        super::feed::get(&offer.asset.url, super::feed::DOWNLOAD_TIMEOUT)?,
         payload.as_file_mut(),
         |n| counter.store(n, Ordering::Relaxed),
     )?;
@@ -140,17 +86,13 @@ fn safe() -> bool {
     crate::CLIENT.get().is_some_and(|c| allowed(&c.snapshot()))
 }
 
-// A newer stable release follows the normal update path, including its notes.
-pub(super) async fn try_return(t: &'static Strings) -> Result<bool> {
-    let Some(offer) = blocking(find).await?? else {
-        return Ok(false);
-    };
+pub(super) async fn try_return(t: &'static Strings, offer: Offer) -> Result<()> {
     let version = offer.asset.version.clone();
     let (label, message, confirm, blocked) = t.return_stable;
     desktop::main_window().show();
     if !safe() {
         progress::prompt(label.into(), blocked.into(), t, false).await;
-        return Ok(true);
+        return Ok(());
     }
     if !confirm_dialog(
         format!("{label} · {} → {version}", env!("CARGO_PKG_VERSION")),
@@ -161,11 +103,11 @@ pub(super) async fn try_return(t: &'static Strings) -> Result<bool> {
     )
     .await
     {
-        return Ok(true);
+        return Ok(());
     }
     if !safe() {
         progress::prompt(label.into(), blocked.into(), t, false).await;
-        return Ok(true);
+        return Ok(());
     }
     recovery::mark(&version, false)?;
     let total = offer.asset.size;
@@ -182,13 +124,13 @@ pub(super) async fn try_return(t: &'static Strings) -> Result<bool> {
     if !safe() {
         recovery::dismiss();
         progress::prompt(label.into(), blocked.into(), t, false).await;
-        return Ok(true);
+        return Ok(());
     }
     recovery::mark(&version, true)?;
     progress::stage(t.update_install);
     match ready {
         Ready::Package(staged) => {
-            blocking(move || staged.finish()).await??;
+            super::package::finish(staged).await?;
             blocking(crate::stop_network).await?;
             desktop::restart();
         }
@@ -210,7 +152,7 @@ pub(super) async fn try_return(t: &'static Strings) -> Result<bool> {
                 .await??;
                 recovery::dismiss();
                 progress::prompt(label.into(), blocked.into(), t, false).await;
-                return Ok(true);
+                return Ok(());
             }
             let _ = work.keep();
             blocking(crate::service::stop_for_update).await?;
@@ -218,7 +160,7 @@ pub(super) async fn try_return(t: &'static Strings) -> Result<bool> {
             desktop::quit();
         }
     }
-    Ok(true)
+    Ok(())
 }
 
 #[test]

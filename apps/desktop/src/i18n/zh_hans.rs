@@ -114,8 +114,10 @@ pub(super) const STRINGS: Strings = Strings {
     ),
     #[cfg(feature = "release-updates")]
     update_checking: "正在检查更新…",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_current: "已是最新版本。",
+    #[cfg(feature = "release-updates")]
+    update_current: "已是最新版本",
+    #[cfg(feature = "release-updates")]
+    update_check_failed: "检查更新失败",
     #[cfg(feature = "release-updates")]
     update_confirm: "下载并重启",
     #[cfg(feature = "release-updates")]
