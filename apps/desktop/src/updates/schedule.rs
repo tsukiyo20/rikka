@@ -225,6 +225,15 @@ pub(super) fn manual(beta: bool) {
     });
 }
 
+pub(super) fn current(beta: bool) {
+    let mut s = global::<Schedule>().get_untracked();
+    if s.saved.beta == beta && s.manual_channel == Some(beta) && !s.saved.disabled {
+        s.saved.later = None;
+        s.finish(s.generation, Ok(None), now());
+        store(s);
+    }
+}
+
 pub(super) fn later(version: &str) {
     let mut s = global::<Schedule>().get_untracked();
     if s.manual_channel != Some(s.saved.beta) || s.saved.disabled {

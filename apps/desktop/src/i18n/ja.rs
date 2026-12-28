@@ -130,8 +130,10 @@ pub(super) const STRINGS: Strings = Strings {
     ),
     #[cfg(feature = "release-updates")]
     update_checking: "更新を確認中…",
-    #[cfg(all(windows, feature = "release-updates"))]
-    msi_current: "最新バージョンです。",
+    #[cfg(feature = "release-updates")]
+    update_current: "最新バージョンです",
+    #[cfg(feature = "release-updates")]
+    update_check_failed: "更新を確認できませんでした",
     #[cfg(feature = "release-updates")]
     update_confirm: "ダウンロードして再起動",
     #[cfg(feature = "release-updates")]

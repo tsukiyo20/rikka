@@ -142,8 +142,10 @@ pub struct Strings {
     pub return_stable: (&'static str, &'static str, &'static str, &'static str),
     #[cfg(feature = "release-updates")]
     pub update_checking: &'static str,
-    #[cfg(all(windows, feature = "release-updates"))]
-    pub msi_current: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_current: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_check_failed: &'static str,
     #[cfg(feature = "release-updates")]
     pub update_confirm: &'static str,
     #[cfg(feature = "release-updates")]
