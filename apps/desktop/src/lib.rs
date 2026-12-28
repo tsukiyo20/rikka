@@ -60,6 +60,7 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
         }
         state.update(|s| match command {
             Command::SetThemeMode(mode) => s.theme_mode = mode,
+            Command::SetVerboseInput(on) => s.verbose_input = on,
             Command::SetLanguage(lang) => s.language = lang,
             Command::ReportLocalDisplays(displays) => s.local_displays = displays,
             Command::SetAllPaused(v) => s.options.all_paused = v,

@@ -38,6 +38,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "リンクできません。モニターや端子の重複を確認してください。",
         ChannelNotSaved => "更新チャンネルを保存できませんでした。",
         AppearanceNotSaved => "外観設定を保存できませんでした。",
+        DiagnosticsNotSaved => "デバッグログの設定を保存できませんでした。",
         LanguageNotSaved => "言語設定を保存できませんでした。",
         ResetFailed => "配置をリセットできませんでした。",
         PairTarget => "先に相手のパソコンとペアリングしてください。",

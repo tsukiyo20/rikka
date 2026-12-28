@@ -38,6 +38,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "Couldn’t link displays. Check for duplicate displays or ports.",
         ChannelNotSaved => "Couldn’t save the update channel.",
         AppearanceNotSaved => "Couldn’t save appearance settings.",
+        DiagnosticsNotSaved => "Couldn’t save the debug logging setting.",
         LanguageNotSaved => "Couldn’t save the language setting.",
         ResetFailed => "Couldn’t reset the layout.",
         PairTarget => "Pair with the destination computer first.",

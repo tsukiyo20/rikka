@@ -28,6 +28,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "无法关联，请检查屏幕和端口是否重复。",
         ChannelNotSaved => "保存更新通道失败。",
         AppearanceNotSaved => "保存外观设置失败。",
+        DiagnosticsNotSaved => "无法保存详细调试日志设置。",
         LanguageNotSaved => "保存语言设置失败。",
         ResetFailed => "重置布局失败。",
         PairTarget => "请先配对目标设备。",

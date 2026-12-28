@@ -28,6 +28,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "無法連結，請檢查螢幕或連接埠是否重複。",
         ChannelNotSaved => "無法儲存更新頻道。",
         AppearanceNotSaved => "無法儲存外觀設定。",
+        DiagnosticsNotSaved => "無法儲存詳細偵錯日誌設定。",
         LanguageNotSaved => "無法儲存語言設定。",
         ResetFailed => "無法重設配置。",
         PairTarget => "請先與目標電腦配對。",

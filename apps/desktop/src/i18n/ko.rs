@@ -36,6 +36,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "연결할 수 없습니다. 모니터 또는 포트가 중복되는지 확인하세요.",
         ChannelNotSaved => "업데이트 채널을 저장하지 못했습니다.",
         AppearanceNotSaved => "외관 설정을 저장하지 못했습니다.",
+        DiagnosticsNotSaved => "디버그 로그 설정을 저장하지 못했습니다.",
         LanguageNotSaved => "언어 설정을 저장하지 못했습니다.",
         ResetFailed => "배치를 초기화하지 못했습니다.",
         PairTarget => "먼저 대상 컴퓨터와 페어링하세요.",

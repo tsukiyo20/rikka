@@ -241,6 +241,7 @@ impl Client {
         std::thread::spawn(move || {
             let run = || -> Result<()> {
                 let (mut guard, mut vault) = load()?;
+                rikka_input::set_verbose_diagnostics(vault.verbose_input);
                 // The exclusive lock spans the entire run. A nonempty lock file from
                 // the same boot indicates that teardown did not finish on the previous run.
                 let boot_id = current_boot_id();

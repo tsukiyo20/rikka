@@ -177,3 +177,20 @@ fn vault_debug_redacts_secret_and_panel_version_bounds_prevent_overflow() -> Res
     assert!(plan.valid());
     Ok(())
 }
+
+#[test]
+fn verbose_input_is_opt_in_across_restarts_and_upgrades() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = dir.path().join(DB_NAME);
+    let mut vault = load_from_path(&db)?;
+    assert!(!vault.verbose_input);
+    for enabled in [true, false, true] {
+        vault.verbose_input = enabled;
+        save_to_path(&db, &vault)?;
+        vault = load_from_path(&db)?;
+        assert_eq!(vault.verbose_input, enabled);
+    }
+    open_db(&db)?.execute("DELETE FROM settings WHERE key='verbose_input'", [])?;
+    assert!(!load_from_path(&db)?.verbose_input);
+    Ok(())
+}

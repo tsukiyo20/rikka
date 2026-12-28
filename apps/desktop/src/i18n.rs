@@ -552,6 +552,7 @@ mod tests {
             DirectConnectionFailed,
             PairingEnded,
             WorkspaceNotSaved,
+            DiagnosticsNotSaved,
             LanguageNotSaved,
         ] {
             let mut translations = std::collections::HashSet::new();
