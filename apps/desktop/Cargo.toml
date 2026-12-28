@@ -49,6 +49,9 @@ name = "msi-worker"
 path = "src/updates/worker.rs"
 required-features = ["release-updates"]
 
+[build-dependencies]
+serde_json.workspace = true
+
 [dev-dependencies]
 nsh-updater = "=0.11.1"
 nsh-engine = { version = "=0.11.1", default-features = false }

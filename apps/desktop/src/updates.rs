@@ -84,6 +84,18 @@ fn available() -> bool {
     assets().is_some()
 }
 
+// Display only. Feed comparison and LAN discovery use the unmodified SemVer.
+fn version_label(version: &str) -> String {
+    format!("{version} (Build {})", env!("RIKKA_BUILD_NUMBER"))
+}
+
+fn version_setting(
+    version: &str,
+    control: impl nsh_core::prelude::IntoElement,
+) -> nsh_core::prelude::View {
+    crate::ui::setting_row("Rikka", version_label(version), control)
+}
+
 pub(crate) fn version_row(
     t: &'static crate::i18n::Strings,
     beta: bool,
@@ -94,10 +106,9 @@ pub(crate) fn version_row(
     if available() {
         use nsh_core::prelude::*;
         let version = if let Some(phase) = progress::busy() {
-            setting_row("Rikka", env!("CARGO_PKG_VERSION"), pill(phase))
+            version_setting(env!("CARGO_PKG_VERSION"), pill(phase))
         } else {
-            setting_row(
-                "Rikka",
+            version_setting(
                 env!("CARGO_PKG_VERSION"),
                 action(t.updates, Kind::Quiet, move || check(false, beta, t)),
             )
@@ -119,11 +130,7 @@ pub(crate) fn version_row(
         return version;
     }
     let _ = (t.updates, beta, dispatch);
-    setting_row(
-        "Rikka",
-        env!("CARGO_PKG_VERSION"),
-        pill(std::env::consts::ARCH),
-    )
+    version_setting(env!("CARGO_PKG_VERSION"), pill(std::env::consts::ARCH))
 }
 
 #[cfg(all(test, feature = "release-updates"))]
@@ -155,4 +162,17 @@ mod tests {
             "https://raw.githubusercontent.com/tsukiyolab/rikka/rikka-updates/stable/latest.json"
         );
     }
+}
+
+#[cfg(all(test, feature = "release-updates"))]
+#[test]
+fn build_is_visible_but_not_part_of_the_update_version() {
+    let info: serde_json::Value = serde_json::from_str(include_str!("../nsh.json")).unwrap();
+    let version = info["version"].as_str().unwrap();
+    assert_eq!(
+        version_label(env!("CARGO_PKG_VERSION")),
+        format!("{version} (Build {})", info["build"])
+    );
+    let config = build_expected(Some("key"), Some("org/repo"), None, None).unwrap();
+    assert_eq!(config["version"], version);
 }
