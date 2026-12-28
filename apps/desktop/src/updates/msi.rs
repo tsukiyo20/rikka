@@ -73,7 +73,7 @@ fn metadata(url: &str, max: u64) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn find(beta: bool) -> Result<Option<Offer>> {
+fn find(beta: bool, locale: &str) -> Result<Option<Offer>> {
     let value = super::expected().ok_or("Missing release settings")?;
     let mut config = nsh_updater::Config::parse(&serde_json::to_vec(&value)?)?;
     if beta {
@@ -82,10 +82,13 @@ fn find(beta: bool) -> Result<Option<Offer>> {
     let manifest = metadata(&config.manifest_url(), 1024 * 1024)?;
     let signature = metadata(&config.signature_url().ok_or("Missing key")?, 1024)?;
     Ok(
-        installer::check(&config, &manifest, &signature, beta)?.map(|asset| Offer {
-            asset,
-            manifest,
-            signature,
+        installer::check(&config, &manifest, &signature, beta)?.map(|mut asset| {
+            super::notes::localize(&mut asset, locale, |url| metadata(url, 64 * 1024).ok());
+            Offer {
+                asset,
+                manifest,
+                signature,
+            }
         }),
     )
 }
@@ -183,8 +186,13 @@ fn start_worker(path: &Path, beta: bool) -> Result<()> {
     Ok(())
 }
 
-pub(super) async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<()> {
-    let offer = match blocking(move || find(beta)).await? {
+pub(super) async fn run(
+    quiet: bool,
+    beta: bool,
+    t: &'static Strings,
+    locale: &'static str,
+) -> Result<()> {
+    let offer = match blocking(move || find(beta, locale)).await? {
         Ok(Some(offer)) => offer,
         Err(err) if quiet => {
             tracing::warn!(error = %err, beta, "background MSI update check failed");

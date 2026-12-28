@@ -93,6 +93,8 @@ pub(super) const STRINGS: Strings = Strings {
     restored: "设置已恢复",
     backup_error: "操作失败，请检查 JSON 备份和文件权限。",
     #[cfg(feature = "release-updates")]
+    update_available: "发现新版本",
+    #[cfg(feature = "release-updates")]
     update_channel: ("更新通道", "正式版", "Beta 也会接收正式版"),
     #[cfg(feature = "release-updates")]
     update_checking: "正在检查更新…",

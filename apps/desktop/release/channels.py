@@ -1,4 +1,5 @@
 """Project complete GitHub releases onto two NSH feeds without any signing keys."""
+import release_notes
 import json
 import os
 import re
@@ -63,6 +64,13 @@ def validate(repo, tag, body, mirror=None):
     if data["id"] != expected_id or data["version"] != tag[1:]:
         raise ValueError("Manifest identity or version differs from the release")
     mirror = (mirror or os.getenv("RIKKA_MIRROR_URL") or "").rstrip("/")
+    for locale, spec in data.get("localizedNotes", {}).items():
+        name = release_notes.filename(locale)
+        urls = {f"https://github.com/{repo}/releases/download/{tag}/{name}"}
+        if mirror:
+            urls.add(f"{mirror}/{tag}/{name}")
+        if locale not in release_notes.LOCALES or spec["url"] not in urls or not re.fullmatch("[a-f0-9]{64}", spec["sha256"]):
+            raise ValueError("Invalid release notes metadata")
     for platform, name in required_archives(tag).items():
         asset = data["platforms"][platform]
         allowed = {f"https://github.com/{repo}/releases/download/{tag}/{name}"}
@@ -90,6 +98,11 @@ def sync(repo):
             gh("release", "download", tag, "--repo", repo, "-D", str(path),
                "-p", FILES[0], "-p", FILES[1])
             validate(repo, tag, (path / FILES[0]).read_bytes())
+            locales = json.loads((path / FILES[0]).read_bytes()).get("localizedNotes", {})
+            if locales:
+                patterns = [arg for locale in locales for arg in ("-p", release_notes.filename(locale))]
+                gh("release", "download", tag, "--repo", repo, "-D", str(path), *patterns)
+                release_notes.verify(path)
             for name in FILES:
                 tree.append(dict(path=f"{channel}/{name}", mode="100644", type="blob",
                                  content=(path / name).read_bytes().decode("utf-8")))

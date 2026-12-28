@@ -95,7 +95,9 @@ pub(crate) fn strip() -> impl IntoElement {
     })
 }
 
-pub(super) fn check(quiet: bool, beta: bool, t: &'static Strings) {
+pub(super) fn check(quiet: bool, beta: bool, lang: crate::i18n::Lang) {
+    let t = crate::i18n::strings(lang);
+    let locale = super::notes::locale(lang);
     if global::<Busy>().get_untracked().0.is_some() {
         return;
     }
@@ -110,7 +112,7 @@ pub(super) fn check(quiet: bool, beta: bool, t: &'static Strings) {
     }
     Owner::detached().run(|| {
         spawn(async move {
-            let result = run(quiet, beta, t).await;
+            let result = run(quiet, beta, t, locale).await;
             global::<Status>().set(Status::default());
             global::<Busy>().set(Busy::default());
             if let Err(e) = result {
@@ -122,10 +124,15 @@ pub(super) fn check(quiet: bool, beta: bool, t: &'static Strings) {
     });
 }
 
-async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<(), String> {
+async fn run(
+    quiet: bool,
+    beta: bool,
+    t: &'static Strings,
+    locale: &'static str,
+) -> Result<(), String> {
     #[cfg(windows)]
     if super::msi::installed() {
-        return super::msi::run(quiet, beta, t)
+        return super::msi::run(quiet, beta, t, locale)
             .await
             .map_err(|e| e.to_string());
     }
@@ -139,7 +146,7 @@ async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<(), String>
         *slot.borrow_mut() = Some(offer.clone());
         true
     });
-    let mut options = UpdatePromptOptions::default().quiet(quiet);
+    let mut options = UpdatePromptOptions::default().quiet(quiet).locale(locale);
     if beta {
         options = options.channel("beta");
     }
@@ -173,14 +180,23 @@ async fn finish_check(
     offer.install_and_restart().await
 }
 
-pub(super) async fn confirm(version: &str, notes: Option<&str>, t: &Strings) -> bool {
-    let title = format!("Rikka {} → {version}", env!("CARGO_PKG_VERSION"));
-    let notes = notes
-        .unwrap_or_default()
-        .chars()
-        .take(500)
-        .collect::<String>();
-    prompt(title, format!("{}\n\n{notes}", t.update_question), t, true).await
+pub(super) async fn confirm(version: &str, notes: Option<&str>, t: &'static Strings) -> bool {
+    let versions = format!("{} → {version}", env!("CARGO_PKG_VERSION"));
+    desktop::main_window().show();
+    let notes = notes.unwrap_or_default().to_owned();
+    let channel = if version.contains("-beta.") {
+        "Beta"
+    } else {
+        t.update_channel.1
+    };
+    crate::ui::confirm_body(
+        t.update_available.into(),
+        move || super::notes::body(&notes, &versions, channel, t),
+        t.update_confirm,
+        Some(t.update_later),
+        Kind::Primary,
+    )
+    .await
 }
 
 pub(super) async fn prompt(title: String, message: String, t: &Strings, install: bool) -> bool {
@@ -224,6 +240,38 @@ mod tests {
                 }))
                 .child(strip())
         })
+    }
+
+    #[component]
+    fn OfferFixture() -> impl IntoElement {
+        let t = strings(Lang::ZhHans);
+        desktop::window().id("main").content(move || {
+            let result = signal("waiting");
+            spawn(async move {
+                let answer = confirm("1.2.10-beta.2", Some("## 更新内容\n\n- **改进**"), t).await;
+                result.set(if answer { "accepted" } else { "deferred" });
+            });
+            view()
+                .flex_1()
+                .child(dynamic(move || text(result.get())))
+                .child(crate::ui::modal_host())
+        })
+    }
+
+    #[test]
+    fn update_sheet_waits_for_explicit_consent() {
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, windowed_root};
+        let t = strings(Lang::ZhHans);
+        for (button, result) in [(t.update_later, "deferred"), (t.update_confirm, "accepted")] {
+            let mut app =
+                Headless::start(EngineConfig::new(windowed_root::<OfferFixture>())).unwrap();
+            app.wait_for(t.update_available).unwrap();
+            app.wait_for("Beta").unwrap();
+            app.wait_for("更新内容").unwrap();
+            app.press(button).unwrap();
+            app.wait_for(result).unwrap();
+        }
     }
 
     #[test]

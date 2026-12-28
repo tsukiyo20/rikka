@@ -221,7 +221,7 @@ pub fn App() -> impl IntoElement {
             let check_info = state.with(|s| s.ready.then_some((s.beta_updates, s.language)));
             if let Some((beta, language)) = check_info {
                 checked.set(true);
-                updates::check(true, beta, i18n::strings(i18n::current(language)));
+                updates::check(true, beta, i18n::current(language));
             }
         });
     }

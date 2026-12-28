@@ -1,8 +1,22 @@
 # Publish a Rikka update
 
+## Localized release notes
+
+Write five reviewed UTF-8 files together. For a local build, pass the English file to both scripts. In Actions, use the corresponding inputs. For multiline Markdown, use the GitHub CLI with file inputs such as `-F notes=@notes.md`. Translations are supplied by the release author. No translation service runs in CI or on the device.
+
+| File | Workflow input | Use |
+| --- | --- | --- |
+| notes.md | notes | GitHub Release body and signed English fallback |
+| notes.zh-Hans.md | notes_zh_hans | Simplified Chinese |
+| notes.zh-Hant.md | notes_zh_hant | Traditional Chinese |
+| notes.ja.md | notes_ja | Japanese |
+| notes.ko.md | notes_ko | Korean |
+
+Use headings, paragraphs, lists, emphasis, inline code and HTTPS links. Omit HTML, images, tables and fenced code. Each file must fit in 64 KiB. Verification builds may omit translations. The publisher checks the full set. The four translation files are public release assets mirrored at `/<tag>/notes.<locale>.md`. Their URLs and SHA-256 digests live in the signed `localizedNotes` map. English stays inline for older clients and failed translation downloads. A client requests at most one translation per check using the resolved app language. Only clients already running the new updater can display localized Markdown.
+
 ## GitHub Actions
 
-Update the package version in Cargo.toml, Cargo.lock and nsh.json. Increase the build in nsh.json and Info.plist. Open a pull request against `main`. Merge it after the required macOS, Windows and quality checks pass. Keep `main` at the merged commit until publishing finishes. Select **Actions → Build and release Rikka → Run workflow** on main. Leave **Publish** unchecked for a build and signature test. To release, enable **Publish** and enter release notes. The version determines the channel. A beta suffix creates a prerelease. The workflow checks seven draft uploads against their local SHA-256 digests, publishes the release, then refreshes the feeds explicitly. Check that the channels job finishes. If only that job fails, rerun **Refresh update channels**. Inspect an incomplete draft before retrying. The workflow never overwrites an existing tag or draft.
+Update the package version in Cargo.toml, Cargo.lock and nsh.json. Increase the build in nsh.json and Info.plist. Open a pull request against `main`. Merge it after the required macOS, Windows and quality checks pass. Keep `main` at the merged commit until publishing finishes. Select **Actions → Build and release Rikka → Run workflow** on main. Leave **Publish** unchecked for a build and signature test. To release, enable **Publish** and provide all five Markdown inputs. The version determines the channel. A beta suffix creates a prerelease. The workflow checks eleven draft uploads against their local SHA-256 digests, publishes the release, then refreshes the feeds explicitly. Check that the channels job finishes. If only that job fails, rerun **Refresh update channels**. Inspect an incomplete draft before retrying. The workflow never overwrites an existing tag or draft.
 
 The GitHub environment `release` allows deployments from the main branch only. It holds `RIKKA_MAC_PRIVATE_KEY` and `RIKKA_MAC_CERTIFICATE` in PEM format and `RIKKA_UPDATE_SECRET` for the NSH feed. Keep offline backups and review changes to main before signing, especially workflows and packaging scripts. The checked-in update public key must match the secret.
 
@@ -28,7 +42,7 @@ cargo test --locked -p nsh-app-rikka --features release-updates --test update_re
 python3 -m unittest discover -s apps/desktop/release
 ```
 
-The preparation command checks the three embedded update configurations and the MSI worker and writes seven assets under the version tag directory. It does not upload files. Verify both apps on real machines before publishing. Use an absolute HTTPS manifest URL in RIKKA_UPDATE_URL instead of RIKKA_UPDATE_REPO for a custom single feed.
+The preparation command checks the three embedded update configurations and the MSI worker and writes seven base assets plus one file per translation under the version tag directory. It does not upload files. Verify both apps on real machines before publishing. Use an absolute HTTPS manifest URL in RIKKA_UPDATE_URL instead of RIKKA_UPDATE_REPO for a custom single feed.
 
 The universal DMG is for manual installation. The signed manifest covers both Mac archives, the portable Windows ZIP and the MSI. The standalone Rust signing tool uses the NSH signing library because the CLI archive parser accepts only ZIP and tar.gz. Keep the Windows assets distinct. The portable updater reads `windows-x86_64` and the installed app reads `windows-x86_64-msi`. Beta 1 and Beta 2 retain their original manifests.
 
@@ -36,16 +50,12 @@ Before releasing an MSI update, test on a Windows account with a custom install 
 
 ## Publish
 
-Create a GitHub Release from the exact source commit. Attach all seven files before publishing. Use a fresh immutable tag for each release. For example, with a clean checkout at the tested version:
+Use the same verified draft publisher as Actions from the exact source commit. The English source must match the prepared manifest.
 
 ```sh
-tag="v$(python3 -c 'import json; print(json.load(open("apps/desktop/nsh.json"))["version"])')"
-case "$tag" in
-  *-beta.*) set -- --prerelease ;;
-  *) set -- ;;
-esac
-gh release create "$tag" "$RIKKA_BUILD/$tag/"* --repo "$RIKKA_UPDATE_REPO" \
-  --target "$(git rev-parse HEAD)" --notes-file /path/to/notes.md "$@"
+export GITHUB_REPOSITORY="$RIKKA_UPDATE_REPO"
+export GITHUB_SHA="$(git rev-parse HEAD)"
+python3 apps/desktop/release/publish.py "$RIKKA_BUILD" /path/to/notes.md
 ```
 
 | Tag | GitHub pre-release | Eligible channels |

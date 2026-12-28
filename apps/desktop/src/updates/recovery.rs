@@ -140,7 +140,7 @@ pub(crate) fn banner(state: Signal<Snapshot>) -> impl IntoElement {
             )
             .child(action(t.update_later, Kind::Quiet, dismiss))
             .child(action(t.update_retry, Kind::Primary, move || {
-                super::check(false, s.beta_updates, t)
+                super::check(false, s.beta_updates, i18n::current(s.language))
             }))
     })
 }

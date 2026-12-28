@@ -160,7 +160,7 @@ pub fn page(
                         ))
                         .child(line())
                         .child(crate::updates::version_row(
-                            t,
+                            lang,
                             s.beta_updates,
                             dispatch.clone(),
                         ))

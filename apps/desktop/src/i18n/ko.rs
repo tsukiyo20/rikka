@@ -105,6 +105,8 @@ pub(super) const STRINGS: Strings = Strings {
     restored: "설정 복원됨",
     backup_error: "JSON 백업과 파일 권한을 확인하세요.",
     #[cfg(feature = "release-updates")]
+    update_available: "새 버전이 있습니다",
+    #[cfg(feature = "release-updates")]
     update_channel: (
         "업데이트 채널",
         "정식 버전",

@@ -111,6 +111,8 @@ pub(super) const STRINGS: Strings = Strings {
     restored: "Settings restored",
     backup_error: "Check the JSON backup and file permissions.",
     #[cfg(feature = "release-updates")]
+    update_available: "A new version of Rikka is available",
+    #[cfg(feature = "release-updates")]
     update_channel: ("Update channel", "Stable", "Beta includes stable releases"),
     #[cfg(feature = "release-updates")]
     update_checking: "Checking for updates…",
