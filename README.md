@@ -25,11 +25,6 @@
   </p>
 </div>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/desk-dark.webp">
-  <img src="docs/media/desk-light.webp" alt="Illustration of two Macs and a Windows PC sharing a desk">
-</picture>
-
 <p align="center">
   <a href="https://rikka.tsukiyooo.com/#demo">Try the interactive demo</a>　·　
   <a href="#installation-and-first-launch-warnings">First-launch help</a>　·　<a href="https://github.com/tsukiyolab/rikka/releases/latest">GitHub downloads</a>
