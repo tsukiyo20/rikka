@@ -266,7 +266,9 @@ Open the DMG and drag Rikka into Applications on Apple Silicon or Intel Macs. Th
 
 ### GitHub updates
 
-In an update-enabled Mac app, Windows MSI installation or complete Windows portable folder, open **General → Update channel**. Stable is the default. Beta includes both pre-releases and stable releases. Rikka remembers the choice on this computer, checks on startup, and offers **Check for Updates**. Returning to Stable waits for a newer stable version. It does not downgrade the app or cancel an update already staged for exit.
+In an update-enabled Mac app, Windows MSI installation or complete Windows portable folder, open **General → Update channel**. Stable is the default. Beta includes both pre-releases and stable releases. Rikka remembers the choice on this computer, checks on startup, and offers **Check for Updates**. On a Beta build, select **Stable → Return to Stable**. Selecting the channel alone never installs an older version. If the latest stable release is older and supports returning, review the version numbers and confirm **Download and revert**. If Stable is newer, the normal upgrade flow applies. Finish file transfers first. Some Beta features or settings may be unavailable after returning.
+
+Before installing an earlier version, Rikka saves a local database snapshot as `before-stable.db` beside `rikka.db`. It contains private device and pairing data. Keep it private. A subsequent return replaces the previous snapshot. This snapshot is for manual recovery. A return does not restore previous settings automatically.
 
 Windows MSI installations support online updates starting with 0.1.6 Beta 3. Quit Beta 1 or Beta 2 and run a newer MSI once, selecting your existing installation folder. For later updates, finish active transfers and choose **Download and restart**. Rikka checks the signed manifest, downloads the MSI and verifies its size and SHA-256. A separate worker rechecks the package, waits for Rikka to exit, runs Windows Installer in the existing folder and reopens Rikka. Windows may occasionally require a restart.
 

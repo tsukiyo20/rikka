@@ -56,3 +56,20 @@ gh release create "$tag" "$RIKKA_BUILD/$tag/"* --repo "$RIKKA_UPDATE_REPO" \
 The **Refresh update channels** workflow scans all GitHub Releases, ignores drafts, incomplete assets and mismatched tags, and picks the highest eligible version per channel. A final release outranks its own betas. Publish a new final build to promote a beta. The workflow copies the signed manifest and signature unchanged into the dedicated `rikka-updates` branch. The channel refresh job needs no signing key. Clients check the signature before accepting the archive hashes.
 
 Channels without eligible releases serve the signed empty manifest in `empty/`. It offers no downloads. If you fork the project, sign this manifest with your own update key. Allow for GitHub's raw content cache. If uploads finish late or another workflow publishes with GITHUB_TOKEN, run **Refresh update channels** manually. Verify the workflow and both channel URLs in the packaged nsh-updater.json. To recover from a bad release, publish a compatible fixed build under a higher version.
+
+## Returning from Beta to Stable
+
+Only Stable packages built with the guarded MSI tables may publish the signed
+`returnToStable` capability. Protocol 1 accepts schema 2 and a minimum target
+of 1.2.10. Before shipping a schema change, review both compatibility gates.
+Keep the build number increasing across channels. Do not republish old packages.
+
+The updater requires a running Beta, a manual Stable request and confirmation.
+The MSI worker rechecks the signed release, platform, hash and size before
+passing `RIKKA_RETURN_STABLE=1`. This public MSI property prevents accidental
+downgrades in the normal wizard. It is not a credential or an OS access control.
+
+Once a compatible Stable and a later Beta are live, supply the optional
+`stable_exe_sha256` to **Verify Windows MSI upgrade**. Both installation paths
+then exercise the freshly installed Beta worker, return to the signed Stable
+package and check the relaunched executable at its original path.

@@ -112,6 +112,13 @@ pub(super) const STRINGS: Strings = Strings {
     #[cfg(feature = "release-updates")]
     update_channel: ("Update channel", "Stable", "Beta includes stable releases"),
     #[cfg(feature = "release-updates")]
+    return_stable: (
+        "Return to Stable",
+        "Rikka will back up local settings, install an earlier stable release and restart. Some Beta features and settings may be unavailable.",
+        "Download and revert",
+        "Keep Stable selected and wait for startup and file transfers to finish before retrying.",
+    ),
+    #[cfg(feature = "release-updates")]
     update_checking: "Checking for updates…",
     #[cfg(feature = "release-updates")]
     msi_current: "You are up to date.",

@@ -110,6 +110,13 @@ pub(super) const STRINGS: Strings = Strings {
     #[cfg(feature = "release-updates")]
     update_channel: ("更新チャンネル", "安定版", "Beta には安定版も含まれます"),
     #[cfg(feature = "release-updates")]
+    return_stable: (
+        "安定版に戻す",
+        "設定をバックアップし、以前の安定版をインストールして再起動します。ベータ版の一部の機能と設定が使えなくなることがあります。",
+        "ダウンロードして戻す",
+        "安定版を選択したまま、起動とファイル転送の完了後に再試行してください。",
+    ),
+    #[cfg(feature = "release-updates")]
     update_checking: "更新を確認中…",
     #[cfg(feature = "release-updates")]
     msi_current: "最新バージョンです。",

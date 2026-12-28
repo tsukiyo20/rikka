@@ -2245,6 +2245,7 @@ dependencies = [
  "rikka-core",
  "rikka-session",
  "ring",
+ "semver",
  "serde_json",
  "tempfile",
  "tracing",

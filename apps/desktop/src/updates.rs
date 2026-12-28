@@ -1,4 +1,4 @@
-#[cfg(all(feature = "release-updates", any(windows, test)))]
+#[cfg(feature = "release-updates")]
 mod installer;
 #[cfg(all(windows, feature = "release-updates"))]
 mod msi;
@@ -6,6 +6,8 @@ mod msi;
 pub(crate) mod progress;
 #[cfg(feature = "release-updates")]
 pub(crate) mod recovery;
+#[cfg(feature = "release-updates")]
+mod rollback;
 // Keep the update origin and signing key pinned in the executable.
 #[cfg(feature = "release-updates")]
 fn build_expected(
@@ -96,10 +98,16 @@ pub(crate) fn version_row(
         let version = if let Some(phase) = progress::busy() {
             setting_row("Rikka", env!("CARGO_PKG_VERSION"), pill(phase))
         } else {
+            let label = if channels() && rollback::eligible(false, beta, env!("CARGO_PKG_VERSION"))
+            {
+                t.return_stable.0
+            } else {
+                t.updates
+            };
             setting_row(
                 "Rikka",
                 env!("CARGO_PKG_VERSION"),
-                action(t.updates, Kind::Quiet, move || check(false, beta, t)),
+                action(label, Kind::Quiet, move || check(false, beta, t)),
             )
         };
         if channels() {

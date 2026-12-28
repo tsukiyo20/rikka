@@ -94,6 +94,13 @@ pub(super) const STRINGS: Strings = Strings {
     #[cfg(feature = "release-updates")]
     update_channel: ("更新頻道", "正式版", "Beta 也會接收正式版"),
     #[cfg(feature = "release-updates")]
+    return_stable: (
+        "返回正式版",
+        "將備份本機設定，安裝較早的正式版並重新啟動。部分測試功能和設定可能無法使用。",
+        "下載並回復",
+        "請保持正式版頻道，等待連線就緒且檔案傳輸結束後重試。",
+    ),
+    #[cfg(feature = "release-updates")]
     update_checking: "正在檢查更新…",
     #[cfg(feature = "release-updates")]
     msi_current: "已是最新版本。",

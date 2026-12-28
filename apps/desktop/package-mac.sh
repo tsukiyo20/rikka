@@ -125,5 +125,7 @@ if [[ $# -gt 0 ]]; then
   worker=(-D UpdateWorker=1)
 fi
 (cd "$tmp/msi" && wixl ${worker[@]+"${worker[@]}"} -D AppIcon=1 -D "ProductVersion=$msi_version" -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)
-python3 apps/desktop/release/msi_ui.py "$out/Rikka-Windows-x64.msi"
+ui_args=()
+if [[ $# -gt 0 && "$version" != *-* ]]; then ui_args+=(--stable); fi
+python3 apps/desktop/release/msi_ui.py "$out/Rikka-Windows-x64.msi" ${ui_args[@]+"${ui_args[@]}"}
 (cd "$tmp" && zip -qr "$out/Rikka-Windows-x64.zip" Rikka)

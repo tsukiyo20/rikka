@@ -25,6 +25,23 @@ def distribution_info():
     return dict(id=plist["CFBundleIdentifier"], name=plist["CFBundleName"], version=info["version"])
 
 
+def return_capability(version, msi):
+    """Verify the compiled MSI before promising support in the signed feed."""
+    def rows(table):
+        data = subprocess.check_output(["msiinfo", "export", msi, table], text=True)
+        return [line.split("\t") for line in data.splitlines()[3:]]
+
+    stable = "-" not in version
+    expected = "NOT WIX_DOWNGRADE_DETECTED"
+    if stable:
+        expected += ' OR RIKKA_RETURN_STABLE = "1"'
+    upgrades = [r[4] for r in rows("Upgrade") if r[-1] == "WIX_DOWNGRADE_DETECTED"]
+    if (expected not in [r[0] for r in rows("LaunchCondition")]
+            or upgrades != ["1" if stable else "2"]):
+        raise ValueError("MSI downgrade policy differs from release channel")
+    return {"returnToStable": {"protocol": 1, "schema": 2}} if stable else {}
+
+
 def prepare(build, key, notes):
     repo = os.environ["RIKKA_UPDATE_REPO"]
     public = os.environ["RIKKA_UPDATE_PUBLIC_KEY"]
@@ -68,6 +85,7 @@ def prepare(build, key, notes):
         files = subprocess.check_output(["msiinfo", "export", msi, "File"], text=True)
         if "RikkaUpdate.exe" not in files:
             raise ValueError("MSI lacks its update worker")
+        capability = return_capability(version, msi)
         shutil.copyfile(msi, output / paths["windows-x86_64-msi"])
         shutil.copyfile(win, output / paths["windows-x86_64"])
         platforms = {}
@@ -81,7 +99,7 @@ def prepare(build, key, notes):
             platforms[platform] = dict(url=download_url,
                                        sha256=hashlib.sha256(payload).hexdigest(), size=len(payload))
         manifest = output / "latest.json"
-        manifest.write_text(json.dumps(dict(id=info["id"], version=version,
+        manifest.write_text(json.dumps(dict(id=info["id"], version=version, **capability,
                                            notes=notes.read_text(), platforms=platforms), indent=2))
         validate(repo, tag, manifest.read_bytes(), mirror=mirror or None)
         # The NSH CLI accepts ZIP and tar.gz only. Use the same NSH library

@@ -123,6 +123,14 @@ pub(super) fn check(quiet: bool, beta: bool, t: &'static Strings) {
 }
 
 async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<(), String> {
+    if super::channels()
+        && super::rollback::eligible(quiet, beta, env!("CARGO_PKG_VERSION"))
+        && super::rollback::try_return(t)
+            .await
+            .map_err(|e| e.to_string())?
+    {
+        return Ok(());
+    }
     #[cfg(windows)]
     if super::msi::installed() {
         return super::msi::run(quiet, beta, t)
