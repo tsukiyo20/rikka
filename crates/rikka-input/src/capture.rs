@@ -55,6 +55,7 @@ pub(crate) struct Capture {
     pub(crate) hz: u32,
     pub(crate) next: Instant,
     pub(crate) dirty: bool,
+    trace: crate::handoff::SenderMotion,
     pub(crate) rest: Option<Instant>,
 }
 
@@ -127,6 +128,7 @@ impl Capture {
             hz,
             next: Instant::now(),
             dirty: false,
+            trace: Default::default(),
             rest: None,
         }
     }
@@ -213,12 +215,18 @@ impl Capture {
                 })
                 .ok_or("button overflow")?;
         }
+        let pending = self.dirty;
         self.dirty = false;
         self.rest = None;
         if kind == EXIT && crate::verbose_diagnostics() {
             crate::handoff::record(crate::handoff::Event::Queued(
                 frame.at.motion.epoch,
                 Instant::now(),
+                crate::handoff::SenderMotion {
+                    exit_seq: frame.at.motion.seq,
+                    pending,
+                    ..self.trace
+                },
             ));
         }
         self.out.try_send(frame)?;
@@ -300,8 +308,10 @@ impl Capture {
             self.ordered(REST, 0)?;
         }
         if self.dirty && now >= self.next {
-            let b = self.frame(MOVE, 0).bytes();
-            self.conn.send_datagram(b.to_vec().into())?;
+            let frame = self.frame(MOVE, 0);
+            self.conn.send_datagram(frame.bytes().to_vec().into())?;
+            self.trace.last_move = (frame.kind == MOVE && crate::verbose_diagnostics())
+                .then(|| (frame.at.motion.seq, Instant::now()));
             self.next = now + self.control.period(self.hz);
             self.dirty = false;
         }
@@ -314,6 +324,7 @@ impl Capture {
         static EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         self.epoch = EPOCH.fetch_add(1, Ordering::Relaxed);
         self.source = Source::new(self.epoch);
+        self.trace = Default::default();
         self.source.sample(x, y).ok_or("invalid entry")?;
         // The previous EXIT is already queued during a crossing. A revoked
         // grant or a full destination queue must not tear down the first link
@@ -342,6 +353,7 @@ impl Capture {
         let m = self.source.snapshot().motion;
         let at = (m.x as i32, m.y as i32);
         let delta = self.motion.scale(&self.routes, at, (dx, dy));
+        let trace_at = crate::verbose_diagnostics().then(Instant::now);
         let peer_dragging_file = self.control.peer_drag.load(Ordering::Acquire);
         let held = if peer_dragging_file {
             // Remote edge drop target confirmed a real file drag; allow crossing
@@ -367,6 +379,7 @@ impl Capture {
                 self.restore();
             }
             Step::Move((x, y)) => {
+                self.trace.last_absolute = trace_at;
                 if !held
                     && !self.dragging
                     && (x - at.0, y - at.1) != delta
