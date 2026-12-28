@@ -1,3 +1,14 @@
+#[cfg(feature = "release-updates")]
+mod feed;
+#[cfg(feature = "release-updates")]
+pub(crate) mod schedule;
+#[cfg(feature = "release-updates")]
+pub(crate) use schedule::notice;
+#[cfg(not(feature = "release-updates"))]
+pub(crate) fn notice() -> Option<String> {
+    None
+}
+
 #[cfg(all(feature = "release-updates", any(windows, test)))]
 mod installer;
 #[cfg(all(windows, feature = "release-updates"))]
@@ -93,6 +104,7 @@ pub(crate) fn version_row(
     #[cfg(feature = "release-updates")]
     if available() {
         use nsh_core::prelude::*;
+        let (auto, failed, offer) = schedule::preferences();
         let version = if let Some(phase) = progress::busy() {
             setting_row("Rikka", env!("CARGO_PKG_VERSION"), pill(phase))
         } else {
@@ -102,6 +114,27 @@ pub(crate) fn version_row(
                 action(t.updates, Kind::Quiet, move || check(false, beta, t)),
             )
         };
+        let version = if let Some(v) = offer {
+            view()
+                .flex_col()
+                .child(version)
+                .child(pill(format!("{} · {v}", t.new_release)))
+        } else {
+            version
+        };
+        let version = view()
+            .flex_col()
+            .child(setting_row(
+                t.auto_updates,
+                if failed {
+                    t.auto_save_error
+                } else {
+                    t.auto_update_hint
+                },
+                toggle_switch(t.auto_updates, auto, schedule::toggle),
+            ))
+            .child(line())
+            .child(version);
         if channels() {
             let (title, stable, hint) = t.update_channel;
             return view()

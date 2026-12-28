@@ -112,6 +112,15 @@ pub struct Strings {
     pub diag_verbose_hint: &'static str,
     #[cfg(feature = "release-updates")]
     pub update_interrupted: &'static str,
+    pub new_release: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub auto_updates: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub auto_update_hint: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub auto_save_error: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_transfer: &'static str,
     #[cfg(feature = "release-updates")]
     pub update_retry: &'static str,
     #[cfg(feature = "release-updates")]

@@ -78,6 +78,15 @@ pub(super) const STRINGS: Strings = Strings {
     diag_verbose_hint: "開啟後記錄詳細的跨屏與輸入事件以利排查問題，關閉後無額外效能開銷。",
     #[cfg(feature = "release-updates")]
     update_interrupted: "上次更新未完成，目前版本仍可使用。可重新檢查並下載更新。",
+    new_release: "有新版本可用",
+    #[cfg(feature = "release-updates")]
+    auto_updates: "自動檢查更新",
+    #[cfg(feature = "release-updates")]
+    auto_update_hint: "每 24 小時在背景檢查，不會彈出視窗。",
+    #[cfg(feature = "release-updates")]
+    auto_save_error: "無法儲存設定，請再試一次。",
+    #[cfg(feature = "release-updates")]
+    update_transfer: "正在傳輸檔案。為避免中斷，請在傳輸完成後重新檢查更新。",
     #[cfg(feature = "release-updates")]
     update_retry: "重新檢查",
     #[cfg(feature = "release-updates")]

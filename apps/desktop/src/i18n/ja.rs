@@ -94,6 +94,15 @@ pub(super) const STRINGS: Strings = Strings {
     diag_verbose_hint: "トラブルシューティング用にカーソルと入力イベントを詳しく記録します。オフ時は負荷ゼロです。",
     #[cfg(feature = "release-updates")]
     update_interrupted: "前回の更新が完了しませんでした。このまま使用するか、更新を再確認してください。",
+    new_release: "新しいバージョン",
+    #[cfg(feature = "release-updates")]
+    auto_updates: "アップデートを自動確認",
+    #[cfg(feature = "release-updates")]
+    auto_update_hint: "24 時間ごとにバックグラウンドで確認します。",
+    #[cfg(feature = "release-updates")]
+    auto_save_error: "設定を保存できませんでした。再試行してください。",
+    #[cfg(feature = "release-updates")]
+    update_transfer: "ファイル転送中です。転送が完了してから再度更新を確認してください。",
     #[cfg(feature = "release-updates")]
     update_retry: "再確認",
     #[cfg(feature = "release-updates")]
