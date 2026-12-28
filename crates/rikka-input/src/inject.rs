@@ -15,6 +15,8 @@ pub(crate) trait KeySink {
 }
 pub(crate) trait MouseSink {
     fn inject(&mut self, f: Frame) -> Result<()>;
+    #[cfg(target_os = "macos")]
+    fn finish_exit(&mut self, _frame: Frame) {}
     fn release_buttons(&mut self);
 }
 
@@ -76,6 +78,8 @@ pub(crate) async fn run(
             }
             packet = conn.read_datagram() => Frame::parse(&packet?, screen, true)?
         };
+        #[cfg(any(windows, target_os = "macos"))]
+        let exit = (f.kind == EXIT && crate::verbose_diagnostics()).then(Instant::now);
         if f.kind == RECLAIM {
             if stop.handoff {
                 stop.returning
@@ -87,10 +91,6 @@ pub(crate) async fn run(
         if stop.reclaim.load(Ordering::Acquire) != 0 {
             mouse.release_buttons();
             keys.release()?;
-        }
-        if f.kind == EXIT {
-            // Forced return (permission revocation or hook shutdown).
-            mouse.release_buttons();
         }
         if f.kind == ENTER {
             if gate.is_active() {
@@ -131,9 +131,31 @@ pub(crate) async fn run(
             );
             result
         })?;
+        if f.kind == EXIT {
+            // Only a validated exit from a live, admitted session can settle
+            // the pointer. Never move on reclaim, revocation or shutdown.
+            #[cfg(target_os = "macos")]
+            if lease.is_some()
+                && stop.handoff
+                && !stop.is_stopped()
+                && stop.reclaim.load(Ordering::Acquire) == 0
+                && !stop.block_receive.load(Ordering::Acquire)
+            {
+                mouse.finish_exit(f);
+            }
+            mouse.release_buttons();
+        }
         if !gate.is_active() && lease.is_some() {
             keys.release()?;
             if stop.handoff && stop.reclaim.load(Ordering::Acquire) == 0 && !stop.is_stopped() {
+                #[cfg(target_os = "macos")]
+                if let Ok(mut slot) = stop.exit_trace.try_lock() {
+                    *slot = exit.map(|received| crate::mac::cursor::Exit {
+                        epoch: f.at.motion.epoch,
+                        received,
+                        published: Instant::now(),
+                    });
+                }
                 stop.focus.park(&stop);
             }
             stop.in_game.store(false, Ordering::Release);
@@ -145,6 +167,15 @@ pub(crate) async fn run(
         if receiving.load(Ordering::Relaxed) != lease.is_some() {
             receiving.store(lease.is_some(), Ordering::SeqCst);
             stop.wake.signal();
+        }
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Some(t) = exit {
+            crate::handoff::record(crate::handoff::Event::Received(
+                f.at.motion.epoch,
+                t,
+                Instant::now(),
+                stop.focus.parked_by(&stop),
+            ));
         }
     }
 }

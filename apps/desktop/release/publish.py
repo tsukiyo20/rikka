@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 
+import release_notes
 from channels import FILES, archives, gh, rank, validate
 
 
@@ -34,9 +35,11 @@ def publish(root, notes):
         raise ValueError("Invalid version or empty release notes")
     folder = root / tag
     validate(repo, tag, (folder / "latest.json").read_bytes())
-    names = {*FILES, *archives(version).values(), f"Rikka-{version}-macos-universal.dmg"}
+    if json.loads((folder / "latest.json").read_bytes())["notes"] != release_notes.read(notes).decode():
+        raise ValueError("English GitHub notes differ from the prepared feed")
+    names = {*release_notes.verify(folder, require_all=True), *FILES, *archives(version).values(), f"Rikka-{version}-macos-universal.dmg"}
     assets = {p.name: p for p in folder.iterdir()}
-    if len(names) != 7 or names != set(assets):
+    if names != set(assets):
         raise ValueError("Unexpected package contents")
     if gh("api", f"repos/{repo}/commits/main", "--jq", ".sha").strip() != commit:
         raise ValueError("main has advanced during packaging")

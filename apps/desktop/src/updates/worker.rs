@@ -91,7 +91,12 @@ mod worker {
             return Ok(());
         };
         let (process, app) = parent(pid.to_string_lossy().parse()?)?;
-        let beta = args.next().as_deref() == Some(OsStr::new("beta"));
+        let mode = args.next().ok_or("Missing update mode")?;
+        let returning = mode == OsStr::new("return-stable");
+        let beta = mode == OsStr::new("beta");
+        if !returning && !beta && mode != OsStr::new("stable") {
+            return Err("Unknown update mode".into());
+        }
         let work = std::env::current_dir()?;
         let cache = dirs::data_local_dir()
             .ok_or("Missing app data")?
@@ -108,12 +113,13 @@ mod worker {
             "id":"com.rikka.app","name":"Rikka","version":env!("CARGO_PKG_VERSION"),
             "url":"https://github.com/","publicKey":option_env!("RIKKA_UPDATE_PUBLIC_KEY").ok_or("Missing public key")?
         }).to_string().as_bytes())?;
-        let update = installer::check(
-            &config,
-            &fs::read("latest.json")?,
-            &fs::read("latest.json.sig")?,
-            beta,
-        )?
+        let manifest = fs::read("latest.json")?;
+        let signature = fs::read("latest.json.sig")?;
+        let update = if returning {
+            installer::stable_target(&config, &manifest, &signature, installer::PLATFORM)?
+        } else {
+            installer::check(&config, &manifest, &signature, beta)?
+        }
         .ok_or("Installer unavailable")?;
         // Hold the verified file open, denying writes and deletion until msiexec exits.
         let mut file = fs::OpenOptions::new()
@@ -140,6 +146,9 @@ mod worker {
             .arg(&package)
             .args(["/passive", "/norestart"])
             .raw_arg(location);
+        if returning {
+            cmd.arg("RIKKA_RETURN_STABLE=1");
+        }
         io::stdout().write_all(b"READY\n")?;
         io::stdout().flush()?;
         // SAFETY: the handle refers to the original running process, even if its PID is reused.

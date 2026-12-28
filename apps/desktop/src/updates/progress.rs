@@ -95,22 +95,23 @@ pub(crate) fn strip() -> impl IntoElement {
     })
 }
 
-pub(super) fn check(quiet: bool, beta: bool, t: &'static Strings) {
+pub(super) fn check(quiet: bool, beta: bool, lang: crate::i18n::Lang) {
+    let t = crate::i18n::strings(lang);
+    let locale = super::notes::locale(lang);
     if global::<Busy>().get_untracked().0.is_some() {
         return;
     }
-    if !quiet {
-        super::recovery::dismiss();
-    }
-    crate::diagnostics::update("checking");
     if quiet {
-        global::<Busy>().set(Busy(Some(t.update_checking)));
-    } else {
-        stage(t.update_checking);
+        super::schedule::start(beta);
+        return;
     }
+    super::schedule::manual(beta);
+    super::recovery::dismiss();
+    crate::diagnostics::update("checking");
+    stage(t.update_checking);
     Owner::detached().run(|| {
         spawn(async move {
-            let result = run(quiet, beta, t).await;
+            let result = run(quiet, beta, t, locale).await;
             global::<Status>().set(Status::default());
             global::<Busy>().set(Busy::default());
             if let Err(e) = result {
@@ -122,10 +123,23 @@ pub(super) fn check(quiet: bool, beta: bool, t: &'static Strings) {
     });
 }
 
-async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<(), String> {
+async fn run(
+    quiet: bool,
+    beta: bool,
+    t: &'static Strings,
+    locale: &'static str,
+) -> Result<(), String> {
+    if super::channels()
+        && super::rollback::eligible(quiet, beta, env!("CARGO_PKG_VERSION"))
+        && super::rollback::try_return(t)
+            .await
+            .map_err(|e| e.to_string())?
+    {
+        return Ok(());
+    }
     #[cfg(windows)]
     if super::msi::installed() {
-        return super::msi::run(quiet, beta, t)
+        return super::msi::run(quiet, beta, t, locale)
             .await
             .map_err(|e| e.to_string());
     }
@@ -139,24 +153,28 @@ async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<(), String>
         *slot.borrow_mut() = Some(offer.clone());
         true
     });
-    let mut options = UpdatePromptOptions::default().quiet(quiet);
+    let mut options = UpdatePromptOptions::default().quiet(quiet).locale(locale);
     if beta {
         options = options.channel("beta");
     }
     prompt_for_update(options).await;
-    let Some(offer) = pending.take() else {
-        if !quiet {
-            prompt(
-                format!("Rikka {}", env!("CARGO_PKG_VERSION")),
-                t.msi_current.into(),
-                t,
-                false,
-            )
-            .await;
-        }
+    finish_check(pending.take(), t).await
+}
+
+async fn finish_check(
+    offer: Option<nsh_core::runtime::UpdatePrompt>,
+    t: &'static Strings,
+) -> Result<(), String> {
+    // NSH handles no update, check errors and fallback alerts. No captured
+    // offer does not imply the installed version is current.
+    let Some(offer) = offer else {
         return Ok(());
     };
     if !confirm(&offer.version, offer.notes.as_deref(), t).await {
+        super::schedule::later(&offer.version);
+        return Ok(());
+    }
+    if !super::schedule::can_restart(t).await {
         return Ok(());
     }
     desktop::main_window().show();
@@ -165,22 +183,37 @@ async fn run(quiet: bool, beta: bool, t: &'static Strings) -> Result<(), String>
     offer
         .download(move |n, total| download(t, n, total))
         .await?;
+    if !super::schedule::can_restart(t).await {
+        return Ok(());
+    }
     super::recovery::mark(&offer.version, true).map_err(|e| e.to_string())?;
     stage(t.update_install);
     nsh_core::element::timer(std::time::Duration::from_millis(100)).await;
+    if !super::schedule::can_restart(t).await {
+        return Ok(());
+    }
     // Clear session.lock cleanly before the updater terminates and relaunches the app.
     let _ = nsh_core::element::blocking(crate::stop_network).await;
     offer.install_and_restart().await
 }
 
-pub(super) async fn confirm(version: &str, notes: Option<&str>, t: &Strings) -> bool {
-    let title = format!("Rikka {} → {version}", env!("CARGO_PKG_VERSION"));
-    let notes = notes
-        .unwrap_or_default()
-        .chars()
-        .take(500)
-        .collect::<String>();
-    prompt(title, format!("{}\n\n{notes}", t.update_question), t, true).await
+pub(super) async fn confirm(version: &str, notes: Option<&str>, t: &'static Strings) -> bool {
+    let versions = format!("{} → {version}", env!("CARGO_PKG_VERSION"));
+    desktop::main_window().show();
+    let notes = notes.unwrap_or_default().to_owned();
+    let channel = if version.contains("-beta.") {
+        "Beta"
+    } else {
+        t.update_channel.1
+    };
+    crate::ui::confirm_body(
+        t.update_available.into(),
+        move || super::notes::body(&notes, &versions, channel, t),
+        t.update_confirm,
+        Some(t.update_later),
+        Kind::Primary,
+    )
+    .await
 }
 
 pub(super) async fn prompt(title: String, message: String, t: &Strings, install: bool) -> bool {
@@ -200,6 +233,15 @@ pub(super) async fn prompt(title: String, message: String, t: &Strings, install:
 mod tests {
     use super::*;
     use crate::i18n::{Lang, strings};
+    #[test]
+    fn framework_handled_check_finishes_without_a_second_dialog() {
+        use std::task::{Context, Poll, Waker};
+        // No UI host: opening a second modal would require a window or suspend.
+        let mut check = std::pin::pin!(finish_check(None, strings(Lang::ZhHans)));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert_eq!(check.as_mut().poll(&mut cx), Poll::Ready(Ok(())));
+    }
+
     #[component]
     fn ProgressFixture() -> impl IntoElement {
         use crate::ui::{Kind, action};
@@ -215,6 +257,38 @@ mod tests {
                 }))
                 .child(strip())
         })
+    }
+
+    #[component]
+    fn OfferFixture() -> impl IntoElement {
+        let t = strings(Lang::ZhHans);
+        desktop::window().id("main").content(move || {
+            let result = signal("waiting");
+            spawn(async move {
+                let answer = confirm("1.2.10-beta.2", Some("## 更新内容\n\n- **改进**"), t).await;
+                result.set(if answer { "accepted" } else { "deferred" });
+            });
+            view()
+                .flex_1()
+                .child(dynamic(move || text(result.get())))
+                .child(crate::ui::modal_host())
+        })
+    }
+
+    #[test]
+    fn update_sheet_waits_for_explicit_consent() {
+        use nsh_engine::EngineConfig;
+        use nsh_testing::{Headless, windowed_root};
+        let t = strings(Lang::ZhHans);
+        for (button, result) in [(t.update_later, "deferred"), (t.update_confirm, "accepted")] {
+            let mut app =
+                Headless::start(EngineConfig::new(windowed_root::<OfferFixture>())).unwrap();
+            app.wait_for(t.update_available).unwrap();
+            app.wait_for("Beta").unwrap();
+            app.wait_for("更新内容").unwrap();
+            app.press(button).unwrap();
+            app.wait_for(result).unwrap();
+        }
     }
 
     #[test]

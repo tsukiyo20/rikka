@@ -388,3 +388,23 @@ async fn retrying_language_change_clears_the_save_error() -> Result<()> {
     assert_eq!(state.notice, None);
     Ok(())
 }
+
+#[tokio::test]
+async fn verbose_input_changes_only_after_successful_save() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    a.hub.save = |_| Err("disk full".into());
+    a.command(Command::SetVerboseInput(true));
+    let state = a.hub.snapshot(&a.local);
+    assert_eq!(state.notice, Some(SessionNotice::DiagnosticsNotSaved));
+    assert!(!state.verbose_input);
+    assert!(!rikka_input::verbose_diagnostics());
+    a.hub.save = |_| Ok(());
+    for enabled in [true, false] {
+        a.command(Command::SetVerboseInput(enabled));
+        let state = a.hub.snapshot(&a.local);
+        assert_eq!(state.notice, None);
+        assert_eq!(state.verbose_input, enabled);
+        assert_eq!(rikka_input::verbose_diagnostics(), enabled);
+    }
+    Ok(())
+}

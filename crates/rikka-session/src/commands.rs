@@ -94,6 +94,7 @@ pub enum Command {
     ProbeResults(Vec<(String, Probe)>),
     SetBetaUpdates(bool),
     SetThemeMode(ThemeMode),
+    SetVerboseInput(bool),
     SetLanguage(LanguagePref),
     ResetLayout,
     ReleaseFocus,
@@ -577,6 +578,15 @@ impl Hub {
                 next.theme_mode = mode;
                 if self.persist(next).is_err() {
                     self.notice = Some(SessionNotice::AppearanceNotSaved);
+                }
+            }
+            Command::SetVerboseInput(on) => {
+                let mut next = self.vault.clone();
+                next.verbose_input = on;
+                if self.persist(next).is_err() {
+                    self.notice = Some(SessionNotice::DiagnosticsNotSaved);
+                } else {
+                    rikka_input::set_verbose_diagnostics(on);
                 }
             }
             Command::SetLanguage(lang) => {

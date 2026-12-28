@@ -38,6 +38,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "リンクできません。モニターや端子の重複を確認してください。",
         ChannelNotSaved => "更新チャンネルを保存できませんでした。",
         AppearanceNotSaved => "外観設定を保存できませんでした。",
+        DiagnosticsNotSaved => "デバッグログの設定を保存できませんでした。",
         LanguageNotSaved => "言語設定を保存できませんでした。",
         ResetFailed => "配置をリセットできませんでした。",
         PairTarget => "先に相手のパソコンとペアリングしてください。",
@@ -94,6 +95,15 @@ pub(super) const STRINGS: Strings = Strings {
     diag_verbose_hint: "トラブルシューティング用にカーソルと入力イベントを詳しく記録します。オフ時は負荷ゼロです。",
     #[cfg(feature = "release-updates")]
     update_interrupted: "前回の更新が完了しませんでした。このまま使用するか、更新を再確認してください。",
+    new_release: "新しいバージョン",
+    #[cfg(feature = "release-updates")]
+    auto_updates: "アップデートを自動確認",
+    #[cfg(feature = "release-updates")]
+    auto_update_hint: "24 時間ごとにバックグラウンドで確認します。",
+    #[cfg(feature = "release-updates")]
+    auto_save_error: "設定を保存できませんでした。再試行してください。",
+    #[cfg(feature = "release-updates")]
+    update_transfer: "ファイル転送中です。転送が完了してから再度更新を確認してください。",
     #[cfg(feature = "release-updates")]
     update_retry: "再確認",
     #[cfg(feature = "release-updates")]
@@ -108,10 +118,19 @@ pub(super) const STRINGS: Strings = Strings {
     restored: "復元しました",
     backup_error: "JSON ファイルとアクセス権を確認してください。",
     #[cfg(feature = "release-updates")]
+    update_available: "新しいバージョンがあります",
+    #[cfg(feature = "release-updates")]
     update_channel: ("更新チャンネル", "安定版", "Beta には安定版も含まれます"),
     #[cfg(feature = "release-updates")]
-    update_checking: "更新を確認中…",
+    return_stable: (
+        "安定版に戻す",
+        "設定をバックアップし、以前の安定版をインストールして再起動します。ベータ版の一部の機能と設定が使えなくなることがあります。",
+        "ダウンロードして戻す",
+        "安定版を選択したまま、起動とファイル転送の完了後に再試行してください。",
+    ),
     #[cfg(feature = "release-updates")]
+    update_checking: "更新を確認中…",
+    #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "最新バージョンです。",
     #[cfg(feature = "release-updates")]
     update_confirm: "ダウンロードして再起動",

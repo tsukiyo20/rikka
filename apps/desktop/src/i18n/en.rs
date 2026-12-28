@@ -38,6 +38,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "Couldn’t link displays. Check for duplicate displays or ports.",
         ChannelNotSaved => "Couldn’t save the update channel.",
         AppearanceNotSaved => "Couldn’t save appearance settings.",
+        DiagnosticsNotSaved => "Couldn’t save the debug logging setting.",
         LanguageNotSaved => "Couldn’t save the language setting.",
         ResetFailed => "Couldn’t reset the layout.",
         PairTarget => "Pair with the destination computer first.",
@@ -96,6 +97,15 @@ pub(super) const STRINGS: Strings = Strings {
     diag_verbose_hint: "Record detailed cursor and input events for troubleshooting. Zero overhead when off.",
     #[cfg(feature = "release-updates")]
     update_interrupted: "The last update did not finish. You can keep using this version or check for updates again.",
+    new_release: "Update available",
+    #[cfg(feature = "release-updates")]
+    auto_updates: "Check for updates automatically",
+    #[cfg(feature = "release-updates")]
+    auto_update_hint: "Check every 24 hours without opening a window.",
+    #[cfg(feature = "release-updates")]
+    auto_save_error: "Could not save this preference. Try again.",
+    #[cfg(feature = "release-updates")]
+    update_transfer: "A file transfer is in progress. Check again when it finishes to avoid interrupting it.",
     #[cfg(feature = "release-updates")]
     update_retry: "Check Again",
     #[cfg(feature = "release-updates")]
@@ -110,10 +120,19 @@ pub(super) const STRINGS: Strings = Strings {
     restored: "Settings restored",
     backup_error: "Check the JSON backup and file permissions.",
     #[cfg(feature = "release-updates")]
+    update_available: "A new version of Rikka is available",
+    #[cfg(feature = "release-updates")]
     update_channel: ("Update channel", "Stable", "Beta includes stable releases"),
     #[cfg(feature = "release-updates")]
-    update_checking: "Checking for updates…",
+    return_stable: (
+        "Return to Stable",
+        "Rikka will back up local settings, install an earlier stable release and restart. Some Beta features and settings may be unavailable.",
+        "Download and revert",
+        "Keep Stable selected and wait for startup and file transfers to finish before retrying.",
+    ),
     #[cfg(feature = "release-updates")]
+    update_checking: "Checking for updates…",
+    #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "You are up to date.",
     #[cfg(feature = "release-updates")]
     update_confirm: "Download and restart",

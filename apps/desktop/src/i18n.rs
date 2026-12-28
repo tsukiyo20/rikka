@@ -112,6 +112,15 @@ pub struct Strings {
     pub diag_verbose_hint: &'static str,
     #[cfg(feature = "release-updates")]
     pub update_interrupted: &'static str,
+    pub new_release: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub auto_updates: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub auto_update_hint: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub auto_save_error: &'static str,
+    #[cfg(feature = "release-updates")]
+    pub update_transfer: &'static str,
     #[cfg(feature = "release-updates")]
     pub update_retry: &'static str,
     #[cfg(feature = "release-updates")]
@@ -126,10 +135,14 @@ pub struct Strings {
     pub restored: &'static str,
     pub backup_error: &'static str,
     #[cfg(feature = "release-updates")]
+    pub update_available: &'static str,
+    #[cfg(feature = "release-updates")]
     pub update_channel: (&'static str, &'static str, &'static str),
     #[cfg(feature = "release-updates")]
-    pub update_checking: &'static str,
+    pub return_stable: (&'static str, &'static str, &'static str, &'static str),
     #[cfg(feature = "release-updates")]
+    pub update_checking: &'static str,
+    #[cfg(all(windows, feature = "release-updates"))]
     pub msi_current: &'static str,
     #[cfg(feature = "release-updates")]
     pub update_confirm: &'static str,
@@ -552,6 +565,7 @@ mod tests {
             DirectConnectionFailed,
             PairingEnded,
             WorkspaceNotSaved,
+            DiagnosticsNotSaved,
             LanguageNotSaved,
         ] {
             let mut translations = std::collections::HashSet::new();

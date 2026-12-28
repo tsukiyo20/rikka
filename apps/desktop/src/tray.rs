@@ -255,6 +255,7 @@ pub fn install(
     island: crate::pages::files::IslandController,
     open_window: impl Fn() + Clone + 'static,
     show_files: impl Fn() + Clone + 'static,
+    show_updates: impl Fn() + Clone + 'static,
 ) {
     desktop::set_quit_mode(QuitMode::Explicit);
     desktop::on_reopen(open_window.clone());
@@ -372,6 +373,12 @@ pub fn install(
         }
         if pending {
             menu.push(MenuItem::new(t.file_incoming).on_select(show_files));
+        }
+        if let Some(version) = crate::updates::notice() {
+            menu.push(
+                MenuItem::new(format!("{} · {version}", t.new_release))
+                    .on_select(show_updates.clone()),
+            );
         }
         menu.push(MenuItem::new(t.tray_open).on_select(open_item));
         menu.push(MenuItem::new(t.tray_quit).on_select(|| {

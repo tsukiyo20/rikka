@@ -6,12 +6,19 @@ import unittest
 from pathlib import Path
 
 from msi_ui import install_ui
+from prepare import return_capability
 
 
 @unittest.skipUnless(all(shutil.which(tool) for tool in ("wixl", "msiinfo", "msibuild")),
                      "requires msitools")
 class InstallerTest(unittest.TestCase):
+    def test_stable_can_replace_beta_only_with_explicit_opt_in(self):
+        self.check_installer(True)
+
     def test_interactive_install_and_silent_mode(self):
+        self.check_installer(False)
+
+    def check_installer(self, stable):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             shutil.copy(Path(__file__).resolve().parents[1] / "windows.wxs", folder)
@@ -21,12 +28,24 @@ class InstallerTest(unittest.TestCase):
             msi = folder / "setup.msi"
             subprocess.run(["wixl", "-D", "ProductVersion=0.1.10", "-D", "UpdateWorker=1", "-a", "x64",
                             "-o", msi, "windows.wxs"], cwd=tmp, check=True)
-            install_ui(msi)
+            install_ui(msi, stable=stable)
+
+            version = "1.2.10" if stable else "1.2.11-beta.1"
+            capability = {"returnToStable": {"protocol": 1, "schema": 2}} if stable else {}
+            self.assertEqual(return_capability(version, msi), capability)
+            with self.assertRaises(ValueError):
+                return_capability("1.2.11-beta.1" if stable else "1.2.10", msi)
 
             def rows(name):
                 lines = subprocess.check_output(["msiinfo", "export", msi, name]).decode()
                 return [line.split("\t") for line in lines.splitlines()[3:]]
 
+            downgrade, = [r for r in rows("Upgrade") if r[-1] == "WIX_DOWNGRADE_DETECTED"]
+            self.assertEqual(downgrade[1:5], ["0.1.10", "", "", "1" if stable else "2"])
+            guard = ' OR RIKKA_RETURN_STABLE = "1"' if stable else ""
+            self.assertEqual(rows("LaunchCondition")[0][0], "NOT WIX_DOWNGRADE_DETECTED" + guard)
+            secure = dict(rows("Property"))["SecureCustomProperties"].split(";")
+            self.assertEqual("RIKKA_RETURN_STABLE" in secure, stable)
             self.assertIn("RikkaUpdate.exe", [r[2] for r in rows("File")])
             execute = {r[0]:int(r[2]) for r in rows("InstallExecuteSequence")}
             self.assertLess(execute["InstallInitialize"], execute["RemoveExistingProducts"])

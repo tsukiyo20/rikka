@@ -5,6 +5,8 @@ mod fullscreen;
 mod keys;
 pub mod protocol;
 pub use failure::InputFailure;
+#[cfg(any(windows, target_os = "macos"))]
+mod handoff;
 pub mod session;
 mod wake;
 pub mod windows_ipc;
@@ -29,10 +31,10 @@ static PHYSICAL_LBUTTON_DOWN: std::sync::atomic::AtomicBool =
 static VERBOSE_DIAGNOSTICS: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// Enable verbose input/cursor timing logs (automatically enabled on `-beta.`
-/// builds and disabled on stable releases to keep production logs compact, or
-/// toggled live from General → Diagnostics with zero overhead when off).
+/// Apply the local input diagnostics preference, off by default on every channel.
 pub fn set_verbose_diagnostics(enabled: bool) {
+    #[cfg(any(windows, target_os = "macos"))]
+    handoff::configure(enabled);
     let prev = VERBOSE_DIAGNOSTICS.swap(enabled, std::sync::atomic::Ordering::Relaxed);
     if prev != enabled {
         tracing::info!(enabled, "verbose input diagnostics toggled");

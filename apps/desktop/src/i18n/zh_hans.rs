@@ -28,6 +28,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "无法关联，请检查屏幕和端口是否重复。",
         ChannelNotSaved => "保存更新通道失败。",
         AppearanceNotSaved => "保存外观设置失败。",
+        DiagnosticsNotSaved => "无法保存详细调试日志设置。",
         LanguageNotSaved => "保存语言设置失败。",
         ResetFailed => "重置布局失败。",
         PairTarget => "请先配对目标设备。",
@@ -78,6 +79,15 @@ pub(super) const STRINGS: Strings = Strings {
     diag_verbose_hint: "开启后记录详细的穿屏与输入事件以便排查问题，关闭后无额外性能开销。",
     #[cfg(feature = "release-updates")]
     update_interrupted: "上次更新未完成，当前版本仍可使用。可重新检查并下载更新。",
+    new_release: "发现新版本",
+    #[cfg(feature = "release-updates")]
+    auto_updates: "自动检查更新",
+    #[cfg(feature = "release-updates")]
+    auto_update_hint: "每 24 小时在后台检查，不会弹窗。",
+    #[cfg(feature = "release-updates")]
+    auto_save_error: "设置保存失败，请重试。",
+    #[cfg(feature = "release-updates")]
+    update_transfer: "正在传输文件。为避免中断，请在传输完成后重新检查更新。",
     #[cfg(feature = "release-updates")]
     update_retry: "重新检查",
     #[cfg(feature = "release-updates")]
@@ -92,10 +102,19 @@ pub(super) const STRINGS: Strings = Strings {
     restored: "设置已恢复",
     backup_error: "操作失败，请检查 JSON 备份和文件权限。",
     #[cfg(feature = "release-updates")]
+    update_available: "发现新版本",
+    #[cfg(feature = "release-updates")]
     update_channel: ("更新通道", "正式版", "Beta 也会接收正式版"),
     #[cfg(feature = "release-updates")]
-    update_checking: "正在检查更新…",
+    return_stable: (
+        "返回正式版",
+        "将备份本机设置，安装较早的正式版并重启。部分测试功能和设置可能不可用。",
+        "下载并回退",
+        "请保持正式版通道，等待连接就绪且文件传输结束后重试。",
+    ),
     #[cfg(feature = "release-updates")]
+    update_checking: "正在检查更新…",
+    #[cfg(all(windows, feature = "release-updates"))]
     msi_current: "已是最新版本。",
     #[cfg(feature = "release-updates")]
     update_confirm: "下载并重启",
