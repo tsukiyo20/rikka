@@ -115,11 +115,27 @@ impl ClickTracker {
     }
 }
 
+// A CoreGraphics snapshot before the warp, not proof of what was scanned out.
+fn cursor_snapshot() -> Option<(f64, f64)> {
+    // SAFETY: a null source requests the current event state. The create rule
+    // gives us one reference; read its location before releasing that reference.
+    unsafe {
+        let event = CGEventCreate(null_mut());
+        if event.is_null() {
+            return None;
+        }
+        let pos = CGEventGetLocation(event);
+        CFRelease(event.cast());
+        Some((pos.x, pos.y))
+    }
+}
+
 struct MacMouse {
     origin: (i32, i32),
     game: bool,
     held: [bool; 5],
     last: CGPoint,
+    last_motion: Option<(u64, Instant)>,
     clicks: ClickTracker,
     stop: StopHandle,
 }
@@ -131,8 +147,18 @@ impl MacMouse {
             game: false,
             held: [false; 5],
             last: CGPoint::new(0., 0.),
+            last_motion: None,
             clicks: ClickTracker::default(),
             stop,
+        }
+    }
+
+    // A repeated REST or button at the same sample does not refresh its age.
+    fn trace_post(&mut self, seq: u64, enabled: bool) {
+        if !enabled || self.game {
+            self.last_motion = None;
+        } else if self.last_motion.is_none_or(|(previous, _)| previous != seq) {
+            self.last_motion = Some((seq, Instant::now()));
         }
     }
 
@@ -210,6 +236,9 @@ impl MouseSink for MacMouse {
         // Drain CoreGraphics/SkyLight autoreleased objects (such as CGEvent CFData buffers)
         // on tokio worker threads, which do not have a Cocoa run-loop autorelease pool.
         objc2::rc::autoreleasepool(|_| {
+            if f.kind == ENTER || f.kind == GAME {
+                self.last_motion = None;
+            }
             if f.kind == ENTER {
                 self.game = false;
                 self.clicks.reset();
@@ -240,6 +269,7 @@ impl MouseSink for MacMouse {
             if !self.game || f.kind == REL_MOVE {
                 let mv = self.motion_event(pos, f);
                 post_tagged(mv)?;
+                self.trace_post(f.at.motion.seq, crate::verbose_diagnostics());
                 // Allow dragging files to the screen edge even when controlled by a remote mouse.
                 if self.held[0] {
                     self.stop
@@ -313,24 +343,38 @@ impl MouseSink for MacMouse {
             Ok(())
         })
     }
-    fn finish_exit(&mut self, f: Frame) {
-        if let Some(target) = self.exit_target(f) {
-            // Warp does not post a synthetic move or echo through the event tap.
-            // A failure must not delay hiding or abort the input session.
-            let start = crate::verbose_diagnostics().then(Instant::now);
-            let success = CGDisplay::warp_mouse_cursor_position(target).is_ok();
-            if let Some(start) = start {
-                let warp_us = start.elapsed().as_micros() as u64;
-                let gap = (target.x - self.last.x)
-                    .abs()
-                    .max((target.y - self.last.y).abs()) as u32;
-                crate::handoff::record(crate::handoff::Event::Edge(
-                    f.at.motion.epoch,
-                    gap,
-                    success,
-                    warp_us,
-                ));
+    fn finish_exit(&mut self, f: Frame, received: Option<Instant>) {
+        let target = self.exit_target(f);
+        let mut sample = received.map(|received| {
+            let start = Instant::now();
+            let actual = cursor_snapshot();
+            crate::handoff::EdgeSample {
+                epoch: f.at.motion.epoch,
+                exit_seq: f.at.motion.seq,
+                last: self.last_motion,
+                received,
+                injected: (self.last.x, self.last.y),
+                actual,
+                target: (
+                    f.at.motion.x as f64 + self.origin.0 as f64,
+                    f.at.motion.y as f64 + self.origin.1 as f64,
+                ),
+                probe_us: start.elapsed().as_micros() as u64,
+                warp: None,
+                game: self.game,
+                dragging: self.held.iter().any(|v| *v),
             }
+        });
+        if let Some(target) = target {
+            // Never wait for presentation or retry a failed correction.
+            let start = sample.as_ref().map(|_| Instant::now());
+            let success = CGDisplay::warp_mouse_cursor_position(target).is_ok();
+            if let (Some(trace), Some(start)) = (&mut sample, start) {
+                trace.warp = Some((success, start.elapsed().as_micros() as u64));
+            }
+        }
+        if let Some(sample) = sample {
+            crate::handoff::record(crate::handoff::Event::Edge(sample));
         }
     }
     fn release_buttons(&mut self) {
@@ -591,4 +635,20 @@ fn exit_target_uses_actual_display_edges_and_skips_drag_or_game() {
     assert!(while_held.is_none());
     mouse.last = CGPoint::new(1079., 600.);
     assert!(mouse.exit_target(edge).is_none());
+}
+
+#[test]
+fn repeated_positions_preserve_the_move_time_and_disabled_tracing_forgets_it() {
+    let mut mouse = MacMouse::new((0, 0), StopHandle::new());
+    let old = Instant::now() - Duration::from_millis(50);
+    mouse.last_motion = Some((9, old));
+    mouse.trace_post(9, true);
+    assert_eq!(mouse.last_motion, Some((9, old)));
+    mouse.trace_post(10, true);
+    assert!(matches!(mouse.last_motion, Some((10, t)) if t > old));
+    mouse.trace_post(11, false);
+    assert!(mouse.last_motion.is_none());
+    mouse.game = true;
+    mouse.trace_post(12, true);
+    assert!(mouse.last_motion.is_none());
 }

@@ -10,7 +10,7 @@ use std::{
 
 #[derive(Debug)]
 pub(crate) enum Event {
-    Queued(u64, Instant),
+    Queued(u64, Instant, SenderMotion),
     Written(u64, Instant, Instant, u64),
     Received(u64, Instant, Instant, bool),
     #[cfg(target_os = "macos")]
@@ -24,11 +24,52 @@ pub(crate) enum Event {
         retries: u32,
     },
     #[cfg(target_os = "macos")]
-    Edge(u64, u32, bool, u64),
+    Edge(EdgeSample),
     #[cfg(target_os = "macos")]
     Visibility(u64, bool),
     #[cfg(target_os = "macos")]
     Error(bool, i32, u32),
+}
+
+// Source sequence numbers count samples, not datagrams. Rate limiting and
+// the synthetic edge sample on EXIT can advance them without a lost packet.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct SenderMotion {
+    pub exit_seq: u64,
+    pub last_move: Option<(u64, Instant)>,
+    pub last_absolute: Option<Instant>,
+    pub pending: bool,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Debug)]
+pub(crate) struct EdgeSample {
+    pub epoch: u64,
+    pub exit_seq: u64,
+    pub last: Option<(u64, Instant)>,
+    pub received: Instant,
+    pub injected: (f64, f64),
+    pub actual: Option<(f64, f64)>,
+    pub target: (f64, f64),
+    pub probe_us: u64,
+    pub warp: Option<(bool, u64)>,
+    pub game: bool,
+    pub dragging: bool,
+}
+
+#[cfg(target_os = "macos")]
+impl EdgeSample {
+    fn gap(&self) -> (f64, f64) {
+        (
+            self.target.0 - self.injected.0,
+            self.target.1 - self.injected.1,
+        )
+    }
+
+    fn sequence_gap(&self) -> Option<u64> {
+        self.last
+            .and_then(|(seq, _)| self.exit_seq.checked_sub(seq))
+    }
 }
 
 static TX: RwLock<Option<SyncSender<Event>>> = RwLock::new(None);
@@ -96,7 +137,16 @@ impl Stats {
     fn record(&mut self, event: Event) {
         use Event::*;
         match event {
-            Queued(epoch, t) => {
+            Queued(epoch, t, motion) => {
+                tracing::info!(
+                    epoch,
+                    exit_seq = motion.exit_seq,
+                    last_move_seq = ?motion.last_move.map(|(seq,_)| seq),
+                    last_move_age_us = ?motion.last_move.map(|(_,sent)| us(sent,t)),
+                    last_absolute_age_us = ?motion.last_absolute.map(|at| us(at,t)),
+                    pending_move = motion.pending,
+                    "EXIT source motion"
+                );
                 if self.queued.len() == 128 {
                     self.queued.pop_front();
                 }
@@ -147,8 +197,26 @@ impl Stats {
                 );
             }
             #[cfg(target_os = "macos")]
-            Edge(epoch, gap, success, warp_us) => {
-                tracing::info!(epoch, gap, success, warp_us, "EXIT macOS edge correction")
+            Edge(sample) => {
+                let (gap_x, gap_y) = sample.gap();
+                tracing::info!(
+                    epoch = sample.epoch,
+                    exit_seq = sample.exit_seq,
+                    last_motion_seq = ?sample.last.map(|(seq,_)| seq),
+                    motion_sequence_gap = ?sample.sequence_gap(),
+                    last_motion_age_us = ?sample.last.map(|(_,t)| us(t,sample.received)),
+                    last_injected_position = ?sample.injected,
+                    actual_cursor_position = ?sample.actual,
+                    exit_position = ?sample.target,
+                    gap_x, gap_y,
+                    gap = gap_x.abs().max(gap_y.abs()),
+                    probe_us = sample.probe_us,
+                    success = ?sample.warp.map(|(ok,_)|ok),
+                    warp_us = ?sample.warp.map(|(_,elapsed)|elapsed),
+                    game = sample.game,
+                    dragging = sample.dragging,
+                    "EXIT macOS edge correction"
+                )
             }
             #[cfg(target_os = "macos")]
             Visibility(epoch, visible) => {
@@ -165,12 +233,39 @@ impl Stats {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn edge_metrics_use_local_coordinates_and_do_not_infer_packet_loss() {
+        let now = Instant::now();
+        let mut sample = EdgeSample {
+            epoch: 155,
+            exit_seq: 101,
+            last: Some((98, now)),
+            received: now + std::time::Duration::from_micros(1234),
+            injected: (-27., 600.),
+            actual: None,
+            target: (-1., 597.),
+            probe_us: 12,
+            warp: None,
+            game: false,
+            dragging: false,
+        };
+        assert_eq!(sample.gap(), (26., -3.));
+        assert_eq!(sample.sequence_gap(), Some(3));
+        assert_eq!(us(sample.last.unwrap().1, sample.received), 1234);
+        sample.last = Some((101, now));
+        assert_eq!(sample.sequence_gap(), Some(0));
+        sample.last = None;
+        assert_eq!(sample.sequence_gap(), None);
+        Stats::default().record(Event::Edge(sample));
+    }
+
     #[test]
     fn dropped_samples_do_not_mix_epochs_or_grow_without_bound() {
         let mut stats = Stats::default();
         let t = Instant::now();
         for i in 0..150 {
-            stats.record(Event::Queued(i, t));
+            stats.record(Event::Queued(i, t, SenderMotion::default()));
         }
         assert_eq!(stats.queued.len(), 128);
         stats.record(Event::Written(0, t, t, 0));
