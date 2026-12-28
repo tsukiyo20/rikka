@@ -1,4 +1,5 @@
 //! MSI installations share the signed NSH feed but never unpack the portable ZIP.
+use super::feed::{DOWNLOAD_TIMEOUT, get};
 use super::installer::{self, Result};
 use super::progress::{self, prompt};
 use crate::i18n::Strings;
@@ -32,45 +33,8 @@ struct Offer {
     signature: Vec<u8>,
 }
 
-struct Timeouts {
-    connect: u64,
-    read: u64,
-    global: u64,
-}
-
-const METADATA_TIMEOUT: Timeouts = Timeouts {
-    connect: 10,
-    read: 15,
-    global: 20,
-};
-
-const DOWNLOAD_TIMEOUT: Timeouts = Timeouts {
-    connect: 15,
-    read: 30,
-    global: 1800,
-};
-
-fn get(url: &str, timeouts: Timeouts) -> Result<impl Read> {
-    let agent = ureq::Agent::config_builder()
-        .https_only(true)
-        .timeout_connect(Some(Duration::from_secs(timeouts.connect)))
-        .timeout_recv_response(Some(Duration::from_secs(timeouts.read)))
-        .timeout_per_read(Some(Duration::from_secs(timeouts.read)))
-        .timeout_global(Some(Duration::from_secs(timeouts.global)))
-        .build()
-        .new_agent();
-    Ok(agent.get(url).call()?.into_body().into_reader())
-}
-
 fn metadata(url: &str, max: u64) -> Result<Vec<u8>> {
-    let mut data = Vec::new();
-    get(url, METADATA_TIMEOUT)?
-        .take(max + 1)
-        .read_to_end(&mut data)?;
-    if data.len() as u64 > max {
-        return Err("Update metadata is too large".into());
-    }
-    Ok(data)
+    super::feed::metadata(url, max)
 }
 
 fn find(beta: bool, locale: &str) -> Result<Option<Offer>> {
@@ -158,7 +122,7 @@ fn download_once(offer: &Offer, progress: &AtomicU64) -> Result<tempfile::TempDi
 
 // A copy outside INSTALLDIR can wait for clean shutdown without locking
 // files that Windows Installer needs to replace. Reuse the cache on each run.
-fn start_worker(path: &Path, beta: bool) -> Result<()> {
+fn start_worker(path: &Path, beta: bool) -> Result<std::process::Child> {
     let target = path.parent().ok_or("No cache directory")?.join(WORKER);
     let mut source = fs::File::open(worker().ok_or("Missing update worker")?)?;
     let mut copy = tempfile::NamedTempFile::new_in(path)?;
@@ -183,7 +147,7 @@ fn start_worker(path: &Path, beta: bool) -> Result<()> {
         let _ = child.wait();
         return Err("Update worker did not start. Rikka is still running.".into());
     }
-    Ok(())
+    Ok(child)
 }
 
 pub(super) async fn run(
@@ -214,6 +178,10 @@ pub(super) async fn run(
         }
     };
     if !progress::confirm(&offer.asset.version, offer.asset.notes.as_deref(), t).await {
+        super::schedule::later(&offer.asset.version);
+        return Ok(());
+    }
+    if !super::schedule::can_restart(t).await {
         return Ok(());
     }
     desktop::main_window().show();
@@ -230,15 +198,28 @@ pub(super) async fn run(
     }
     let work = job.await??;
     progress::stage(t.update_verify);
+    if !super::schedule::can_restart(t).await {
+        return Ok(());
+    }
     super::recovery::mark(&version, true)?;
-    blocking(move || -> Result<()> {
-        start_worker(work.path(), beta)?;
-        let _ = work.keep();
-        Ok(())
-    })
-    .await??;
+    let (mut child, work) =
+        blocking(move || -> Result<_> { Ok((start_worker(work.path(), beta)?, work)) }).await??;
     progress::stage(t.update_install);
     timer(Duration::from_millis(100)).await;
+    // Signature and MSI validation may take seconds. The helper is still
+    // waiting for our process handle, so we can cancel it before quitting.
+    if super::schedule::transferring() {
+        blocking(move || -> Result<()> {
+            child.kill()?;
+            child.wait()?;
+            drop(work);
+            Ok(())
+        })
+        .await??;
+        super::schedule::transfer_notice(t).await;
+        return Ok(());
+    }
+    let _ = work.keep();
     // Flush shutdown, stop optional input service so Rikka.exe is unlocked, and
     // clear session.lock before quitting for the MSI worker.
     let _ = blocking(crate::service::stop_for_update).await;

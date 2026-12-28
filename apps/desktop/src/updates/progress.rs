@@ -101,15 +101,14 @@ pub(super) fn check(quiet: bool, beta: bool, lang: crate::i18n::Lang) {
     if global::<Busy>().get_untracked().0.is_some() {
         return;
     }
-    if !quiet {
-        super::recovery::dismiss();
-    }
-    crate::diagnostics::update("checking");
     if quiet {
-        global::<Busy>().set(Busy(Some(t.update_checking)));
-    } else {
-        stage(t.update_checking);
+        super::schedule::start(beta);
+        return;
     }
+    super::schedule::manual(beta);
+    super::recovery::dismiss();
+    crate::diagnostics::update("checking");
+    stage(t.update_checking);
     Owner::detached().run(|| {
         spawn(async move {
             let result = run(quiet, beta, t, locale).await;
@@ -164,6 +163,10 @@ async fn finish_check(
         return Ok(());
     };
     if !confirm(&offer.version, offer.notes.as_deref(), t).await {
+        super::schedule::later(&offer.version);
+        return Ok(());
+    }
+    if !super::schedule::can_restart(t).await {
         return Ok(());
     }
     desktop::main_window().show();
@@ -172,9 +175,15 @@ async fn finish_check(
     offer
         .download(move |n, total| download(t, n, total))
         .await?;
+    if !super::schedule::can_restart(t).await {
+        return Ok(());
+    }
     super::recovery::mark(&offer.version, true).map_err(|e| e.to_string())?;
     stage(t.update_install);
     nsh_core::element::timer(std::time::Duration::from_millis(100)).await;
+    if !super::schedule::can_restart(t).await {
+        return Ok(());
+    }
     // Clear session.lock cleanly before the updater terminates and relaunches the app.
     let _ = nsh_core::element::blocking(crate::stop_network).await;
     offer.install_and_restart().await

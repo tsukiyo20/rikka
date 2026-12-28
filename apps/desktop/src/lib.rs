@@ -180,6 +180,13 @@ pub fn App() -> impl IntoElement {
         island,
         reopen_window.clone(),
         show_files,
+        {
+            let reopen = reopen_window.clone();
+            move || {
+                active_tab.set(Tab::General);
+                reopen();
+            }
+        },
     );
     desktop::on_quit_request(|| {
         stop_network();
@@ -213,6 +220,7 @@ pub fn App() -> impl IntoElement {
 
     #[cfg(feature = "release-updates")]
     {
+        updates::schedule::install(state);
         let checked = signal(false);
         effect(move || {
             if checked.get_untracked() {
@@ -650,6 +658,7 @@ pub fn App() -> impl IntoElement {
                                 nav(
                                     t.nav_general,
                                     SLIDERS,
+                                    updates::notice().is_some(),
                                     move || active_tab.get() == Tab::General,
                                     move || active_tab.set(Tab::General),
                                 )

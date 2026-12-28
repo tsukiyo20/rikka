@@ -79,6 +79,15 @@ pub(super) const STRINGS: Strings = Strings {
     diag_verbose_hint: "开启后记录详细的穿屏与输入事件以便排查问题，关闭后无额外性能开销。",
     #[cfg(feature = "release-updates")]
     update_interrupted: "上次更新未完成，当前版本仍可使用。可重新检查并下载更新。",
+    new_release: "发现新版本",
+    #[cfg(feature = "release-updates")]
+    auto_updates: "自动检查更新",
+    #[cfg(feature = "release-updates")]
+    auto_update_hint: "每 24 小时在后台检查，不会弹窗。",
+    #[cfg(feature = "release-updates")]
+    auto_save_error: "设置保存失败，请重试。",
+    #[cfg(feature = "release-updates")]
+    update_transfer: "正在传输文件。为避免中断，请在传输完成后重新检查更新。",
     #[cfg(feature = "release-updates")]
     update_retry: "重新检查",
     #[cfg(feature = "release-updates")]

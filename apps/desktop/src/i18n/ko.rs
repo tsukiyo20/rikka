@@ -91,6 +91,15 @@ pub(super) const STRINGS: Strings = Strings {
     diag_verbose_hint: "문제 해결을 위해 커서 및 입력 이벤트를 자세히 기록합니다. 끄면 성능 영향이 없습니다.",
     #[cfg(feature = "release-updates")]
     update_interrupted: "지난 업데이트가 완료되지 않았습니다. 현재 버전을 계속 사용하거나 업데이트를 다시 확인할 수 있습니다.",
+    new_release: "새 버전 사용 가능",
+    #[cfg(feature = "release-updates")]
+    auto_updates: "자동으로 업데이트 확인",
+    #[cfg(feature = "release-updates")]
+    auto_update_hint: "24시간마다 팝업 없이 백그라운드에서 확인합니다.",
+    #[cfg(feature = "release-updates")]
+    auto_save_error: "설정을 저장하지 못했습니다. 다시 시도하세요.",
+    #[cfg(feature = "release-updates")]
+    update_transfer: "파일을 전송 중입니다. 전송이 끝난 후 업데이트를 다시 확인하세요.",
     #[cfg(feature = "release-updates")]
     update_retry: "다시 확인",
     #[cfg(feature = "release-updates")]
