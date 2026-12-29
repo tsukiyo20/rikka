@@ -227,7 +227,6 @@ pub struct Strings {
     pub ws_show: &'static str,
     pub ws_hide_display: &'static str,
     pub ws_show_display: &'static str,
-    pub ws_attached: &'static str,
     pub ws_routed: &'static str,
     pub ws_inferred: &'static str,
     pub ws_other_input: &'static str,
