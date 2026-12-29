@@ -26,6 +26,7 @@ pub(super) fn exchange_hint<'a>(
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     let switch_recording = signal(false);
+    let kvm_recording = signal(false);
     let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
     page_shell(view().child(dynamic(move || {
         let s = stable_state.get();
@@ -257,18 +258,43 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         };
 
         let switch_send = dispatch.clone();
-        let input = input.child(line()).child(setting_row(
-            t.switch_shortcut_title,
-            t.switch_shortcut_desc,
-            crate::pages::files::shortcut_recorder_with(
-                switch_recording,
-                s.options.switch_shortcut.clone(),
-                s.os == "macos",
+        let kvm_shortcut_send = dispatch.clone();
+        let kvm_relay_send = dispatch.clone();
+        let input = input
+            .child(line())
+            .child(setting_row(
                 t.switch_shortcut_title,
-                t,
-                move |combo| switch_send(Command::SetSwitchShortcut(combo)),
-            ),
-        ));
+                t.switch_shortcut_desc,
+                crate::pages::files::shortcut_recorder_with(
+                    switch_recording,
+                    s.options.switch_shortcut.clone(),
+                    s.os == "macos",
+                    t.switch_shortcut_title,
+                    t,
+                    move |combo| switch_send(Command::SetSwitchShortcut(combo)),
+                ),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.kvm_shortcut_title,
+                t.kvm_shortcut_desc,
+                crate::pages::files::shortcut_recorder_with(
+                    kvm_recording,
+                    s.options.kvm_shortcut.clone(),
+                    s.os == "macos",
+                    t.kvm_shortcut_title,
+                    t,
+                    move |combo| kvm_shortcut_send(Command::SetKvmShortcut(combo)),
+                ),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.kvm_auto_relay_title,
+                t.kvm_auto_relay_desc,
+                toggle_switch(t.kvm_auto_relay_title, s.options.kvm_auto_relay, move |v| {
+                    kvm_relay_send(Command::SetKvmAutoRelay(v))
+                }),
+            ));
 
         view()
             .flex_col()

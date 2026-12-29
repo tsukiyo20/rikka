@@ -432,6 +432,10 @@ pub(super) const STRINGS: Strings = Strings {
     mac_shortcuts_desc: "控制 Mac 时，Ctrl 对应 ⌘，Win 对应 ⌃。",
     switch_shortcut_title: "快捷键切换设备",
     switch_shortcut_desc: "按下快捷键直接将键鼠焦点切到下一台在线电脑（再次按下返回本机）。",
+    kvm_shortcut_title: "共享显示器 KVM 快捷键",
+    kvm_shortcut_desc: "按顺序循环切换共享显示器的信号源（画面切走后仍可随时按快捷键切回或切往下一台）。",
+    kvm_auto_relay_title: "单显示器 KVM 自动跟随转发",
+    kvm_auto_relay_desc: "显示器切往其他电脑时自动将键鼠转发至当前画面主机，兼容显示器自带硬件 KVM。",
 
     gen_subtitle: "外观、语言、启动项与局域网诊断",
     gen_section_appearance: "外观与语言",

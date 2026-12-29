@@ -709,3 +709,152 @@ fn popup_menu_callback_survives_mid_menu_snapshot_update() {
         } if peer == "peer-win" && screen == "mac-tcl" && remote == "win-tcl"
     )));
 }
+
+#[test]
+fn multi_host_single_monitor_kvm_card_switches_target_and_toggles_auto_relay() {
+    static KVM_COMMANDS: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+
+    #[component]
+    fn MultiHostKvmFixture() -> impl IntoElement {
+        let log = KVM_COMMANDS.get_or_init(|| Mutex::new(Vec::new()));
+        log.lock().unwrap().clear();
+        let mut plan_win = rikka_session::PanelPlan::default();
+        plan_win.links.push(rikka_session::PanelLink {
+            local: "mac-4k".into(),
+            remote: "win-4k".into(),
+            on_peer: false,
+            elsewhere: false,
+            wiring: rikka_session::Wiring {
+                here: Some(15),
+                there: Some(17),
+            },
+            local_fingerprint: Some("fp-4k".into()),
+            remote_fingerprint: Some("fp-4k".into()),
+        });
+        let mut panels = std::collections::BTreeMap::new();
+        panels.insert("peer-win".into(), plan_win);
+        let mut grants = std::collections::BTreeMap::new();
+        grants.insert(("peer-win".into(), "mac-4k".into()), true);
+        let mut diagnostics = std::collections::BTreeMap::new();
+        diagnostics.insert(
+            "peer-win".into(),
+            rikka_session::Diagnostics {
+                generation: 3,
+                ..Default::default()
+            },
+        );
+        let options = rikka_session::Options {
+            kvm_shortcut: "ctrl+alt+shift+k".into(),
+            ..Default::default()
+        };
+        let state = signal(Snapshot {
+            name: "MacStudio".into(),
+            os: "macos".into(),
+            ready: true,
+            language: LanguagePref::ZhHans,
+            options,
+            local_displays: vec![DisplayInfo {
+                id: "mac-4k".into(),
+                name: "Dell U2723QE".into(),
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+                scale: 2.0,
+                primary: true,
+                hidden: false,
+                probe: Default::default(),
+            }],
+            devices: vec![Device {
+                id: "peer-win".into(),
+                name: "WorkPC".into(),
+                os: "windows".into(),
+                app_version: None,
+                state: State::Connected,
+                trusted: true,
+                edge: Edge::Right,
+                pos: None,
+                hidden: false,
+                displays: vec![DisplayInfo {
+                    id: "win-4k".into(),
+                    name: "Dell U2723QE".into(),
+                    x: 0,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                    scale: 2.0,
+                    primary: true,
+                    hidden: false,
+                    probe: Default::default(),
+                }],
+                sharing: false,
+                controlling: false,
+                rtt_ms: None,
+                jitter_ms: 0,
+                effective_hz: 0,
+            }],
+            panels,
+            grants,
+            diagnostics,
+            kvm: Some(rikka_session::KvmState {
+                screen_id: "mac-4k".into(),
+                screen_name: "Dell U2723QE".into(),
+                single_display: true,
+                owner: None,
+                hosts: vec![
+                    rikka_session::KvmHost {
+                        id: "local-mac".into(),
+                        name: "MacStudio".into(),
+                        is_local: true,
+                        active: true,
+                        ready: true,
+                        port: Some(15),
+                    },
+                    rikka_session::KvmHost {
+                        id: "peer-win".into(),
+                        name: "WorkPC".into(),
+                        is_local: false,
+                        active: false,
+                        ready: true,
+                        port: Some(17),
+                    },
+                    rikka_session::KvmHost {
+                        id: "peer-laptop".into(),
+                        name: "MacBook".into(),
+                        is_local: false,
+                        active: false,
+                        ready: true,
+                        port: Some(27),
+                    },
+                ],
+                auto_relay: false,
+                ready: true,
+            }),
+            ..Default::default()
+        });
+        let dispatch: Dispatcher = Arc::new(|cmd| {
+            KVM_COMMANDS.get().unwrap().lock().unwrap().push(cmd);
+        });
+        page(state, dispatch, || {})
+    }
+
+    let mut app = Headless::start({
+        let mut config = EngineConfig::new(windowed_root::<MultiHostKvmFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config
+    })
+    .unwrap();
+    app.wait_for("WorkPC · HDMI 1").unwrap();
+    app.wait_for("MacBook · USB-C").unwrap();
+    app.press("MacBook · USB-C").unwrap();
+    app.press("单显示器 KVM 自动跟随转发").unwrap();
+
+    let commands = KVM_COMMANDS.get().unwrap().lock().unwrap();
+    assert!(matches!(
+        commands.as_slice(),
+        [
+            Command::CycleKvm(Some(target)),
+            Command::SetKvmAutoRelay(true),
+        ] if target == "peer-laptop"
+    ));
+}

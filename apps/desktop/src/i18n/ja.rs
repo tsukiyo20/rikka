@@ -448,6 +448,10 @@ pub(super) const STRINGS: Strings = Strings {
     mac_shortcuts_desc: "Mac 操作時に Ctrl を ⌘、Win を ⌃ に変換します。",
     switch_shortcut_title: "デバイス切替ショートカット",
     switch_shortcut_desc: "ショートカットで次の接続済み PC へフォーカスを移動します（再押下で戻ります）。",
+    kvm_shortcut_title: "共有モニター KVM ショートカット",
+    kvm_shortcut_desc: "共有モニターの入力を接続中の PC 間で順に切り替えます（画面が他機にある時も有効）。",
+    kvm_auto_relay_title: "シングルモニター KVM 自動転送",
+    kvm_auto_relay_desc: "モニター切替に連動してキーボード・マウス転送先を自動追従します（モニター内蔵 KVM と両立）。",
 
     gen_subtitle: "外観・言語・起動設定とリンク診断",
     gen_section_appearance: "外観と言語",

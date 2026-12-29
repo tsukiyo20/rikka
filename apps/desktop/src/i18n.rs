@@ -456,6 +456,10 @@ pub struct Strings {
     pub mac_shortcuts_desc: &'static str,
     pub switch_shortcut_title: &'static str,
     pub switch_shortcut_desc: &'static str,
+    pub kvm_shortcut_title: &'static str,
+    pub kvm_shortcut_desc: &'static str,
+    pub kvm_auto_relay_title: &'static str,
+    pub kvm_auto_relay_desc: &'static str,
     pub sharing_kb_title: &'static str,
 
     // General page
@@ -624,6 +628,26 @@ mod tests {
                     t.diag_verbose_hint,
                 ),
                 ("file_reveal", en.file_reveal, t.file_reveal),
+                (
+                    "kvm_shortcut_title",
+                    en.kvm_shortcut_title,
+                    t.kvm_shortcut_title,
+                ),
+                (
+                    "kvm_shortcut_desc",
+                    en.kvm_shortcut_desc,
+                    t.kvm_shortcut_desc,
+                ),
+                (
+                    "kvm_auto_relay_title",
+                    en.kvm_auto_relay_title,
+                    t.kvm_auto_relay_title,
+                ),
+                (
+                    "kvm_auto_relay_desc",
+                    en.kvm_auto_relay_desc,
+                    t.kvm_auto_relay_desc,
+                ),
             ] {
                 assert_ne!(english, local, "{name} is untranslated in {lang:?}");
             }
