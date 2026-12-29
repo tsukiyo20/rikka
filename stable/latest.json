@@ -1,27 +1,49 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.9",
-  "notes": "## What's Changed in v1.2.9\n\n### Added\n- **Verified Screen Locking & Per-Device Remote Lock Permissions**: Separated automatic lock broadcasts from per-peer remote lock permissions, negotiated connection-scoped lock requests over QUIC with OS-confirmed lock/unlock status, and surfaced per-device results (including denied, failed, unconfirmed, or legacy peers) in the tray menu and status banner.\n- **Desktop Application Menu**: Added a localized native desktop application menu (Rikka / Edit / View with `Cmd+1..5` & `Cmd+,` shortcuts / Window).\n\n### Changed\n- **NSH UI Layer, Accessibility & Motion Polish**: Centralized all theme tokens, added visible keyboard focus rings (`.focus_visible`), replaced all UI text characters with unified SVG icons, honored system Reduce Motion in spring animations, split `src/ui/` into modular components, and upgraded all in-app modals to native `nsh_base::dialog()` with Escape dismissal and focus trapping.\n- **Localized Session Notices & Setup Guides**: Localized desktop session notices across all 5 languages and refreshed bilingual setup and sharing guides.\n",
+  "version": "1.2.10",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.9/Rikka-1.2.9-macos-aarch64.tar.gz",
-      "sha256": "fb22ed8337188fb74ad6339172645033ba390cf97323955bc0a93faaee48a7ce",
-      "size": 14679826
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/Rikka-1.2.10-macos-aarch64.tar.gz",
+      "sha256": "b0410dce78036656fe96608e4a71721b32a5c1e02cfd2dbcae83393cfd8b2ad9",
+      "size": 17733485
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.9/Rikka-1.2.9-macos-x86_64.tar.gz",
-      "sha256": "8c30ef941458666d1f6a94bc79d9fdfbba1be09c0c60a1cddd10466b5132c331",
-      "size": 16055851
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/Rikka-1.2.10-macos-x86_64.tar.gz",
+      "sha256": "06e5eb537f2817230833b253aad807773904a25f8a0291327e493219b01d035e",
+      "size": 19262917
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.9/Rikka-1.2.9-windows-x86_64.zip",
-      "sha256": "ddb7b4dc000de46aeac6d013d5dacd65e5f514e0f0ebcd85e56926f370d7f575",
-      "size": 35164360
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/Rikka-1.2.10-windows-x86_64.zip",
+      "sha256": "6e0bdf8cc807b7a23f2420801d04ec4d3916847d7bada2a483f6bb4146e13331",
+      "size": 35235802
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.9/Rikka-1.2.9-windows-x86_64.msi",
-      "sha256": "805ab90fa41c2392896503f6aa25887b47be23ed6206b0b725d69df7fc2cf1f2",
-      "size": 40425984
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/Rikka-1.2.10-windows-x86_64.msi",
+      "sha256": "68a10b1e01b9cf5b2b7c496899e3658a925f0164ec2390a4a2e3e5d443ad9d19",
+      "size": 40508928
+    }
+  },
+  "returnToStable": {
+    "protocol": 1,
+    "schema": 2
+  },
+  "notes": "## Rikka 1.2.10 \u00b7 Build 10049\n\n- On macOS, reopening the main window restores its size and layout. The Dock icon follows window visibility while sharing continues in the background.\n- Rikka checks for updates silently every 24 hours and shows a badge when an update is available. Manual checks and release notes now use the app language when available.\n- Improved cursor handoff between screens and added detailed input logging. Logging is off by default and remembers your choice.\n",
+  "localizedNotes": {
+    "zh-Hans": {
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/notes.zh-Hans.md",
+      "sha256": "0f674a0538c47fac51e57d94e05ceaa58cf25fb86ad94d63b9ba508e00e95e1a"
+    },
+    "zh-Hant": {
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/notes.zh-Hant.md",
+      "sha256": "49be54299971688106d7455e2430674b81de31cd1def7eae1450e2dbc8368340"
+    },
+    "ja": {
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/notes.ja.md",
+      "sha256": "39a6c495d6b5290a1f55c9c75ab4e4ffb85c4a5ba3d0b86d2ee39929d13fea8b"
+    },
+    "ko": {
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/notes.ko.md",
+      "sha256": "0e85096d36811eff80fc2c78f2a0b2593d0bc29e9f1a3fc3f72615d1abd1972a"
     }
   }
 }

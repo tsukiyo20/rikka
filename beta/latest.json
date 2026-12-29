@@ -1,45 +1,49 @@
 {
   "id": "com.rikka.app",
-  "version": "1.2.10-beta.3",
+  "version": "1.2.10",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/Rikka-1.2.10-beta.3-macos-aarch64.tar.gz",
-      "sha256": "0844fa84e4a430ba342d967301b025b78d1a3a231dc248b505442434a0347cad",
-      "size": 17733872
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/Rikka-1.2.10-macos-aarch64.tar.gz",
+      "sha256": "b0410dce78036656fe96608e4a71721b32a5c1e02cfd2dbcae83393cfd8b2ad9",
+      "size": 17733485
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/Rikka-1.2.10-beta.3-macos-x86_64.tar.gz",
-      "sha256": "7b134b7890f9c29ebab026d6e12d9eeba924cbf9402c1bc713eabd7366e260a3",
-      "size": 19263040
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/Rikka-1.2.10-macos-x86_64.tar.gz",
+      "sha256": "06e5eb537f2817230833b253aad807773904a25f8a0291327e493219b01d035e",
+      "size": 19262917
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/Rikka-1.2.10-beta.3-windows-x86_64.zip",
-      "sha256": "f999bd61adefeee2a1a14617ba29b2ad50eb84f3b1621f10e1638565c0920bbf",
-      "size": 35234263
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/Rikka-1.2.10-windows-x86_64.zip",
+      "sha256": "6e0bdf8cc807b7a23f2420801d04ec4d3916847d7bada2a483f6bb4146e13331",
+      "size": 35235802
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/Rikka-1.2.10-beta.3-windows-x86_64.msi",
-      "sha256": "ee2b360d57a701196583c6642c87df172d3cb8d3b1f8bb82acf7cc5bb25141e8",
-      "size": 40505344
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/Rikka-1.2.10-windows-x86_64.msi",
+      "sha256": "68a10b1e01b9cf5b2b7c496899e3658a925f0164ec2390a4a2e3e5d443ad9d19",
+      "size": 40508928
     }
   },
-  "notes": "## Rikka 1.2.10 Beta 3 \u00b7 Build 10048\n\n- Manual update checks now show results in your app language inside Rikka on macOS and Windows. Failed checks offer a retry.\n- Detailed logging now captures the final pointer movements on both computers during a macOS handoff. It remains off by default. To investigate a pause near the screen edge, enable it on both computers before reproducing the issue.\n\nThis build adds diagnostics only for cursor handoff. Returning to Stable requires version 1.2.10 or later.\n",
+  "returnToStable": {
+    "protocol": 1,
+    "schema": 2
+  },
+  "notes": "## Rikka 1.2.10 \u00b7 Build 10049\n\n- On macOS, reopening the main window restores its size and layout. The Dock icon follows window visibility while sharing continues in the background.\n- Rikka checks for updates silently every 24 hours and shows a badge when an update is available. Manual checks and release notes now use the app language when available.\n- Improved cursor handoff between screens and added detailed input logging. Logging is off by default and remembers your choice.\n",
   "localizedNotes": {
     "zh-Hans": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/notes.zh-Hans.md",
-      "sha256": "c930ec5c84bb6903785d9f44833382e9b0a5f9955b88fe8aa5e729f4a4836535"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/notes.zh-Hans.md",
+      "sha256": "0f674a0538c47fac51e57d94e05ceaa58cf25fb86ad94d63b9ba508e00e95e1a"
     },
     "zh-Hant": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/notes.zh-Hant.md",
-      "sha256": "9e8b2dcaee33a1d2b92fde2cb5b13b662a01b0cbf5cc7070409c68b5fb2c9343"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/notes.zh-Hant.md",
+      "sha256": "49be54299971688106d7455e2430674b81de31cd1def7eae1450e2dbc8368340"
     },
     "ja": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/notes.ja.md",
-      "sha256": "f01aea79c401c5b7a61f487ec0f13c0b71f3644141c5ad07a68d90bf48c7429f"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/notes.ja.md",
+      "sha256": "39a6c495d6b5290a1f55c9c75ab4e4ffb85c4a5ba3d0b86d2ee39929d13fea8b"
     },
     "ko": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10-beta.3/notes.ko.md",
-      "sha256": "2c0faff9786889d059f60de7d615a51c07aeb6d4fb46cdb11dd1bb8645009ffa"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/notes.ko.md",
+      "sha256": "0e85096d36811eff80fc2c78f2a0b2593d0bc29e9f1a3fc3f72615d1abd1972a"
     }
   }
 }
