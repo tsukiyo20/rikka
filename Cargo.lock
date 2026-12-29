@@ -2226,7 +2226,7 @@ dependencies = [
 
 [[package]]
 name = "nsh-app-rikka"
-version = "1.2.10"
+version = "1.3.0-beta.1"
 dependencies = [
  "block2",
  "dirs",
@@ -3326,11 +3326,11 @@ dependencies = [
 
 [[package]]
 name = "rikka-core"
-version = "1.2.10"
+version = "1.3.0-beta.1"
 
 [[package]]
 name = "rikka-input"
-version = "1.2.10"
+version = "1.3.0-beta.1"
 dependencies = [
  "core-foundation",
  "core-graphics",
@@ -3348,14 +3348,14 @@ dependencies = [
 
 [[package]]
 name = "rikka-lab"
-version = "1.2.10"
+version = "1.3.0-beta.1"
 dependencies = [
  "rikka-core",
 ]
 
 [[package]]
 name = "rikka-link"
-version = "1.2.10"
+version = "1.3.0-beta.1"
 dependencies = [
  "libc",
  "quinn",
@@ -3369,7 +3369,7 @@ dependencies = [
 
 [[package]]
 name = "rikka-session"
-version = "1.2.10"
+version = "1.3.0-beta.1"
 dependencies = [
  "base64 0.22.1",
  "clipboard-rs",
