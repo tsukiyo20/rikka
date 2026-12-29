@@ -448,6 +448,10 @@ pub(super) const STRINGS: Strings = Strings {
     mac_shortcuts_desc: "Mac 제어 시 Ctrl은 ⌘, Win은 ⌃로 동작합니다.",
     switch_shortcut_title: "기기 전환 단축키",
     switch_shortcut_desc: "단축키로 다음 연결된 컴퓨터로 포커스를 즉시 이동합니다(다시 누르면 복귀).",
+    kvm_shortcut_title: "공유 모니터 KVM 단축키",
+    kvm_shortcut_desc: "연결된 컴퓨터 간에 공유 모니터 입력을 순서대로 전환합니다(화면이 다른 기기에 있어도 동작).",
+    kvm_auto_relay_title: "단일 모니터 KVM 자동 전달",
+    kvm_auto_relay_desc: "모니터가 다른 컴퓨터로 전환될 때 키보드·마우스 전달 대상을 자동으로 맞춥니다(내장 KVM 호환).",
 
     gen_subtitle: "외관, 언어, 시작 설정 및 링크 진단",
     gen_section_appearance: "외관 및 언어",

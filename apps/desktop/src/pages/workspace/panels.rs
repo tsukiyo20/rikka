@@ -188,22 +188,73 @@ pub(super) fn quick_bar(
         let Some(linked) = find_linked(s, screen) else {
             continue;
         };
-        let active_owner = if linked.link.elsewhere {
+        let kvm = s.kvm.as_ref().filter(|k| k.screen_id == screen.id);
+        let active_owner = if let Some(k) = kvm {
+            k.hosts
+                .iter()
+                .find(|h| h.active)
+                .map(|h| {
+                    if h.is_local {
+                        t.panel_here
+                    } else {
+                        short_peer_name(&h.name)
+                    }
+                })
+                .unwrap_or(t.panel_here)
+        } else if linked.link.elsewhere {
             t.other_device
         } else if linked.link.on_peer {
             linked.peer.name.as_str()
         } else {
             t.panel_here
         };
-        let sub = format!("{} · {}", t.shared_monitor_active, active_owner);
+        let shortcut_suffix = if kvm.is_some() && !s.options.kvm_shortcut.is_empty() {
+            format!(
+                " · {}",
+                crate::pages::files::format_shortcut(&s.options.kvm_shortcut, s.os == "macos")
+            )
+        } else {
+            String::new()
+        };
+        let sub = format!(
+            "{} · {}{}",
+            t.shared_monitor_active, active_owner, shortcut_suffix
+        );
         let screen_id = screen.id.clone();
         let config_label = if linked.conflict {
             t.check_input
         } else {
             t.ports
         };
-        let mut right = view().flex_row().items_center().gap(px(8.));
-        if let Some(btn) = switch_button(&linked, t, busy, dispatch.clone()) {
+        let mut right = view().flex_row().flex_wrap().items_center().gap(px(8.));
+        if let Some(k) = kvm.filter(|k| k.hosts.len() >= 3) {
+            let mut added_target = false;
+            for host in k.hosts.iter().filter(|h| !h.active && h.ready) {
+                added_target = true;
+                let host_name = if host.is_local {
+                    t.panel_here
+                } else {
+                    short_peer_name(&host.name)
+                };
+                let label = if let Some(port) = host.port {
+                    format!(
+                        "{} · {}",
+                        host_name,
+                        input_label(InputStatus::Source(port), t)
+                    )
+                } else {
+                    host_name.to_owned()
+                };
+                let target_id = host.id.clone();
+                let send = dispatch.clone();
+                right = right.child(dynamic_action(label, Kind::Primary, busy, move || {
+                    send(Command::CycleKvm(Some(target_id.clone())));
+                }));
+            }
+            if !added_target && linked.permission == Some(false) {
+                right = right.child(caption(t.wait_ddc));
+            }
+        } else if let Some(btn) = switch_button(&linked, t, busy, dispatch.clone()) {
             right = right.child(btn);
         } else if linked.permission == Some(false) {
             right = right.child(caption(t.wait_ddc));
@@ -211,31 +262,65 @@ pub(super) fn quick_bar(
         right = right.child(action(config_label, Kind::Quiet, move || {
             editor.open(screen_id.clone());
         }));
-        linked_bars.push(
-            theme::sheet()
-                .w_full()
-                .px(px(14.))
-                .py(px(10.))
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(12.))
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(120.))
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(
-                            text(screen.name.clone())
-                                .text_size(px(13.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::ink()),
-                        )
-                        .child(caption(sub)),
-                )
-                .child(right),
-        );
+        let header = view()
+            .w_full()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(120.))
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        text(screen.name.clone())
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::ink()),
+                    )
+                    .child(caption(sub)),
+            )
+            .child(right);
+        let mut card = theme::sheet()
+            .w_full()
+            .px(px(14.))
+            .py(px(10.))
+            .flex_col()
+            .gap(px(10.))
+            .child(header);
+        if let Some(k) = kvm.filter(|k| k.single_display) {
+            let relay_send = dispatch.clone();
+            card = card.child(line()).child(
+                view()
+                    .w_full()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(120.))
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                text(t.kvm_auto_relay_title)
+                                    .text_size(px(12.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::ink()),
+                            )
+                            .child(caption(t.kvm_auto_relay_desc)),
+                    )
+                    .child(toggle_switch(
+                        t.kvm_auto_relay_title,
+                        k.auto_relay,
+                        move |v| relay_send(Command::SetKvmAutoRelay(v)),
+                    )),
+            );
+        }
+        linked_bars.push(card);
     }
     if !linked_bars.is_empty() {
         if linked_bars.len() == 1 {

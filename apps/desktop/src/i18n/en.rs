@@ -450,6 +450,10 @@ pub(super) const STRINGS: Strings = Strings {
     mac_shortcuts_desc: "On a Mac, Ctrl sends Command and Win sends Control.",
     switch_shortcut_title: "Switch computer shortcut",
     switch_shortcut_desc: "Jump pointer and keyboard focus to the next connected computer (or back).",
+    kvm_shortcut_title: "Shared monitor KVM shortcut",
+    kvm_shortcut_desc: "Cycle the shared monitor input across wired computers (works even when this screen is switched away).",
+    kvm_auto_relay_title: "Single-monitor KVM auto-forward",
+    kvm_auto_relay_desc: "Keep keyboard and mouse forwarding aligned with the active monitor host (compatible with built-in monitor KVM).",
 
     gen_subtitle: "Appearance, language, startup & diagnostics",
     gen_section_appearance: "Appearance & Language",
