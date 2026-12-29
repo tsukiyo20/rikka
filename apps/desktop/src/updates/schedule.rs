@@ -12,6 +12,10 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(all(target_os = "macos", feature = "mac-split"))]
+mod split;
+#[cfg(all(target_os = "macos", feature = "mac-split"))]
+pub(crate) use split::{Action, Status, apply, install_remote, mirror, status};
 const INTERVAL: u64 = 24 * 3600;
 const LATER: u64 = 24 * 3600;
 const START: u64 = 30;
@@ -212,12 +216,20 @@ pub(super) fn preferences() -> (bool, bool, Option<String>) {
 }
 
 pub(super) fn toggle(enabled: bool) {
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    if split::send(Action::Toggle(enabled)) {
+        return;
+    }
     let mut s = global::<Schedule>().get_untracked();
     s.enable(enabled, now());
     store(s);
 }
 
 pub(super) fn manual(beta: bool) {
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    if split::send(Action::Manual(beta)) {
+        return;
+    }
     // Manual requests take priority over any already dispatched metadata read.
     global::<Schedule>().update(|s| {
         s.generation += 1;
@@ -226,6 +238,10 @@ pub(super) fn manual(beta: bool) {
 }
 
 pub(super) fn current(beta: bool) {
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    if split::send(Action::Current(beta)) {
+        return;
+    }
     let mut s = global::<Schedule>().get_untracked();
     if s.saved.beta == beta && s.manual_channel == Some(beta) && !s.saved.disabled {
         s.saved.later = None;
@@ -235,6 +251,10 @@ pub(super) fn current(beta: bool) {
 }
 
 pub(super) fn later(version: &str) {
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    if split::send(Action::Later(version.to_owned())) {
+        return;
+    }
     let mut s = global::<Schedule>().get_untracked();
     if s.manual_channel != Some(s.saved.beta) || s.saved.disabled {
         return;
@@ -253,6 +273,12 @@ impl Schedule {
     }
 }
 
+fn blocked() -> bool {
+    let local = super::progress::busy().is_some() || super::recovery::pending();
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    let local = local || split::busy();
+    local
+}
 fn tick() {
     let slot = global::<Schedule>();
     let mut s = slot.get_untracked();
@@ -264,7 +290,7 @@ fn tick() {
     {
         s.saved.later = None;
     }
-    let blocked = super::progress::busy().is_some() || super::recovery::pending();
+    let blocked = blocked();
     let job = s.begin(time, blocked);
     store(s);
     let Some((generation, beta)) = job else {
@@ -339,7 +365,7 @@ fn install_alarm(callback: impl Fn() + Copy + 'static) {
             timer.cancel();
         }
         let s = slot.get();
-        let blocked = super::progress::busy().is_some() || super::recovery::pending();
+        let blocked = blocked();
         if let Some(deadline) = s.deadline(blocked) {
             let delay = Duration::from_secs(deadline.saturating_sub(now()));
             alarm.replace(Some(set_timeout(delay, callback)));

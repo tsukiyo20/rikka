@@ -92,7 +92,7 @@ fn inspect(file: &Path, current: &str) -> io::Result<Recovery> {
 pub(super) fn pending() -> bool {
     global::<Recovery>().get() != Recovery::None
 }
-pub(super) fn interrupted() -> bool {
+pub(crate) fn interrupted() -> bool {
     let state = path()
         .and_then(|p| inspect(&p, VERSION).ok())
         .unwrap_or_default();
@@ -116,6 +116,15 @@ pub(super) fn dismiss() {
     if let Some(p) = path() {
         let _ = fs::remove_file(p);
     }
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    if let Some(c) = crate::CLIENT.get() {
+        c.action(crate::split::shell::Action::Update(
+            super::schedule::Action::Dismiss,
+        ));
+    }
+    clear_state();
+}
+pub(super) fn clear_state() {
     global::<Recovery>().set(Recovery::None);
 }
 pub(crate) fn banner(state: Signal<Snapshot>) -> impl IntoElement {

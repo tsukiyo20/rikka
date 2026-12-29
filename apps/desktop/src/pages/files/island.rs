@@ -25,7 +25,17 @@ impl IslandController {
         self.conflict.get()
     }
 
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    pub(crate) fn mirror(self, open: bool, conflict: bool) {
+        self.open.set(open);
+        self.conflict.set(conflict);
+    }
     pub fn toggle(&self) {
+        #[cfg(all(target_os = "macos", feature = "mac-split"))]
+        if let Some(c) = crate::CLIENT.get() {
+            c.action(crate::split::shell::Action::Island);
+            return;
+        }
         self.keep_open();
         self.open.update(|v| *v = !*v);
     }
@@ -238,6 +248,9 @@ pub fn install_island(
         progress_only,
     };
 
+    if !crate::owns_background() {
+        return controller;
+    }
     // Re-register the global shortcut only when the configured binding changes.
     let shortcut = computed(move || state.with(|s| s.options.island_shortcut.clone()));
     effect(move || {

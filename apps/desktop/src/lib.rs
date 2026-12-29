@@ -29,7 +29,6 @@ use nsh_core::{
 };
 #[cfg(all(target_os = "macos", feature = "mac-split"))]
 pub mod split;
-#[cfg(not(all(target_os = "macos", feature = "mac-split")))]
 use rikka_session::DisplayInfo;
 use rikka_session::{Command, Snapshot, State, ThemeMode};
 #[cfg(all(target_os = "macos", feature = "mac-split"))]
@@ -65,6 +64,11 @@ pub fn probe_idle() {
 }
 
 pub fn stop_network() {
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    if let Some(c) = CORE.get() {
+        split::stop(c);
+        return;
+    }
     if let Some(c) = CLIENT.get() {
         c.stop()
     }
@@ -73,6 +77,11 @@ pub fn stop_network() {
 fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
     Arc::new(move |command: Command| {
         if let Some(c) = CLIENT.get() {
+            c.send(command);
+            return;
+        }
+        #[cfg(all(target_os = "macos", feature = "mac-split"))]
+        if let Some(c) = CORE.get() {
             c.send(command);
             return;
         }
@@ -152,13 +161,14 @@ fn native(registry: &mut Registry) {
 
 #[component]
 pub fn App() -> impl IntoElement {
+    let background = owns_background();
     let active_tab = signal(Tab::Workspace);
     let guide_open = signal(false);
     let onboarding = signal(CLIENT.get().is_some());
     let recovery = signal(false);
     #[cfg(target_os = "macos")]
     let initially_open = if cfg!(feature = "mac-split") {
-        true
+        !background
     } else if option_env!("RIKKA_P0").is_some() {
         std::env::var("P0_MODE").as_deref() == Ok("warm")
     } else {
@@ -184,17 +194,25 @@ pub fn App() -> impl IntoElement {
         CLIENT
             .get()
             .map(Client::snapshot)
+            .or_else(|| CORE.get().map(rikka_session::Client::snapshot))
             .unwrap_or_else(|| Snapshot {
                 os: std::env::consts::OS.to_owned(),
                 ..Snapshot::default()
             }),
     );
     let dispatch = make_dispatch(state);
-    pages::files::install_edges(state, dispatch.clone());
+    if background {
+        pages::files::install_edges(state, dispatch.clone());
+    }
 
     let reopen_window = {
         let main_window = main_window.clone();
         move || {
+            #[cfg(all(target_os = "macos", feature = "mac-split"))]
+            if background {
+                split::shell::show(split::shell::Page::Open);
+                return;
+            }
             window_open.set(true);
             if let Some(win) = main_window.borrow().as_ref() {
                 win.show();
@@ -205,6 +223,11 @@ pub fn App() -> impl IntoElement {
     let show_files = {
         let reopen_window = reopen_window.clone();
         move || {
+            #[cfg(all(target_os = "macos", feature = "mac-split"))]
+            if background {
+                split::shell::show(split::shell::Page::Files);
+                return;
+            }
             active_tab.set(Tab::Files);
             reopen_window();
         }
@@ -212,53 +235,71 @@ pub fn App() -> impl IntoElement {
     let show_devices = {
         let reopen_window = reopen_window.clone();
         move || {
+            #[cfg(all(target_os = "macos", feature = "mac-split"))]
+            if background {
+                split::shell::show(split::shell::Page::Devices);
+                return;
+            }
             active_tab.set(Tab::Devices);
             reopen_window();
         }
     };
     let island = pages::files::install_island(state, dispatch.clone(), show_devices);
-    {
-        let switch_dispatch = dispatch.clone();
-        let switch_shortcut = computed(move || state.with(|s| s.options.switch_shortcut.clone()));
-        effect(move || {
-            let binding = switch_shortcut.get();
-            if option_env!("RIKKA_P0").is_some() || binding.is_empty() {
-                return;
-            }
-            let send = switch_dispatch.clone();
-            drop(desktop::register_global_shortcut(&binding, move || {
-                send(Command::SwitchNextPeer)
-            }));
-        });
-    }
-    {
-        let kvm_dispatch = dispatch.clone();
-        let kvm_shortcut = computed(move || state.with(|s| s.options.kvm_shortcut.clone()));
-        effect(move || {
-            let binding = kvm_shortcut.get();
-            if option_env!("RIKKA_P0").is_some() || binding.is_empty() {
-                return;
-            }
-            let send = kvm_dispatch.clone();
-            drop(desktop::register_global_shortcut(&binding, move || {
-                send(Command::CycleKvm(None))
-            }));
-        });
-    }
-    tray::install(
-        state,
-        dispatch.clone(),
-        island,
-        reopen_window.clone(),
-        show_files,
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    split::shell::bind(island, active_tab);
+    if background {
         {
-            let reopen = reopen_window.clone();
-            move || {
-                active_tab.set(Tab::General);
-                reopen();
-            }
-        },
-    );
+            let switch_dispatch = dispatch.clone();
+            let switch_shortcut =
+                computed(move || state.with(|s| s.options.switch_shortcut.clone()));
+            effect(move || {
+                let binding = switch_shortcut.get();
+                if option_env!("RIKKA_P0").is_some() || binding.is_empty() {
+                    return;
+                }
+                let send = switch_dispatch.clone();
+                drop(desktop::register_global_shortcut(&binding, move || {
+                    send(Command::SwitchNextPeer)
+                }));
+            });
+        }
+        {
+            let kvm_dispatch = dispatch.clone();
+            let kvm_shortcut = computed(move || state.with(|s| s.options.kvm_shortcut.clone()));
+            effect(move || {
+                let binding = kvm_shortcut.get();
+                if option_env!("RIKKA_P0").is_some() || binding.is_empty() {
+                    return;
+                }
+                let send = kvm_dispatch.clone();
+                drop(desktop::register_global_shortcut(&binding, move || {
+                    send(Command::CycleKvm(None))
+                }));
+            });
+        }
+        tray::install(
+            state,
+            dispatch.clone(),
+            island,
+            reopen_window.clone(),
+            show_files,
+            {
+                let reopen = reopen_window.clone();
+                move || {
+                    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+                    if background {
+                        split::shell::show(split::shell::Page::General);
+                        return;
+                    }
+                    active_tab.set(Tab::General);
+                    reopen();
+                }
+            },
+        );
+    } else {
+        desktop::set_quit_mode(nsh_core::desktop::QuitMode::Explicit);
+        desktop::on_reopen(reopen_window.clone());
+    }
     desktop::on_quit_request(|| {
         stop_network();
         desktop::quit();
@@ -291,7 +332,13 @@ pub fn App() -> impl IntoElement {
 
     #[cfg(feature = "release-updates")]
     {
-        updates::schedule::install(state);
+        if background {
+            updates::schedule::install(state);
+        }
+        #[cfg(all(target_os = "macos", feature = "mac-split"))]
+        if !background {
+            updates::schedule::install_remote();
+        }
         let checked = signal(false);
         effect(move || {
             if checked.get_untracked() {
@@ -300,54 +347,67 @@ pub fn App() -> impl IntoElement {
             let check_info = state.with(|s| s.ready.then_some((s.beta_updates, s.language)));
             if let Some((beta, language)) = check_info {
                 checked.set(true);
-                updates::check(true, beta, i18n::current(language));
+                if background {
+                    updates::check(true, beta, i18n::current(language));
+                }
+                #[cfg(all(target_os = "macos", feature = "mac-split"))]
+                if !background {
+                    updates::recovery::interrupted();
+                }
             }
         });
     }
 
+    if background {
+        let display_dispatch = dispatch.clone();
+        effect(move || {
+            let displays: Vec<DisplayInfo> = desktop::displays()
+                .into_iter()
+                .enumerate()
+                .map(|(i, d)| DisplayInfo {
+                    probe: Default::default(),
+                    id: format!("{:?}", d.id),
+                    name: if d.name.is_empty() {
+                        format!("Display {}", i + 1)
+                    } else {
+                        d.name
+                    },
+                    x: d.bounds.origin.x.0.round() as i32,
+                    y: d.bounds.origin.y.0.round() as i32,
+                    width: d.bounds.size.width.0.round().max(32.0) as i32,
+                    height: d.bounds.size.height.0.round().max(32.0) as i32,
+                    scale: d.scale_factor,
+                    primary: d.primary,
+                    hidden: false,
+                })
+                .collect();
+            #[cfg(windows)]
+            let displays = {
+                let mut physical = displays;
+                if !native_windows_bounds(&mut physical) {
+                    physical.clear();
+                }
+                physical
+            };
+            display_dispatch(Command::ReportLocalDisplays(displays));
+            monitors::refresh();
+        });
+    }
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    let source = split::Source::get();
     #[cfg(not(all(target_os = "macos", feature = "mac-split")))]
-    let display_dispatch = dispatch.clone();
-    #[cfg(not(all(target_os = "macos", feature = "mac-split")))]
-    effect(move || {
-        let displays: Vec<DisplayInfo> = desktop::displays()
-            .into_iter()
-            .enumerate()
-            .map(|(i, d)| DisplayInfo {
-                probe: Default::default(),
-                id: format!("{:?}", d.id),
-                name: if d.name.is_empty() {
-                    format!("Display {}", i + 1)
-                } else {
-                    d.name
-                },
-                x: d.bounds.origin.x.0.round() as i32,
-                y: d.bounds.origin.y.0.round() as i32,
-                width: d.bounds.size.width.0.round().max(32.0) as i32,
-                height: d.bounds.size.height.0.round().max(32.0) as i32,
-                scale: d.scale_factor,
-                primary: d.primary,
-                hidden: false,
-            })
-            .collect();
-        #[cfg(windows)]
-        let displays = {
-            let mut physical = displays;
-            if !native_windows_bounds(&mut physical) {
-                physical.clear();
-            }
-            physical
-        };
-        display_dispatch(Command::ReportLocalDisplays(displays));
-        monitors::refresh();
-    });
-
-    if let Some(mut client) = CLIENT.get().cloned() {
+    let source = CLIENT.get().cloned();
+    if let Some(mut client) = source {
         spawn(async move {
             let mut switching = false;
             let mut seen_incoming = std::collections::BTreeMap::<String, u64>::new();
             let mut active_since =
                 std::collections::BTreeMap::<String, (u64, std::time::Instant)>::new();
             while let Some(value) = client.changed().await {
+                if !background {
+                    state.set(value);
+                    continue;
+                }
                 let pending = value.switch_status == rikka_session::SwitchStatus::Pending;
                 let joined = state.with_untracked(|old| {
                     value.diagnostics.iter().any(|(id, d)| {
@@ -375,8 +435,19 @@ pub fn App() -> impl IntoElement {
                     .iter()
                     .any(|d| matches!(d.state, State::Confirm(..)))
                 {
-                    active_tab.set(Tab::Devices);
-                    reopen_window();
+                    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+                    if !state.with_untracked(|old| {
+                        old.devices
+                            .iter()
+                            .any(|d| matches!(d.state, State::Confirm(..)))
+                    }) {
+                        split::shell::show(split::shell::Page::Devices);
+                    }
+                    #[cfg(not(all(target_os = "macos", feature = "mac-split")))]
+                    {
+                        active_tab.set(Tab::Devices);
+                        reopen_window();
+                    }
                 }
                 let mut open_confirm = false;
                 let mut open_received = false;
@@ -455,6 +526,10 @@ pub fn App() -> impl IntoElement {
                 {
                     reopen_window();
                 }
+                #[cfg(all(target_os = "macos", feature = "mac-split"))]
+                if value.recovery && !state.with_untracked(|old| old.recovery) {
+                    reopen_window();
+                }
                 if (value.permissions_unsaved || value.review_permissions)
                     && state
                         .with_untracked(|old| !old.permissions_unsaved && !old.review_permissions)
@@ -464,6 +539,10 @@ pub fn App() -> impl IntoElement {
                 state.set(value)
             }
             state.update(|s| s.service_stopped = true);
+            #[cfg(all(target_os = "macos", feature = "mac-split"))]
+            if background {
+                reopen_window();
+            }
         });
     }
 
@@ -937,4 +1016,15 @@ fn native_windows_bounds(displays: &mut [DisplayInfo]) -> bool {
         // Preserve Windows scale for motion in logical units.
     }
     true
+}
+
+fn owns_background() -> bool {
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    {
+        CLIENT.get().is_none()
+    }
+    #[cfg(not(all(target_os = "macos", feature = "mac-split")))]
+    {
+        true
+    }
 }

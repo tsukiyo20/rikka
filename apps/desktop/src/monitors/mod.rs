@@ -12,6 +12,11 @@ pub(crate) mod mac;
 mod windows;
 
 pub fn refresh() {
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    if let Some(c) = crate::CLIENT.get() {
+        c.action(crate::split::shell::Action::Refresh);
+        return;
+    }
     let Some(client) = crate::CORE.get() else {
         return;
     };

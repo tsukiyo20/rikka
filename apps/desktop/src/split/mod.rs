@@ -1,8 +1,8 @@
-//! macOS experiment. One signed executable; only its child starts NSH.
-mod displays;
+//! macOS experiment. One signed executable; only its child opens the main window.
+
 mod ipc;
 mod probe;
-mod shell;
+pub(crate) mod shell;
 pub(crate) use ipc::Proxy;
 use rikka_session::Client;
 use std::{
@@ -48,8 +48,6 @@ pub fn enter() {
     crate::start_network();
     observe_session(CORE.get().unwrap().clone());
     probe::core();
-    shell::run();
-    quit()
 }
 
 pub(crate) fn can_close() -> bool {
@@ -60,21 +58,10 @@ pub(crate) fn can_close() -> bool {
     true
 }
 
-// The native drag ticket owns a live focus check and stays in the Core.
-// No callbacks or input data cross the UI boundary.
-fn observe_session(mut client: Client) {
-    thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap();
-        let mut started = 0;
-        while let Some(flights) = rt.block_on(client.native_flights(started)) {
-            for (number, ticket, paths) in flights {
-                started = started.max(number);
-                crate::pages::files::native_drag::track(ticket, paths);
-            }
-        }
-    });
+pub(crate) fn stop(c: &Client) {
+    if !EXITING.swap(true, Ordering::AcqRel) {
+        c.stop();
+    }
 }
 
 fn quit() -> ! {
@@ -110,8 +97,7 @@ fn open() -> io::Result<()> {
     let pid = child.id();
     UI_PID.store(pid, Ordering::Release);
     thread::spawn(move || {
-        let _ = child.wait();
-        UI_PID.store(0, Ordering::Release);
+        shell::reaped(child.wait().is_ok_and(|s| s.success()));
     });
     ipc::serve(parent, CORE.get().unwrap().clone())
 }
@@ -119,5 +105,40 @@ fn open() -> io::Result<()> {
 fn open_or_log() {
     if let Err(e) = open() {
         tracing::error!(error=%e,"cannot open Rikka UI");
+    }
+}
+// The native drag ticket owns a live focus check and stays in the Core.
+// No callbacks or input data cross the UI boundary.
+fn observe_session(mut client: Client) {
+    thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let mut started = 0;
+        while let Some(flights) = rt.block_on(client.native_flights(started)) {
+            for (number, ticket, paths) in flights {
+                started = started.max(number);
+                crate::pages::files::native_drag::track(ticket, paths);
+            }
+        }
+    });
+}
+
+pub(crate) enum Source {
+    Local(Client),
+    Remote(Proxy),
+}
+impl Source {
+    pub(crate) fn get() -> Option<Self> {
+        CORE.get()
+            .cloned()
+            .map(Self::Local)
+            .or_else(|| crate::CLIENT.get().cloned().map(Self::Remote))
+    }
+    pub(crate) async fn changed(&mut self) -> Option<rikka_session::Snapshot> {
+        match self {
+            Self::Local(c) => c.changed().await,
+            Self::Remote(c) => c.changed().await,
+        }
     }
 }

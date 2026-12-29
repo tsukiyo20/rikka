@@ -15,7 +15,25 @@ pub(super) fn core() {
         use std::io::BufRead;
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
             match line.as_str() {
-                "open" => dispatch2::DispatchQueue::main().exec_async(open_or_log),
+                "open" => shell::show(shell::Page::Open),
+                "files" => shell::show(shell::Page::Files),
+                "island" => shell::receive(shell::Action::Island),
+                "windows" => dispatch2::DispatchQueue::main().exec_async(|| {
+                    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+                    let app =
+                        NSApplication::sharedApplication(objc2::MainThreadMarker::new().unwrap());
+                    let count = app
+                        .windows()
+                        .iter()
+                        .filter(|w| w.isVisible() && w.frame().size.width > 250.)
+                        .count();
+                    eprintln!(
+                        "P2_WINDOWS {} {} {}",
+                        UI_PID.load(Ordering::Acquire),
+                        count,
+                        app.activationPolicy() == NSApplicationActivationPolicy::Accessory
+                    );
+                }),
                 "restart" => {
                     RESTART.store(true, Ordering::Release);
                     dispatch2::DispatchQueue::main().exec_async(open_or_log);
@@ -88,4 +106,8 @@ pub(super) fn ui() {
             win.performClose(None);
         });
     });
+}
+
+pub(super) fn login() -> bool {
+    enabled() && std::env::var_os("P2_LOGIN").is_some()
 }

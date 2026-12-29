@@ -449,9 +449,7 @@ pub fn install(
             let open_click = open_window.clone();
             icon.on_click(move |_| open_click())
         };
-        if !cfg!(all(target_os = "macos", feature = "mac-split")) {
-            desktop::set_tray(icon);
-        }
+        desktop::set_tray(icon);
     });
 }
 

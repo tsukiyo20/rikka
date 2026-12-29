@@ -39,22 +39,26 @@ impl Target {
 
 pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
     install_card(state);
-    let started = std::cell::Cell::new(0);
-    effect(move || {
-        let launch = state.with(|s| {
-            s.transfers
-                .values()
-                .filter_map(|f| {
-                    let (ticket, paths) = f.flight.as_ref()?;
-                    (f.number > started.get()).then(|| (f.number, ticket.clone(), paths.clone()))
-                })
-                .collect::<Vec<_>>()
+    #[cfg(not(all(target_os = "macos", feature = "mac-split")))]
+    {
+        let started = std::cell::Cell::new(0);
+        effect(move || {
+            let launch = state.with(|s| {
+                s.transfers
+                    .values()
+                    .filter_map(|f| {
+                        let (ticket, paths) = f.flight.as_ref()?;
+                        (f.number > started.get())
+                            .then(|| (f.number, ticket.clone(), paths.clone()))
+                    })
+                    .collect::<Vec<_>>()
+            });
+            for (number, ticket, paths) in launch {
+                started.set(number);
+                native_drag::track(ticket, paths);
+            }
         });
-        for (number, ticket, paths) in launch {
-            started.set(number);
-            native_drag::track(ticket, paths);
-        }
-    });
+    }
     let current = RefCell::new(None::<(TargetKey, desktop::WindowRef)>);
     let shown = std::cell::Cell::new(0);
     effect(move || {

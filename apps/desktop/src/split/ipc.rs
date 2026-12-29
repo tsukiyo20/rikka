@@ -1,5 +1,16 @@
 //! A private socket pair per UI lifetime. No listening socket, shared path,
 //! keyboard frames or synchronous calls from the session actor.
+use super::shell::{self, Action, Status};
+#[derive(serde::Serialize, serde::Deserialize)]
+enum Request {
+    Session(Box<Command>),
+    Shell(Action),
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+enum Event {
+    Snapshot(Box<Snapshot>),
+    Shell(Status),
+}
 use rikka_session::{Client, Command, Snapshot};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
@@ -87,6 +98,8 @@ impl Pending {
 #[derive(Clone)]
 pub(crate) struct Proxy {
     tx: Queue,
+    actions: mpsc::UnboundedSender<Action>,
+    pub(super) status: watch::Receiver<Status>,
     rx: watch::Receiver<Snapshot>,
     stopping: Arc<AtomicBool>,
 }
@@ -96,13 +109,22 @@ impl Proxy {
         let output = stream.try_clone()?;
         output.set_write_timeout(Some(Duration::from_secs(2)))?;
         let first = read_frame(&stream)?;
+        let (info, status) = watch::channel(read_frame(&stream)?);
+        let (actions, mut requests) = mpsc::unbounded_channel();
         let (updates, rx) = watch::channel(first);
         let (tx, mut commands) = Queue::new();
         let stopping = Arc::new(AtomicBool::new(false));
         let requested = stopping.clone();
         thread::spawn(move || {
             while let Ok(value) = read_frame(&stream) {
-                updates.send_replace(value);
+                match value {
+                    Event::Snapshot(s) => {
+                        updates.send_replace(*s);
+                    }
+                    Event::Shell(s) => {
+                        info.send_replace(s);
+                    }
+                }
             }
             // A dead Core must not leave a detached, apparently working UI.
             if !requested.load(Ordering::Acquire) {
@@ -113,14 +135,28 @@ impl Proxy {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .build()
                 .unwrap();
-            while let Some(cmd) = rt.block_on(commands.next()) {
+            while let Some(cmd) = rt.block_on(async {
+                tokio::select! {
+                    cmd=commands.next()=>cmd.map(|c|Request::Session(Box::new(c))),
+                    a=requests.recv()=>a.map(Request::Shell),
+                }
+            }) {
                 if write_frame(&output, &cmd).is_err() {
                     let _ = output.shutdown(Shutdown::Both);
                     break;
                 }
             }
         });
-        Ok(Self { tx, rx, stopping })
+        Ok(Self {
+            tx,
+            rx,
+            stopping,
+            actions,
+            status,
+        })
+    }
+    pub(crate) fn action(&self, a: Action) {
+        let _ = self.actions.send(a);
     }
     pub(crate) fn snapshot(&self) -> Snapshot {
         self.rx.borrow().clone()
@@ -175,21 +211,50 @@ pub(super) fn serve(stream: UnixStream, mut client: Client) -> io::Result<()> {
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        let mut value = client.snapshot();
-        while write_frame(&output, &value).is_ok() {
+        let mut info = shell::STATUS.subscribe();
+        let initial = info.borrow_and_update().clone();
+        if write_frame(&output, &client.snapshot())
+            .and_then(|_| write_frame(&output, &initial))
+            .is_err()
+        {
+            let _ = output.shutdown(Shutdown::Both);
+            return;
+        }
+        let mut stopped = false;
+        loop {
             let next = rt.block_on(async {
                 tokio::select! {
                     _ = &mut done => None,
-                    snapshot = client.changed() => snapshot,
+                    snapshot = client.changed(), if !stopped => {
+                        // Keep the UI usable for diagnostics and Quit after a vault
+                        // or session failure. A closed watch is permanently ready.
+                        let value=snapshot.unwrap_or_else(||{
+                            stopped=true;
+                            let mut s=client.snapshot();
+                            s.service_stopped=true;
+                            s
+                        });
+                        Some(Event::Snapshot(Box::new(value)))
+                    },
+                    _=info.changed()=>Some(Event::Shell(info.borrow_and_update().clone())),
                 }
             });
             let Some(next) = next else { break };
-            value = next;
+            if write_frame(&output, &next).is_err() {
+                break;
+            }
         }
         let _ = output.shutdown(Shutdown::Both);
     });
     thread::spawn(move || {
-        while let Ok(command) = read_frame::<Command>(&stream) {
+        while let Ok(command) = read_frame::<Request>(&stream) {
+            let command = match command {
+                Request::Shell(a) => {
+                    shell::receive(a);
+                    continue;
+                }
+                Request::Session(c) => *c,
+            };
             match command {
                 Command::Shutdown => super::quit(),
                 Command::LocalScreenLocked
@@ -235,6 +300,22 @@ mod tests {
             assert!(read_frame::<Command>(&((len as u32).to_be_bytes())[..]).is_err());
         }
         assert!(read_frame::<Command>(&b"\0\0\0\x04null"[..]).is_err());
+    }
+    #[test]
+    fn mixed_frames_keep_session_and_shell_messages_distinct() {
+        let (a, b) = UnixStream::pair().unwrap();
+        write_frame(&a, &Request::Shell(Action::Island)).unwrap();
+        write_frame(&a, &Request::Session(Box::new(Command::Scan))).unwrap();
+        assert!(matches!(
+            read_frame::<Request>(&b),
+            Ok(Request::Shell(Action::Island))
+        ));
+        assert!(
+            matches!(read_frame::<Request>(&b),Ok(Request::Session(c)) if matches!(*c,Command::Scan))
+        );
+        let status = Status::default();
+        write_frame(&b, &Event::Shell(status.clone())).unwrap();
+        assert!(matches!(read_frame::<Event>(&a),Ok(Event::Shell(s)) if s==status));
     }
     #[test]
     fn snapshots_and_commands_round_trip() {

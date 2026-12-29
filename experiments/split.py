@@ -40,11 +40,22 @@ def smoke():
                 if p.poll() is not None and pattern != "P1_RESTART_READY":
                     break
                 time.sleep(.1)
-            raise RuntimeError(output[-1800:])
+            raise RuntimeError(output[-6000:])
 
         try:
             connected = r"P1_CONNECTED (\d+) (true|false)"
+            if env.get("P2_LOGIN"):
+                time.sleep(2)
+                send("windows")
+                wait("P2_WINDOWS 0 0 true")
+                a = sample(p.pid)
+                time.sleep(10)
+                b = sample(p.pid)
+                print("Login idle", b[2], "MiB", 100*(b[1]-a[1])/(b[0]-a[0]), "CPU%", flush=True)
+                send("open")
             child, value = wait(connected)
+            time.sleep(1)
+            print("Both open", sample(p.pid)[2], sample(int(child))[2], "MiB", flush=True)
             ports = udp(p.pid)
             assert int(child) != p.pid
             wait("P1_CLOSE")
@@ -52,8 +63,11 @@ def smoke():
             send("status")
             wait(r"P1_STATUS 0 " + value + " [1-9]")
             print("Core after close", p.pid, sample(p.pid)[2], "MiB", flush=True)
+            send("windows")
+            wait("P2_WINDOWS 0 0 true", 1 + int(bool(env.get("P2_LOGIN"))))
             send("open")
-            send("open")
+            send("files")
+            wait("P2_PAGE Files")
             second, changed = wait(connected, 2)
             assert child != second and value != changed
             children = subprocess.check_output(["pgrep", "-P", str(p.pid)], text=True).split()
@@ -83,11 +97,25 @@ def smoke():
             time.sleep(10)
             b = sample(p.pid)
             print("Core after reopen", b[2], "MiB", 100*(b[1]-a[1])/(b[0]-a[0]), "CPU%")
+            send("island")
+            time.sleep(1)
+            send("windows")
+            wait("P2_WINDOWS 0 1 true")
+            send("island")
+            time.sleep(1)
+            send("windows")
+            wait("P2_WINDOWS 0 0 true", 2 + int(bool(env.get("P2_LOGIN"))))
+            a = sample(p.pid)
+            time.sleep(10)
+            b = sample(p.pid)
+            print("Core after island", b[2], "MiB", 100*(b[1]-a[1])/(b[0]-a[0]), "CPU%")
             send("restart")
             wait("P1_RESTART_READY")
             assert p.wait(timeout=6) == 0
             lock, = pathlib.Path(home).rglob("session.lock")
             assert lock.stat().st_size == 0
+            output = os.pread(log.fileno(), 100000, 0).decode(errors="replace")
+            assert "panicked" not in output and output.count("P1_CONNECTED") == 3, output
             print("Lifecycle passed", child, second, third, ports)
         finally:
             if p.poll() is None:

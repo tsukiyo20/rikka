@@ -236,6 +236,12 @@ fn read_tail_from_dir(dir: &Path, max_bytes: usize) -> String {
 /// Return the full bounded rolling log contents (`rikka.prev.log` + `rikka.log`)
 /// for diagnostics export.
 pub fn full_logs() -> String {
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    if crate::CLIENT.get().is_some() {
+        return log_directory()
+            .map(|p| read_all_from_dir(&p))
+            .unwrap_or_default();
+    }
     let Some(dir) = LOG_DIR.get() else {
         return String::new();
     };
