@@ -6,10 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Fixed
-- Preserve the last display edge coordinate on fast pointer returns to another computer. On macOS, prioritize cursor handoff and retry failed visibility changes without waiting for the idle timer.
+## [1.3.0-beta.5] - 2026-12-30
 
 ### Added
+- **Desk-Wide Audio Output Hub**: Replaced per-peer send/receive audio toggles with a single synchronized Audio Output Hub (`Off | This device | Peer A | Peer B ...`) in Workspace, eliminating loopback conflicts and enabling one-click bidirectional switching from any computer.
+- **Opt-In Local Rikka CLI (`rikka`)**: Added an opt-in local IPC server and `rikka` CLI (`apps/cli`, `crates/rikka-ipc`) for scripting workspace presets, display switching, screen locking, file sending, and pause/resume automation.
+- **Pure-Rust `cargo xtask` Release Toolchain**: Migrated all release, version bump, update packaging, and sequential GitHub Release publishing scripts to `tools/xtask`.
+
+### Changed
+- **Zero-Duplication UI & Plain-Language 5-Locale Copy**: Removed duplicate controls across Workspace, Sharing, and Display Settings; unified input sharing naming and added one-click **Resume All Sharing** in the System Tray and Workspace bar when paused; promoted per-device cards to the top of Sharing with collapsible **Advanced input**; reordered Setup wizard so permissions come first; replaced the Workspace `...` icon with a labeled **Display settings** button; decluttered Devices (`ms · Hz` removed, **Connect by IP** collapsed); and replaced hardware/protocol jargon (`DDC`, `VCP`, `KVM`, `mDNS`, `UAC`, `IPv4`, `JSON`) across all 5 locales.
+
+### Fixed
+- Preserve the last display edge coordinate on fast pointer returns to another computer. On macOS, prioritize cursor handoff and retry failed visibility changes without waiting for the idle timer.
 - Verbose input diagnostics now include cursor handoff timing and rolling latency percentiles.
 
 ## [1.2.9] - 2026-12-27
