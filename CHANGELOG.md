@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.0-beta.6] - 2026-12-30
+
+### Fixed
+- Restored Cloudflare R2 mirror URLs (`https://dl-rikka.tsukiyooo.com`) in both embedded updater configs and signed release manifests (`latest.json`) so updates and localized release notes download directly from the mirror.
+- Added a guard in `cargo xtask` requiring `RIKKA_MIRROR_URL` for official `tsukiyolab/rikka` releases and cleaned up the cloud `release.yml` workflow.
+
 ## [1.3.0-beta.5] - 2026-12-30
 
 ### Added
