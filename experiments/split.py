@@ -44,6 +44,39 @@ def smoke():
 
         try:
             connected = r"P1_CONNECTED (\d+) (true|false)"
+            if env.get("P3_SLOW_ACK"):
+                assert env.get("P2_LOGIN")
+                time.sleep(2)
+                ports = udp(p.pid)
+                seen = set()
+                for i in range(1, 13):
+                    if i != 2:
+                        send("files")
+                    pid, _ = wait(connected, i)
+                    assert pid not in seen
+                    seen.add(pid)
+                    wait("P3_CLOSING", i)
+                    if i == 1:
+                        # Queue a genuine reopen while the stale receipt drains.
+                        # The new request must survive exactly once.
+                        send("open")
+                    wait("P3_ACK " + str(i) + r"\b")
+                    if i == 1:
+                        wait(r"P2_REAP true Some\(Open\)")
+                    else:
+                        wait("P2_REAP true None", i - 1)
+                    assert udp(p.pid) == ports
+                time.sleep(1)
+                send("windows")
+                wait("P2_WINDOWS 0 0 true")
+                send("quit")
+                assert p.wait(timeout=6) == 0
+                output = os.pread(log.fileno(), 100000, 0).decode(errors="replace")
+                assert output.count("P1_CONNECTED") == len(seen), output
+                assert "panicked" not in output and output.count("Some(") == 1, output
+                assert output.index("P1_CLOSE") < output.index("P3_ACK"), output
+                print("Delayed ACK cycles passed", len(seen))
+                return
             if env.get("P2_LOGIN"):
                 time.sleep(2)
                 send("windows")

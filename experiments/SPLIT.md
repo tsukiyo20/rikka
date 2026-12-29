@@ -117,3 +117,63 @@ disposed-window signal panic. The request acknowledgment now runs on the
 socket reader and publication is serialized with acknowledgment. Both
 final runs asserted child counts and absence of panics. The original
 failure was intermittent and its cause was not conclusively isolated.
+
+## P3 lifecycle and wake diagnostics
+
+Use the disposable build above with features mac-split,release-updates.
+Run the delayed receipt regression on an interactive desktop.
+
+```sh
+P2_LOGIN=1 P3_SLOW_ACK=1 RUST_BACKTRACE=1 python3 experiments/split.py
+cargo test --locked --release --lib -p rikka-input --no-run
+cargo test --locked --release --lib -p rikka-input --features mac-split --no-run
+# Supply the two test executable paths printed above, in order.
+python3 experiments/wake.py "$DEFAULT_TEST" "$SPLIT_TEST"
+```
+
+The UI closes after 450 ms while the Core delays handling each receipt by
+900 ms. One real reopen is queued while the first child exits. The waiter
+drains receipts before deciding whether to open again. The closing child
+must leave newer requests for the next process. This test checks 12 distinct
+children, one queued reopen, stable Core ports, zero final windows and no
+panic. The earlier NSH panic remains unconfirmed.
+
+Wake timestamps share a monotonic origin immediately before Wake::signal.
+The sender records its return separately. The receiver timestamps the CF
+callback and the return from run_in_mode. All instrumentation and the QoS
+experiment are test-only. The old benchmark also included a channel send
+before signaling. Compare the new builds to each other.
+
+In 55 batches of 500 with mixed concurrent work, 93 samples reached 1 ms.
+In 88 the interval from signal return to callback alone reached 1 ms. The
+slowest signal returned at 17 us, callback at 17,189 us, loop return at
+17,196 us. This locates the delay without explaining OS scheduling. A
+separate shuffled comparison used 12 batches of 500 per row.
+
+| Input test | Receiver QoS | Median batch p95 (us) | >=1 ms | Max (us) |
+| --- | --- | ---: | ---: | ---: |
+| Default | Inherited | 34 | 1 | 2131 |
+| Split | Inherited | 36 | 3 | 2873 |
+| Default | Interactive | 34 | 1 | 2785 |
+| Split | Interactive | 34.5 | 2 | 7648 |
+
+The input test binaries run independently of the app. Neither variant times
+a live keyboard hook, a network crossing or IPC. Interactive QoS did not
+eliminate outliers. Production scheduling remains unchanged.
+
+For paired validation use a separate signed, non-probe macOS build from the
+same baseline as the control. Run one Mac instance at a time. Hold the
+Windows build, network and monitor layout constant. Test both directions at
+500 Hz first, with UI open, closed, and reopening. Repeat at 1000 Hz and at
+8000 Hz only with compatible hardware. Record local timestamps and both
+diagnostic logs for stalls, lost releases, duplicate pointers, or disconnects.
+
+Final ordinary and simulated login runs passed, including suspended and
+killed UI recovery, the QUIC loopback check and restart barrier. Physical
+footprint and CPU over short idle intervals after reopen and close were
+20.02 MiB / 0.043% and 19.38 MiB / 0.068%, respectively. After dismissing
+the island they were 22.20 MiB / 0.053% and 21.81 MiB / 0.072%.
+The 12-cycle delayed receipt test passed. The three-host simulation passed
+20 consecutive runs after waiting for display exchange and bilateral wiring.
+One local multicast pairing attempt failed with PeerUnavailable. An isolated
+rerun and the final serial run passed. Verify discovery on separate hosts.

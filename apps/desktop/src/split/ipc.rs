@@ -201,7 +201,7 @@ impl Proxy {
     }
 }
 
-pub(super) fn serve(stream: UnixStream, mut client: Client) -> io::Result<()> {
+pub(super) fn serve(stream: UnixStream, mut client: Client) -> io::Result<thread::JoinHandle<()>> {
     let output = stream.try_clone()?;
     let (stop, mut done) = oneshot::channel::<()>();
     let session = client.clone();
@@ -246,7 +246,7 @@ pub(super) fn serve(stream: UnixStream, mut client: Client) -> io::Result<()> {
         }
         let _ = output.shutdown(Shutdown::Both);
     });
-    thread::spawn(move || {
+    let reader = thread::spawn(move || {
         while let Ok(command) = read_frame::<Request>(&stream) {
             let command = match command {
                 Request::Shell(a) => {
@@ -267,7 +267,7 @@ pub(super) fn serve(stream: UnixStream, mut client: Client) -> io::Result<()> {
         let _ = stop.send(());
         let _ = stream.shutdown(Shutdown::Both);
     });
-    Ok(())
+    Ok(reader)
 }
 
 #[cfg(test)]

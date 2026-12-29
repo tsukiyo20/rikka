@@ -35,7 +35,10 @@ pub(crate) mod mac {
     unsafe impl Send for Source {}
     impl Source {
         pub fn new(current: &CFRunLoop) -> Option<Self> {
-            extern "C" fn perform(_: *const std::ffi::c_void) {}
+            extern "C" fn perform(_: *const std::ffi::c_void) {
+                #[cfg(test)]
+                super::PERFORMED.set(Some(std::time::Instant::now()));
+            }
             let mut ctx = CFRunLoopSourceContext {
                 version: 0,
                 info: std::ptr::null_mut(),
@@ -136,9 +139,22 @@ mod tests {
 }
 
 #[cfg(all(test, target_os = "macos"))]
+thread_local! {
+    static PERFORMED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(all(test, target_os = "macos"))]
 #[test]
 #[ignore = "measures host scheduling latency, without posting mouse events"]
 fn measure_mac_handoff_wake() {
+    if std::env::var_os("RIKKA_WAKE_INTERACTIVE").is_some() {
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
+        }
+        // SAFETY: macOS QOS_CLASS_USER_INTERACTIVE with no relative adjustment.
+        // This opt-in probe only changes the disposable test thread.
+        assert_eq!(unsafe { pthread_set_qos_class_self_np(0x21, 0) }, 0);
+    }
     use core_foundation::runloop::*;
     use std::time::{Duration, Instant};
     let current = CFRunLoop::get_current();
@@ -151,12 +167,13 @@ fn measure_mac_handoff_wake() {
     let thread = std::thread::spawn(move || {
         while rx.recv().is_ok() {
             std::thread::sleep(Duration::from_millis(2));
-            tx.send(Instant::now()).unwrap();
+            let start = Instant::now();
             sender.signal();
+            tx.send((start, Instant::now())).unwrap();
         }
     });
     let mut samples = vec![];
-    for _ in 0..500 {
+    for index in 0..500 {
         ready.send(()).unwrap();
         let result = CFRunLoop::run_in_mode(
             unsafe { kCFRunLoopDefaultMode },
@@ -165,7 +182,17 @@ fn measure_mac_handoff_wake() {
         );
         let now = Instant::now();
         assert_eq!(result, CFRunLoopRunResult::HandledSource);
-        samples.push(now.duration_since(started.recv().unwrap()).as_micros());
+        let performed = PERFORMED.take().expect("our source ran");
+        let (sent, returned) = started.recv().unwrap();
+        let total = now.duration_since(sent).as_micros();
+        if total >= 1000 {
+            eprintln!(
+                "wake #{index} us from start: signal_return={} perform={} loop_return={total}",
+                returned.duration_since(sent).as_micros(),
+                performed.duration_since(sent).as_micros(),
+            );
+        }
+        samples.push(total);
     }
     drop(ready);
     thread.join().unwrap();

@@ -563,7 +563,11 @@ pub fn App() -> impl IntoElement {
                         desktop::main_window().show();
                         return;
                     }
+                    split::begin_close();
+                    // The entire UI is exiting. Do not also unmount the
+                    // window while its native close callback is running.
                     desktop::quit();
+                    return;
                 }
                 *main_window_close.borrow_mut() = None;
             }

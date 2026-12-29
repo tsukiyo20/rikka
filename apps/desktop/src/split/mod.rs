@@ -50,6 +50,13 @@ pub fn enter() {
     probe::core();
 }
 
+pub(crate) fn begin_close() {
+    EXITING.store(true, Ordering::Release);
+    if probe::slow_ack() {
+        eprintln!("P3_CLOSING");
+    }
+}
+
 pub(crate) fn can_close() -> bool {
     #[cfg(feature = "release-updates")]
     if crate::updates::progress::busy().is_some() {
@@ -96,10 +103,20 @@ fn open() -> io::Result<()> {
         .spawn()?;
     let pid = child.id();
     UI_PID.store(pid, Ordering::Release);
+    let (reader, result) = match ipc::serve(parent, CORE.get().unwrap().clone()) {
+        Ok(reader) => (Some(reader), Ok(())),
+        Err(error) => (None, Err(error)),
+    };
     thread::spawn(move || {
-        shell::reaped(child.wait().is_ok_and(|s| s.success()));
+        let success = child.wait().is_ok_and(|s| s.success());
+        // waitpid may finish before the last Opened frame is consumed.
+        // Only the waiter drains the reader, never AppKit or the input loop.
+        if let Some(reader) = reader {
+            let _ = reader.join();
+        }
+        shell::reaped(success);
     });
-    ipc::serve(parent, CORE.get().unwrap().clone())
+    result
 }
 
 fn open_or_log() {

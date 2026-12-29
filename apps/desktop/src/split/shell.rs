@@ -43,6 +43,10 @@ pub(super) fn receive(action: Action) {
     // Acknowledge directly on the socket reader. Do not put the receipt
     // behind work on the NSH thread while AppKit is reaping this child.
     if let Action::Opened(id) = action {
+        if super::probe::slow_ack() {
+            thread::sleep(std::time::Duration::from_millis(900));
+            eprintln!("P3_ACK {id}");
+        }
         acknowledged(id);
         return;
     }
@@ -101,6 +105,11 @@ pub(crate) fn bind(island: IslandController, tab: Signal<Tab>) {
         spawn(async move {
             let mut last = None;
             loop {
+                // A closing UI cannot fulfill a reopen. Leave the request
+                // pending for the next child, even during native teardown.
+                if EXITING.load(Ordering::Acquire) {
+                    break;
+                }
                 let value = rx.borrow_and_update().clone();
                 let (id, page) = value.launch;
                 if last != Some(id) {

@@ -7,6 +7,9 @@ fn enabled() -> bool {
         && std::env::var("P1_SMOKE").as_deref() == Ok("1")
 }
 pub(super) static RESTART: AtomicBool = AtomicBool::new(false);
+pub(super) fn slow_ack() -> bool {
+    enabled() && std::env::var_os("P3_SLOW_ACK").is_some()
+}
 pub(super) fn core() {
     if !enabled() {
         return;
@@ -92,7 +95,11 @@ pub(super) fn ui() {
             }
             thread::sleep(Duration::from_millis(50));
         }
-        thread::sleep(Duration::from_secs(3));
+        thread::sleep(if slow_ack() {
+            Duration::from_millis(450)
+        } else {
+            Duration::from_secs(3)
+        });
         dispatch2::DispatchQueue::main().exec_async(|| {
             let app = objc2_app_kit::NSApplication::sharedApplication(
                 objc2::MainThreadMarker::new().unwrap(),
