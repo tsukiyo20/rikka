@@ -7,7 +7,19 @@ pub(super) fn track(ticket: DragTicket, paths: Vec<PathBuf>) {
     #[cfg(target_os = "macos")]
     dispatch2::DispatchQueue::main().exec_async(move || {
         if let Some(mtm) = objc2::MainThreadMarker::new() {
-            mac::remote(mtm, ticket, &paths);
+            let fallback = ticket.clone();
+            if let Err(exc) = objc2::exception::catch(std::panic::AssertUnwindSafe(move || {
+                mac::remote(mtm, ticket, &paths);
+            })) {
+                let detail = exc
+                    .map(|e| e.to_string())
+                    .unwrap_or_else(|| "unknown Objective-C exception".into());
+                tracing::error!(
+                    exception = %detail,
+                    "caught Objective-C exception in macOS remote native drag"
+                );
+                fallback.cancel();
+            }
         }
     });
     #[cfg(windows)]
@@ -75,8 +87,18 @@ pub(super) fn handoff(paths: Vec<PathBuf>) {
             return;
         }
         dispatch2::DispatchQueue::main().exec_async(move || {
-            if let Some(mtm) = objc2::MainThreadMarker::new() {
-                mac::handoff(mtm, &paths);
+            if let Some(mtm) = objc2::MainThreadMarker::new()
+                && let Err(exc) = objc2::exception::catch(std::panic::AssertUnwindSafe(|| {
+                    mac::handoff(mtm, &paths);
+                }))
+            {
+                let detail = exc
+                    .map(|e| e.to_string())
+                    .unwrap_or_else(|| "unknown Objective-C exception".into());
+                tracing::error!(
+                    exception = %detail,
+                    "caught Objective-C exception in macOS handoff native drag"
+                );
             }
         });
     }
@@ -97,11 +119,31 @@ pub(super) fn start(paths: Vec<PathBuf>) {
     }
     #[cfg(target_os = "macos")]
     if let Some(mtm) = objc2::MainThreadMarker::new() {
-        mac::begin(mtm, &paths);
+        if let Err(exc) = objc2::exception::catch(std::panic::AssertUnwindSafe(|| {
+            mac::begin(mtm, &paths);
+        })) {
+            let detail = exc
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "unknown Objective-C exception".into());
+            tracing::error!(
+                exception = %detail,
+                "caught Objective-C exception in macOS local native drag"
+            );
+        }
     } else {
         dispatch2::DispatchQueue::main().exec_async(move || {
-            if let Some(mtm) = objc2::MainThreadMarker::new() {
-                mac::begin(mtm, &paths);
+            if let Some(mtm) = objc2::MainThreadMarker::new()
+                && let Err(exc) = objc2::exception::catch(std::panic::AssertUnwindSafe(|| {
+                    mac::begin(mtm, &paths);
+                }))
+            {
+                let detail = exc
+                    .map(|e| e.to_string())
+                    .unwrap_or_else(|| "unknown Objective-C exception".into());
+                tracing::error!(
+                    exception = %detail,
+                    "caught Objective-C exception in macOS local native drag"
+                );
             }
         });
     }

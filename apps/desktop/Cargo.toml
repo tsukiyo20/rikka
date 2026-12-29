@@ -28,7 +28,7 @@ serde_json = { workspace = true, optional = true }
 nsh-platform-linux = { version = "=0.11.1", default-features = false, features = ["svg"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
+objc2 = { version = "0.6", features = ["exception"] }
 block2 = "0.6"
 dispatch2 = "0.3"
 objc2-app-kit = {version="0.3",default-features=false,features=["std","NSFilePromiseProvider","block2","NSApplication","NSGraphicsContext","NSDragging","NSDraggingSession","NSDraggingItem","NSPasteboard","NSImage","NSWorkspace","NSEvent","NSView","NSWindow","NSResponder","objc2-core-foundation"]}

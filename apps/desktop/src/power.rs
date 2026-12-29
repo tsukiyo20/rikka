@@ -7,97 +7,109 @@ use rikka_session::Client;
 pub fn init(client: &Client) {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
-        use block2::RcBlock;
-        use objc2_app_kit::{
-            NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidWakeNotification,
-            NSWorkspaceWillSleepNotification,
-        };
-        use objc2_foundation::{
-            NSActivityOptions, NSDistributedNotificationCenter, NSNotification, NSProcessInfo,
-            ns_string,
-        };
-        use rikka_session::Command;
-        use std::ptr::NonNull;
-
-        // Disable App Nap throttling while still allowing macOS idle system sleep.
-        let process = NSProcessInfo::processInfo();
-        let activity = process.beginActivityWithOptions_reason(
-            NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
-            ns_string!("Keep Rikka LAN input and clipboard sessions responsive"),
-        );
-        // Intentionally leaked for the lifetime of the process so App Nap stays off.
-        std::mem::forget(activity);
-
-        let center = NSWorkspace::sharedWorkspace().notificationCenter();
-        // SAFETY: notifications are delivered on the workspace notification center;
-        // the cloned `Client` handle is `Send + Sync` and `Command::Scan` is non-blocking.
-        for name in unsafe {
-            [
-                NSWorkspaceDidWakeNotification,
-                NSWorkspaceScreensDidWakeNotification,
-            ]
-        } {
-            let wake_client = client.clone();
-            let block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
-                tracing::info!("macOS workspace wake notification received; triggering LAN rescan");
-                wake_client.send(Command::Scan);
-            });
-            // SAFETY: `name` is a static AppKit workspace notification constant
-            // and `block` is copied by `NSNotificationCenter` for the leaked
-            // observer token's lifetime.
-            let observer = unsafe {
-                center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block)
-            };
-            std::mem::forget(observer);
+        if let Err(exc) = objc2::exception::catch(std::panic::AssertUnwindSafe(|| {
+            init_mac_observers(client);
+        })) {
+            let detail = exc
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "unknown Objective-C exception".into());
+            tracing::error!(exception = %detail, "caught Objective-C exception in power::init");
         }
-        let sleep_client = client.clone();
-        let sleep_block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
-            tracing::info!("macOS workspace will-sleep notification received; releasing focus");
-            sleep_client.send(Command::ReleaseFocus);
-        });
-        // SAFETY: `NSWorkspaceWillSleepNotification` is a static AppKit constant
-        // and `sleep_block` is copied by `NSNotificationCenter`.
-        let sleep_observer = unsafe {
-            center.addObserverForName_object_queue_usingBlock(
-                Some(NSWorkspaceWillSleepNotification),
-                None,
-                None,
-                &sleep_block,
-            )
-        };
-        std::mem::forget(sleep_observer);
+    });
+}
 
-        let lock_client = client.clone();
-        let lock_block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
-            tracing::info!("macOS screen-locked notification received");
-            lock_client.send(Command::LocalScreenLocked);
+#[cfg(target_os = "macos")]
+fn init_mac_observers(client: &Client) {
+    use block2::RcBlock;
+    use objc2_app_kit::{
+        NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidWakeNotification,
+        NSWorkspaceWillSleepNotification,
+    };
+    use objc2_foundation::{
+        NSActivityOptions, NSDistributedNotificationCenter, NSNotification, NSProcessInfo,
+        ns_string,
+    };
+    use rikka_session::Command;
+    use std::ptr::NonNull;
+
+    // Disable App Nap throttling while still allowing macOS idle system sleep.
+    let process = NSProcessInfo::processInfo();
+    let activity = process.beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+        ns_string!("Keep Rikka LAN input and clipboard sessions responsive"),
+    );
+    // Intentionally leaked for the lifetime of the process so App Nap stays off.
+    std::mem::forget(activity);
+
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    // SAFETY: notifications are delivered on the workspace notification center;
+    // the cloned `Client` handle is `Send + Sync` and `Command::Scan` is non-blocking.
+    for name in unsafe {
+        [
+            NSWorkspaceDidWakeNotification,
+            NSWorkspaceScreensDidWakeNotification,
+        ]
+    } {
+        let wake_client = client.clone();
+        let block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
+            tracing::info!("macOS workspace wake notification received; triggering LAN rescan");
+            wake_client.send(Command::Scan);
         });
-        let dist_center = NSDistributedNotificationCenter::defaultCenter();
-        // SAFETY: `com.apple.screenIsLocked` is macOS's standard distributed lock notification.
-        let lock_observer = unsafe {
-            dist_center.addObserverForName_object_queue_usingBlock(
-                Some(ns_string!("com.apple.screenIsLocked")),
-                None,
-                None,
-                &lock_block,
-            )
-        };
-        std::mem::forget(lock_observer);
-        let unlock_client = client.clone();
-        let unlock_block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
-            unlock_client.send(Command::LocalScreenUnlocked)
-        });
-        // SAFETY: the distributed center retains the observer for the process lifetime.
+        // SAFETY: `name` is a static AppKit workspace notification constant
+        // and `block` is copied by `NSNotificationCenter` for the leaked
+        // observer token's lifetime.
         let observer = unsafe {
-            dist_center.addObserverForName_object_queue_usingBlock(
-                Some(ns_string!("com.apple.screenIsUnlocked")),
-                None,
-                None,
-                &unlock_block,
-            )
+            center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block)
         };
         std::mem::forget(observer);
+    }
+    let sleep_client = client.clone();
+    let sleep_block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
+        tracing::info!("macOS workspace will-sleep notification received; releasing focus");
+        sleep_client.send(Command::ReleaseFocus);
     });
+    // SAFETY: `NSWorkspaceWillSleepNotification` is a static AppKit constant
+    // and `sleep_block` is copied by `NSNotificationCenter`.
+    let sleep_observer = unsafe {
+        center.addObserverForName_object_queue_usingBlock(
+            Some(NSWorkspaceWillSleepNotification),
+            None,
+            None,
+            &sleep_block,
+        )
+    };
+    std::mem::forget(sleep_observer);
+
+    let lock_client = client.clone();
+    let lock_block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
+        tracing::info!("macOS screen-locked notification received");
+        lock_client.send(Command::LocalScreenLocked);
+    });
+    let dist_center = NSDistributedNotificationCenter::defaultCenter();
+    // SAFETY: `com.apple.screenIsLocked` is macOS's standard distributed lock notification.
+    let lock_observer = unsafe {
+        dist_center.addObserverForName_object_queue_usingBlock(
+            Some(ns_string!("com.apple.screenIsLocked")),
+            None,
+            None,
+            &lock_block,
+        )
+    };
+    std::mem::forget(lock_observer);
+    let unlock_client = client.clone();
+    let unlock_block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
+        unlock_client.send(Command::LocalScreenUnlocked)
+    });
+    // SAFETY: the distributed center retains the observer for the process lifetime.
+    let observer = unsafe {
+        dist_center.addObserverForName_object_queue_usingBlock(
+            Some(ns_string!("com.apple.screenIsUnlocked")),
+            None,
+            None,
+            &unlock_block,
+        )
+    };
+    std::mem::forget(observer);
 }
 
 #[cfg(windows)]

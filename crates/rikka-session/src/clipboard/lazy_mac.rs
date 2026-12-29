@@ -88,39 +88,55 @@ impl LazyProvider {
 
 pub(super) fn install(promise: ClipPromise) -> Result<u64> {
     objc2::rc::autoreleasepool(|_| {
-        let count = promise.count();
-        let pasteboard = NSPasteboard::generalPasteboard();
-        pasteboard.clearContents();
-
-        // SAFETY: `NSPasteboardTypeFileURL` is an immutable AppKit constant.
-        let file_url_type = unsafe { NSPasteboardTypeFileURL };
-        let types = NSArray::from_slice(&[file_url_type]);
-        let change_count = Arc::new(AtomicIsize::new(0));
-
-        let mut items: Vec<Retained<NSPasteboardItem>> = Vec::with_capacity(count);
-        for idx in 0..count {
-            let item = NSPasteboardItem::new();
-            let provider = LazyProvider::new(promise.clone(), idx, change_count.clone());
-            let proto = ProtocolObject::from_ref(&*provider);
-            if !item.setDataProvider_forTypes(proto, &types) {
-                tracing::warn!(
-                    index = idx,
-                    "NSPasteboardItem::setDataProvider_forTypes failed"
+        match objc2::exception::catch(std::panic::AssertUnwindSafe(|| install_inner(promise))) {
+            Ok(res) => res,
+            Err(exc) => {
+                let detail = exc
+                    .map(|e| e.to_string())
+                    .unwrap_or_else(|| "unknown Objective-C exception".into());
+                tracing::error!(
+                    exception = %detail,
+                    "caught Objective-C exception in macOS lazy clipboard install"
                 );
+                Err(format!("macOS lazy clipboard Objective-C exception: {detail}").into())
             }
-            items.push(item);
         }
-
-        let writing: Vec<&ProtocolObject<dyn objc2_app_kit::NSPasteboardWriting>> = items
-            .iter()
-            .map(|it| ProtocolObject::from_ref(&**it))
-            .collect();
-        let array = NSArray::from_slice(&writing);
-        if !pasteboard.writeObjects(&array) {
-            return Err("NSPasteboard writeObjects failed for lazy file offer".into());
-        }
-        let cc = pasteboard.changeCount();
-        change_count.store(cc, Ordering::Release);
-        Ok(cc as u64)
     })
+}
+
+fn install_inner(promise: ClipPromise) -> Result<u64> {
+    let count = promise.count();
+    let pasteboard = NSPasteboard::generalPasteboard();
+    pasteboard.clearContents();
+
+    // SAFETY: `NSPasteboardTypeFileURL` is an immutable AppKit constant.
+    let file_url_type = unsafe { NSPasteboardTypeFileURL };
+    let types = NSArray::from_slice(&[file_url_type]);
+    let change_count = Arc::new(AtomicIsize::new(0));
+
+    let mut items: Vec<Retained<NSPasteboardItem>> = Vec::with_capacity(count);
+    for idx in 0..count {
+        let item = NSPasteboardItem::new();
+        let provider = LazyProvider::new(promise.clone(), idx, change_count.clone());
+        let proto = ProtocolObject::from_ref(&*provider);
+        if !item.setDataProvider_forTypes(proto, &types) {
+            tracing::warn!(
+                index = idx,
+                "NSPasteboardItem::setDataProvider_forTypes failed"
+            );
+        }
+        items.push(item);
+    }
+
+    let writing: Vec<&ProtocolObject<dyn objc2_app_kit::NSPasteboardWriting>> = items
+        .iter()
+        .map(|it| ProtocolObject::from_ref(&**it))
+        .collect();
+    let array = NSArray::from_slice(&writing);
+    if !pasteboard.writeObjects(&array) {
+        return Err("NSPasteboard writeObjects failed for lazy file offer".into());
+    }
+    let cc = pasteboard.changeCount();
+    change_count.store(cc, Ordering::Release);
+    Ok(cc as u64)
 }
