@@ -135,6 +135,23 @@ fn instance(item: &CFType, pid: i32) -> u64 {
         }
     }
 }
+fn catch_objc<T>(context: &str, fallback: T, f: impl FnOnce() -> T) -> T {
+    match objc2::exception::catch(std::panic::AssertUnwindSafe(f)) {
+        Ok(val) => val,
+        Err(exc) => {
+            let detail = exc
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "unknown Objective-C exception".into());
+            tracing::error!(
+                context,
+                exception = %detail,
+                "caught Objective-C exception in macOS window manager"
+            );
+            fallback
+        }
+    }
+}
+
 pub(super) fn run(work: &Work) -> Outcome {
     // Never request permission or display a prompt from a background worker.
     // SAFETY: `AXIsProcessTrusted` is a thread-safe ApplicationServices query
@@ -143,100 +160,129 @@ pub(super) fn run(work: &Work) -> Outcome {
         return Outcome::Status(WindowStatus::Permission);
     }
     objc2::rc::autoreleasepool(|_| {
-        let mut windows = Vec::new();
-        let apps = NSWorkspace::sharedWorkspace().runningApplications();
-        for i in 0..apps.count() {
-            if work.cancelled() {
-                return Outcome::Status(WindowStatus::Cancelled);
-            }
-            let app = apps.objectAtIndex(i);
-            let pid = app.processIdentifier();
-            if pid <= 0
-                || pid as u32 == std::process::id()
-                || app.isHidden()
-                || app.activationPolicy() != NSApplicationActivationPolicy::Regular
-            {
-                continue;
-            }
-            let Some(bundle) = app.bundleIdentifier() else {
-                continue;
-            };
-            let key = app_key(&bundle.to_string());
-            if work
-                .saved
-                .as_ref()
-                .is_some_and(|saved| !saved.iter().any(|s| s.app == key))
-            {
-                continue;
-            }
-            // SAFETY: Create gives an owned reference. Retain each AX window
-            // before its parent CFArray is dropped, all on this worker.
-            unsafe {
-                let raw = AXUIElementCreateApplication(pid);
-                if raw.is_null() {
-                    continue;
-                }
-                let application = CFType::wrap_under_create_rule(raw);
-                AXUIElementSetMessagingTimeout(raw, 0.15);
-                let Some(list) =
-                    attribute(&application, "AXWindows").and_then(|a| a.downcast_into::<CFArray>())
-                else {
-                    continue;
-                };
-                for raw in list.get_all_values() {
+        catch_objc(
+            "windows::mac::run",
+            Outcome::Status(WindowStatus::Unavailable),
+            || {
+                let mut windows = Vec::new();
+                let apps = NSWorkspace::sharedWorkspace().runningApplications();
+                for i in 0..apps.count() {
                     if work.cancelled() {
                         return Outcome::Status(WindowStatus::Cancelled);
                     }
-                    if raw.is_null() {
-                        continue;
-                    }
-                    let item = CFType::wrap_under_get_rule(raw);
-                    if item.type_of() != AXUIElementGetTypeID() {
-                        continue;
-                    }
-                    AXUIElementSetMessagingTimeout(raw, 0.15);
-                    if movable(&item)
-                        && let Some(frame) = frame(&item)
+                    let app = apps.objectAtIndex(i);
+                    let pid = app.processIdentifier();
+                    if pid <= 0
+                        || pid as u32 == std::process::id()
+                        || app.isHidden()
+                        || app.activationPolicy() != NSApplicationActivationPolicy::Regular
                     {
-                        windows.push(Window {
-                            app: key.clone(),
-                            instance: instance(&item, pid),
-                            frame,
-                            handle: item,
-                        });
+                        continue;
+                    }
+                    let Some(bundle) = app.bundleIdentifier() else {
+                        continue;
+                    };
+                    let key = app_key(&bundle.to_string());
+                    if work
+                        .saved
+                        .as_ref()
+                        .is_some_and(|saved| !saved.iter().any(|s| s.app == key))
+                    {
+                        continue;
+                    }
+                    // SAFETY: Create gives an owned reference. Retain each AX window
+                    // before its parent CFArray is dropped, all on this worker.
+                    unsafe {
+                        let raw = AXUIElementCreateApplication(pid);
+                        if raw.is_null() {
+                            continue;
+                        }
+                        let application = CFType::wrap_under_create_rule(raw);
+                        AXUIElementSetMessagingTimeout(raw, 0.15);
+                        let Some(list) = attribute(&application, "AXWindows")
+                            .and_then(|a| a.downcast_into::<CFArray>())
+                        else {
+                            continue;
+                        };
+                        for raw in list.get_all_values() {
+                            if work.cancelled() {
+                                return Outcome::Status(WindowStatus::Cancelled);
+                            }
+                            if raw.is_null() {
+                                continue;
+                            }
+                            let item = CFType::wrap_under_get_rule(raw);
+                            if item.type_of() != AXUIElementGetTypeID() {
+                                continue;
+                            }
+                            AXUIElementSetMessagingTimeout(raw, 0.15);
+                            if movable(&item)
+                                && let Some(frame) = frame(&item)
+                            {
+                                windows.push(Window {
+                                    app: key.clone(),
+                                    instance: instance(&item, pid),
+                                    frame,
+                                    handle: item,
+                                });
+                            }
+                        }
                     }
                 }
-            }
-        }
-        arrange(windows, work, place)
+                arrange(windows, work, place)
+            },
+        )
     })
 }
 
 pub(super) fn foreground() -> Option<String> {
     objc2::rc::autoreleasepool(|_| {
-        let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
-        if app.processIdentifier() as u32 == std::process::id() {
-            return None;
-        }
-        Some(app_key(&app.bundleIdentifier()?.to_string()))
+        catch_objc("windows::mac::foreground", None, || {
+            let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+            if app.processIdentifier() as u32 == std::process::id() {
+                return None;
+            }
+            Some(app_key(&app.bundleIdentifier()?.to_string()))
+        })
     })
 }
 pub(super) fn applications() -> Vec<AppIdentity> {
     objc2::rc::autoreleasepool(|_| {
-        let apps = NSWorkspace::sharedWorkspace().runningApplications();
-        (0..apps.count())
-            .filter_map(|i| {
-                let app = apps.objectAtIndex(i);
-                if app.processIdentifier() as u32 == std::process::id()
-                    || app.activationPolicy() != NSApplicationActivationPolicy::Regular
-                {
-                    return None;
-                }
-                AppIdentity::new(
-                    &app.localizedName()?.to_string(),
-                    app_key(&app.bundleIdentifier()?.to_string()),
-                )
-            })
-            .collect()
+        catch_objc("windows::mac::applications", Vec::new(), || {
+            let apps = NSWorkspace::sharedWorkspace().runningApplications();
+            (0..apps.count())
+                .filter_map(|i| {
+                    let app = apps.objectAtIndex(i);
+                    if app.processIdentifier() as u32 == std::process::id()
+                        || app.activationPolicy() != NSApplicationActivationPolicy::Regular
+                    {
+                        return None;
+                    }
+                    AppIdentity::new(
+                        &app.localizedName()?.to_string(),
+                        app_key(&app.bundleIdentifier()?.to_string()),
+                    )
+                })
+                .collect()
+        })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catch_objc_returns_fallback_on_ns_exception() {
+        let empty = objc2_foundation::NSArray::<objc2_foundation::NSString>::new();
+        let val = catch_objc("test_ns_range_exception", 42usize, || {
+            // SAFETY: Deliberately triggers `NSRangeException` on an empty
+            // `NSArray` inside `catch_objc` to verify it returns the fallback
+            // instead of aborting the process.
+            let _: *mut objc2::runtime::AnyObject =
+                unsafe { objc2::msg_send![&*empty, objectAtIndex: 0usize] };
+            0usize
+        });
+        assert_eq!(val, 42);
+    }
 }
