@@ -1,0 +1,453 @@
+//! macOS 14.2+ zero-driver system audio capture via CoreAudio Process Tap
+//! (`AudioHardwareCreateProcessTap` + `CATapDescription`).
+//!
+//! Symbols are resolved dynamically via `dlsym` / `AnyClass::get` so binaries
+//! continue to launch cleanly on older macOS versions (gracefully returning
+//! `AudioError::UnsupportedPlatform`).
+use crate::AudioError;
+use crate::capture::FramePacker;
+use objc2::msg_send;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject};
+use objc2_foundation::{NSArray, NSNumber, NSString, NSUUID};
+use std::ffi::{c_char, c_void};
+use std::sync::{Arc, Mutex};
+
+type OSStatus = i32;
+type AudioObjectID = u32;
+type AudioDeviceIOProcID = *mut c_void;
+
+const K_AUDIO_OBJECT_SYSTEM_OBJECT: AudioObjectID = 1;
+const K_AUDIO_HARDWARE_PROPERTY_TRANSLATE_PID_TO_PROCESS_OBJECT: u32 = u32::from_be_bytes(*b"id2p");
+const K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL: u32 = u32::from_be_bytes(*b"glob");
+const K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN: u32 = 0;
+const K_AUDIO_TAP_PROPERTY_FORMAT: u32 = u32::from_be_bytes(*b"tfmt");
+const K_AUDIO_TAP_PROPERTY_UID: u32 = u32::from_be_bytes(*b"tuid");
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct AudioObjectPropertyAddress {
+    selector: u32,
+    scope: u32,
+    element: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct AudioStreamBasicDescription {
+    sample_rate: f64,
+    format_id: u32,
+    format_flags: u32,
+    bytes_per_packet: u32,
+    frames_per_packet: u32,
+    bytes_per_frame: u32,
+    channels_per_frame: u32,
+    bits_per_channel: u32,
+    reserved: u32,
+}
+
+#[repr(C)]
+struct AudioBuffer {
+    number_channels: u32,
+    data_byte_size: u32,
+    data: *mut c_void,
+}
+
+#[repr(C)]
+struct AudioBufferList {
+    number_buffers: u32,
+    buffers: [AudioBuffer; 1],
+}
+
+type AudioDeviceIOProc = unsafe extern "C" fn(
+    in_device: AudioObjectID,
+    in_now: *const c_void,
+    in_input_data: *const AudioBufferList,
+    in_input_time: *const c_void,
+    out_output_data: *mut AudioBufferList,
+    in_output_time: *const c_void,
+    in_client_data: *mut c_void,
+) -> OSStatus;
+
+type CreateProcessTapFn =
+    unsafe extern "C" fn(description: *mut AnyObject, out_tap_id: *mut AudioObjectID) -> OSStatus;
+type DestroyProcessTapFn = unsafe extern "C" fn(tap_id: AudioObjectID) -> OSStatus;
+
+#[link(name = "CoreAudio", kind = "framework")]
+unsafe extern "C" {
+    fn AudioObjectGetPropertyData(
+        object_id: AudioObjectID,
+        address: *const AudioObjectPropertyAddress,
+        qualifier_data_size: u32,
+        qualifier_data: *const c_void,
+        data_size: *mut u32,
+        data: *mut c_void,
+    ) -> OSStatus;
+    fn AudioHardwareCreateAggregateDevice(
+        description: *const c_void,
+        out_device_id: *mut AudioObjectID,
+    ) -> OSStatus;
+    fn AudioHardwareDestroyAggregateDevice(device_id: AudioObjectID) -> OSStatus;
+    fn AudioDeviceCreateIOProcID(
+        device: AudioObjectID,
+        proc: AudioDeviceIOProc,
+        client_data: *mut c_void,
+        out_io_proc_id: *mut AudioDeviceIOProcID,
+    ) -> OSStatus;
+    fn AudioDeviceDestroyIOProcID(
+        device: AudioObjectID,
+        io_proc_id: AudioDeviceIOProcID,
+    ) -> OSStatus;
+    fn AudioDeviceStart(device: AudioObjectID, io_proc_id: AudioDeviceIOProcID) -> OSStatus;
+    fn AudioDeviceStop(device: AudioObjectID, io_proc_id: AudioDeviceIOProcID) -> OSStatus;
+}
+
+unsafe extern "C" {
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+}
+
+const RTLD_DEFAULT: *mut c_void = (-2isize) as *mut c_void;
+
+type PacketCallback = Box<dyn Fn(&[u8]) + Send + Sync>;
+
+struct CallbackContext {
+    packer: Mutex<FramePacker>,
+    on_packet: PacketCallback,
+    scratch: Mutex<Vec<f32>>,
+}
+
+/// Returns true if this macOS version exposes `CoreAudio Process Tap` (macOS 14.2+).
+pub fn is_supported() -> bool {
+    resolve_tap_fns().is_some() && AnyClass::get(c"CATapDescription").is_some()
+}
+
+fn resolve_tap_fns() -> Option<(CreateProcessTapFn, DestroyProcessTapFn)> {
+    // SAFETY: `dlsym(RTLD_DEFAULT, ...)` probes standard CoreAudio symbols.
+    unsafe {
+        let create = dlsym(RTLD_DEFAULT, c"AudioHardwareCreateProcessTap".as_ptr());
+        let destroy = dlsym(RTLD_DEFAULT, c"AudioHardwareDestroyProcessTap".as_ptr());
+        if create.is_null() || destroy.is_null() {
+            return None;
+        }
+        Some((
+            std::mem::transmute::<*mut c_void, CreateProcessTapFn>(create),
+            std::mem::transmute::<*mut c_void, DestroyProcessTapFn>(destroy),
+        ))
+    }
+}
+
+fn self_process_object_id() -> Option<AudioObjectID> {
+    let pid = std::process::id() as i32;
+    let addr = AudioObjectPropertyAddress {
+        selector: K_AUDIO_HARDWARE_PROPERTY_TRANSLATE_PID_TO_PROCESS_OBJECT,
+        scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
+        element: K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
+    };
+    let mut obj_id: AudioObjectID = 0;
+    let mut size = std::mem::size_of::<AudioObjectID>() as u32;
+    // SAFETY: `pid` and `obj_id` are valid stack values with matching sizes.
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            K_AUDIO_OBJECT_SYSTEM_OBJECT,
+            &addr,
+            std::mem::size_of::<i32>() as u32,
+            (&raw const pid).cast(),
+            &raw mut size,
+            (&raw mut obj_id).cast(),
+        )
+    };
+    (status == 0 && obj_id != 0).then_some(obj_id)
+}
+
+unsafe extern "C" fn io_proc(
+    _in_device: AudioObjectID,
+    _in_now: *const c_void,
+    in_input_data: *const AudioBufferList,
+    _in_input_time: *const c_void,
+    _out_output_data: *mut AudioBufferList,
+    _in_output_time: *const c_void,
+    in_client_data: *mut c_void,
+) -> OSStatus {
+    if in_input_data.is_null() || in_client_data.is_null() {
+        return 0;
+    }
+    // SAFETY: `in_client_data` points to an `Arc<CallbackContext>` kept alive
+    // until `AudioDeviceStop` and `AudioDeviceDestroyIOProcID` complete.
+    let ctx = unsafe { &*(in_client_data as *const CallbackContext) };
+    let list = unsafe { &*in_input_data };
+    if list.number_buffers == 0 {
+        return 0;
+    }
+    let buffers =
+        unsafe { std::slice::from_raw_parts(list.buffers.as_ptr(), list.number_buffers as usize) };
+    let Ok(mut packer) = ctx.packer.try_lock() else {
+        return 0;
+    };
+    if buffers.len() == 1 {
+        let b = &buffers[0];
+        if !b.data.is_null() && b.data_byte_size >= 4 {
+            let count = (b.data_byte_size as usize) / std::mem::size_of::<f32>();
+            let slice = unsafe { std::slice::from_raw_parts(b.data as *const f32, count) };
+            packer.push_f32(slice, |pkt| (ctx.on_packet)(pkt));
+        }
+    } else if buffers.len() >= 2 {
+        // Non-interleaved stereo: interleave L/R into scratch buffer.
+        let b0 = &buffers[0];
+        let b1 = &buffers[1];
+        if !b0.data.is_null() && !b1.data.is_null() {
+            let frames =
+                ((b0.data_byte_size.min(b1.data_byte_size)) as usize) / std::mem::size_of::<f32>();
+            let left = unsafe { std::slice::from_raw_parts(b0.data as *const f32, frames) };
+            let right = unsafe { std::slice::from_raw_parts(b1.data as *const f32, frames) };
+            if let Ok(mut scratch) = ctx.scratch.try_lock() {
+                scratch.clear();
+                scratch.reserve(frames * 2);
+                for i in 0..frames {
+                    scratch.push(left[i]);
+                    scratch.push(right[i]);
+                }
+                packer.push_f32(&scratch, |pkt| (ctx.on_packet)(pkt));
+            }
+        }
+    }
+    0
+}
+
+pub struct SystemAudioCapture {
+    tap_id: AudioObjectID,
+    aggregate_id: AudioObjectID,
+    io_proc_id: AudioDeviceIOProcID,
+    destroy_tap: DestroyProcessTapFn,
+    _ctx: Arc<CallbackContext>,
+}
+
+// SAFETY: CoreAudio object IDs and IOProcID are thread-safe handles destroyed on Drop.
+unsafe impl Send for SystemAudioCapture {}
+
+impl Drop for SystemAudioCapture {
+    fn drop(&mut self) {
+        // SAFETY: Stop and destroy IOProc before releasing `_ctx`, then destroy
+        // the aggregate device and process tap in reverse creation order.
+        unsafe {
+            let _ = AudioDeviceStop(self.aggregate_id, self.io_proc_id);
+            let _ = AudioDeviceDestroyIOProcID(self.aggregate_id, self.io_proc_id);
+            let _ = AudioHardwareDestroyAggregateDevice(self.aggregate_id);
+            let _ = (self.destroy_tap)(self.tap_id);
+        }
+    }
+}
+
+impl SystemAudioCapture {
+    /// Start capturing global macOS system audio (excluding Rikka itself to
+    /// prevent echo/feedback loops).
+    pub fn start(
+        epoch: u16,
+        on_packet: impl Fn(&[u8]) + Send + Sync + 'static,
+    ) -> Result<Self, AudioError> {
+        let Some((create_tap, destroy_tap)) = resolve_tap_fns() else {
+            return Err(AudioError::UnsupportedPlatform);
+        };
+        let Some(tap_cls) = AnyClass::get(c"CATapDescription") else {
+            return Err(AudioError::UnsupportedPlatform);
+        };
+
+        // Exclude our own process object so Rikka playback never feeds back.
+        let excluded: Retained<NSArray<NSNumber>> = if let Some(obj_id) = self_process_object_id() {
+            NSArray::from_retained_slice(&[NSNumber::new_u32(obj_id)])
+        } else {
+            NSArray::new()
+        };
+
+        // SAFETY: Standard CoreAudio `CATapDescription` Objective-C initializer.
+        let tap_desc: *mut AnyObject = unsafe {
+            let alloc: *mut AnyObject = msg_send![tap_cls, alloc];
+            let init: *mut AnyObject = msg_send![
+                alloc,
+                initStereoGlobalTapButExcludeProcesses: &*excluded
+            ];
+            if init.is_null() {
+                return Err(AudioError::Device(
+                    "failed to initialize CATapDescription".into(),
+                ));
+            }
+            let _: () = msg_send![init, setMuteBehavior: 0isize];
+            let _: () = msg_send![init, setPrivateTap: true];
+            let name = NSString::from_str("Rikka Audio Tap");
+            let _: () = msg_send![init, setName: &*name];
+            init
+        };
+
+        let mut tap_id: AudioObjectID = 0;
+        let status = unsafe { create_tap(tap_desc, &raw mut tap_id) };
+        unsafe {
+            let _: () = msg_send![tap_desc, release];
+        }
+        if status != 0 || tap_id == 0 {
+            return Err(AudioError::PermissionDenied(format!(
+                "AudioHardwareCreateProcessTap failed (OSStatus {status})"
+            )));
+        }
+
+        // Read the tap's stream format (sample rate & channels) and UID.
+        let mut asbd = AudioStreamBasicDescription::default();
+        let mut asbd_size = std::mem::size_of::<AudioStreamBasicDescription>() as u32;
+        let fmt_addr = AudioObjectPropertyAddress {
+            selector: K_AUDIO_TAP_PROPERTY_FORMAT,
+            scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
+            element: K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
+        };
+        let fmt_status = unsafe {
+            AudioObjectGetPropertyData(
+                tap_id,
+                &fmt_addr,
+                0,
+                std::ptr::null(),
+                &raw mut asbd_size,
+                (&raw mut asbd).cast(),
+            )
+        };
+        let in_rate = if fmt_status == 0 && asbd.sample_rate >= 8000.0 {
+            asbd.sample_rate.round() as u32
+        } else {
+            48_000
+        };
+        let in_channels = if fmt_status == 0 && asbd.channels_per_frame >= 1 {
+            asbd.channels_per_frame as usize
+        } else {
+            2
+        };
+
+        let mut tap_uid_ptr: *mut AnyObject = std::ptr::null_mut();
+        let mut uid_size = std::mem::size_of::<*mut AnyObject>() as u32;
+        let uid_addr = AudioObjectPropertyAddress {
+            selector: K_AUDIO_TAP_PROPERTY_UID,
+            scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
+            element: K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
+        };
+        let uid_status = unsafe {
+            AudioObjectGetPropertyData(
+                tap_id,
+                &uid_addr,
+                0,
+                std::ptr::null(),
+                &raw mut uid_size,
+                (&raw mut tap_uid_ptr).cast(),
+            )
+        };
+        if uid_status != 0 || tap_uid_ptr.is_null() {
+            unsafe {
+                let _ = destroy_tap(tap_id);
+            }
+            return Err(AudioError::Device(format!(
+                "failed to query tap UID (OSStatus {uid_status})"
+            )));
+        }
+
+        // Build a private aggregate device attached to the process tap.
+        let agg_dict = build_aggregate_dict(tap_uid_ptr)?;
+        unsafe {
+            let _: () = msg_send![tap_uid_ptr, release];
+        }
+        let mut aggregate_id: AudioObjectID = 0;
+        let agg_status =
+            unsafe { AudioHardwareCreateAggregateDevice(agg_dict.cast(), &raw mut aggregate_id) };
+        unsafe {
+            let _: () = msg_send![agg_dict, release];
+        }
+        if agg_status != 0 || aggregate_id == 0 {
+            unsafe {
+                let _ = destroy_tap(tap_id);
+            }
+            return Err(AudioError::Device(format!(
+                "AudioHardwareCreateAggregateDevice failed (OSStatus {agg_status})"
+            )));
+        }
+
+        let ctx = Arc::new(CallbackContext {
+            packer: Mutex::new(FramePacker::new(in_rate, in_channels, epoch)),
+            on_packet: Box::new(on_packet),
+            scratch: Mutex::new(Vec::with_capacity(2048)),
+        });
+
+        let mut io_proc_id: AudioDeviceIOProcID = std::ptr::null_mut();
+        let proc_status = unsafe {
+            AudioDeviceCreateIOProcID(
+                aggregate_id,
+                io_proc,
+                Arc::as_ptr(&ctx) as *mut c_void,
+                &raw mut io_proc_id,
+            )
+        };
+        if proc_status != 0 || io_proc_id.is_null() {
+            unsafe {
+                let _ = AudioHardwareDestroyAggregateDevice(aggregate_id);
+                let _ = destroy_tap(tap_id);
+            }
+            return Err(AudioError::Device(format!(
+                "AudioDeviceCreateIOProcID failed (OSStatus {proc_status})"
+            )));
+        }
+
+        let start_status = unsafe { AudioDeviceStart(aggregate_id, io_proc_id) };
+        if start_status != 0 {
+            unsafe {
+                let _ = AudioDeviceDestroyIOProcID(aggregate_id, io_proc_id);
+                let _ = AudioHardwareDestroyAggregateDevice(aggregate_id);
+                let _ = destroy_tap(tap_id);
+            }
+            return Err(AudioError::Device(format!(
+                "AudioDeviceStart failed (OSStatus {start_status})"
+            )));
+        }
+
+        tracing::info!(
+            in_rate,
+            in_channels,
+            "macOS CoreAudio Process Tap capture started"
+        );
+        Ok(Self {
+            tap_id,
+            aggregate_id,
+            io_proc_id,
+            destroy_tap,
+            _ctx: ctx,
+        })
+    }
+}
+
+fn build_aggregate_dict(tap_uid: *mut AnyObject) -> Result<*mut AnyObject, AudioError> {
+    let Some(dict_cls) = AnyClass::get(c"NSMutableDictionary") else {
+        return Err(AudioError::UnsupportedPlatform);
+    };
+    let uuid = NSUUID::UUID().UUIDString();
+    let agg_uid = NSString::from_str(&format!("com.rikka.audiotap.{uuid}"));
+    let agg_name = NSString::from_str("Rikka Audio Capture");
+
+    // SAFETY: Constructs a standard Foundation NSMutableDictionary for CoreAudio.
+    unsafe {
+        let tap_entry: *mut AnyObject = msg_send![dict_cls, new];
+        let k_tap_uid = NSString::from_str("uid");
+        let k_tap_drift = NSString::from_str("drift");
+        let _: () = msg_send![tap_entry, setObject: tap_uid, forKey: &*k_tap_uid];
+        let drift_yes = NSNumber::new_bool(true);
+        let _: () = msg_send![tap_entry, setObject: &*drift_yes, forKey: &*k_tap_drift];
+
+        let arr_cls = AnyClass::get(c"NSArray").ok_or(AudioError::UnsupportedPlatform)?;
+        let tap_list: *mut AnyObject = msg_send![arr_cls, arrayWithObject: tap_entry];
+        let _: () = msg_send![tap_entry, release];
+
+        let dict: *mut AnyObject = msg_send![dict_cls, new];
+        let k_name = NSString::from_str("name");
+        let k_uid = NSString::from_str("uid");
+        let k_private = NSString::from_str("private");
+        let k_tap_auto = NSString::from_str("tapautostart");
+        let k_tap_list = NSString::from_str("taps");
+        let yes = NSNumber::new_bool(true);
+        let _: () = msg_send![dict, setObject: &*agg_name, forKey: &*k_name];
+        let _: () = msg_send![dict, setObject: &*agg_uid, forKey: &*k_uid];
+        let _: () = msg_send![dict, setObject: &*yes, forKey: &*k_private];
+        let _: () = msg_send![dict, setObject: &*yes, forKey: &*k_tap_auto];
+        let _: () = msg_send![dict, setObject: tap_list, forKey: &*k_tap_list];
+        Ok(dict)
+    }
+}
