@@ -16,7 +16,12 @@ impl Active {
         let name = ad.get_fullname().to_owned();
         let daemon = ServiceDaemon::new()?;
         let setup = || -> Result<_> {
-            daemon.disable_interface(vec![IfKind::IPv6, IfKind::LoopbackV4])?;
+            if option_env!("RIKKA_P0").is_some() {
+                daemon.disable_interface(IfKind::All)?;
+                daemon.enable_interface(IfKind::LoopbackV4)?;
+            } else {
+                daemon.disable_interface(vec![IfKind::IPv6, IfKind::LoopbackV4])?;
+            }
             daemon.register(ad)?;
             Ok(daemon.browse(SERVICE)?)
         };

@@ -46,6 +46,16 @@ pub fn start_network() {
     power::init(client);
 }
 
+#[cfg(target_os = "macos")]
+pub fn probe_idle() {
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let s = CLIENT.get().unwrap().snapshot();
+        assert!(s.ready && s.discovery_running && !s.service_stopped && s.devices.is_empty());
+        eprintln!("P0_READY");
+    });
+}
+
 pub fn stop_network() {
     if let Some(c) = CLIENT.get() {
         c.stop()
@@ -139,10 +149,24 @@ pub fn App() -> impl IntoElement {
     let onboarding = signal(CLIENT.get().is_some());
     let recovery = signal(false);
     #[cfg(target_os = "macos")]
-    let initially_open = !dock::launched_at_login();
+    let initially_open = if option_env!("RIKKA_P0").is_some() {
+        std::env::var("P0_MODE").as_deref() == Ok("warm")
+    } else {
+        !dock::launched_at_login()
+    };
     #[cfg(not(target_os = "macos"))]
     let initially_open = true;
     let window_open = signal(initially_open);
+    if option_env!("RIKKA_P0").is_some() {
+        eprintln!("P0_NSH");
+        if initially_open {
+            spawn(async move {
+                nsh_core::element::timer(std::time::Duration::from_secs(3)).await;
+                window_open.set(false);
+                eprintln!("P0_CLOSED");
+            });
+        }
+    }
     #[cfg(target_os = "macos")]
     effect(move || dock::set_visible(window_open.get()));
     let main_window = std::rc::Rc::new(std::cell::RefCell::new(None::<desktop::WindowRef>));
@@ -188,7 +212,7 @@ pub fn App() -> impl IntoElement {
         let switch_shortcut = computed(move || state.with(|s| s.options.switch_shortcut.clone()));
         effect(move || {
             let binding = switch_shortcut.get();
-            if binding.is_empty() {
+            if option_env!("RIKKA_P0").is_some() || binding.is_empty() {
                 return;
             }
             let send = switch_dispatch.clone();
@@ -202,7 +226,7 @@ pub fn App() -> impl IntoElement {
         let kvm_shortcut = computed(move || state.with(|s| s.options.kvm_shortcut.clone()));
         effect(move || {
             let binding = kvm_shortcut.get();
-            if binding.is_empty() {
+            if option_env!("RIKKA_P0").is_some() || binding.is_empty() {
                 return;
             }
             let send = kvm_dispatch.clone();

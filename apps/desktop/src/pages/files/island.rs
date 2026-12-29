@@ -243,7 +243,7 @@ pub fn install_island(
     effect(move || {
         let binding = shortcut.get();
         conflict.set(false);
-        if binding.is_empty() {
+        if option_env!("RIKKA_P0").is_some() || binding.is_empty() {
             return;
         }
         let answer = desktop::register_global_shortcut(&binding, move || controller.toggle());

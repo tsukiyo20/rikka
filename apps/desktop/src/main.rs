@@ -29,6 +29,14 @@ fn main() -> impl std::process::Termination {
     #[cfg(windows)]
     let _ = rikka_session::input_access();
     nsh_app_rikka::start_network();
+    #[cfg(target_os = "macos")]
+    if option_env!("RIKKA_P0").is_some() {
+        nsh_app_rikka::probe_idle();
+        if std::env::var("P0_MODE").as_deref() == Ok("core") {
+            objc2_foundation::NSRunLoop::mainRunLoop().run();
+            panic!("main run loop stopped");
+        }
+    }
     let result = platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<nsh_app_rikka::App>()),
         platform::AppOptions {

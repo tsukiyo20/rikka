@@ -183,7 +183,9 @@ impl Local {
         let der = cert.cert.der().clone();
         let mut cfg = quinn::ServerConfig::with_single_cert(vec![der.clone()], tls.into())?;
         cfg.transport_config(transport());
-        let ep = if cfg!(test) {
+        let ep = if option_env!("RIKKA_P0").is_some() {
+            Endpoint::server(cfg, ([127, 0, 0, 1], 0).into())?
+        } else if cfg!(test) {
             Endpoint::server(cfg, ([0, 0, 0, 0], 0).into())?
         } else {
             Endpoint::server(cfg.clone(), ([0, 0, 0, 0], DEFAULT_PORT).into())
