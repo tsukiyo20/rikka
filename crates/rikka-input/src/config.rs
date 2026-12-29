@@ -69,6 +69,8 @@ impl ShareConfig {
     }
 }
 
+pub type AudioDatagramSink = Arc<dyn Fn(&[u8]) + Send + Sync>;
+
 /// Cooperative cancellation handle shared between sync capture threads and
 /// async transport tasks so stopping input sharing never drops the QUIC link.
 #[derive(Clone, Default)]
@@ -97,6 +99,8 @@ pub struct StopHandle {
     pub switch_chord: Arc<std::sync::RwLock<Option<crate::SwitchChord>>>,
     pub kvm_chord: Arc<std::sync::RwLock<Option<crate::SwitchChord>>>,
     pub kvm_trigger: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Non-blocking sink for audio datagrams (`0xA1` magic) sharing the QUIC connection.
+    pub on_audio_datagram: Option<AudioDatagramSink>,
     pub keyboard: Arc<AtomicBool>,
     pub game: Arc<AtomicBool>,
     pub in_game: Arc<AtomicBool>,

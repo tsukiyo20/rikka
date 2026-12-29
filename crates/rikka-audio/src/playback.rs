@@ -16,6 +16,11 @@ pub struct AudioPlayer {
 impl AudioPlayer {
     /// Open the system default output device and begin mixing incoming peer audio.
     pub fn start() -> Result<Self, AudioError> {
+        Self::start_with_mixer(Arc::new(Mutex::new(Mixer::new())))
+    }
+
+    /// Open the system default output device backed by a caller-owned shared `Mixer`.
+    pub fn start_with_mixer(mixer: Arc<Mutex<Mixer>>) -> Result<Self, AudioError> {
         let host = cpal::default_host();
         let device = host
             .default_output_device()
@@ -28,7 +33,6 @@ impl AudioPlayer {
         let sample_rate = default_cfg.sample_rate().0;
         let config: cpal::StreamConfig = default_cfg.into();
 
-        let mixer = Arc::new(Mutex::new(Mixer::new()));
         let mixer_cb = Arc::clone(&mixer);
         let err_fn = |err: cpal::StreamError| {
             tracing::warn!(error = %err, "audio playback stream error");

@@ -46,6 +46,12 @@ pub(super) struct Layout {
     #[serde(default)]
     pub extended_gestures: bool,
     #[serde(default)]
+    pub audio_want: bool,
+    #[serde(default)]
+    pub audio_allow: bool,
+    #[serde(default)]
+    pub audio_supported: bool,
+    #[serde(default)]
     pub relay: bool,
     #[serde(default)]
     pub app_version: String,
@@ -458,6 +464,9 @@ impl Hub {
         a.extended_keys = layout.extended_keys;
         a.extended_mouse = layout.extended_mouse;
         a.extended_gestures = layout.extended_gestures;
+        a.audio_want = layout.audio_want;
+        a.audio_allow = layout.audio_allow;
+        a.audio_supported = layout.audio_supported;
         a.introduced.clone_from(&layout.introduced);
         a.relay = layout.relay && layout.handoff;
         a.neighbors.clone_from(&layout.neighbors);

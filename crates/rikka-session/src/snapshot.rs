@@ -21,6 +21,11 @@ pub struct Diagnostics {
     pub loss_permille: u32,
     pub peak_inject_us: u32,
     pub clipboard: bool,
+    pub peer_audio_allow: bool,
+    pub peer_audio_want: bool,
+    pub peer_audio_supported: bool,
+    pub audio_receiving: bool,
+    pub audio_sending: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum ShareState {
@@ -80,6 +85,8 @@ pub struct Snapshot {
     pub hide_offline: bool,
     pub beta_updates: bool,
     pub verbose_input: bool,
+    pub audio_capture_supported: bool,
+    pub audio_error: Option<String>,
     pub theme_mode: ThemeMode,
     pub language: LanguagePref,
 }
@@ -159,6 +166,8 @@ impl Default for Snapshot {
             hide_offline: false,
             beta_updates: false,
             verbose_input: false,
+            audio_capture_supported: false,
+            audio_error: None,
             theme_mode: ThemeMode::System,
             language: LanguagePref::System,
         }
@@ -414,6 +423,11 @@ impl Hub {
                             loss_permille: a.quality.loss_permille,
                             peak_inject_us: a.quality.peak,
                             clipboard: a.clip.ready(),
+                            peer_audio_allow: a.audio_allow,
+                            peer_audio_want: a.audio_want,
+                            peer_audio_supported: a.audio_supported,
+                            audio_receiving: self.audio.receiving.contains(id),
+                            audio_sending: self.audio.sending.contains(id),
                         },
                     )
                 })
@@ -469,6 +483,8 @@ impl Hub {
             hide_offline: self.vault.hide_offline,
             beta_updates: self.vault.beta_updates,
             verbose_input: self.vault.verbose_input,
+            audio_capture_supported: self.audio.capture_supported(),
+            audio_error: self.audio.last_error.clone(),
             theme_mode: self.vault.theme_mode,
             language: self.vault.language,
         };

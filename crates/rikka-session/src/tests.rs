@@ -1,6 +1,7 @@
 //! Shared loopback peers. Each test module drives the same production Hub.
 use super::*;
 
+mod audio;
 mod clipboard_sync;
 mod displays;
 mod input;

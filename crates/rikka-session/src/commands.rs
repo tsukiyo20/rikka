@@ -56,6 +56,10 @@ pub enum Command {
     SetSpeed(Id, u16),
     SetGame(Id, bool),
     SetClipboard(Id, bool),
+    SetAudioReceive(Id, bool),
+    SetAudioAllowSend(Id, bool),
+    SetAudioVolume(Id, u16),
+    SetAudioMuted(Id, bool),
     SetDropDestination(Id, DropDestination),
     SetIslandDestination(DropDestination),
     SetDirectFiles(Id, bool),
@@ -451,7 +455,11 @@ impl Hub {
             | Command::SetKvmShortcut(_)
             | Command::SetKvmAutoRelay(_)
             | Command::SetKeyRemaps(_)
-            | Command::SetClipboard(..)) => {
+            | Command::SetClipboard(..)
+            | Command::SetAudioReceive(..)
+            | Command::SetAudioAllowSend(..)
+            | Command::SetAudioVolume(..)
+            | Command::SetAudioMuted(..)) => {
                 if !self.update_options(cmd) {
                     return;
                 }

@@ -156,8 +156,8 @@ fn transport() -> Arc<quinn::TransportConfig> {
         .max_idle_timeout(Some(Duration::from_secs(12).try_into().unwrap()))
         .max_concurrent_bidi_streams(4u32.into())
         .max_concurrent_uni_streams(6u32.into())
-        .datagram_send_buffer_size(1024)
-        .datagram_receive_buffer_size(Some(4096));
+        .datagram_send_buffer_size(65_536)
+        .datagram_receive_buffer_size(Some(65_536));
     Arc::new(config)
 }
 pub fn clean(name: &str) -> String {
