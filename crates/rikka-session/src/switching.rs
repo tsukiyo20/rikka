@@ -22,6 +22,12 @@ pub enum SwitchStatus {
 pub(super) struct Signal {
     grants: BTreeSet<String>,
     action: Option<(String, u64, Phase)>,
+    /// Multi-host KVM delegation: `(screen_id, token, target_peer_id)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    delegate: Option<(String, u64, Id)>,
+    /// Token of a rejected delegation when the owner cannot reach the target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    delegate_failed: Option<u64>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 enum Phase {
@@ -34,7 +40,12 @@ enum Phase {
 impl Signal {
     pub fn valid(&self, plan: &PanelPlan) -> bool {
         let known = |s: &String| plan.links.iter().any(|l| &l.local == s);
-        self.grants.iter().all(known) && self.action.as_ref().is_none_or(|(s, _, _)| known(s))
+        self.grants.iter().all(known)
+            && self.action.as_ref().is_none_or(|(s, _, _)| known(s))
+            && self
+                .delegate
+                .as_ref()
+                .is_none_or(|(s, _, target)| known(s) && !target.is_empty() && target.len() <= 128)
     }
 }
 
@@ -45,10 +56,17 @@ pub(super) struct Channel {
     incoming: Signal,
     mirrored: Option<PanelPlan>,
     last: Option<(String, u64, Phase)>,
+    last_delegate: Option<(String, u64, Id)>,
 }
 impl Channel {
     pub fn signal(&self) -> Signal {
         self.outgoing.clone()
+    }
+    pub(super) fn set_delegate(&mut self, delegate: Option<(String, u64, Id)>) {
+        self.outgoing.delegate = delegate;
+    }
+    pub(super) fn delegate_failed(&self, token: u64) -> bool {
+        self.incoming.delegate_failed == Some(token)
     }
     pub(super) fn ready(&self, p: &PanelPlan, l: &PanelLink) -> bool {
         self.mirrored.as_ref() == Some(p)
@@ -264,6 +282,11 @@ impl Hub {
                 result = ?status,
                 "DDC switch finished"
             );
+            // If this computer just regained ownership of the monitor (returning
+            // from a peer), release any remote input capture immediately.
+            if j.link.on_peer {
+                self.focus.release_all();
+            }
         } else {
             tracing::warn!(
                 stage = ?j.stage,
@@ -452,7 +475,8 @@ impl Hub {
             });
             ch.outgoing.grants = ch.allowed.keys().cloned().collect();
             if !ch.outgoing.valid(p) {
-                ch.outgoing.action = None
+                ch.outgoing.action = None;
+                ch.outgoing.delegate = None;
             }
         }
         if let Some(j) = self.switch_job.clone() {
@@ -482,8 +506,25 @@ impl Hub {
             }
         }
         let mut changes = vec![];
+        let mut delegations = vec![];
         for (id, a) in &mut self.live {
             let ch = &mut a.ddc;
+            if ch.last_delegate != ch.incoming.delegate {
+                ch.last_delegate = ch.incoming.delegate.clone();
+                if let Some((screen, token, target)) = &ch.last_delegate {
+                    if let Some(p) = self.vault.panels.get(id)
+                        && let Some(l) = p.links.iter().find(|l| {
+                            l.remote == *screen && !l.on_peer && !l.elsewhere && ch.ready(p, l)
+                        })
+                    {
+                        delegations.push((id.clone(), l.local.clone(), *token, target.clone()));
+                    } else {
+                        ch.outgoing.delegate_failed = Some(*token);
+                    }
+                } else {
+                    ch.outgoing.delegate_failed = None;
+                }
+            }
             if ch.last == ch.incoming.action {
                 continue;
             }
@@ -500,6 +541,40 @@ impl Hub {
                 .find(|l| l.remote == *screen && ch.ready(p, l))
             {
                 changes.push((id.clone(), l.clone(), *token, *phase))
+            }
+        }
+        for (requester_id, local_screen, token, target_id) in delegations {
+            if self.scene.is_some() || self.switch_job.is_some() {
+                if let Some(a) = self.live.get_mut(&requester_id) {
+                    a.ddc.outgoing.delegate_failed = Some(token);
+                }
+                continue;
+            }
+            let can_delegate = self.vault.panels.get(&target_id).and_then(|plan| {
+                let link = plan
+                    .links
+                    .iter()
+                    .find(|l| l.local == local_screen && !l.on_peer && !l.elsewhere)?;
+                (self
+                    .live
+                    .get(&target_id)
+                    .is_some_and(|a| a.state == State::Connected && a.ddc.ready(plan, link))
+                    && eligible(
+                        link,
+                        &self.local_displays,
+                        &self.vault.trusted[&target_id].displays,
+                    ))
+                .then(|| link.clone())
+            });
+            if let Some(link) = can_delegate {
+                tracing::info!(token, "executing delegated multi-host KVM switch");
+                self.begin(target_id, link, token, tasks);
+            } else if let Some(a) = self.live.get_mut(&requester_id) {
+                tracing::warn!(
+                    token,
+                    "delegated multi-host KVM switch rejected: target not ready"
+                );
+                a.ddc.outgoing.delegate_failed = Some(token);
             }
         }
         for (id, l, token, phase) in changes {

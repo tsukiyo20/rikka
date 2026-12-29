@@ -47,6 +47,7 @@ pub struct Snapshot {
     pub progress: Option<Progress>,
     pub grants: BTreeMap<(Id, String), bool>,
     pub switch_status: SwitchStatus,
+    pub kvm: Option<KvmState>,
     pub options: Options,
     pub diagnostics: BTreeMap<Id, Diagnostics>,
     pub presets: Vec<String>,
@@ -122,6 +123,7 @@ impl Default for Snapshot {
             progress: None,
             grants: Default::default(),
             switch_status: Default::default(),
+            kvm: None,
             lan_available: None,
             network_denied: false,
             discovery_running: false,
@@ -354,11 +356,12 @@ impl Hub {
             scenes: self.scenes(),
             progress: self.scene.as_ref().map(|b| b.progress()),
             grants: self.permissions(),
-            switch_status: if self.scene.is_some() {
+            switch_status: if self.scene.is_some() || self.kvm_delegate.is_some() {
                 SwitchStatus::Pending
             } else {
                 self.switch_status
             },
+            kvm: self.kvm_state(local),
             recovery: false,
             lan_available: self.lan_available,
             network_denied: self.network_denied,

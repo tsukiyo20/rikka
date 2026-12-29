@@ -7,6 +7,7 @@ mod discovery;
 mod files;
 mod hotplug;
 mod identity;
+mod kvm;
 #[cfg(target_os = "macos")]
 mod network_policy;
 pub use identity::application_id;
@@ -83,6 +84,7 @@ pub use commands::Command;
 pub use files::{
     DragState, DragTicket, DropDestination, FileAction, FilePhase, FilePromise, Transfer,
 };
+pub use kvm::{KvmHost, KvmState};
 use layout::Layout;
 pub use options::{DEFAULT_ISLAND_SHORTCUT, Options};
 pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
@@ -196,6 +198,8 @@ struct Hub {
     scene: Option<scenes::Batch>,
     switch_job: Option<switching::Job>,
     switch_status: SwitchStatus,
+    kvm_delegate: Option<kvm::DelegateJob>,
+    kvm_trigger: Option<Arc<dyn Fn() + Send + Sync>>,
     vault: Vault,
     local_displays: Vec<DisplayInfo>,
     found: BTreeMap<Id, Peer>,
@@ -244,6 +248,8 @@ impl Hub {
             scene: None,
             switch_job: None,
             switch_status: Default::default(),
+            kvm_delegate: None,
+            kvm_trigger: None,
             vault,
             local_displays: Vec::new(),
             found: BTreeMap::new(),

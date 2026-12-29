@@ -7,6 +7,8 @@ impl Hub {
     }
     pub(super) fn reconcile(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
         self.drive_switch(local, tasks);
+        self.poll_kvm_delegate();
+        self.sync_kvm_relay();
         let was_running = self.scene.is_some();
         self.advance_scene(local, tasks);
         if was_running && self.scene.is_none() {
@@ -162,6 +164,7 @@ impl Hub {
                 let mut stop = StopHandle::new();
                 stop.drop_changed = self.drop_changed.clone();
                 stop.input_ready = self.input_ready.clone();
+                stop.kvm_trigger = self.kvm_trigger.clone();
                 permissions(&stop);
                 stop.focus = self.focus.clone();
                 stop.handoff = a.handoff;
@@ -225,6 +228,12 @@ impl Hub {
                 && *chord != parsed_switch
             {
                 *chord = parsed_switch;
+            }
+            let parsed_kvm = rikka_input::SwitchChord::parse(&s.options.kvm_shortcut);
+            if let Ok(mut chord) = session.stop.kvm_chord.write()
+                && *chord != parsed_kvm
+            {
+                *chord = parsed_kvm;
             }
             session.stop.game.store(
                 s.keyboard && a.game && s.options.game.contains(id),

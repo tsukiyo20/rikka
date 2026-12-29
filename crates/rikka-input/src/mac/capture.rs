@@ -268,6 +268,21 @@ impl Capture {
             if down
                 && self
                     .control
+                    .kvm_chord
+                    .read()
+                    .ok()
+                    .and_then(|g| *g)
+                    .is_some_and(|c| self.captured.matches_switch(scan, true, c))
+            {
+                for held in self.captured.drain_pressed() {
+                    let _ = self.ordered(KEY_UP, held);
+                }
+                self.control.trigger_kvm();
+                return Ok(true);
+            }
+            if down
+                && self
+                    .control
                     .switch_chord
                     .read()
                     .ok()

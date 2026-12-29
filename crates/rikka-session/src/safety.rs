@@ -19,6 +19,7 @@ impl Command {
             self,
             Self::Forget(_)
                 | Self::SetRelay(None)
+                | Self::SetKvmAutoRelay(false)
                 | Self::SetAllPaused(true)
                 | Self::SetShareEnabled(false)
                 | Self::SetKeyboard(false)
@@ -39,6 +40,8 @@ impl Command {
                 self,
                 Self::SetAllPaused(_)
                     | Self::SetRelay(_)
+                    | Self::SetKvmAutoRelay(_)
+                    | Self::CycleKvm(_)
                     | Self::Automation(_)
                     | Self::Pair(_)
                     | Self::File(_, FileAction::Cancel(_) | FileAction::Accept(_))

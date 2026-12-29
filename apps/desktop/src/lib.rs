@@ -67,6 +67,8 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
             Command::SetShareEnabled(enabled) => s.share_enabled = enabled,
             Command::SetHideOffline(hide) => s.hide_offline = hide,
             Command::SetIslandShortcut(shortcut) => s.options.island_shortcut = shortcut,
+            Command::SetKvmShortcut(shortcut) => s.options.kvm_shortcut = shortcut,
+            Command::SetKvmAutoRelay(on) => s.options.kvm_auto_relay = on,
             _ => {}
         });
     })
@@ -171,6 +173,20 @@ pub fn App() -> impl IntoElement {
             let send = switch_dispatch.clone();
             drop(desktop::register_global_shortcut(&binding, move || {
                 send(Command::SwitchNextPeer)
+            }));
+        });
+    }
+    {
+        let kvm_dispatch = dispatch.clone();
+        let kvm_shortcut = computed(move || state.with(|s| s.options.kvm_shortcut.clone()));
+        effect(move || {
+            let binding = kvm_shortcut.get();
+            if binding.is_empty() {
+                return;
+            }
+            let send = kvm_dispatch.clone();
+            drop(desktop::register_global_shortcut(&binding, move || {
+                send(Command::CycleKvm(None))
             }));
         });
     }

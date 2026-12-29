@@ -399,3 +399,306 @@ fn ddc_grants_persist_in_vault_and_clear_on_forget() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn single_monitor_kvm_two_host_cycle_and_auto_relay() -> Result<()> {
+    use std::sync::atomic::{AtomicU16, Ordering::SeqCst};
+    static PORT: AtomicU16 = AtomicU16::new(18);
+    fn monitor(_: &str, expected: u16, target: u16) -> bool {
+        PORT.compare_exchange(expected, target, SeqCst, SeqCst)
+            .is_ok()
+    }
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    a.hub.monitor_io = monitor;
+    b.hub.monitor_io = monitor;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+
+    a.command(Command::ConfigurePanel {
+        peer: bid.clone(),
+        screen: "Mac".into(),
+        target: Some(("Win".into(), false)),
+    });
+    a.command(Command::EditPanel {
+        peer: bid.clone(),
+        expected: a.hub.vault.panels[&bid].clone(),
+        edit: PanelEdit::Wiring(
+            "Mac".into(),
+            Wiring {
+                here: Some(18),
+                there: Some(15),
+            },
+        ),
+    });
+    a.command(Command::SetKvmAutoRelay(true));
+    a.command(Command::SetKvmShortcut("ctrl+alt+shift+k".into()));
+    b.until(|h| {
+        h.vault
+            .panels
+            .get(&aid)
+            .is_some_and(|p| p.links[0].wiring.here == Some(15))
+    })
+    .await?;
+    a.until(|h| h.permissions().values().any(|v| *v)).await?;
+    b.until(|h| h.permissions().values().any(|v| *v)).await?;
+
+    let snap = a.hub.snapshot(&a.local);
+    let kvm = snap.kvm.as_ref().expect("kvm state should be detected");
+    assert!(kvm.single_display);
+    assert!(kvm.ready);
+    assert!(kvm.auto_relay);
+    assert_eq!(kvm.owner, None);
+    assert_eq!(kvm.hosts.len(), 2);
+
+    // Cycle from A -> B: monitor switches 18 -> 15 and A auto-relays to B.
+    a.command(Command::CycleKvm(None));
+    timeout(Duration::from_secs(4), async {
+        while !(a.hub.switch_status == SwitchStatus::Verified
+            && b.hub.switch_status == SwitchStatus::Verified
+            && a.hub.permissions().values().any(|v| *v)
+            && b.hub.permissions().values().any(|v| *v)
+            && a.hub.vault.relay.as_ref() == Some(&bid))
+        {
+            tokio::select! { r = a.step() => r?, r = b.step() => r? }
+        }
+        Ok::<_, Error>(())
+    })
+    .await
+    .map_err(|_| {
+        format!(
+            "step1 timeout: port={} a_status={:?} b_status={:?} relay={:?}",
+            PORT.load(SeqCst),
+            a.hub.switch_status,
+            b.hub.switch_status,
+            a.hub.vault.relay
+        )
+    })??;
+    assert_eq!(PORT.load(SeqCst), 15);
+    assert_eq!(
+        a.hub.snapshot(&a.local).kvm.unwrap().owner,
+        Some(bid.clone())
+    );
+
+    // Cycle again from A (while monitor is on B) -> returns to A and clears relay.
+    a.command(Command::CycleKvm(None));
+    timeout(Duration::from_secs(4), async {
+        while !(a.hub.switch_status == SwitchStatus::Verified
+            && b.hub.switch_status == SwitchStatus::Verified
+            && a.hub.vault.relay.is_none()
+            && !a.hub.vault.panels[&bid].links[0].on_peer)
+        {
+            tokio::select! { r = a.step() => r?, r = b.step() => r? }
+        }
+        Ok::<_, Error>(())
+    })
+    .await
+    .map_err(|_| {
+        format!(
+            "step2 timeout: port={} a_status={:?} b_status={:?} relay={:?} on_peer={}",
+            PORT.load(SeqCst),
+            a.hub.switch_status,
+            b.hub.switch_status,
+            a.hub.vault.relay,
+            a.hub.vault.panels[&bid].links[0].on_peer
+        )
+    })??;
+    assert_eq!(PORT.load(SeqCst), 18);
+    assert_eq!(a.hub.snapshot(&a.local).kvm.unwrap().owner, None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn single_monitor_kvm_three_host_cycle_with_delegation() -> Result<()> {
+    use std::sync::atomic::{AtomicU16, Ordering::SeqCst};
+    static PORT: AtomicU16 = AtomicU16::new(15);
+    fn monitor(_: &str, expected: u16, target: u16) -> bool {
+        PORT.compare_exchange(expected, target, SeqCst, SeqCst)
+            .is_ok()
+    }
+    let mut a = Node::new("HostA", Vault::new()?)?;
+    let mut b = Node::new("HostB", Vault::new()?)?;
+    let mut c = Node::new("HostC", Vault::new()?)?;
+    a.hub.monitor_io = monitor;
+    b.hub.monitor_io = monitor;
+    c.hub.monitor_io = monitor;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    let cid = c.local.id.clone();
+
+    let confirm_for = |node: &Node, peer_id: &Id| -> u64 {
+        let snap = node.hub.snapshot(&node.local);
+        match &snap
+            .devices
+            .iter()
+            .find(|d| &d.id == peer_id)
+            .expect("peer present")
+            .state
+        {
+            State::Confirm(n, _) => *n,
+            other => panic!("expected Confirm for {peer_id}, got {other:?}"),
+        }
+    };
+
+    // Pair all three computers (full mesh).
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), confirm_for(&a, &bid)));
+    b.command(Command::Allow(aid.clone(), confirm_for(&b, &aid)));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+
+    a.open(&mut c, true).await?;
+    a.command(Command::Allow(cid.clone(), confirm_for(&a, &cid)));
+    c.command(Command::Allow(aid.clone(), confirm_for(&c, &aid)));
+    tokio::try_join!(a.step(), c.step())?;
+    tokio::try_join!(a.step(), c.step())?;
+
+    b.open(&mut c, true).await?;
+    b.command(Command::Allow(cid.clone(), confirm_for(&b, &cid)));
+    c.command(Command::Allow(bid.clone(), confirm_for(&c, &bid)));
+    tokio::try_join!(b.step(), c.step())?;
+    tokio::try_join!(b.step(), c.step())?;
+
+    // Wire the shared monitor across all three hosts: A=15, B=17, C=27.
+    // Configure B <-> C first, then A <-> B and A <-> C so A is the initial owner (PORT = 15).
+    b.command(Command::ConfigurePanel {
+        peer: cid.clone(),
+        screen: "HostB".into(),
+        target: Some(("HostC".into(), false)),
+    });
+    b.command(Command::EditPanel {
+        peer: cid.clone(),
+        expected: b.hub.vault.panels[&cid].clone(),
+        edit: PanelEdit::Wiring(
+            "HostB".into(),
+            Wiring {
+                here: Some(17),
+                there: Some(27),
+            },
+        ),
+    });
+    a.command(Command::ConfigurePanel {
+        peer: bid.clone(),
+        screen: "HostA".into(),
+        target: Some(("HostB".into(), false)),
+    });
+    a.command(Command::EditPanel {
+        peer: bid.clone(),
+        expected: a.hub.vault.panels[&bid].clone(),
+        edit: PanelEdit::Wiring(
+            "HostA".into(),
+            Wiring {
+                here: Some(15),
+                there: Some(17),
+            },
+        ),
+    });
+    a.command(Command::ConfigurePanel {
+        peer: cid.clone(),
+        screen: "HostA".into(),
+        target: Some(("HostC".into(), false)),
+    });
+    a.command(Command::EditPanel {
+        peer: cid.clone(),
+        expected: a.hub.vault.panels[&cid].clone(),
+        edit: PanelEdit::Wiring(
+            "HostA".into(),
+            Wiring {
+                here: Some(15),
+                there: Some(27),
+            },
+        ),
+    });
+    a.command(Command::SetKvmAutoRelay(true));
+
+    // Wait for A's bilateral DDC channels (A <-> B and A <-> C) and B <-> C
+    // wiring to settle. Note B <-> C is `elsewhere` while A owns the monitor,
+    // so its DDC grant becomes ready once ownership moves to B.
+    timeout(Duration::from_secs(4), async {
+        while !(a.hub.permissions().get(&(bid.clone(), "HostA".into())) == Some(&true)
+            && a.hub.permissions().get(&(cid.clone(), "HostA".into())) == Some(&true)
+            && c.hub
+                .vault
+                .panels
+                .get(&bid)
+                .is_some_and(|p| p.links.first().is_some_and(|l| l.wiring.here == Some(27))))
+        {
+            tokio::select! {
+                r = a.step() => r?,
+                r = b.step() => r?,
+                r = c.step() => r?,
+            }
+        }
+        Ok::<_, Error>(())
+    })
+    .await
+    .map_err(|_| {
+        format!(
+            "3host setup timeout: a_perms={:?} b_perms={:?} b_neighbors={:?}",
+            a.hub.permissions(),
+            b.hub.permissions(),
+            a.hub.live.get(&bid).map(|l| &l.neighbors)
+        )
+    })??;
+
+    let kvm = a.hub.snapshot(&a.local).kvm.expect("kvm state");
+    assert_eq!(kvm.hosts.len(), 3);
+    assert_eq!(kvm.owner, None);
+
+    // Step 1: A switches directly to B (15 -> 17).
+    a.command(Command::CycleKvm(Some(bid.clone())));
+    timeout(Duration::from_secs(4), async {
+        while !(PORT.load(SeqCst) == 17
+            && a.hub.vault.relay.as_ref() == Some(&bid)
+            && a.hub.vault.panels[&bid].links[0].on_peer
+            && a.hub.permissions().get(&(bid.clone(), "HostA".into())) == Some(&true)
+            && b.hub.permissions().get(&(aid.clone(), "HostB".into())) == Some(&true)
+            && b.hub.permissions().get(&(cid.clone(), "HostB".into())) == Some(&true)
+            && !b.hub.vault.panels[&cid].links[0].on_peer
+            && !b.hub.vault.panels[&cid].links[0].elsewhere)
+        {
+            tokio::select! {
+                r = a.step() => r?,
+                r = b.step() => r?,
+                r = c.step() => r?,
+            }
+        }
+        Ok::<_, Error>(())
+    })
+    .await
+    .map_err(|_| {
+        format!(
+            "3host step1 timeout: port={} a_status={:?} b_status={:?} relay={:?}",
+            PORT.load(SeqCst),
+            a.hub.switch_status,
+            b.hub.switch_status,
+            a.hub.vault.relay
+        )
+    })??;
+
+    // Step 2: While monitor is on B, A requests switching directly to third host C.
+    // A delegates to B, B writes DDC 17 -> 27, C verifies, and A's relay moves to C.
+    a.command(Command::CycleKvm(Some(cid.clone())));
+    timeout(Duration::from_secs(4), async {
+        while !(PORT.load(SeqCst) == 27
+            && a.hub.vault.panels[&cid].links[0].on_peer
+            && a.hub.vault.relay.as_ref() == Some(&cid))
+        {
+            tokio::select! {
+                r = a.step() => r?,
+                r = b.step() => r?,
+                r = c.step() => r?,
+            }
+        }
+        Ok::<_, Error>(())
+    })
+    .await
+    .map_err(|_| format!("3host step2 timeout: port={} a_status={:?} b_status={:?} c_status={:?} a_c_link={:?} relay={:?}", PORT.load(SeqCst), a.hub.switch_status, b.hub.switch_status, c.hub.switch_status, a.hub.vault.panels.get(&cid), a.hub.vault.relay))??;
+    assert_eq!(a.hub.snapshot(&a.local).kvm.unwrap().owner, Some(cid));
+    Ok(())
+}
