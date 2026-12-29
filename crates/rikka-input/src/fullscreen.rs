@@ -16,7 +16,9 @@ pub fn active() -> bool {
         ) -> i32;
         fn AXUIElementSetMessagingTimeout(item: CFTypeRef, seconds: f32) -> i32;
     }
-    // Each successful Copy returns a retained object just like Create.
+    // SAFETY: Each successful `AXUIElementCopyAttributeValue` returns a retained
+    // CF object just like `AXUIElementCreateSystemWide`, and every non-null
+    // object is released before returning or advancing to the next attribute.
     unsafe {
         let mut item = AXUIElementCreateSystemWide();
         if item.is_null() {

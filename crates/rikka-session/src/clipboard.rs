@@ -150,6 +150,8 @@ fn revision() -> u64 {
     }
     #[cfg(windows)]
     {
+        // SAFETY: `GetClipboardSequenceNumber` is a stateless Win32 query that
+        // takes no arguments and returns the current clipboard sequence number.
         unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() as u64 }
     }
     #[cfg(not(any(windows, target_os = "macos")))]

@@ -137,6 +137,7 @@ unsafe extern "system" fn wnd_proc(
                     if let Ok(mut active) = host.active.lock() {
                         *active = Some(promise);
                     }
+                    // SAFETY: `GetClipboardSequenceNumber` is a stateless Win32 query.
                     Ok(u64::from(unsafe { GetClipboardSequenceNumber() }))
                 } else {
                     Err("OpenClipboard failed for lazy file offer".into())
@@ -162,6 +163,8 @@ unsafe extern "system" fn wnd_proc(
                                 if !ok {
                                     let err = std::io::Error::last_os_error();
                                     tracing::warn!(error = %err, "SetClipboardData(CF_HDROP) failed in WM_RENDERFORMAT");
+                                    // SAFETY: `SetClipboardData` failed, so we still own `hmem`
+                                    // and must release it with `GlobalFree`.
                                     unsafe {
                                         let _ = GlobalFree(hmem);
                                     }
@@ -199,6 +202,8 @@ unsafe extern "system" fn wnd_proc(
             }
             0
         }
+        // SAFETY: Forwards unhandled window messages to the default Win32 procedure
+        // with the parameters supplied by Windows.
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
 }
@@ -210,45 +215,50 @@ fn ensure_host() -> Result<&'static Host> {
     let (tx, rx) = mpsc::sync_channel::<Result<usize>>(1);
     std::thread::Builder::new()
         .name("rikka-lazy-clipboard".into())
-        .spawn(move || unsafe {
-            let hinst = GetModuleHandleW(null_mut());
-            let class_name = wide("RikkaLazyClipboardWnd");
-            let wc = WNDCLASSW {
-                style: 0,
-                lpfnWndProc: Some(wnd_proc),
-                cbClsExtra: 0,
-                cbWndExtra: 0,
-                hInstance: hinst,
-                hIcon: null_mut(),
-                hCursor: null_mut(),
-                hbrBackground: null_mut(),
-                lpszMenuName: null_mut(),
-                lpszClassName: class_name.as_ptr(),
-            };
-            RegisterClassW(&raw const wc);
-            let hwnd = CreateWindowExW(
-                0,
-                class_name.as_ptr(),
-                null_mut(),
-                0,
-                0,
-                0,
-                0,
-                0,
-                HWND_MESSAGE,
-                null_mut(),
-                hinst,
-                null_mut(),
-            );
-            if hwnd.is_null() {
-                let _ = tx.send(Err("CreateWindowExW failed for lazy clipboard".into()));
-                return;
-            }
-            let _ = tx.send(Ok(hwnd as usize));
-            let mut msg: MSG = std::mem::zeroed();
-            while GetMessageW(&raw mut msg, null_mut(), 0, 0) > 0 {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+        .spawn(move || {
+            // SAFETY: Runs on the dedicated message-loop thread; registers a
+            // private message-only window class and pumps its message queue
+            // until the thread exits.
+            unsafe {
+                let hinst = GetModuleHandleW(null_mut());
+                let class_name = wide("RikkaLazyClipboardWnd");
+                let wc = WNDCLASSW {
+                    style: 0,
+                    lpfnWndProc: Some(wnd_proc),
+                    cbClsExtra: 0,
+                    cbWndExtra: 0,
+                    hInstance: hinst,
+                    hIcon: null_mut(),
+                    hCursor: null_mut(),
+                    hbrBackground: null_mut(),
+                    lpszMenuName: null_mut(),
+                    lpszClassName: class_name.as_ptr(),
+                };
+                RegisterClassW(&raw const wc);
+                let hwnd = CreateWindowExW(
+                    0,
+                    class_name.as_ptr(),
+                    null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    HWND_MESSAGE,
+                    null_mut(),
+                    hinst,
+                    null_mut(),
+                );
+                if hwnd.is_null() {
+                    let _ = tx.send(Err("CreateWindowExW failed for lazy clipboard".into()));
+                    return;
+                }
+                let _ = tx.send(Ok(hwnd as usize));
+                let mut msg: MSG = std::mem::zeroed();
+                while GetMessageW(&raw mut msg, null_mut(), 0, 0) > 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
             }
         })?;
     let hwnd = rx.recv().map_err(|_| "lazy clipboard thread exited")??;

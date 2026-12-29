@@ -667,6 +667,7 @@ async fn measure_idle_watchdog() -> Result<()> {
     );
     let source = crate::wake::mac::Source::new(&CFRunLoop::get_current()).unwrap();
     let _registration = stop.wake.register(move || source.signal());
+    // SAFETY: `kCFRunLoopDefaultMode` is an immutable CoreFoundation constant.
     let mode = unsafe { kCFRunLoopDefaultMode };
     for wakeable in [false, true] {
         let interval = Duration::from_millis(state.poll_ms(wakeable).into());

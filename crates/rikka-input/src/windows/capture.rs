@@ -40,6 +40,7 @@ impl WinCapture {
             {
                 let (x, y) = routes.visible_point(p);
                 self.last_local = Some((x, y));
+                // SAFETY: Clamps the system cursor back onto a visible local point.
                 unsafe {
                     SetCursorPos(x, y);
                 }
@@ -118,6 +119,8 @@ impl WinCapture {
             return Ok(false);
         }
         self.native = true;
+        // SAFETY: Posts `WM_NULL` to our own capture thread's message queue to
+        // wake `GetMessageW` immediately for `WM_SETCURSOR` and keyboard hook arming.
         unsafe {
             if !self.dragging {
                 self.settle_until = Some(Instant::now() + Duration::from_millis(50));
@@ -130,6 +133,7 @@ impl WinCapture {
     pub(crate) fn resume_anchor(&mut self) {
         self.settle_until = Some(Instant::now() + Duration::from_millis(50));
         self.cursor.begin_hide_at_edge(self.anchor);
+        // SAFETY: Posts `WM_NULL` to wake our own capture thread's message queue.
         unsafe {
             PostMessageW(null_mut(), WM_NULL, 0, 0);
         }
@@ -178,6 +182,7 @@ impl WinCapture {
         }
         if crate::verbose_diagnostics() {
             let mut cur = windows_sys::Win32::Foundation::POINT::default();
+            // SAFETY: `cur` is a valid stack `POINT` out-parameter.
             let cur_ok = unsafe { GetCursorPos(&raw mut cur) != 0 };
             tracing::info!(
                 handoff_epoch = self.epoch,
@@ -230,6 +235,7 @@ impl WinCapture {
                 // current cursor so pushing outward from a resting edge still yields
                 // a non-zero outward delta.
                 let mut cur = windows_sys::Win32::Foundation::POINT::default();
+                // SAFETY: `cur` is a valid stack `POINT` out-parameter.
                 let origin = if unsafe { GetCursorPos(&mut cur) } != 0 {
                     (cur.x, cur.y)
                 } else {
@@ -267,6 +273,7 @@ impl WinCapture {
                         at.1 - prev.1
                     },
                 );
+                // SAFETY: `GetAsyncKeyState` is a stateless Win32 query for `VK_LBUTTON`.
                 if unsafe { GetAsyncKeyState(VK_LBUTTON.into()) } < 0 {
                     if self.drag_at(at) {
                         self.dragging = true;
@@ -279,6 +286,7 @@ impl WinCapture {
                 // Other drags must stay local.
                 if [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
                     .iter()
+                    // SAFETY: `GetAsyncKeyState` is a stateless Win32 query.
                     .any(|&key| unsafe { GetAsyncKeyState(key.into()) } < 0)
                 {
                     self.last_local = None;
@@ -301,6 +309,7 @@ impl WinCapture {
                 // this equals self.anchor; if UIPI blocked SetCursorPos over an elevated
                 // foreground window, this prevents massive runaway deltas from the edge.
                 let mut pt = windows_sys::Win32::Foundation::POINT::default();
+                // SAFETY: `pt` is a valid stack `POINT` out-parameter.
                 let anchor = if unsafe { GetCursorPos(&mut pt) } != 0 {
                     (pt.x, pt.y)
                 } else if self.dragging || self.close_drop.is_some() {
@@ -586,6 +595,8 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
         if !ptr.is_null() {
             // SAFETY: `run_capture` owns `WinCapture` for the full lifetime of this hook.
             let state = unsafe { &mut *ptr };
+            // SAFETY: Windows passes a valid `MSLLHOOKSTRUCT` pointer in `lparam`
+            // for `WH_MOUSE_LL` when `code >= 0`.
             let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 state.handle_event(wparam as u32, info)
@@ -626,6 +637,7 @@ pub fn run_capture(
         config.hz,
     );
     state.cursor.prepare()?;
+    // SAFETY: `GetSystemMetrics` is a stateless Win32 query for primary display size.
     state.anchor = unsafe {
         (
             GetSystemMetrics(SM_CXSCREEN) / 2,
@@ -637,15 +649,20 @@ pub fn run_capture(
     // desktop GUI stays at standard (Medium) integrity while still crossing
     // elevated windows, UAC prompts, and the Lock Screen seamlessly.
     {
+        // SAFETY: `MSG` is a plain Win32 C struct where all-zero is valid.
         let mut init_msg: MSG = unsafe { std::mem::zeroed() };
         // SAFETY: ensures this thread's Win32 message queue exists before the
         // proxy reader thread can call PostThreadMessageW.
         unsafe {
             let _ = PeekMessageW(&raw mut init_msg, null_mut(), 0, 0, PM_NOREMOVE);
         }
+        // SAFETY: `GetCurrentThreadId` is a stateless Win32 query.
         let thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
-        if let Some(proxy) = super::capture_proxy::ProxySubscription::subscribe(move || unsafe {
-            PostThreadMessageW(thread, WM_NULL, 0, 0);
+        if let Some(proxy) = super::capture_proxy::ProxySubscription::subscribe(move || {
+            // SAFETY: `thread` owns an initialized message queue until `proxy` drops.
+            unsafe {
+                PostThreadMessageW(thread, WM_NULL, 0, 0);
+            }
         }) {
             tracing::info!("Windows capture using SYSTEM proxy (RikkaInputService)");
             match run_proxy_loop(&mut state, &stop, proxy, thread) {
@@ -679,14 +696,19 @@ fn run_proxy_loop(
 ) -> ProxyExit {
     use super::capture_proxy::PeerProxyState;
     let mut interval = state.poll_ms(true);
+    // SAFETY: Creates a thread-owned timer cleaned up with `KillTimer` below.
     let mut timer = unsafe { SetTimer(null_mut(), 0, interval, None) };
     if timer == 0 {
         return ProxyExit::Fallback;
     }
-    let _wake = stop.wake.register(move || unsafe {
-        PostThreadMessageW(thread, WM_NULL, 0, 0);
+    let _wake = stop.wake.register(move || {
+        // SAFETY: `thread` owns a live message queue until `_wake` is dropped.
+        unsafe {
+            PostThreadMessageW(thread, WM_NULL, 0, 0);
+        }
     });
     stop.mark_ready();
+    // SAFETY: `MSG` is a plain Win32 C struct where all-zero is valid.
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     let mut was_remote = false;
     let mut was_pinned = false;
@@ -728,6 +750,7 @@ fn run_proxy_loop(
                     {
                         trace_local_after_return -= 1;
                         let mut cur = windows_sys::Win32::Foundation::POINT::default();
+                        // SAFETY: `cur` is a valid stack `POINT` out-parameter.
                         let cur_ok = unsafe { GetCursorPos(&raw mut cur) != 0 };
                         tracing::info!(
                             ev_x = x,
@@ -747,6 +770,7 @@ fn run_proxy_loop(
                         // Immediately break to push the new `SetState` (and `SetCursorPos`
                         // on exit) to the SYSTEM worker before consuming more queued
                         // pipe packets, and re-wake immediately for any buffered clicks.
+                        // SAFETY: Posts `WM_NULL` to our own thread's message queue.
                         unsafe {
                             PostThreadMessageW(thread, WM_NULL, 0, 0);
                         }
@@ -799,6 +823,7 @@ fn run_proxy_loop(
             // releasing interception so it cannot flash at the center anchor.
             if crate::verbose_diagnostics() {
                 let mut cur = windows_sys::Win32::Foundation::POINT::default();
+                // SAFETY: `cur` is a valid stack `POINT` out-parameter.
                 let cur_ok = unsafe { GetCursorPos(&raw mut cur) != 0 };
                 tracing::info!(
                     back_x = state.back.0,
@@ -842,6 +867,7 @@ fn run_proxy_loop(
         }
         if !state.remote && state.cursor.is_hidden() {
             let mut pt = windows_sys::Win32::Foundation::POINT::default();
+            // SAFETY: `pt` is a valid stack `POINT` out-parameter.
             let cur_ok = unsafe { GetCursorPos(&mut pt) != 0 };
             let left_anchor = cur_ok
                 && ((pt.x - state.anchor.0).abs() > 16 || (pt.y - state.anchor.1).abs() > 16);
@@ -869,6 +895,7 @@ fn run_proxy_loop(
 
         let next = state.poll_ms(true);
         if next != interval {
+            // SAFETY: Replaces this thread's existing timer with the updated interval.
             let replacement = unsafe { SetTimer(null_mut(), timer, next, None) };
             if replacement == 0 {
                 break ProxyExit::Done(Err("cannot update input timer".into()));
@@ -876,15 +903,18 @@ fn run_proxy_loop(
             timer = replacement;
             interval = next;
         }
+        // SAFETY: Standard Win32 message loop for this capture thread.
         let status = unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) };
         if status <= 0 {
             break ProxyExit::Done(Ok(()));
         }
+        // SAFETY: Dispatches the valid `MSG` retrieved by `GetMessageW` above.
         unsafe {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     };
+    // SAFETY: Destroys this thread's timer before leaving `run_proxy_loop`.
     unsafe {
         if timer != 0 {
             KillTimer(null_mut(), timer);
@@ -912,13 +942,16 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
     }
     LAST_LOCAL_HOOK_MOVE.with(|c| c.set(Some(Instant::now())));
     let mut last_watch_pos = windows_sys::Win32::Foundation::POINT::default();
+    // SAFETY: `last_watch_pos` is a valid stack `POINT` out-parameter.
     let _ = unsafe { GetCursorPos(&raw mut last_watch_pos) };
     let mut next_hook_watch = Instant::now() + Duration::from_secs(3);
     // enter() posts WM_NULL immediately on a local crossing.
     let mut interval = state.poll_ms(true);
+    // SAFETY: Creates a thread-owned timer cleaned up with `KillTimer` below.
     let mut timer = unsafe { SetTimer(null_mut(), 0, interval, None) };
 
     if timer == 0 {
+        // SAFETY: Unhooks `hook` installed above on timer creation failure.
         unsafe {
             UnhookWindowsHookEx(hook);
         }
@@ -926,12 +959,17 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
     }
     // SetTimer created the thread message queue. The registration is removed
     // before this thread exits, so its id cannot be reused while signalling.
+    // SAFETY: `GetCurrentThreadId` is a stateless Win32 query.
     let thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
-    let _wake = stop.wake.register(move || unsafe {
-        PostThreadMessageW(thread, WM_NULL, 0, 0);
+    let _wake = stop.wake.register(move || {
+        // SAFETY: `thread` owns a live message queue until `_wake` is dropped.
+        unsafe {
+            PostThreadMessageW(thread, WM_NULL, 0, 0);
+        }
     });
     stop.mark_ready();
     let mut keyboard: HHOOK = null_mut();
+    // SAFETY: `MSG` is a plain Win32 C struct where all-zero is valid.
     let mut msg: MSG = unsafe { std::mem::zeroed() };
     let mut retry_proxy = Instant::now() + Duration::from_secs(3);
     let result = loop {
@@ -939,6 +977,7 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
         if now >= next_hook_watch && !state.remote && !state.control.focus.any_remote() {
             next_hook_watch = now + Duration::from_secs(3);
             let mut pt = windows_sys::Win32::Foundation::POINT::default();
+            // SAFETY: `pt` is a valid stack `POINT` out-parameter.
             if unsafe { GetCursorPos(&raw mut pt) != 0 } {
                 let moved =
                     (pt.x - last_watch_pos.x).abs() > 20 || (pt.y - last_watch_pos.y).abs() > 20;
@@ -949,6 +988,7 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
                     tracing::warn!(
                         "Windows local WH_MOUSE_LL appears silently evicted; reinstalling hook"
                     );
+                    // SAFETY: Replaces the thread-bound `WH_MOUSE_LL` hook on this capture thread.
                     unsafe {
                         let _ = UnhookWindowsHookEx(hook);
                         hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), null_mut(), 0);
@@ -1022,6 +1062,7 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
         }
         if state.key_monitor() && keyboard.is_null() {
             state.captured = Default::default();
+            // SAFETY: Installs a thread-bound `WH_KEYBOARD_LL` hook unhooked before exit.
             keyboard =
                 unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), null_mut(), 0) };
             if keyboard.is_null() {
@@ -1030,6 +1071,7 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
                 break Err("keyboard hook unavailable".into());
             }
         } else if !state.key_monitor() && !keyboard.is_null() {
+            // SAFETY: `keyboard` is a live `HHOOK` installed on this thread.
             unsafe {
                 UnhookWindowsHookEx(keyboard);
             }
@@ -1050,6 +1092,7 @@ fn run_local_hook_loop(mut state: WinCapture, stop: StopHandle) -> Result<()> {
         if status <= 0 {
             break Ok(());
         }
+        // SAFETY: Dispatches the valid `MSG` retrieved by `GetMessageW` above.
         unsafe {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -1074,11 +1117,14 @@ unsafe extern "system" fn keyboard_hook(code: i32, w: WPARAM, l: LPARAM) -> LRES
     if code == HC_ACTION as i32 && !ptr.is_null() {
         // SAFETY: this hook runs on the capture thread only while WinCapture lives.
         let state = unsafe { &mut *ptr };
+        // SAFETY: Windows passes a valid `KBDLLHOOKSTRUCT` pointer in `l` when
+        // `code == HC_ACTION`.
         let info = unsafe { &*(l as *const KBDLLHOOKSTRUCT) };
         let down = info.flags & LLKHF_UP == 0;
         if state.handle_key_raw(info.scanCode, info.vkCode, info.flags, down) {
             return 1;
         }
     }
+    // SAFETY: Forwards unhandled keyboard events to the next hook in the chain.
     unsafe { CallNextHookEx(null_mut(), code, w, l) }
 }

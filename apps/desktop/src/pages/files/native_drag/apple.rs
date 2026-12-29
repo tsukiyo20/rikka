@@ -43,7 +43,8 @@ define_class!(
             if success {
                 completion.call((std::ptr::null_mut(),));
             } else {
-                // No user info dictionary or untrusted Objective-C objects.
+                // SAFETY: `userInfo` is `None`, so no untrusted Objective-C
+                // dictionary values are passed to `NSError`.
                 let error = unsafe {
                     NSError::errorWithDomain_code_userInfo(
                         &NSString::from_str("dev.rikka.transfer"),
@@ -59,13 +60,16 @@ define_class!(
 
 pub(super) fn item(file: &FilePromise) -> Retained<NSDraggingItem> {
     let writer = Writer::alloc().set_ivars(file.clone());
+    // SAFETY: `writer` has initialized ivars and `NSObject`'s `-init` returns a
+    // retained `Writer` instance.
     let writer: Retained<Writer> = unsafe { msg_send![super(writer), init] };
     let provider = NSFilePromiseProvider::initWithFileType_delegate(
         NSFilePromiseProvider::alloc(),
         &NSString::from_str("public.data"),
         ProtocolObject::from_ref(&*writer),
     );
-    // delegate is weak. Keep it alive for the lifetime of this provider.
+    // SAFETY: `NSFilePromiseProvider::delegate` is weak, so storing `writer`
+    // in `userInfo` retains the delegate for the provider's lifetime.
     unsafe {
         provider.setUserInfo(Some(&writer));
     }

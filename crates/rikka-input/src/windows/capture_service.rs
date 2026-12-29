@@ -197,6 +197,7 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
                 if msg == WM_MOUSEMOVE && !st.is_remote_active() {
                     let guard_until = st.return_guard_until_ms.load(Ordering::Acquire);
                     if guard_until != 0 {
+                        // SAFETY: `GetTickCount64` is a stateless Win32 monotonic clock query.
                         let now_ms = unsafe { GetTickCount64() };
                         if now_ms < guard_until {
                             let ax = st.anchor_x.load(Ordering::Acquire);
@@ -205,6 +206,7 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
                                 (info.pt.x - ax).abs() <= 250 && (info.pt.y - ay).abs() <= 250;
                             if pt_near_anchor {
                                 let mut cur = windows_sys::Win32::Foundation::POINT::default();
+                                // SAFETY: `cur` is a valid stack `POINT` out-parameter.
                                 if unsafe { GetCursorPos(&raw mut cur) != 0 }
                                     && ((cur.x - ax).abs() > 250 || (cur.y - ay).abs() > 250)
                                 {
@@ -218,6 +220,7 @@ unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPA
                 }
                 let event = match msg {
                     WM_MOUSEMOVE => {
+                        // SAFETY: `GetTickCount64` is a stateless Win32 monotonic clock query.
                         st.last_mouse_hook_ms
                             .store(unsafe { GetTickCount64() }, Ordering::Release);
                         Some(CaptureEvent::MouseMove {
@@ -365,6 +368,8 @@ fn create_local_pipe(name: &str, access: u32, out_buf: u32, in_buf: u32) -> HAND
             &raw mut sa,
         )
     };
+    // SAFETY: `sd` was allocated by `ConvertStringSecurityDescriptorToSecurityDescriptorW`
+    // and is no longer referenced after `CreateNamedPipeW` returns.
     unsafe {
         LocalFree(sd);
     }
@@ -395,6 +400,7 @@ pub fn run_capture_pipe_server() {
         0,
     );
     if evt_pipe == INVALID_HANDLE_VALUE || evt_pipe.is_null() {
+        // SAFETY: `ctl_pipe` is a valid pipe handle owned here; close on error.
         unsafe {
             CloseHandle(ctl_pipe);
         }
@@ -419,6 +425,7 @@ pub fn run_capture_pipe_server() {
             unsafe {
                 DisconnectNamedPipe(evt_pipe);
             }
+            // SAFETY: `ctl_pipe` is an active server pipe handle with no worker threads running.
             unsafe {
                 let _ = DisconnectNamedPipe(ctl_pipe);
             }
@@ -677,6 +684,7 @@ pub fn run_capture_pipe_server() {
                         // Arm a brief post-return guard so any in-flight kernel
                         // WM_MOUSEMOVE still anchored at the center cannot overwrite
                         // the restored edge position after `remote` flips false.
+                        // SAFETY: `GetTickCount64` is a stateless Win32 monotonic clock query.
                         let until = unsafe { GetTickCount64() }.saturating_add(50);
                         st.return_guard_until_ms.store(until, Ordering::Release);
                         // SAFETY: position cursor as SYSTEM.
@@ -701,6 +709,8 @@ pub fn run_capture_pipe_server() {
         // writer_thread, then disconnect both pipes only after all I/O threads
         // have exited (calling DisconnectNamedPipe concurrently with a blocked
         // synchronous WriteFile deadlocks on Win32 Named Pipes).
+        // SAFETY: `evt_pipe` is a valid open handle; cancelling pending I/O
+        // unblocks `writer_thread` before joining it.
         unsafe {
             let _ = CancelIoEx(evt_pipe, null_mut());
         }

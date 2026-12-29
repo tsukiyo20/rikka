@@ -15,6 +15,8 @@ unsafe_op_in_unsafe_fn = "warn"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"
 
 [workspace.dependencies]
 rikka-core = { path = "crates/rikka-core" }

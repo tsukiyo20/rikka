@@ -70,6 +70,7 @@ pub(crate) mod mac {
     }
     impl Drop for Source {
         fn drop(&mut self) {
+            // SAFETY: `kCFRunLoopDefaultMode` is an immutable CoreFoundation constant.
             self.1
                 .remove_source(&self.0, unsafe { kCFRunLoopDefaultMode });
         }
@@ -102,6 +103,7 @@ mod tests {
         let _registration = wake.register(move || source.signal());
         let sender = wake.clone();
         std::thread::spawn(move || sender.signal()).join().unwrap();
+        // SAFETY: `kCFRunLoopDefaultMode` is an immutable CoreFoundation constant.
         let outcome = CFRunLoop::run_in_mode(
             unsafe { kCFRunLoopDefaultMode },
             std::time::Duration::from_secs(1),
@@ -158,6 +160,7 @@ fn measure_mac_handoff_wake() {
     let mut samples = vec![];
     for _ in 0..500 {
         ready.send(()).unwrap();
+        // SAFETY: `kCFRunLoopDefaultMode` is an immutable CoreFoundation constant.
         let result = CFRunLoop::run_in_mode(
             unsafe { kCFRunLoopDefaultMode },
             Duration::from_millis(500),

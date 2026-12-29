@@ -112,6 +112,8 @@ pub(super) fn current_boot_id() -> Option<String> {
         // SAFETY: `TokenStatistics` is a plain C struct matching Win32 `TOKEN_STATISTICS` (56 bytes).
         let mut stats: TokenStatistics = unsafe { std::mem::zeroed() };
         let mut returned = 0u32;
+        // SAFETY: `token` is a valid open process token with `TOKEN_QUERY`, and
+        // `stats` is a writable `TokenStatistics` buffer of matching byte length.
         let ok = unsafe {
             GetTokenInformation(
                 token,
@@ -121,6 +123,7 @@ pub(super) fn current_boot_id() -> Option<String> {
                 &raw mut returned,
             )
         };
+        // SAFETY: `token` was opened by `OpenProcessToken` above and is closed once.
         unsafe { CloseHandle(token) };
         if ok != 0
             && (stats.authentication_id.low_part != 0 || stats.authentication_id.high_part != 0)

@@ -137,6 +137,8 @@ fn instance(item: &CFType, pid: i32) -> u64 {
 }
 pub(super) fn run(work: &Work) -> Outcome {
     // Never request permission or display a prompt from a background worker.
+    // SAFETY: `AXIsProcessTrusted` is a thread-safe ApplicationServices query
+    // with no pointer arguments or UI side effects.
     if !unsafe { AXIsProcessTrusted() } {
         return Outcome::Status(WindowStatus::Permission);
     }

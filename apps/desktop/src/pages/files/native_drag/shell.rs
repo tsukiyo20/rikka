@@ -17,6 +17,8 @@ struct VirtualFile {
     contents: u16,
 }
 pub(super) fn object(file: FilePromise) -> Result<IDataObject> {
+    // SAFETY: `CFSTR_FILEDESCRIPTORW` and `CFSTR_FILECONTENTS` are static
+    // NUL-terminated UTF-16 shell format names.
     let (descriptor, contents) = unsafe {
         (
             RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW) as u16,
@@ -63,7 +65,8 @@ impl VirtualFile_Impl {
                 ..Default::default()
             }],
         };
-        // OLE owns the movable allocation on success via ReleaseStgMedium.
+        // SAFETY: Allocates a movable `HGLOBAL` big enough for `group`, writes
+        // it while locked, unlocks it, and hands ownership to OLE via `STGMEDIUM`.
         unsafe {
             let mem = GlobalAlloc(GMEM_MOVEABLE, std::mem::size_of_val(&group))?;
             let data = GlobalLock(mem);
@@ -84,7 +87,8 @@ impl VirtualFile_Impl {
 
 impl IDataObject_Impl for VirtualFile_Impl {
     fn QueryGetData(&self, p: *const FORMATETC) -> HRESULT {
-        // COM supplies a borrowed FORMATETC for the duration of this call.
+        // SAFETY: COM supplies a borrowed `FORMATETC` pointer (possibly null)
+        // for the duration of `QueryGetData`.
         let Some(f) = (unsafe { p.as_ref() }) else {
             return E_POINTER;
         };
@@ -101,10 +105,14 @@ impl IDataObject_Impl for VirtualFile_Impl {
     }
     fn GetData(&self, p: *const FORMATETC) -> Result<STGMEDIUM> {
         self.QueryGetData(p).ok()?;
+        // SAFETY: `QueryGetData(p)` succeeded, confirming `p` is non-null and
+        // points to a valid `FORMATETC` for the duration of `GetData`.
         if unsafe { (*p).cfFormat } == self.descriptor {
             return self.metadata();
         }
         let path = self.file.materialize().ok_or(E_FAIL)?;
+        // SAFETY: `HSTRING` provides a NUL-terminated UTF-16 path; `SHCreateStreamOnFileEx`
+        // returns an owned COM `IStream` reference.
         let stream = unsafe {
             SHCreateStreamOnFileEx(
                 &HSTRING::from(path.as_os_str()),
@@ -126,6 +134,7 @@ impl IDataObject_Impl for VirtualFile_Impl {
         if direction != DATADIR_GET.0 as u32 {
             return Err(E_NOTIMPL.into());
         }
+        // SAFETY: `self.formats()` is a valid stack slice copied by `SHCreateStdEnumFmtEtc`.
         unsafe { SHCreateStdEnumFmtEtc(&self.formats()) }
     }
     fn GetDataHere(&self, _: *const FORMATETC, _: *mut STGMEDIUM) -> Result<()> {
