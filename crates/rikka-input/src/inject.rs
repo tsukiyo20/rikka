@@ -16,6 +16,10 @@ pub(crate) trait KeySink {
 pub(crate) trait MouseSink {
     fn inject(&mut self, f: Frame) -> Result<()>;
     #[cfg(target_os = "macos")]
+    fn dragging(&self) -> bool {
+        false
+    }
+    #[cfg(target_os = "macos")]
     fn finish_exit(&mut self, _frame: Frame, _received: Option<Instant>) {}
     fn release_buttons(&mut self);
 }
@@ -140,23 +144,18 @@ pub(crate) async fn run(
             );
             result
         })?;
+        #[cfg(target_os = "macos")]
+        let settle = f.kind == EXIT && !mouse.dragging();
         if f.kind == EXIT {
-            // Only a validated exit from a live, admitted session can settle
-            // the pointer. Never move on reclaim, revocation or shutdown.
-            #[cfg(target_os = "macos")]
-            if lease.is_some()
-                && stop.handoff
-                && !stop.is_stopped()
-                && stop.reclaim.load(Ordering::Acquire) == 0
-                && !stop.block_receive.load(Ordering::Acquire)
-            {
-                mouse.finish_exit(f, exit);
-            }
             mouse.release_buttons();
         }
         if !gate.is_active() && lease.is_some() {
             keys.release()?;
-            if stop.handoff && stop.reclaim.load(Ordering::Acquire) == 0 && !stop.is_stopped() {
+            let park = stop.handoff
+                && stop.reclaim.load(Ordering::Acquire) == 0
+                && !stop.block_receive.load(Ordering::Acquire)
+                && !stop.is_stopped();
+            if park {
                 #[cfg(target_os = "macos")]
                 if let Ok(mut slot) = stop.exit_trace.try_lock() {
                     *slot = exit.map(|received| crate::mac::cursor::Exit {
@@ -171,6 +170,14 @@ pub(crate) async fn run(
             stop.incoming.store(0, Ordering::Release);
             stop.reclaim.store(0, Ordering::Release);
             stop.engaged.store(false, Ordering::Release);
+            // Keep the lease through the correction so a different peer
+            // cannot enter while CoreGraphics is moving the cursor.
+            #[cfg(target_os = "macos")]
+            if park && settle && stop.focus.parked_by(&stop) {
+                receiving.store(false, Ordering::SeqCst);
+                stop.wake.signal();
+                mouse.finish_exit(f, exit);
+            }
             lease = None;
         }
         if receiving.load(Ordering::Relaxed) != lease.is_some() {

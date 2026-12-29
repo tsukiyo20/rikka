@@ -26,7 +26,12 @@ pub(crate) enum Event {
     #[cfg(target_os = "macos")]
     Edge(EdgeSample),
     #[cfg(target_os = "macos")]
-    Visibility(u64, bool),
+    Visibility {
+        epoch: u64,
+        visible: bool,
+        elapsed: std::time::Duration,
+        position: Option<(f64, f64)>,
+    },
     #[cfg(target_os = "macos")]
     Error(bool, i32, u32),
 }
@@ -39,6 +44,7 @@ pub(crate) struct SenderMotion {
     pub last_move: Option<(u64, Instant)>,
     pub last_absolute: Option<Instant>,
     pub pending: bool,
+    pub edge_sent: bool,
 }
 
 #[cfg(target_os = "macos")]
@@ -145,6 +151,7 @@ impl Stats {
                     last_move_age_us = ?motion.last_move.map(|(_,sent)| us(sent,t)),
                     last_absolute_age_us = ?motion.last_absolute.map(|at| us(at,t)),
                     pending_move = motion.pending,
+                    edge_move_sent = motion.edge_sent,
                     "EXIT source motion"
                 );
                 if self.queued.len() == 128 {
@@ -219,8 +226,19 @@ impl Stats {
                 )
             }
             #[cfg(target_os = "macos")]
-            Visibility(epoch, visible) => {
-                tracing::info!(epoch, visible, "EXIT macOS cursor visibility hint")
+            Visibility {
+                epoch,
+                visible,
+                elapsed,
+                position,
+            } => {
+                tracing::info!(
+                    epoch,
+                    visible,
+                    elapsed_us = elapsed.as_micros() as u64,
+                    ?position,
+                    "EXIT macOS cursor visibility hint"
+                )
             }
             #[cfg(target_os = "macos")]
             Error(hide, code, attempt) => {

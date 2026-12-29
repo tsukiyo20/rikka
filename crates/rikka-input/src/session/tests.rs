@@ -777,7 +777,7 @@ async fn back_to_back_exits_publish_each_handoff_without_waiting_for_a_peer_ack(
 
 #[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
-async fn overshoot_carries_last_remote_pixel_on_exit_without_extra_frame() -> Result<()> {
+async fn overshoot_carries_last_remote_pixel_without_extra_stream_frame() -> Result<()> {
     use crate::{
         capture::Capture,
         routing::{Motion, Routes},
@@ -813,7 +813,7 @@ async fn overshoot_carries_last_remote_pixel_on_exit_without_extra_frame() -> Re
         let exit = Frame::parse(&rx.try_recv()?.bytes(), screen, false)?;
         assert_eq!(exit.kind, EXIT);
         assert_eq!((exit.at.motion.x, exit.at.motion.y), end);
-        // Even without any MOVE datagrams the final edge sample advances seq.
+        // The reliable edge sample advances seq even if the datagram is lost.
         assert_eq!(exit.at.motion.seq, enter.at.motion.seq + 1);
         let mut gate = crate::Gate::default();
         gate.apply(enter, |_| Ok(()))?;
@@ -822,5 +822,145 @@ async fn overshoot_carries_last_remote_pixel_on_exit_without_extra_frame() -> Re
         })?;
         assert!(!gate.is_active() && !hook.remote && rx.try_recv().is_err());
     }
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[tokio::test]
+async fn final_move_is_optional_and_cannot_reactivate_an_exited_epoch() -> Result<()> {
+    use crate::{capture::Capture, routing::Routes};
+    let (_server, conn, _client, peer) = quic_pair().await?;
+    let screen = Screen {
+        width: 1080,
+        height: 1920,
+    };
+    let (tx, mut rx) = mpsc::channel(1);
+    let stop = StopHandle::new();
+    let mut hook = Capture::new(
+        conn,
+        tx,
+        stop.clone(),
+        Arc::default(),
+        Routes::single(screen, screen, crate::Edge::Left),
+        500,
+    );
+    assert!(hook.begin((1038, 878))?);
+    let enter = rx.try_recv()?;
+    hook.source.sample(41, 2).unwrap();
+    hook.dirty = true;
+    hook.next = std::time::Instant::now() + Duration::from_secs(5);
+    hook.dragging = true;
+    hook.send_edge_move();
+    assert!(hook.dirty);
+    hook.dragging = false;
+    hook.held = 1;
+    hook.send_edge_move();
+    assert!(hook.dirty);
+    hook.held = 0;
+    stop.peer_drag.store(true, Ordering::Release);
+    hook.send_edge_move();
+    assert!(hook.dirty);
+    stop.peer_drag.store(false, Ordering::Release);
+    stop.block_send.store(true, Ordering::Release);
+    hook.send_edge_move();
+    assert!(hook.dirty);
+    stop.block_send.store(false, Ordering::Release);
+    hook.send_edge_move();
+    assert!(!hook.dirty);
+    hook.ordered(EXIT, 0)?;
+    let exit = rx.try_recv()?;
+    let packet = timeout(Duration::from_secs(2), peer.read_datagram()).await??;
+    let mv = Frame::parse(&packet, screen, true)?;
+    assert_eq!(mv.kind, MOVE);
+    assert_eq!(mv.at.motion, exit.at.motion);
+    for early in [false, true] {
+        let mut gate = crate::Gate::default();
+        gate.apply(enter, |_| Ok(()))?;
+        let mut moves = 0;
+        if early {
+            gate.apply(mv, |_| {
+                moves += 1;
+                Ok(())
+            })?;
+        }
+        gate.apply(exit, |_| panic!("EXIT must not inject a second MOVE"))?;
+        gate.apply(mv, |_| panic!("late MOVE after EXIT"))?;
+        assert_eq!(moves, usize::from(early));
+        assert!(!gate.is_active());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn hide_wake_precedes_edge_correction_while_focus_is_reserved() -> Result<()> {
+    struct EdgeSink {
+        stop: StopHandle,
+        notified: Arc<AtomicBool>,
+        checked: Arc<AtomicBool>,
+    }
+    impl crate::inject::MouseSink for EdgeSink {
+        fn inject(&mut self, _: Frame) -> Result<()> {
+            Ok(())
+        }
+        fn release_buttons(&mut self) {}
+        fn finish_exit(&mut self, _: Frame, _: Option<std::time::Instant>) {
+            assert!(self.notified.load(Ordering::Acquire));
+            assert!(self.stop.focus.parked_by(&self.stop));
+            assert!(self.stop.focus.acquire().is_none());
+            // A physical takeover during correction must not get parked again.
+            self.stop.focus.unpark();
+            self.checked.store(true, Ordering::Release);
+        }
+    }
+    let (_server, a, _client, b) = quic_pair().await?;
+    let mut tx = a.open_uni().await?;
+    let at = Source::new(70).sample(99, 10).unwrap();
+    for kind in [ENTER, EXIT] {
+        tx.write_all(&Frame { kind, at, value: 0 }.bytes()).await?;
+    }
+    let rx = b.accept_uni().await?;
+    let mut stop = StopHandle::new();
+    stop.handoff = true;
+    let receiving = Arc::new(AtomicBool::new(false));
+    let active = receiving.clone();
+    let notified = Arc::new(AtomicBool::new(false));
+    let flag = notified.clone();
+    let _registration = stop.wake.register(move || {
+        if !active.load(Ordering::Acquire) {
+            flag.store(true, Ordering::Release);
+        }
+    });
+    let checked = Arc::new(AtomicBool::new(false));
+    let sink = EdgeSink {
+        stop: stop.clone(),
+        notified,
+        checked: checked.clone(),
+    };
+    let control = stop.clone();
+    let task = tokio::spawn(async move {
+        crate::inject::run(
+            &b,
+            rx,
+            Screen {
+                width: 100,
+                height: 100,
+            },
+            receiving,
+            control,
+            sink,
+            Log(Arc::default()),
+        )
+        .await
+    });
+    timeout(Duration::from_secs(2), async {
+        while !checked.load(Ordering::Acquire) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    assert!(!stop.focus.parked_by(&stop));
+    tx.finish()?;
+    timeout(Duration::from_secs(2), task).await???;
     Ok(())
 }

@@ -10,18 +10,41 @@ pub(crate) struct Exit {
     pub published: Instant,
 }
 
+// Diagnostics are bounded, relative to hide completion and advisory only.
+const CHECK_MS: [u64; 4] = [12, 100, 500, 1000];
+
+struct Probe {
+    epoch: u64,
+    hidden_at: Instant,
+    index: usize,
+}
+
+impl Probe {
+    fn deadline(&self) -> Instant {
+        self.hidden_at + Duration::from_millis(CHECK_MS[self.index])
+    }
+
+    fn advance(mut self, now: Instant) -> Option<Self> {
+        self.index += 1;
+        while self.index < CHECK_MS.len() && self.deadline() <= now {
+            self.index += 1;
+        }
+        (self.index < CHECK_MS.len()).then_some(self)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Cursor {
     hidden: bool,
     retry: Option<Instant>,
     failures: u32,
     trace: Option<(Exit, Instant)>,
-    verify: Option<(Instant, u64)>,
+    verify: Option<Probe>,
 }
 
 impl Cursor {
     pub fn deadline(&self) -> Option<Instant> {
-        self.retry.or(self.verify.map(|v| v.0))
+        self.retry.or(self.verify.as_ref().map(Probe::deadline))
     }
 
     fn due(&mut self, hide: bool, now: Instant) -> bool {
@@ -85,21 +108,25 @@ impl Cursor {
             return;
         }
         if !self.due(hide, now) {
-            if let Some((at, epoch)) = self.verify
-                && now >= at
+            if self.verify.as_ref().is_some_and(|p| now >= p.deadline())
+                && let Some(probe) = self.verify.take()
+                && crate::verbose_diagnostics()
+                && desired()
             {
-                self.verify = None;
-                if crate::verbose_diagnostics() {
-                    // Legacy, global visibility is advisory only. It cannot establish
-                    // ownership; a second hide based on this value could strand the cursor.
-                    unsafe extern "C" {
-                        fn CGCursorIsVisible() -> u32;
-                    }
-                    // SAFETY: CoreGraphics query with no arguments or retained data.
-                    record(Trace::Visibility(epoch, unsafe {
-                        CGCursorIsVisible() != 0
-                    }));
+                // Legacy, global visibility is advisory only. It cannot establish
+                // ownership; a second hide based on this value could strand the cursor.
+                unsafe extern "C" {
+                    fn CGCursorIsVisible() -> u32;
                 }
+                // SAFETY: CoreGraphics query with no arguments or retained data.
+                let visible = unsafe { CGCursorIsVisible() != 0 };
+                record(Trace::Visibility {
+                    epoch: probe.epoch,
+                    visible,
+                    elapsed: now.saturating_duration_since(probe.hidden_at),
+                    position: super::inject::cursor_snapshot(),
+                });
+                self.verify = probe.advance(now);
             }
             return;
         }
@@ -148,7 +175,11 @@ impl Cursor {
         } else if !hide {
             let _ = CGDisplay::associate_mouse_and_mouse_cursor_position(true);
         } else if let Some((exit, woke)) = self.trace.take() {
-            self.verify = Some((finished + Duration::from_millis(12), exit.epoch));
+            self.verify = Some(Probe {
+                hidden_at: finished,
+                epoch: exit.epoch,
+                index: 0,
+            });
             record(Trace::Hidden {
                 epoch: exit.epoch,
                 received: exit.received,
@@ -181,6 +212,28 @@ impl Drop for Cursor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn visibility_probes_skip_missed_deadlines_and_cancel_on_return() {
+        let t = Instant::now();
+        let probe = Probe {
+            epoch: 70,
+            hidden_at: t,
+            index: 0,
+        };
+        assert_eq!(probe.deadline(), t + Duration::from_millis(12));
+        let probe = probe.advance(t + Duration::from_millis(400)).unwrap();
+        assert_eq!(probe.deadline(), t + Duration::from_millis(500));
+        assert!(probe.advance(t + Duration::from_secs(1)).is_none());
+        let mut c = simulated(true);
+        c.verify = Some(Probe {
+            epoch: 70,
+            hidden_at: t,
+            index: 0,
+        });
+        assert!(c.due(false, t));
+        assert!(c.deadline().is_none());
+    }
+
     #[test]
     fn failures_back_off_without_counting_an_extra_hide() {
         let mut c = Cursor::default();

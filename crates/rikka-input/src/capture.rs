@@ -308,14 +308,36 @@ impl Capture {
             self.ordered(REST, 0)?;
         }
         if self.dirty && now >= self.next {
-            let frame = self.frame(MOVE, 0);
-            self.conn.send_datagram(frame.bytes().to_vec().into())?;
-            self.trace.last_move = (frame.kind == MOVE && crate::verbose_diagnostics())
-                .then(|| (frame.at.motion.seq, Instant::now()));
+            self.send_motion()?;
             self.next = now + self.control.period(self.hz);
-            self.dirty = false;
         }
         Ok(())
+    }
+
+    fn send_motion(&mut self) -> std::result::Result<(), quinn::SendDatagramError> {
+        let frame = self.frame(MOVE, 0);
+        self.conn.send_datagram(frame.bytes().to_vec().into())?;
+        self.trace.last_move = (frame.kind == MOVE && crate::verbose_diagnostics())
+            .then(|| (frame.at.motion.seq, Instant::now()));
+        self.dirty = false;
+        Ok(())
+    }
+
+    // Fold the rate-limited sample into the final edge position. This is
+    // best-effort only: EXIT carries the same snapshot on the reliable stream.
+    #[cfg(any(windows, test))]
+    pub(crate) fn send_edge_move(&mut self) {
+        if !self.dirty
+            || self.dragging
+            || self.held != 0
+            || self.relative.active()
+            || !self.control.can_send()
+            || self.control.peer_drag.load(Ordering::Acquire)
+        {
+            return;
+        }
+        // Do not let an unavailable datagram lane suppress the reliable EXIT.
+        self.trace.edge_sent = self.send_motion().is_ok();
     }
 
     pub(crate) fn begin(&mut self, (x, y): (i32, i32)) -> Result<bool> {
@@ -371,6 +393,8 @@ impl Capture {
                         .sample(edge.0 - at.0, edge.1 - at.1)
                         .ok_or("motion overflow")?;
                 }
+                #[cfg(windows)]
+                self.send_edge_move();
                 self.back = back;
                 if peer_dragging_file && self.held != 0 {
                     self.held = 0;
