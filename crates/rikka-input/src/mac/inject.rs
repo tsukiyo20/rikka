@@ -115,8 +115,16 @@ impl ClickTracker {
     }
 }
 
+fn needs_correction(stop: &StopHandle, target: CGPoint, actual: Option<(f64, f64)>) -> bool {
+    actual != Some((target.x, target.y))
+        && !stop.is_stopped()
+        && !stop.block_receive.load(Ordering::Acquire)
+        && stop.reclaim.load(Ordering::Acquire) == 0
+        && stop.focus.parked_by(stop)
+}
+
 // A CoreGraphics snapshot before the warp, not proof of what was scanned out.
-fn cursor_snapshot() -> Option<(f64, f64)> {
+pub(super) fn cursor_snapshot() -> Option<(f64, f64)> {
     // SAFETY: a null source requests the current event state. The create rule
     // gives us one reference; read its location before releasing that reference.
     unsafe {
@@ -175,9 +183,7 @@ impl MacMouse {
             .ok()?
             .checked_add(self.origin.1)?;
         let target = CGPoint::new(x.into(), y.into());
-        if target.x == self.last.x && target.y == self.last.y {
-            return None;
-        }
+
         let routes = self.stop.routes.try_read().ok()?;
         let routes = routes.as_ref()?;
         if routes.origin != self.origin {
@@ -343,12 +349,21 @@ impl MouseSink for MacMouse {
             Ok(())
         })
     }
+    fn dragging(&self) -> bool {
+        self.held.iter().any(|v| *v)
+    }
+
     fn finish_exit(&mut self, f: Frame, received: Option<Instant>) {
         let target = self.exit_target(f);
-        let mut sample = received.map(|received| {
-            let start = Instant::now();
-            let actual = cursor_snapshot();
-            crate::handoff::EdgeSample {
+        let start = received.map(|_| Instant::now());
+        // A posted MOVE may still be waiting in WindowServer. Sample only
+        // on EXIT, never on the motion path, and reuse the probe for tracing.
+        let actual = (target.is_some() || received.is_some())
+            .then(cursor_snapshot)
+            .flatten();
+        let mut sample = received
+            .zip(start)
+            .map(|(received, start)| crate::handoff::EdgeSample {
                 epoch: f.at.motion.epoch,
                 exit_seq: f.at.motion.seq,
                 last: self.last_motion,
@@ -363,9 +378,10 @@ impl MouseSink for MacMouse {
                 warp: None,
                 game: self.game,
                 dragging: self.held.iter().any(|v| *v),
-            }
-        });
-        if let Some(target) = target {
+            });
+        if let Some(target) = target
+            && needs_correction(&self.stop, target, actual)
+        {
             // Never wait for presentation or retry a failed correction.
             let start = sample.as_ref().map(|_| Instant::now());
             let success = CGDisplay::warp_mouse_cursor_position(target).is_ok();
@@ -634,7 +650,17 @@ fn exit_target_uses_actual_display_edges_and_skips_drag_or_game() {
     mouse.held[0] = false;
     assert!(while_held.is_none());
     mouse.last = CGPoint::new(1079., 600.);
-    assert!(mouse.exit_target(edge).is_none());
+    let target = mouse.exit_target(edge).unwrap();
+    let stop = &mouse.stop;
+    stop.focus.park(stop);
+    assert!(needs_correction(stop, target, Some((1038., 598.))));
+    assert!(!needs_correction(stop, target, Some((1079., 600.))));
+    assert!(needs_correction(stop, target, None));
+    stop.block_receive.store(true, Ordering::Release);
+    assert!(!needs_correction(stop, target, None));
+    stop.block_receive.store(false, Ordering::Release);
+    stop.focus.unpark();
+    assert!(!needs_correction(stop, target, None));
 }
 
 #[test]
