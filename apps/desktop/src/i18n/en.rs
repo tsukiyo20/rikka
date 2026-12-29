@@ -38,6 +38,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "Couldn’t link displays. Check for duplicate displays or ports.",
         ChannelNotSaved => "Couldn’t save the update channel.",
         AppearanceNotSaved => "Couldn’t save appearance settings.",
+        CliNotSaved => "Couldn’t save the automation setting.",
         DiagnosticsNotSaved => "Couldn’t save the debug logging setting.",
         LanguageNotSaved => "Couldn’t save the language setting.",
         ResetFailed => "Couldn’t reset the layout.",
@@ -93,6 +94,9 @@ pub(super) const STRINGS: Strings = Strings {
     diag_hint: "Export status, performance data and recent logs. They may include earlier sessions. Review the file before sharing.",
     diag_saved: "Diagnostic log saved",
     diag_error: "Couldn’t save the .log file. Choose a folder you can write to.",
+    cli_title: "Command Line & Automation",
+    cli_hint: "Allow local scripts to switch workspaces, pause or resume sharing, and lock devices.",
+    cli_error: "Local control is unavailable. Turn it off and back on to retry.",
     diag_verbose: "Verbose debug logs",
     diag_verbose_hint: "Record detailed cursor and input events for troubleshooting. Zero overhead when off.",
     #[cfg(feature = "release-updates")]

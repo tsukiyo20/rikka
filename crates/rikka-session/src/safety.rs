@@ -20,6 +20,7 @@ impl Command {
             Self::Forget(_)
                 | Self::SetRelay(None)
                 | Self::SetKvmAutoRelay(false)
+                | Self::SetCliEnabled(false)
                 | Self::SetAllPaused(true)
                 | Self::SetShareEnabled(false)
                 | Self::SetKeyboard(false)
@@ -42,7 +43,8 @@ impl Command {
         self.restricts()
             || matches!(
                 self,
-                Self::SetAllPaused(_)
+                Self::SetCliEnabled(_)
+                    | Self::SetAllPaused(_)
                     | Self::SetRelay(_)
                     | Self::SetKvmAutoRelay(_)
                     | Self::CycleKvm(_)
@@ -95,6 +97,7 @@ impl Protection {
     pub fn startup(guard: &mut File, vault: &mut Vault) -> Result<Self> {
         let review = pending(guard)?;
         if review {
+            vault.cli_enabled = false;
             vault.options.all_paused = true;
         }
         Ok(Self {

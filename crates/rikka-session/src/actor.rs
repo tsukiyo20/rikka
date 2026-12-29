@@ -180,15 +180,20 @@ impl Client {
         self.rx.borrow().clone()
     }
     pub fn send(&self, cmd: Command) {
+        if !self.try_send(cmd) {
+            tracing::warn!("Rikka session stopped or queue full; command dropped");
+        }
+    }
+    /// True means enqueued, not necessarily applied.
+    pub fn try_send(&self, cmd: Command) -> bool {
         if matches!(cmd, Command::Shutdown) {
             // A full UI queue must never prevent input teardown.
             self.shutdown.notify_one();
+            true
         } else if cmd.control() {
-            if self.control.send(cmd).is_err() {
-                tracing::warn!("Rikka session stopped; control command dropped");
-            }
-        } else if self.tx.try_send(cmd).is_err() {
-            tracing::warn!("Rikka command queue full; UI command dropped");
+            self.control.send(cmd).is_ok()
+        } else {
+            self.tx.try_send(cmd).is_ok()
         }
     }
     pub fn stop(&self) {

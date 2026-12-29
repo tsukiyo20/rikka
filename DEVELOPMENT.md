@@ -10,6 +10,8 @@ cargo run --locked -p nsh-app-rikka
 
 Open the app on two supported computers on the same private network. Pair from either side, compare the code and confirm on both. The app saves trust locally. Use matching builds on both computers. Enable Accessibility for Rikka on the Mac to share the pointer.
 
+See the [Rikka CLI guide](apps/cli/README.md) for local automation and shell shortcuts.
+
 ## Explore input delivery
 
 - [Rikka Lab](tools/rikka-lab/README.md) compares three delivery strategies on identical simulated traces. [View sample CSV output](tools/rikka-lab/seed42.csv).

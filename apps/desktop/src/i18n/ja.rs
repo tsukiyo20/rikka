@@ -38,6 +38,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "リンクできません。モニターや端子の重複を確認してください。",
         ChannelNotSaved => "更新チャンネルを保存できませんでした。",
         AppearanceNotSaved => "外観設定を保存できませんでした。",
+        CliNotSaved => "自動化の設定を保存できませんでした。",
         DiagnosticsNotSaved => "デバッグログの設定を保存できませんでした。",
         LanguageNotSaved => "言語設定を保存できませんでした。",
         ResetFailed => "配置をリセットできませんでした。",
@@ -91,6 +92,9 @@ pub(super) const STRINGS: Strings = Strings {
     diag_hint: "状態、性能データ、ログを書き出します。以前の起動時の記録も含まれる場合があります。共有する前に内容をご確認ください。",
     diag_saved: "診断ログを保存しました",
     diag_error: ".log ファイルを保存できませんでした。書き込み可能なフォルダを選択してください。",
+    cli_title: "コマンドラインと自動化",
+    cli_hint: "このコンピュータのスクリプトからワークスペースの切り替え、共有の一時停止と再開、デバイスのロックを許可します。",
+    cli_error: "ローカル制御を利用できません。一度オフにしてから再度オンにしてください。",
     diag_verbose: "詳細デバッグログ",
     diag_verbose_hint: "トラブルシューティング用にカーソルと入力イベントを詳しく記録します。オフ時は負荷ゼロです。",
     #[cfg(feature = "release-updates")]

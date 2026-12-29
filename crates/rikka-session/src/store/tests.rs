@@ -179,6 +179,23 @@ fn vault_debug_redacts_secret_and_panel_version_bounds_prevent_overflow() -> Res
 }
 
 #[test]
+fn cli_enabled_is_opt_in_across_restarts_and_upgrades() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = dir.path().join(DB_NAME);
+    let mut vault = load_from_path(&db)?;
+    assert!(!vault.cli_enabled);
+    for enabled in [true, false, true] {
+        vault.cli_enabled = enabled;
+        save_to_path(&db, &vault)?;
+        vault = load_from_path(&db)?;
+        assert_eq!(vault.cli_enabled, enabled);
+    }
+    open_db(&db)?.execute("DELETE FROM settings WHERE key='cli_enabled'", [])?;
+    assert!(!load_from_path(&db)?.cli_enabled);
+    Ok(())
+}
+
+#[test]
 fn verbose_input_is_opt_in_across_restarts_and_upgrades() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = dir.path().join(DB_NAME);

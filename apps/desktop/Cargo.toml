@@ -9,6 +9,7 @@ default-run = "nsh-app-rikka"
 
 
 [dependencies]
+rikka-ipc.workspace = true
 serde = { workspace = true, optional = true }
 ureq = { version = "3.5", optional = true, default-features = false, features = ["rustls"] }
 nsh-updater = { version = "=0.11.1", optional = true }
@@ -22,7 +23,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 dirs = "6"
 tempfile = "3"
-serde_json = { workspace = true, optional = true }
+serde_json.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "=0.11.1", default-features = false, features = ["svg"] }
@@ -60,7 +61,7 @@ nsh-engine = { version = "=0.11.1", default-features = false }
 nsh-testing = "=0.11.1"
 
 [features]
-release-updates = ["dep:tokio", "windows/Networking_Connectivity", "nsh-core/updater", "nsh-platform-macos/updater", "nsh-platform-windows/updater", "nsh-platform-windows/net", "dep:serde", "dep:serde_json", "dep:semver", "dep:ureq", "dep:nsh-updater"]
+release-updates = ["dep:tokio", "windows/Networking_Connectivity", "nsh-core/updater", "nsh-platform-macos/updater", "nsh-platform-windows/updater", "nsh-platform-windows/net", "dep:serde", "dep:semver", "dep:ureq", "dep:nsh-updater"]
 
 [lints]
 workspace = true

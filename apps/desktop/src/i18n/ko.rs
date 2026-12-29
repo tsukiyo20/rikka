@@ -36,6 +36,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "연결할 수 없습니다. 모니터 또는 포트가 중복되는지 확인하세요.",
         ChannelNotSaved => "업데이트 채널을 저장하지 못했습니다.",
         AppearanceNotSaved => "외관 설정을 저장하지 못했습니다.",
+        CliNotSaved => "자동화 설정을 저장하지 못했습니다.",
         DiagnosticsNotSaved => "디버그 로그 설정을 저장하지 못했습니다.",
         LanguageNotSaved => "언어 설정을 저장하지 못했습니다.",
         ResetFailed => "배치를 초기화하지 못했습니다.",
@@ -87,6 +88,9 @@ pub(super) const STRINGS: Strings = Strings {
     diag_hint: "상태, 성능 데이터 및 최근 로그를 내보냅니다. 이전 실행 기록도 포함될 수 있으니 공유하기 전에 내용을 확인하세요.",
     diag_saved: "진단 로그 저장됨",
     diag_error: ".log 파일을 저장할 수 없습니다. 쓰기 권한이 있는 폴더를 선택하세요.",
+    cli_title: "명령줄 및 자동화",
+    cli_hint: "이 컴퓨터의 스크립트로 작업 공간 전환, 공유 일시 정지 및 재개, 기기 잠금을 허용합니다.",
+    cli_error: "로컬 제어를 사용할 수 없습니다. 껐다가 다시 켜세요.",
     diag_verbose: "상세 디버그 로그",
     diag_verbose_hint: "문제 해결을 위해 커서 및 입력 이벤트를 자세히 기록합니다. 끄면 성능 영향이 없습니다.",
     #[cfg(feature = "release-updates")]

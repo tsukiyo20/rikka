@@ -1,3 +1,4 @@
+mod cli;
 mod diagnostics;
 #[cfg(target_os = "macos")]
 mod dock;
@@ -47,6 +48,7 @@ pub fn start_network() {
 }
 
 pub fn stop_network() {
+    cli::stop();
     if let Some(c) = CLIENT.get() {
         c.stop()
     }
@@ -60,6 +62,7 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
         }
         state.update(|s| match command {
             Command::SetThemeMode(mode) => s.theme_mode = mode,
+            Command::SetCliEnabled(on) => s.cli_enabled = on,
             Command::SetVerboseInput(on) => s.verbose_input = on,
             Command::SetLanguage(lang) => s.language = lang,
             Command::ReportLocalDisplays(displays) => s.local_displays = displays,
@@ -147,6 +150,7 @@ pub fn App() -> impl IntoElement {
     let guide_open = signal(false);
     let onboarding = signal(CLIENT.get().is_some());
     let recovery = signal(false);
+    let cli_error = signal(false);
     #[cfg(target_os = "macos")]
     let initially_open = !dock::launched_at_login();
     #[cfg(not(target_os = "macos"))]
@@ -316,11 +320,18 @@ pub fn App() -> impl IntoElement {
 
     if let Some(mut client) = CLIENT.get().cloned() {
         spawn(async move {
+            let mut cli_state = state.with_untracked(cli::desired);
+            cli_error.set(cli::reconcile(&client, cli_state));
             let mut switching = false;
             let mut seen_incoming = std::collections::BTreeMap::<String, u64>::new();
             let mut active_since =
                 std::collections::BTreeMap::<String, (u64, std::time::Instant)>::new();
             while let Some(value) = client.changed().await {
+                let target = cli::desired(&value);
+                if target != cli_state {
+                    cli_state = target;
+                    cli_error.set(cli::reconcile(&client, target));
+                }
                 let pending = value.switch_status == rikka_session::SwitchStatus::Pending;
                 let joined = state.with_untracked(|old| {
                     value.diagnostics.iter().any(|(id, d)| {
@@ -436,6 +447,7 @@ pub fn App() -> impl IntoElement {
                 }
                 state.set(value)
             }
+            cli::stop();
             state.update(|s| s.service_stopped = true);
         });
     }
@@ -758,13 +770,16 @@ pub fn App() -> impl IntoElement {
                                 move || active_tab.set(Tab::Sharing),
                             )
                             .into_element(),
-                            Tab::General => {
-                                pages::general::page(state, dispatch.clone(), move || {
+                            Tab::General => pages::general::page(
+                                state,
+                                cli_error,
+                                dispatch.clone(),
+                                move || {
                                     guide_open.set(true);
                                     active_tab.set(Tab::Workspace)
-                                })
-                                .into_element()
-                            }
+                                },
+                            )
+                            .into_element(),
                         }
                     }));
 

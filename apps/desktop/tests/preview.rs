@@ -28,7 +28,10 @@ fn empty_workspace_shows_local_only_and_navigates_tabs() {
     app.press("General").unwrap();
     app.wait_for("Appearance").unwrap();
     app.press("Light").unwrap();
+    app.wait_for("Command Line & Automation").unwrap();
+    app.press("Command Line & Automation").unwrap();
     app.press("Dark").unwrap();
+    app.press("Command Line & Automation").unwrap();
     app.wait_for("Auto").unwrap();
 }
 
