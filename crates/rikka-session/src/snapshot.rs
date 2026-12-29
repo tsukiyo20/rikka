@@ -2,6 +2,10 @@
 use super::*;
 
 #[derive(Clone, Default, Debug, PartialEq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Diagnostics {
     pub lazy_files: bool,
     pub continuous: bool,
@@ -28,6 +32,10 @@ pub struct Diagnostics {
     pub audio_sending: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum ShareState {
     #[default]
     Idle,
@@ -37,6 +45,10 @@ pub enum ShareState {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Snapshot {
     pub lan_available: Option<bool>,
     pub network_denied: bool,
@@ -50,6 +62,10 @@ pub struct Snapshot {
     pub shortcuts: BTreeMap<String, u8>,
     pub scenes: BTreeMap<String, Scene>,
     pub progress: Option<Progress>,
+    #[cfg_attr(
+        all(target_os = "macos", feature = "mac-split"),
+        serde(with = "grant_pairs")
+    )]
     pub grants: BTreeMap<(Id, String), bool>,
     pub switch_status: SwitchStatus,
     pub kvm: Option<KvmState>,
@@ -174,6 +190,10 @@ impl Default for Snapshot {
     }
 }
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Device {
     pub rtt_ms: Option<u32>,
     pub jitter_ms: u32,
@@ -192,6 +212,10 @@ pub struct Device {
     pub state: State,
 }
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum State {
     Nearby,
     Offline,
@@ -490,5 +514,20 @@ impl Hub {
         };
         snapshot.infer_inputs(|id| self.live.get(id).is_some_and(|a| a.received_displays));
         snapshot
+    }
+}
+
+// JSON object keys cannot represent (device, display) pairs.
+#[cfg(all(target_os = "macos", feature = "mac-split"))]
+mod grant_pairs {
+    use serde::{Deserialize, Serialize};
+    type Grants = std::collections::BTreeMap<(String, String), bool>;
+    pub fn serialize<S: serde::Serializer>(map: &Grants, s: S) -> Result<S::Ok, S::Error> {
+        map.iter().collect::<Vec<_>>().serialize(s)
+    }
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Grants, D::Error> {
+        Ok(Vec::<((String, String), bool)>::deserialize(d)?
+            .into_iter()
+            .collect())
     }
 }

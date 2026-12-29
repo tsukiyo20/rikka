@@ -7,6 +7,10 @@ publish.workspace = true
 edition = "2024"
 
 [dependencies]
+serde = { workspace = true, optional = true }
 
 [lints]
 workspace = true
+
+[features]
+mac-split = ["dep:serde"]

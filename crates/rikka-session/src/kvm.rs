@@ -6,6 +6,10 @@
 use super::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct KvmHost {
     pub id: Id,
     pub name: String,
@@ -16,6 +20,10 @@ pub struct KvmHost {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct KvmState {
     pub screen_id: String,
     pub screen_name: String,

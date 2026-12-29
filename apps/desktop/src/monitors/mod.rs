@@ -7,12 +7,12 @@ use std::sync::{
 };
 
 #[cfg(target_os = "macos")]
-mod mac;
+pub(crate) mod mac;
 #[cfg(windows)]
 mod windows;
 
 pub fn refresh() {
-    let Some(client) = crate::CLIENT.get() else {
+    let Some(client) = crate::CORE.get() else {
         return;
     };
     static REQUEST: OnceLock<SyncSender<()>> = OnceLock::new();

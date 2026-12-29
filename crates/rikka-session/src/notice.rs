@@ -1,6 +1,10 @@
 //! Presentation-only notices. Keep them independent of the selected language
 //! so an existing notice can be rendered again after a language change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum SessionNotice {
     AlreadyRunning,
     StartupFailed,

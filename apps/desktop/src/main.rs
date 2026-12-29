@@ -20,6 +20,9 @@ fn main() -> impl std::process::Termination {
     if nsh_app_rikka::elevated::deelevate_if_needed() {
         std::process::exit(0);
     }
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    nsh_app_rikka::split::enter();
+    #[cfg(not(all(target_os = "macos", feature = "mac-split")))]
     nsh_app_rikka::logging::init();
     nsh_app_rikka::service::ensure_running_if_installed();
     // Clean up any legacy Explorer "Paste as File" registry entry left by earlier versions.
@@ -28,8 +31,10 @@ fn main() -> impl std::process::Termination {
     }
     #[cfg(windows)]
     let _ = rikka_session::input_access();
+    #[cfg(not(all(target_os = "macos", feature = "mac-split")))]
     nsh_app_rikka::start_network();
     #[cfg(target_os = "macos")]
+    #[cfg(not(feature = "mac-split"))]
     if option_env!("RIKKA_P0").is_some() {
         nsh_app_rikka::probe_idle();
         if std::env::var("P0_MODE").as_deref() == Ok("core") {
@@ -51,6 +56,7 @@ fn main() -> impl std::process::Termination {
             ..Default::default()
         },
     );
+    #[cfg(not(all(target_os = "macos", feature = "mac-split")))]
     nsh_app_rikka::stop_network();
     result
 }

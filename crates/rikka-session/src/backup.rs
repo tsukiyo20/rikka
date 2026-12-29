@@ -8,6 +8,10 @@ use std::{
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum BackupStatus {
     #[default]
     Idle,

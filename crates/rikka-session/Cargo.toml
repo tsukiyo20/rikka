@@ -42,3 +42,6 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 
 [lints]
 workspace = true
+
+[features]
+mac-split = ["rikka-input/mac-split"]

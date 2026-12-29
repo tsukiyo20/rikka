@@ -25,6 +25,10 @@ impl Recovery {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum SessionIncident {
     InputFailed {
         stage: InputFailure,
@@ -38,6 +42,10 @@ pub enum SessionIncident {
     Disconnected(Disconnect),
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum Disconnect {
     Timeout,
     Peer,

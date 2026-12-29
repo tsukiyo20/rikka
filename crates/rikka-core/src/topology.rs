@@ -2,6 +2,10 @@
 //! overlap prevention, and shared crossing-seam derivation.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Rect {
     pub x: i32,
     pub y: i32,

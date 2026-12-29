@@ -29,6 +29,8 @@ nsh-platform-linux = { version = "=0.11.1", default-features = false, features =
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+libc = {version="0.2",optional=true}
+tokio = {workspace=true,optional=true,features=["rt","sync","macros"]}
 block2 = "0.6"
 dispatch2 = "0.3"
 objc2-app-kit = {version="0.3",default-features=false,features=["std","NSFilePromiseProvider","block2","NSApplication","NSGraphicsContext","NSDragging","NSDraggingSession","NSDraggingItem","NSPasteboard","NSImage","NSWorkspace","NSEvent","NSView","NSWindow","NSResponder","objc2-core-foundation"]}
@@ -60,6 +62,7 @@ nsh-engine = { version = "=0.11.1", default-features = false }
 nsh-testing = "=0.11.1"
 
 [features]
+mac-split = ["dep:libc","objc2-foundation/NSLocale","objc2-app-kit/NSScreen","objc2-app-kit/NSGraphics","objc2-app-kit/NSStatusBar","objc2-app-kit/NSStatusItem","objc2-app-kit/NSMenu","objc2-app-kit/NSMenuItem","objc2-app-kit/NSRunningApplication","objc2-app-kit/libc","tokio/rt","rikka-session/mac-split", "dep:serde_json", "dep:serde", "dep:tokio"]
 release-updates = ["dep:tokio", "windows/Networking_Connectivity", "nsh-core/updater", "nsh-platform-macos/updater", "nsh-platform-windows/updater", "nsh-platform-windows/net", "dep:serde", "dep:serde_json", "dep:semver", "dep:ureq", "dep:nsh-updater"]
 
 [lints]

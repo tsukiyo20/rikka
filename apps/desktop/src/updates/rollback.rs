@@ -131,7 +131,7 @@ pub(super) async fn try_return(t: &'static Strings, offer: Offer) -> Result<()> 
     match ready {
         Ready::Package(staged) => {
             super::package::finish(staged).await?;
-            blocking(crate::stop_network).await?;
+            blocking(super::stop_before_restart).await??;
             desktop::restart();
         }
         #[cfg(windows)]

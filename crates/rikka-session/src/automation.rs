@@ -97,6 +97,10 @@ pub struct Rule {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum AutomationEdit {
     Add(String, Trigger),
     Retarget(Rule, String),
@@ -106,6 +110,10 @@ pub enum AutomationEdit {
     Pause(bool),
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum AutomationStatus {
     #[default]
     Idle,

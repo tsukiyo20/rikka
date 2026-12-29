@@ -8,6 +8,10 @@ use serde::{Deserialize, Serialize};
 pub type MonitorIo = fn(&str, u16, u16) -> bool;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum SwitchStatus {
     #[default]
     Idle,

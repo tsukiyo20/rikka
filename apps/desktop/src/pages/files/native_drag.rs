@@ -3,7 +3,7 @@
 use rikka_session::{DragState, DragTicket};
 use std::path::PathBuf;
 
-pub(super) fn track(ticket: DragTicket, paths: Vec<PathBuf>) {
+pub(crate) fn track(ticket: DragTicket, paths: Vec<PathBuf>) {
     #[cfg(target_os = "macos")]
     dispatch2::DispatchQueue::main().exec_async(move || {
         if let Some(mtm) = objc2::MainThreadMarker::new() {

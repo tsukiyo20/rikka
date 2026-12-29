@@ -104,7 +104,7 @@ fn input(service: &Owned, addr: u32) -> InputStatus {
     }
     InputStatus::NoReply
 }
-fn stable_id(id: u32) -> String {
+pub(crate) fn stable_id(id: u32) -> String {
     // SAFETY: the ID comes from the online display list. Match NSH's key.
     unsafe {
         let vendor = CGDisplayVendorNumber(id);

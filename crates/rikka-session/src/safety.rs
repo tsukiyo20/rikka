@@ -37,6 +37,11 @@ impl Command {
                 | Self::SetGame(_, false)
         ) || matches!(self, Self::Automation(edit) if edit.restricts())
     }
+    /// The macOS UI transport must preserve the actor's control ordering.
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    pub fn priority_control(&self) -> bool {
+        matches!(self, Self::Shutdown) || self.control()
+    }
     pub(super) fn control(&self) -> bool {
         self.restricts()
             || matches!(

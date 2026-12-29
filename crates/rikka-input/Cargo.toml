@@ -48,3 +48,6 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time", "sy
 
 [lints]
 workspace = true
+
+[features]
+mac-split = ["rikka-core/mac-split"]

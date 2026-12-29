@@ -169,6 +169,26 @@ fn write_marker(guard: &mut std::fs::File, boot_id: Option<&str>) -> Result<()> 
 }
 
 impl Client {
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    pub async fn native_flights(
+        &mut self,
+        after: u64,
+    ) -> Option<Vec<(u64, DragTicket, Vec<std::path::PathBuf>)>> {
+        self.rx.changed().await.ok()?;
+        Some(
+            self.rx
+                .borrow_and_update()
+                .transfers
+                .values()
+                .filter(|f| f.number > after)
+                .filter_map(|f| {
+                    f.flight
+                        .as_ref()
+                        .map(|(ticket, paths)| (f.number, ticket.clone(), paths.clone()))
+                })
+                .collect(),
+        )
+    }
     pub async fn changed(&mut self) -> Option<Snapshot> {
         self.rx.changed().await.ok()?;
         Some(self.rx.borrow_and_update().clone())

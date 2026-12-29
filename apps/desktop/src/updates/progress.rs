@@ -20,7 +20,7 @@ struct Status {
 #[derive(Clone, Default)]
 struct Busy(Option<&'static str>);
 
-pub(super) fn busy() -> Option<&'static str> {
+pub(crate) fn busy() -> Option<&'static str> {
     global::<Busy>().get().0
 }
 
@@ -214,7 +214,7 @@ async fn upgrade(
     super::recovery::mark(&version, true)?;
     stage(t.update_install);
     super::package::finish(staged).await?;
-    blocking(crate::stop_network).await?;
+    blocking(super::stop_before_restart).await??;
     desktop::restart();
     Ok(())
 }

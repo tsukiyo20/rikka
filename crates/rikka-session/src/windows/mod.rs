@@ -11,6 +11,10 @@ mod platform;
 mod platform;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum WindowAction {
     Remember,
     Restore,
@@ -18,6 +22,10 @@ pub enum WindowAction {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum WindowStatus {
     #[default]
     Idle,

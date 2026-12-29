@@ -27,21 +27,29 @@ use nsh_core::{
     platform::Appearance,
     prelude::*,
 };
-use rikka_session::{Client, Command, DisplayInfo, Snapshot, State, ThemeMode};
+#[cfg(all(target_os = "macos", feature = "mac-split"))]
+pub mod split;
+#[cfg(not(all(target_os = "macos", feature = "mac-split")))]
+use rikka_session::DisplayInfo;
+use rikka_session::{Command, Snapshot, State, ThemeMode};
+#[cfg(all(target_os = "macos", feature = "mac-split"))]
+use split::{CORE, Proxy as Client};
 use std::sync::{Arc, OnceLock};
 use ui::*;
+#[cfg(not(all(target_os = "macos", feature = "mac-split")))]
+use {CLIENT as CORE, rikka_session::Client};
 
 static CLIENT: OnceLock<Client> = OnceLock::new();
 
 pub fn start_network() {
     #[cfg(target_os = "macos")]
     dock::observe_launch();
-    let client = CLIENT.get_or_init(|| {
+    let client = CORE.get_or_init(|| {
         #[cfg(all(target_os = "macos", feature = "release-updates"))]
         let updated = updates::recovery::just_installed();
         #[cfg(not(all(target_os = "macos", feature = "release-updates")))]
         let updated = false;
-        Client::with_app_version(monitors::ddc, updated, env!("CARGO_PKG_VERSION"))
+        rikka_session::Client::with_app_version(monitors::ddc, updated, env!("CARGO_PKG_VERSION"))
     });
     power::init(client);
 }
@@ -50,7 +58,7 @@ pub fn start_network() {
 pub fn probe_idle() {
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(5));
-        let s = CLIENT.get().unwrap().snapshot();
+        let s = CORE.get().unwrap().snapshot();
         assert!(s.ready && s.discovery_running && !s.service_stopped && s.devices.is_empty());
         eprintln!("P0_READY");
     });
@@ -149,7 +157,9 @@ pub fn App() -> impl IntoElement {
     let onboarding = signal(CLIENT.get().is_some());
     let recovery = signal(false);
     #[cfg(target_os = "macos")]
-    let initially_open = if option_env!("RIKKA_P0").is_some() {
+    let initially_open = if cfg!(feature = "mac-split") {
+        true
+    } else if option_env!("RIKKA_P0").is_some() {
         std::env::var("P0_MODE").as_deref() == Ok("warm")
     } else {
         !dock::launched_at_login()
@@ -157,7 +167,7 @@ pub fn App() -> impl IntoElement {
     #[cfg(not(target_os = "macos"))]
     let initially_open = true;
     let window_open = signal(initially_open);
-    if option_env!("RIKKA_P0").is_some() {
+    if option_env!("RIKKA_P0").is_some() && !cfg!(feature = "mac-split") {
         eprintln!("P0_NSH");
         if initially_open {
             spawn(async move {
@@ -295,7 +305,9 @@ pub fn App() -> impl IntoElement {
         });
     }
 
+    #[cfg(not(all(target_os = "macos", feature = "mac-split")))]
     let display_dispatch = dispatch.clone();
+    #[cfg(not(all(target_os = "macos", feature = "mac-split")))]
     effect(move || {
         let displays: Vec<DisplayInfo> = desktop::displays()
             .into_iter()
@@ -465,6 +477,15 @@ pub fn App() -> impl IntoElement {
         .open(window_open)
         .on_open_change(move |ev| {
             if !ev.open {
+                #[cfg(all(target_os = "macos", feature = "mac-split"))]
+                if CLIENT.get().is_some() {
+                    if !split::can_close() {
+                        // Keep consent and installation progress reachable.
+                        desktop::main_window().show();
+                        return;
+                    }
+                    desktop::quit();
+                }
                 *main_window_close.borrow_mut() = None;
             }
             window_open.set(ev.open);

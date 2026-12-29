@@ -1,6 +1,6 @@
 mod edges;
 mod island;
-mod native_drag;
+pub(crate) mod native_drag;
 use super::devices::Dispatcher;
 use crate::{
     i18n::Strings,

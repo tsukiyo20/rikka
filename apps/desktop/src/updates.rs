@@ -293,3 +293,15 @@ fn build_is_visible_but_not_part_of_the_update_version() {
     let config = build_expected(Some("key"), Some("org/repo"), None, None).unwrap();
     assert_eq!(config["version"], version);
 }
+
+#[cfg(feature = "release-updates")]
+fn stop_before_restart() -> installer::Result<()> {
+    #[cfg(all(target_os = "macos", feature = "mac-split"))]
+    crate::CLIENT
+        .get()
+        .ok_or("UI not connected")?
+        .stop_before_restart()?;
+    #[cfg(not(all(target_os = "macos", feature = "mac-split")))]
+    crate::stop_network();
+    Ok(())
+}

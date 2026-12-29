@@ -3,6 +3,10 @@
 use super::*;
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Scene {
     pub(super) name: String,
     pub(super) steps: Vec<Step>,
@@ -32,6 +36,10 @@ impl Scene {
     }
 }
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub(super) struct Step {
     pub peer: Id,
     pub generation: u64,
@@ -39,6 +47,10 @@ pub(super) struct Step {
     pub link: PanelLink,
 }
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Progress {
     pub name: String,
     pub index: usize,

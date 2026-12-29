@@ -2,6 +2,10 @@
 use super::*;
 
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum Command {
     SetupDone(bool),
     ResumeStartup,

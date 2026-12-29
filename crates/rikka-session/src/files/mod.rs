@@ -45,6 +45,10 @@ pub(super) const OFFER: u8 = 0xf1;
 pub(super) const REPLY: u8 = 0xf2;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum FilePhase {
     #[default]
     Preparing,
@@ -59,6 +63,10 @@ pub enum FilePhase {
     Copied,
 }
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub struct Transfer {
     pub number: u64,
     pub incoming_copy: bool,
@@ -70,10 +78,15 @@ pub struct Transfer {
     pub total: u64,
     pub received: Vec<PathBuf>,
     pub native_drop: bool,
+    #[cfg_attr(all(target_os = "macos", feature = "mac-split"), serde(skip))]
     pub flight: Option<(DragTicket, Vec<PathBuf>)>,
     pub folder: Option<PathBuf>,
 }
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    all(target_os = "macos", feature = "mac-split"),
+    derive(serde::Serialize, serde::Deserialize)
+)]
 pub enum FileAction {
     Send(Vec<PathBuf>),
     Drop(Vec<String>),
