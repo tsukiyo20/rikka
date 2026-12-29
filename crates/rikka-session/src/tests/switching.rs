@@ -702,3 +702,217 @@ async fn single_monitor_kvm_three_host_cycle_with_delegation() -> Result<()> {
     assert_eq!(a.hub.snapshot(&a.local).kvm.unwrap().owner, Some(cid));
     Ok(())
 }
+
+#[tokio::test]
+async fn single_monitor_kvm_captures_and_restores_windows_on_return() -> Result<()> {
+    use std::sync::atomic::{AtomicU16, Ordering::SeqCst};
+    static PORT: AtomicU16 = AtomicU16::new(18);
+    fn monitor(_: &str, expected: u16, target: u16) -> bool {
+        PORT.compare_exchange(expected, target, SeqCst, SeqCst)
+            .is_ok()
+    }
+    let mut a = Node::new("Mac", Vault::new()?)?;
+    let mut b = Node::new("Win", Vault::new()?)?;
+    a.hub.monitor_io = monitor;
+    b.hub.monitor_io = monitor;
+    a.hub.windows.simulate();
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+
+    a.command(Command::ConfigurePanel {
+        peer: bid.clone(),
+        screen: "Mac".into(),
+        target: Some(("Win".into(), false)),
+    });
+    a.command(Command::EditPanel {
+        peer: bid.clone(),
+        expected: a.hub.vault.panels[&bid].clone(),
+        edit: PanelEdit::Wiring(
+            "Mac".into(),
+            Wiring {
+                here: Some(18),
+                there: Some(15),
+            },
+        ),
+    });
+    a.command(Command::SetKvmAutoRelay(true));
+    b.until(|h| {
+        h.vault
+            .panels
+            .get(&aid)
+            .is_some_and(|p| p.links[0].wiring.here == Some(15))
+    })
+    .await?;
+    a.until(|h| h.permissions().values().any(|v| *v)).await?;
+    b.until(|h| h.permissions().values().any(|v| *v)).await?;
+
+    // Switch A -> B: captures ephemeral window layout automatically before HPD.
+    a.command(Command::CycleKvm(None));
+    timeout(Duration::from_secs(4), async {
+        while !(a.hub.switch_status == SwitchStatus::Verified
+            && b.hub.switch_status == SwitchStatus::Verified
+            && a.hub.permissions().values().any(|v| *v)
+            && b.hub.permissions().values().any(|v| *v)
+            && a.hub.vault.relay.as_ref() == Some(&bid))
+        {
+            tokio::select! { r = a.step() => r?, r = b.step() => r? }
+        }
+        Ok::<_, Error>(())
+    })
+    .await??;
+
+    // Switch back B -> A: verifies monitor return and automatically restores windows.
+    a.command(Command::CycleKvm(None));
+    timeout(Duration::from_secs(4), async {
+        while a.hub.windows.status
+            != (WindowStatus::Restored {
+                matched: 1,
+                total: 1,
+            })
+        {
+            tokio::select! { r = a.step() => r?, r = b.step() => r? }
+        }
+        Ok::<_, Error>(())
+    })
+    .await??;
+    assert_eq!(PORT.load(SeqCst), 18);
+    Ok(())
+}
+
+#[tokio::test]
+async fn single_monitor_kvm_star_topology_delegation_falls_back_to_local() -> Result<()> {
+    use std::sync::atomic::{AtomicU16, Ordering::SeqCst};
+    static PORT: AtomicU16 = AtomicU16::new(15);
+    fn monitor(_: &str, expected: u16, target: u16) -> bool {
+        PORT.compare_exchange(expected, target, SeqCst, SeqCst)
+            .is_ok()
+    }
+    let mut a = Node::new("HostA", Vault::new()?)?;
+    let mut b = Node::new("HostB", Vault::new()?)?;
+    let mut c = Node::new("HostC", Vault::new()?)?;
+    a.hub.monitor_io = monitor;
+    b.hub.monitor_io = monitor;
+    c.hub.monitor_io = monitor;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    let cid = c.local.id.clone();
+
+    let confirm_for = |node: &Node, peer_id: &Id| -> u64 {
+        let snap = node.hub.snapshot(&node.local);
+        match &snap
+            .devices
+            .iter()
+            .find(|d| &d.id == peer_id)
+            .expect("peer present")
+            .state
+        {
+            State::Confirm(n, _) => *n,
+            other => panic!("expected Confirm for {peer_id}, got {other:?}"),
+        }
+    };
+
+    // Star topology: A is paired with both B and C, but B and C are NOT paired.
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), confirm_for(&a, &bid)));
+    b.command(Command::Allow(aid.clone(), confirm_for(&b, &aid)));
+    tokio::try_join!(a.step(), b.step())?;
+    tokio::try_join!(a.step(), b.step())?;
+
+    a.open(&mut c, true).await?;
+    a.command(Command::Allow(cid.clone(), confirm_for(&a, &cid)));
+    c.command(Command::Allow(aid.clone(), confirm_for(&c, &aid)));
+    tokio::try_join!(a.step(), c.step())?;
+    tokio::try_join!(a.step(), c.step())?;
+
+    a.command(Command::ConfigurePanel {
+        peer: bid.clone(),
+        screen: "HostA".into(),
+        target: Some(("HostB".into(), false)),
+    });
+    a.command(Command::EditPanel {
+        peer: bid.clone(),
+        expected: a.hub.vault.panels[&bid].clone(),
+        edit: PanelEdit::Wiring(
+            "HostA".into(),
+            Wiring {
+                here: Some(15),
+                there: Some(17),
+            },
+        ),
+    });
+    a.command(Command::ConfigurePanel {
+        peer: cid.clone(),
+        screen: "HostA".into(),
+        target: Some(("HostC".into(), false)),
+    });
+    a.command(Command::EditPanel {
+        peer: cid.clone(),
+        expected: a.hub.vault.panels[&cid].clone(),
+        edit: PanelEdit::Wiring(
+            "HostA".into(),
+            Wiring {
+                here: Some(15),
+                there: Some(27),
+            },
+        ),
+    });
+    a.command(Command::SetKvmAutoRelay(true));
+
+    timeout(Duration::from_secs(4), async {
+        while !(a.hub.permissions().get(&(bid.clone(), "HostA".into())) == Some(&true)
+            && a.hub.permissions().get(&(cid.clone(), "HostA".into())) == Some(&true))
+        {
+            tokio::select! {
+                r = a.step() => r?,
+                r = b.step() => r?,
+                r = c.step() => r?,
+            }
+        }
+        Ok::<_, Error>(())
+    })
+    .await??;
+
+    // Move monitor to B first.
+    a.command(Command::CycleKvm(Some(bid.clone())));
+    timeout(Duration::from_secs(4), async {
+        while !(PORT.load(SeqCst) == 17
+            && a.hub.vault.panels[&bid].links[0].on_peer
+            && a.hub.permissions().get(&(bid.clone(), "HostA".into())) == Some(&true)
+            && b.hub.permissions().get(&(aid.clone(), "HostB".into())) == Some(&true))
+        {
+            tokio::select! {
+                r = a.step() => r?,
+                r = b.step() => r?,
+                r = c.step() => r?,
+            }
+        }
+        Ok::<_, Error>(())
+    })
+    .await??;
+
+    // Cycling from A while monitor is on B: whether ring picks C (delegated and
+    // rejected by B since B is not paired with C) or directly picks A, A must
+    // reliably regain the monitor without getting stuck.
+    a.command(Command::CycleKvm(None));
+    timeout(Duration::from_secs(4), async {
+        while !(PORT.load(SeqCst) == 15
+            && !a.hub.vault.panels[&bid].links[0].on_peer
+            && a.hub.vault.relay.is_none())
+        {
+            tokio::select! {
+                r = a.step() => r?,
+                r = b.step() => r?,
+                r = c.step() => r?,
+            }
+        }
+        Ok::<_, Error>(())
+    })
+    .await??;
+    assert_eq!(a.hub.snapshot(&a.local).kvm.unwrap().owner, None);
+    Ok(())
+}

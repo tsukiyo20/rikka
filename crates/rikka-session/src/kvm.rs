@@ -37,6 +37,7 @@ pub(super) struct DelegateJob {
     pub(super) screen: String,
     pub(super) target: Id,
     pub(super) token: u64,
+    pub(super) fallback_to_local: bool,
     pub(super) started: Instant,
 }
 
@@ -187,6 +188,12 @@ impl Hub {
             return;
         }
         let Some(state) = self.kvm_state(local) else {
+            // Emergency focus recovery: if the KVM hotkey was pressed while
+            // input is captured remotely and no shared monitor state is
+            // available, always return focus to this computer.
+            if target.is_none() {
+                self.focus.release_all();
+            }
             return;
         };
         let current_id = state.owner.as_deref().unwrap_or(local.id.as_str());
@@ -212,15 +219,22 @@ impl Hub {
             })
         };
         let Some(target_id) = chosen else {
+            // Emergency focus recovery when all remote hosts are offline or
+            // DDC is unavailable so the user is never locked out.
+            if target.is_none() {
+                self.focus.release_all();
+            }
             return;
         };
 
         match state.owner {
             None => {
-                // Local owns the monitor: switch directly to `target_id`.
+                // Local owns the monitor: capture ephemeral window layout before
+                // switching away so HPD resets can be restored on return.
                 let Some(plan) = self.vault.panels.get(&target_id).cloned() else {
                     return;
                 };
+                self.capture_kvm_windows(local, tasks);
                 self.switch_command(target_id, plan, state.screen_id, None, tasks);
             }
             Some(owner_id) if target_id == local.id => {
@@ -258,6 +272,7 @@ impl Hub {
                     screen: state.screen_id,
                     target: target_id,
                     token,
+                    fallback_to_local: target.is_none(),
                     started: Instant::now(),
                 });
                 tracing::info!(
@@ -270,7 +285,7 @@ impl Hub {
 
     /// Track an in-flight delegated 3+ host KVM switch until ownership moves or
     /// the request times out.
-    pub(super) fn poll_kvm_delegate(&mut self) {
+    pub(super) fn poll_kvm_delegate(&mut self, tasks: &mut JoinSet<Event>) {
         let Some(job) = self.kvm_delegate.clone() else {
             return;
         };
@@ -301,11 +316,23 @@ impl Hub {
                 a.ddc.set_delegate(None);
             }
             self.kvm_delegate = None;
+            if rejected
+                && job.fallback_to_local
+                && let Some(plan) = self.vault.panels.get(&job.owner).cloned()
+            {
+                tracing::info!(
+                    "delegated KVM switch rejected by owner; falling back to returning monitor locally"
+                );
+                self.switch_command(job.owner, plan, job.screen, None, tasks);
+                return;
+            }
             self.switch_status = if rejected || owner_gone {
                 SwitchStatus::Failed
             } else {
                 SwitchStatus::CheckMonitor
             };
+            // Emergency focus recovery when delegation fails or times out.
+            self.focus.release_all();
         }
     }
 
