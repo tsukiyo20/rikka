@@ -3,10 +3,33 @@
 //! fan-out/mixing over existing authenticated QUIC datagrams.
 use super::*;
 use rikka_audio::{AUDIO_MAGIC, AudioPacket, AudioPlayer, Codec, Mixer, SystemAudioCapture};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, RwLock};
+use std::time::Duration;
+
+pub(super) const AUDIO_CRASH_RECOVERY_NOTICE: &str = "Audio forwarding was automatically disabled after a previous audio initialization crash. You can re-enable it in Sharing settings.";
+
+/// Checks whether a previous run left behind an uncleaned `audio-init.guard`
+/// file (indicating the process crashed during native audio startup or its
+/// initial callback settle window). If so, removes the guard file and clears
+/// persisted `audio_receive` / `audio_allow_send` flags to break any restart
+/// crash loop.
+pub(super) fn recover_from_crash_guard(guard_path: &Path, vault: &mut Vault) -> bool {
+    if std::fs::remove_file(guard_path).is_err() {
+        return false;
+    }
+    tracing::warn!(
+        path = %guard_path.display(),
+        "detected uncleaned audio init guard from previous crash; disabling persisted audio forwarding"
+    );
+    vault.options.audio_receive.clear();
+    vault.options.audio_allow_send.clear();
+    true
+}
 
 pub(super) struct AudioHub {
     mixer: Arc<Mutex<Mixer>>,
@@ -19,6 +42,11 @@ pub(super) struct AudioHub {
     pub(super) receiving: BTreeSet<Id>,
     pub(super) sending: BTreeSet<Id>,
     pub(super) last_error: Option<String>,
+    /// True when the startup crash-loop guard disabled audio on this boot;
+    /// keeps `last_error` visible until the user re-enables audio.
+    pub(super) crash_tripped: bool,
+    guard_path: Option<PathBuf>,
+    guard_disarm_task: Option<tokio::task::AbortHandle>,
     epoch: u16,
     /// When true (unit tests), skip opening real OS audio hardware while still
     /// running the full bilateral consent, anti-loopback, and QUIC datagram path.
@@ -40,6 +68,9 @@ impl Default for AudioHub {
             receiving: BTreeSet::new(),
             sending: BTreeSet::new(),
             last_error: None,
+            crash_tripped: false,
+            guard_path: None,
+            guard_disarm_task: None,
             epoch: 1,
             #[cfg(test)]
             simulated: false,
@@ -51,6 +82,7 @@ impl Default for AudioHub {
 
 impl Drop for AudioHub {
     fn drop(&mut self) {
+        self.disarm_guard_now();
         for (_, handle) in std::mem::take(&mut self.standby_readers) {
             handle.abort();
         }
@@ -60,6 +92,74 @@ impl Drop for AudioHub {
 }
 
 impl AudioHub {
+    pub(super) fn configure_crash_guard(&mut self, path: Option<PathBuf>, tripped: bool) {
+        self.guard_path = path;
+        self.crash_tripped = tripped;
+        if tripped {
+            self.last_error = Some(AUDIO_CRASH_RECOVERY_NOTICE.to_string());
+        }
+    }
+
+    /// Write and fsync the guard file right before invoking native OS audio
+    /// initialization. If the process aborts (e.g. SIGABRT/SIGSEGV), the file
+    /// stays on disk and trips `recover_from_crash_guard` on the next launch.
+    pub(super) fn arm_guard(&mut self) {
+        if let Some(handle) = self.guard_disarm_task.take() {
+            handle.abort();
+        }
+        let Some(path) = &self.guard_path else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        match std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(path)
+        {
+            Ok(mut file) => {
+                let _ = file.write_all(b"1");
+                let _ = file.sync_all();
+            }
+            Err(err) => {
+                tracing::debug!(error = %err, path = %path.display(), "failed to write audio crash guard");
+            }
+        }
+    }
+
+    pub(super) fn disarm_guard_now(&mut self) {
+        if let Some(handle) = self.guard_disarm_task.take() {
+            handle.abort();
+        }
+        if let Some(path) = &self.guard_path {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    /// Remove the guard file after a short settle window so crashes occurring
+    /// on the first real-time audio callback frames are also caught, while a
+    /// clean shutdown within the window still disarms via `Drop`.
+    fn schedule_guard_disarm(&mut self) {
+        if let Some(handle) = self.guard_disarm_task.take() {
+            handle.abort();
+        }
+        let Some(path) = self.guard_path.clone() else {
+            return;
+        };
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            let handle = rt
+                .spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    let _ = std::fs::remove_file(&path);
+                })
+                .abort_handle();
+            self.guard_disarm_task = Some(handle);
+        } else {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
     /// Returns a non-blocking datagram sink for `peer_id` suitable for attaching
     /// to `rikka_input::StopHandle::on_audio_datagram`.
     pub(super) fn sink_for(&self, peer_id: Id) -> rikka_input::config::AudioDatagramSink {
@@ -152,7 +252,11 @@ impl Hub {
         self.audio.sending = want_send;
 
         if self.audio.receiving.is_empty() && self.audio.sending.is_empty() {
-            self.audio.last_error = None;
+            if !self.audio.crash_tripped {
+                self.audio.last_error = None;
+            }
+        } else {
+            self.audio.crash_tripped = false;
         }
 
         // Update playback lifecycle.
@@ -164,12 +268,15 @@ impl Hub {
         if self.audio.receiving.is_empty() {
             self.audio.player = None;
         } else if !skip_hw && self.audio.player.is_none() {
+            self.audio.arm_guard();
             match AudioPlayer::start_with_mixer(Arc::clone(&self.audio.mixer)) {
                 Ok(p) => {
                     self.audio.player = Some(p);
                     self.audio.last_error = None;
+                    self.audio.schedule_guard_disarm();
                 }
                 Err(err) => {
+                    self.audio.disarm_guard_now();
                     tracing::warn!(error = %err, "failed to start audio playback");
                     self.audio.last_error = Some(err.to_string());
                 }
@@ -241,6 +348,7 @@ impl Hub {
             self.audio.epoch = self.audio.epoch.wrapping_add(1).max(1);
             let targets = Arc::clone(&self.audio.send_targets);
             let codec = Arc::clone(&self.audio.active_codec);
+            self.audio.arm_guard();
             match SystemAudioCapture::start(self.audio.epoch, codec, move |pkt| {
                 if let Ok(conns) = targets.try_read() {
                     for conn in conns.iter() {
@@ -251,8 +359,10 @@ impl Hub {
                 Ok(cap) => {
                     self.audio.capture = Some(cap);
                     self.audio.last_error = None;
+                    self.audio.schedule_guard_disarm();
                 }
                 Err(err) => {
+                    self.audio.disarm_guard_now();
                     tracing::warn!(error = %err, "failed to start system audio capture");
                     self.audio.last_error = Some(err.to_string());
                 }

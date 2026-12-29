@@ -192,6 +192,10 @@ pub(crate) fn open_lock(dir: &Path) -> Result<File> {
     Ok(guard)
 }
 
+pub(crate) fn audio_guard_path() -> Option<PathBuf> {
+    directory().ok().map(|dir| dir.join("audio-init.guard"))
+}
+
 fn directory() -> Result<PathBuf> {
     let root = dirs::data_local_dir().ok_or("no application data directory")?;
     let id = crate::application_id();

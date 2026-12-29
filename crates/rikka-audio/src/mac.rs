@@ -227,13 +227,41 @@ unsafe impl Send for SystemAudioCapture {}
 
 impl Drop for SystemAudioCapture {
     fn drop(&mut self) {
-        // SAFETY: Stop and destroy IOProc before releasing `_ctx`, then destroy
-        // the aggregate device and process tap in reverse creation order.
-        unsafe {
-            let _ = AudioDeviceStop(self.aggregate_id, self.io_proc_id);
-            let _ = AudioDeviceDestroyIOProcID(self.aggregate_id, self.io_proc_id);
-            let _ = AudioHardwareDestroyAggregateDevice(self.aggregate_id);
-            let _ = (self.destroy_tap)(self.tap_id);
+        let _ = catch_objc("SystemAudioCapture::drop", || {
+            // SAFETY: Stop and destroy IOProc before releasing `_ctx`, then destroy
+            // the aggregate device and process tap in reverse creation order.
+            unsafe {
+                let _ = AudioDeviceStop(self.aggregate_id, self.io_proc_id);
+                let _ = AudioDeviceDestroyIOProcID(self.aggregate_id, self.io_proc_id);
+                let _ = AudioHardwareDestroyAggregateDevice(self.aggregate_id);
+                let _ = (self.destroy_tap)(self.tap_id);
+            }
+            Ok(())
+        });
+    }
+}
+
+/// Isolate Objective-C `@try/@catch` exceptions across CoreAudio / Foundation
+/// calls so a selector mismatch or framework exception returns an `AudioError`
+/// instead of aborting the process via `___rust_foreign_exception`.
+fn catch_objc<T>(
+    context: &str,
+    f: impl FnOnce() -> Result<T, AudioError>,
+) -> Result<T, AudioError> {
+    match objc2::exception::catch(std::panic::AssertUnwindSafe(f)) {
+        Ok(res) => res,
+        Err(exc) => {
+            let detail = exc
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "unknown Objective-C exception".into());
+            tracing::error!(
+                context,
+                exception = %detail,
+                "caught Objective-C exception in macOS audio"
+            );
+            Err(AudioError::Device(format!(
+                "{context}: Objective-C exception ({detail})"
+            )))
         }
     }
 }
@@ -242,6 +270,16 @@ impl SystemAudioCapture {
     /// Start capturing global macOS system audio (excluding Rikka itself to
     /// prevent echo/feedback loops).
     pub fn start(
+        epoch: u16,
+        codec: Arc<AtomicU8>,
+        on_packet: impl Fn(&[u8]) + Send + Sync + 'static,
+    ) -> Result<Self, AudioError> {
+        catch_objc("SystemAudioCapture::start", move || {
+            Self::start_inner(epoch, codec, on_packet)
+        })
+    }
+
+    fn start_inner(
         epoch: u16,
         codec: Arc<AtomicU8>,
         on_packet: impl Fn(&[u8]) + Send + Sync + 'static,
@@ -485,5 +523,27 @@ mod tests {
             assert_eq!(count, 5);
             let _: () = msg_send![dict, release];
         }
+    }
+
+    #[test]
+    fn catches_objc_exception_instead_of_aborting() {
+        let empty: Retained<NSArray<NSNumber>> = NSArray::new();
+        let err = catch_objc::<()>("test_out_of_bounds_objc_exception", || {
+            // SAFETY: Deliberately triggers `NSRangeException` via a valid
+            // `NSArray` selector inside `catch_objc` to verify Objective-C
+            // exceptions are converted to `AudioError::Device` instead of
+            // aborting the process.
+            unsafe {
+                let _: *mut AnyObject = msg_send![&*empty, objectAtIndex: 0usize];
+            }
+            Ok(())
+        })
+        .expect_err("NSRangeException must return Err instead of aborting");
+
+        let msg = err.to_string();
+        assert!(
+            msg.contains("Objective-C exception"),
+            "unexpected error message: {msg}"
+        );
     }
 }

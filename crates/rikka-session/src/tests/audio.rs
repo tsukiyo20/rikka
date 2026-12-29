@@ -113,3 +113,65 @@ async fn audio_requires_bilateral_consent_prevents_loopback_and_delivers_datagra
     .await??;
     Ok(())
 }
+
+#[tokio::test]
+async fn audio_crash_guard_disables_persisted_audio_on_startup_after_uncleaned_marker() -> Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let guard_path = dir.path().join("audio-init.guard");
+
+    let peer_id = Id::from("peer-crash-test");
+    let mut vault = Vault::new()?;
+    vault.options.audio_receive.insert(peer_id.clone());
+    vault.options.audio_allow_send.insert(peer_id.clone());
+
+    // Without a stale guard file, startup leaves persisted audio flags intact.
+    assert!(!crate::audio::recover_from_crash_guard(
+        &guard_path,
+        &mut vault
+    ));
+    assert!(vault.options.audio_receive.contains(&peer_id));
+    assert!(vault.options.audio_allow_send.contains(&peer_id));
+
+    // Simulate a previous run that crashed while initializing native audio.
+    std::fs::write(&guard_path, b"1")?;
+    assert!(crate::audio::recover_from_crash_guard(
+        &guard_path,
+        &mut vault
+    ));
+    assert!(
+        !guard_path.exists(),
+        "guard file must be removed on recovery"
+    );
+    assert!(vault.options.audio_receive.is_empty());
+    assert!(vault.options.audio_allow_send.is_empty());
+
+    // Reconciling with crash_tripped preserves the recovery notice for the UI.
+    let mut node = Node::new("RecoveredMac", vault)?;
+    node.hub.audio.configure_crash_guard(Some(guard_path), true);
+    node.hub.reconcile_audio(&node.local);
+    assert_eq!(
+        node.hub.audio.last_error.as_deref(),
+        Some(crate::audio::AUDIO_CRASH_RECOVERY_NOTICE)
+    );
+    Ok(())
+}
+
+#[test]
+fn audio_crash_guard_cleans_up_on_normal_drop() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let guard_path = dir.path().join("audio-init.guard");
+
+    {
+        let mut audio = crate::audio::AudioHub::default();
+        audio.configure_crash_guard(Some(guard_path.clone()), false);
+        audio.arm_guard();
+        assert!(guard_path.exists(), "arming guard must create marker file");
+    }
+
+    assert!(
+        !guard_path.exists(),
+        "clean AudioHub drop must remove marker file so normal exit never trips recovery"
+    );
+    Ok(())
+}

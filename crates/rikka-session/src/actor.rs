@@ -215,6 +215,7 @@ impl Client {
             monitor_io,
             after_update,
             app_version.into(),
+            store::audio_guard_path(),
             Vault::load,
             Vault::save,
         )
@@ -223,6 +224,7 @@ impl Client {
         monitor_io: MonitorIo,
         after_update: bool,
         app_version: String,
+        audio_guard_path: Option<std::path::PathBuf>,
         load: impl FnOnce() -> Result<(std::fs::File, Vault)> + Send + 'static,
         save: fn(&Vault) -> Result<()>,
     ) -> Self {
@@ -234,6 +236,8 @@ impl Client {
             priority,
             protection: Default::default(),
             after_update,
+            audio_guard_path,
+            audio_crash_tripped: false,
             kvm_trigger: Some(Arc::new(move || {
                 let _ = kvm_control.send(Command::CycleKvm(None));
             })),
@@ -246,6 +250,20 @@ impl Client {
             let run = || -> Result<()> {
                 let (mut guard, mut vault) = load()?;
                 rikka_input::set_verbose_diagnostics(vault.verbose_input);
+                // If the previous run crashed during native audio startup, clear
+                // persisted audio switches immediately so the app cannot enter a
+                // restart crash loop.
+                if let Some(guard_path) = commands.audio_guard_path.as_deref()
+                    && audio::recover_from_crash_guard(guard_path, &mut vault)
+                {
+                    commands.audio_crash_tripped = true;
+                    if let Err(err) = save(&vault) {
+                        tracing::warn!(
+                            error = %err,
+                            "failed to persist vault after audio crash-loop recovery"
+                        );
+                    }
+                }
                 // The exclusive lock spans the entire run. A nonempty lock file from
                 // the same boot indicates that teardown did not finish on the previous run.
                 let boot_id = current_boot_id();
@@ -339,6 +357,8 @@ pub(super) struct Inbox {
     priority: mpsc::UnboundedReceiver<Command>,
     protection: safety::Protection,
     after_update: bool,
+    audio_guard_path: Option<std::path::PathBuf>,
+    audio_crash_tripped: bool,
     kvm_trigger: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 #[cfg(test)]
@@ -358,6 +378,8 @@ impl From<mpsc::Receiver<Command>> for Inbox {
             priority: mpsc::unbounded_channel().1,
             protection: Default::default(),
             after_update: false,
+            audio_guard_path: None,
+            audio_crash_tripped: false,
             kvm_trigger: None,
         }
     }
@@ -382,6 +404,10 @@ pub(super) async fn run_actor(
 ) -> Result<()> {
     let mut hub = Hub::new(vault, save);
     hub.protection = std::mem::take(&mut commands.protection);
+    hub.audio.configure_crash_guard(
+        commands.audio_guard_path.take(),
+        commands.audio_crash_tripped,
+    );
     hub.kvm_trigger = commands.kvm_trigger.take();
     hub.monitor_io = monitor_io;
     let mut discovery = Discovery::start(&local, &mut hub, commands.after_update);
@@ -637,6 +663,8 @@ async fn shutdown_preempts_full_command_queue() {
         priority,
         protection: Default::default(),
         after_update: false,
+        audio_guard_path: None,
+        audio_crash_tripped: false,
         kvm_trigger: None,
     };
     let (_, rx) = watch::channel(Snapshot::default());
@@ -680,6 +708,7 @@ fn interrupted_client() -> Result<(Client, std::fs::File)> {
         |_, _, _| false,
         false,
         String::new(),
+        None,
         move || Ok((guard, Vault::new()?)),
         |_| Ok(()),
     );
