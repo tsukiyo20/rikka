@@ -1,11 +1,13 @@
-//! Compact Workspace-level LAN Audio control card: one-click listen toggle per
-//! online peer, directional status pill, synced Opus/PCM mode toggle, and smooth
-//! 0-100% hearing-safe volume slider.
+//! Desk-wide Audio Output Hub card in Workspace.
+//!
+//! Instead of per-peer send/receive toggles, users pick a single audio output
+//! destination (`Off | This device | Peer A | Peer B ...`). Switching from any
+//! computer immediately syncs across the desk with zero loopback possible.
 use crate::{
     i18n::Strings,
     pages::devices::Dispatcher,
     theme,
-    ui::{Kind, action, caption, dot, line, pill, segmented, toggle_switch, volume_slider},
+    ui::{Kind, action, caption, choice_menu, dot, line, segmented_named, volume_slider},
 };
 use nsh_core::prelude::*;
 use rikka_session::{AudioMode, Command, Snapshot, State};
@@ -23,28 +25,45 @@ pub(super) fn card(s: &Snapshot, t: &'static Strings, dispatch: Dispatcher) -> O
         return None;
     }
 
-    // Build a directional flow badge if any peer is currently streaming audio.
-    let active_badge = online.iter().find_map(|peer| {
-        let diag = s.diagnostics.get(&peer.id)?;
-        if diag.audio_receiving {
-            Some(format!("{} -> {}", peer.name, t.audio_ws_this_device))
-        } else if diag.audio_sending {
-            Some(format!("{} -> {}", t.audio_ws_this_device, peer.name))
-        } else {
-            None
-        }
-    });
-
-    let mode_dispatch = dispatch.clone();
-    let mut header_left = view().flex_row().items_center().gap(px(8.)).child(
-        text(t.audio_ws_title)
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(theme::ink())
-            .text_size(px(13.5)),
-    );
-    if let Some(badge) = active_badge {
-        header_left = header_left.child(pill(badge));
+    // Build segmented options: 0 = Off, 1 = This device, 2.. = each connected peer.
+    let mut items: Vec<(SharedString, SharedString, usize)> = Vec::with_capacity(online.len() + 2);
+    items.push((
+        t.audio_hub_off.into(),
+        format!("{}: {}", t.audio_hub_title, t.audio_hub_off).into(),
+        0,
+    ));
+    items.push((
+        t.audio_ws_this_device.into(),
+        format!("{}: {}", t.audio_hub_title, t.audio_ws_this_device).into(),
+        1,
+    ));
+    for (idx, peer) in online.iter().enumerate() {
+        items.push((
+            peer.name.clone().into(),
+            format!("{}: {}", t.audio_hub_title, peer.name).into(),
+            idx + 2,
+        ));
     }
+
+    let current_sink = s.options.audio_sink.as_deref();
+    let selected = if current_sink.is_none() {
+        0
+    } else if current_sink == Some(s.local_id.as_str()) {
+        1
+    } else if let Some(pos) = online
+        .iter()
+        .position(|p| Some(p.id.as_str()) == current_sink)
+    {
+        pos + 2
+    } else {
+        0
+    };
+
+    let sink_targets: Vec<Option<String>> = std::iter::once(None)
+        .chain(std::iter::once(Some(s.local_id.clone())))
+        .chain(online.iter().map(|p| Some(p.id.clone())))
+        .collect();
+    let sink_dispatch = dispatch.clone();
 
     let header = view()
         .w_full()
@@ -52,15 +71,24 @@ pub(super) fn card(s: &Snapshot, t: &'static Strings, dispatch: Dispatcher) -> O
         .items_center()
         .justify_between()
         .gap(px(12.))
-        .child(header_left)
-        .child(segmented(
-            &[
-                (t.audio_mode_opus, AudioMode::Opus),
-                (t.audio_mode_pcm, AudioMode::LosslessPcm),
-            ],
-            s.options.audio_mode,
-            move |mode| mode_dispatch(Command::SetAudioMode(mode)),
-        ));
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(8.))
+                .child(dot(selected != 0))
+                .child(
+                    text(t.audio_hub_title)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::ink())
+                        .text_size(px(13.5)),
+                ),
+        )
+        .child(segmented_named(&items, selected, move |idx| {
+            if let Some(target) = sink_targets.get(idx).cloned() {
+                sink_dispatch(Command::SetAudioSink(target));
+            }
+        }));
 
     let mut card = theme::sheet()
         .w_full()
@@ -70,73 +98,46 @@ pub(super) fn card(s: &Snapshot, t: &'static Strings, dispatch: Dispatcher) -> O
         .gap(px(10.))
         .child(header);
 
-    for peer in online {
-        let diag = s.diagnostics.get(&peer.id).cloned().unwrap_or_default();
-        let recv_on = s.options.audio_receive.contains(&peer.id);
-        let muted = s.options.audio_muted.contains(&peer.id);
-        let vol = s
-            .options
-            .audio_volume
-            .get(&peer.id)
-            .copied()
-            .unwrap_or(100)
-            .min(100);
+    if selected == 0 {
+        card = card.child(caption(t.audio_hub_off_hint));
+    } else if selected == 1 {
+        // This device is the desk Audio Output Hub: show per-peer smooth volume sliders.
+        let mode_dispatch = dispatch.clone();
+        card = card.child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(10.))
+                .child(caption(t.audio_hub_receiving_all))
+                .child(choice_menu(
+                    t.audio_mode_title,
+                    [
+                        (t.audio_mode_opus, AudioMode::Opus),
+                        (t.audio_mode_pcm, AudioMode::LosslessPcm),
+                    ],
+                    s.options.audio_mode,
+                    move |mode| mode_dispatch(Command::SetAudioMode(mode)),
+                )),
+        );
 
-        let hint = if diag.audio_receiving {
-            t.audio_receiving_active
-        } else if recv_on && diag.audio_sending {
-            t.audio_loopback_hint
-        } else if diag.audio_sending {
-            t.audio_sending_active
-        } else if recv_on && !diag.peer_audio_supported {
-            t.audio_peer_unsupported
-        } else if recv_on && !diag.peer_audio_allow {
-            t.audio_wait_peer
-        } else {
-            t.audio_ws_idle_hint
-        };
-
-        let recv_dispatch = dispatch.clone();
-        let recv_id = peer.id.clone();
-        let row = view()
-            .w_full()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(px(12.))
-            .child(
-                view()
-                    .flex_1()
-                    .min_w(px(140.))
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(dot(diag.audio_receiving || diag.audio_sending))
-                            .child(
-                                text(peer.name.clone())
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme::ink()),
-                            ),
-                    )
-                    .child(caption(hint)),
-            )
-            .child(toggle_switch(t.audio_receive_title, recv_on, move |v| {
-                recv_dispatch(Command::SetAudioReceive(recv_id.clone(), v))
-            }));
-
-        card = card.child(line()).child(row);
-
-        if recv_on {
+        for peer in &online {
+            let diag = s.diagnostics.get(&peer.id).cloned().unwrap_or_default();
+            let muted = s.options.audio_muted.contains(&peer.id);
+            let vol = s
+                .options
+                .audio_volume
+                .get(&peer.id)
+                .copied()
+                .unwrap_or(100)
+                .min(100);
             let vol_dispatch = dispatch.clone();
             let vol_id = peer.id.clone();
             let mute_dispatch = dispatch.clone();
             let mute_id = peer.id.clone();
-            let controls = view()
+
+            let mut row = view()
                 .w_full()
                 .flex_row()
                 .items_center()
@@ -146,8 +147,26 @@ pub(super) fn card(s: &Snapshot, t: &'static Strings, dispatch: Dispatcher) -> O
                     view()
                         .flex_row()
                         .items_center()
+                        .gap(px(8.))
+                        .child(dot(diag.audio_receiving))
+                        .child(
+                            text(peer.name.clone())
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::ink()),
+                        ),
+                );
+
+            if !diag.peer_audio_supported {
+                row = row.child(caption(t.audio_peer_unsupported));
+            } else if !diag.peer_audio_allow {
+                row = row.child(caption(t.audio_wait_peer));
+            } else {
+                row = row.child(
+                    view()
+                        .flex_row()
+                        .items_center()
                         .gap(px(10.))
-                        .child(caption(t.audio_volume_title))
                         .child(volume_slider(t.audio_volume_title, vol, move |v| {
                             vol_dispatch(Command::SetAudioVolume(vol_id.clone(), v))
                         }))
@@ -155,15 +174,42 @@ pub(super) fn card(s: &Snapshot, t: &'static Strings, dispatch: Dispatcher) -> O
                             text(format!("{vol}%"))
                                 .text_size(px(12.))
                                 .text_color(theme::muted()),
-                        ),
-                )
-                .child(action(
-                    if muted { t.audio_unmute } else { t.audio_mute },
-                    Kind::Quiet,
-                    move || mute_dispatch(Command::SetAudioMuted(mute_id.clone(), !muted)),
-                ));
-            card = card.child(controls);
+                        )
+                        .child(action(
+                            if muted { t.audio_unmute } else { t.audio_mute },
+                            Kind::Quiet,
+                            move || mute_dispatch(Command::SetAudioMuted(mute_id.clone(), !muted)),
+                        )),
+                );
+            }
+            card = card.child(line()).child(row);
         }
+    } else if let Some(target_peer) = online.get(selected - 2) {
+        // A remote peer is the desk Audio Output Hub: this computer is sending to it.
+        let mode_dispatch = dispatch.clone();
+        let status_text = if !s.audio_capture_supported {
+            t.audio_local_unsupported.to_owned()
+        } else {
+            format!("{} {}", t.audio_hub_sending_to, target_peer.name)
+        };
+        card = card.child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(10.))
+                .child(caption(status_text))
+                .child(choice_menu(
+                    t.audio_mode_title,
+                    [
+                        (t.audio_mode_opus, AudioMode::Opus),
+                        (t.audio_mode_pcm, AudioMode::LosslessPcm),
+                    ],
+                    s.options.audio_mode,
+                    move |mode| mode_dispatch(Command::SetAudioMode(mode)),
+                )),
+        );
     }
 
     if let Some(err) = &s.audio_error {
@@ -185,15 +231,17 @@ mod tests {
     use std::sync::{Arc, Mutex, OnceLock};
 
     #[test]
-    fn workspace_audio_card_toggles_listen_mode_and_mute() {
+    fn workspace_audio_hub_switches_direction_and_mutes() {
         static RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
 
         #[component]
         fn WorkspaceAudioFixture() -> impl IntoElement {
             let log = RECORDED.get_or_init(|| Mutex::new(Vec::new()));
             log.lock().unwrap().clear();
-            let mut options = Options::default();
-            options.audio_receive.insert("peer-win".into());
+            let mut options = Options {
+                audio_sink: Some("local-mac".into()),
+                ..Default::default()
+            };
             options.audio_volume.insert("peer-win".into(), 80);
             let mut diagnostics = std::collections::BTreeMap::new();
             diagnostics.insert(
@@ -206,6 +254,7 @@ mod tests {
                 },
             );
             let snap = Snapshot {
+                local_id: "local-mac".into(),
                 ready: true,
                 language: LanguagePref::ZhHans,
                 audio_capture_supported: true,
@@ -239,20 +288,19 @@ mod tests {
 
         let mut app =
             Headless::start(EngineConfig::new(windowed_root::<WorkspaceAudioFixture>())).unwrap();
-        app.wait_for("局域网音频").unwrap();
-        app.wait_for("Tsuki -> 本机").unwrap();
+        app.wait_for("音频输出").unwrap();
         app.wait_for("80%").unwrap();
-        app.press("PCM 无损").unwrap();
         app.press("静音").unwrap();
-        app.press("接收此设备的音频").unwrap();
+        app.press("音频输出: Tsuki").unwrap();
+        app.press("音频输出: 关闭").unwrap();
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(
             commands.as_slice(),
             [
-                Command::SetAudioMode(AudioMode::LosslessPcm),
                 Command::SetAudioMuted(p1, true),
-                Command::SetAudioReceive(p2, false),
-            ] if p1 == "peer-win" && p2 == "peer-win"
+                Command::SetAudioSink(Some(target)),
+                Command::SetAudioSink(None),
+            ] if p1 == "peer-win" && target == "peer-win"
         ));
     }
 }

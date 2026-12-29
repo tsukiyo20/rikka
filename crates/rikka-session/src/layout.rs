@@ -58,6 +58,10 @@ pub(super) struct Layout {
     #[serde(default)]
     pub audio_mode_rev: u64,
     #[serde(default)]
+    pub audio_sink: Option<Id>,
+    #[serde(default)]
+    pub audio_sink_rev: u64,
+    #[serde(default)]
     pub relay: bool,
     #[serde(default)]
     pub app_version: String,
@@ -402,7 +406,7 @@ pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id
             if !layout.valid() {
                 return Err("invalid display layout".into());
             }
-            Ok::<_, Error>(Event::Layout(id.clone(), n, layout))
+            Ok::<_, Error>(Event::Layout(id.clone(), n, Box::new(layout)))
         };
         match read.await {
             Ok(event) => event,
@@ -478,6 +482,7 @@ impl Hub {
         a.introduced.clone_from(&layout.introduced);
         a.relay = layout.relay && layout.handoff;
         a.neighbors.clone_from(&layout.neighbors);
+        let mut persist_audio = false;
         if layout.audio_opus && layout.audio_mode_rev > self.vault.options.audio_mode_rev {
             let synced = if layout.audio_lossless {
                 AudioMode::LosslessPcm
@@ -486,6 +491,14 @@ impl Hub {
             };
             self.vault.options.audio_mode = synced;
             self.vault.options.audio_mode_rev = layout.audio_mode_rev;
+            persist_audio = true;
+        }
+        if layout.audio_sink_rev > self.vault.options.audio_sink_rev {
+            self.vault.options.audio_sink = layout.audio_sink.clone();
+            self.vault.options.audio_sink_rev = layout.audio_sink_rev;
+            persist_audio = true;
+        }
+        if persist_audio {
             let _ = self.persist(self.vault.clone());
         }
         self.lock_capability(&id, layout.remote_lock, layout.lock_epoch, tasks);

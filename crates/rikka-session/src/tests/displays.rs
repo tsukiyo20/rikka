@@ -36,6 +36,8 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         audio_opus: false,
         audio_lossless: false,
         audio_mode_rev: 0,
+        audio_sink: None,
+        audio_sink_rev: 0,
         relay: false,
         app_version: String::new(),
         neighbors: Default::default(),
@@ -444,7 +446,7 @@ async fn wiring_conflict_cannot_delay_peer_input_block() -> Result<()> {
     let stop = a.hub.shares[&id].stop.clone();
     assert!(stop.can_send());
     a.hub.handle(
-        Event::Layout(id.clone(), generation, layout),
+        Event::Layout(id.clone(), generation, Box::new(layout)),
         &a.local,
         &mut a.tasks,
     );

@@ -20,9 +20,8 @@ async fn audio_requires_bilateral_consent_prevents_loopback_and_delivers_datagra
     // Disable mock input sharing on A so the standby QUIC datagram reader handles
     // incoming audio datagrams directly (mock_share does not poll read_datagram).
     a.command(Command::SetShareEnabled(false));
-    // Trusted peers allow audio forwarding by default: enabling receive on A
-    // activates both sides in one click with no extra popup/toggle on B.
-    a.command(Command::SetAudioReceive(bid.clone(), true));
+    // Selecting A as the desk Audio Output Hub activates B -> A in one click.
+    a.command(Command::SetAudioSink(Some(aid.clone())));
     a.command(Command::SetAudioVolume(bid.clone(), 80));
     timeout(Duration::from_secs(3), async {
         while !(a.hub.audio.receiving.contains(&bid) && b.hub.audio.sending.contains(&aid)) {
@@ -86,29 +85,23 @@ async fn audio_requires_bilateral_consent_prevents_loopback_and_delivers_datagra
     })
     .await??;
 
-    // Anti-loopback: enabling reverse direction simultaneously must break ties
-    // so both peers never send to each other at the same time.
-    a.command(Command::SetAudioAllowSend(bid.clone(), true));
-    b.command(Command::SetAudioReceive(aid.clone(), true));
+    // One-click direction reversal from A: select B as the Audio Output Hub.
+    // A switches to sending and B switches to receiving cleanly with zero loopback.
+    a.command(Command::SetAudioSink(Some(bid.clone())));
     timeout(Duration::from_secs(3), async {
-        while !(a.hub.live[&bid].audio_want && b.hub.live[&aid].audio_allow) {
+        while !(a.hub.audio.sending.contains(&bid) && b.hub.audio.receiving.contains(&aid)) {
             tokio::select! { r = a.step() => r?, r = b.step() => r? }
         }
         Ok::<_, Error>(())
     })
     .await??;
-    let a_sending = a.hub.audio.sending.contains(&bid);
-    let b_sending = b.hub.audio.sending.contains(&aid);
-    assert!(
-        a_sending ^ b_sending,
-        "exactly one direction must be active to prevent loopback: a={a_sending} b={b_sending}"
-    );
+    assert!(!a.hub.audio.receiving.contains(&bid));
+    assert!(!b.hub.audio.sending.contains(&aid));
 
-    // Revoking on sender stops both sides immediately.
-    b.command(Command::SetAudioAllowSend(aid.clone(), false));
-    a.command(Command::SetAudioAllowSend(bid.clone(), false));
+    // Turning off the Audio Output Hub from B stops both sides immediately.
+    b.command(Command::SetAudioSink(None));
     timeout(Duration::from_secs(3), async {
-        while !a.hub.audio.receiving.is_empty() || !b.hub.audio.receiving.is_empty() {
+        while !a.hub.audio.sending.is_empty() || !b.hub.audio.receiving.is_empty() {
             tokio::select! { r = a.step() => r?, r = b.step() => r? }
         }
         Ok::<_, Error>(())

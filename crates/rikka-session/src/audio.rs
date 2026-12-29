@@ -26,6 +26,8 @@ pub(super) fn recover_from_crash_guard(guard_path: &Path, vault: &mut Vault) -> 
         path = %guard_path.display(),
         "detected uncleaned audio init guard from previous crash; disabling persisted audio forwarding"
     );
+    vault.options.audio_sink = None;
+    vault.options.audio_sink_rev = vault.options.audio_sink_rev.saturating_add(1);
     vault.options.audio_receive.clear();
     for id in vault.trusted.keys() {
         vault.options.audio_block_send.insert(id.clone());
@@ -203,28 +205,22 @@ impl Hub {
         let mut send_conns = Vec::new();
         let mut all_targets_want_opus = true;
 
+        let active_sink = self.vault.options.audio_sink.as_deref();
+        let local_is_sink = active_sink == Some(local.id.as_str());
+
         for (id, a) in &self.live {
             if a.state != State::Connected || paused {
                 continue;
             }
-            let can_recv =
-                self.vault.options.audio_receive.contains(id) && a.audio_allow && a.audio_supported;
-            let can_send = !self.vault.options.audio_block_send.contains(id)
-                && a.audio_want
+            // Single desk-wide Audio Output Hub: either this computer is the
+            // sink (receiving from every connected, permitted peer) OR a
+            // specific peer is the sink (we send to that peer only). Loopback
+            // is structurally impossible because at most one device is the sink.
+            let recv_active = local_is_sink && a.audio_allow && a.audio_supported;
+            let send_active = !local_is_sink
+                && active_sink == Some(id.as_str())
+                && !self.vault.options.audio_block_send.contains(id)
                 && local_supported;
-
-            // Anti-loopback guard: never allow simultaneous bidirectional audio
-            // between the same pair of computers. Break ties deterministically
-            // by device ID so the lower ID receives and the higher ID sends.
-            let (recv_active, send_active) = if can_recv && can_send {
-                if local.id < *id {
-                    (true, false)
-                } else {
-                    (false, true)
-                }
-            } else {
-                (can_recv, can_send)
-            };
 
             if recv_active {
                 want_receive.insert(id.clone());

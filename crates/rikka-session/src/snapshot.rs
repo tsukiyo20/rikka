@@ -61,6 +61,7 @@ pub struct Snapshot {
     pub layout_only: std::collections::BTreeSet<String>,
     pub relay: Option<Id>,
     pub panels: BTreeMap<Id, PanelPlan>,
+    pub local_id: Id,
     pub name: String,
     pub os: String,
     /// Temporary evidence, separate from saved cable assignments and user exclusions.
@@ -144,6 +145,7 @@ impl Default for Snapshot {
             layout_only: Default::default(),
             relay: None,
             panels: Default::default(),
+            local_id: String::new(),
             name: String::new(),
             os: std::env::consts::OS.to_owned(),
             inferred_inputs: Default::default(),
@@ -457,6 +459,7 @@ impl Hub {
                         .all(|d| self.vault.relay_outputs.contains(&d.id))
             }),
             panels: self.vault.panels.clone(),
+            local_id: local.id.clone(),
             name: local.name.clone(),
             os: std::env::consts::OS.to_owned(),
             local_displays,
