@@ -1,3 +1,4 @@
+mod cli;
 mod diagnostics;
 #[cfg(target_os = "macos")]
 mod dock;
@@ -315,6 +316,7 @@ pub fn App() -> impl IntoElement {
     });
 
     if let Some(mut client) = CLIENT.get().cloned() {
+        spawn(cli::start(client.clone()));
         spawn(async move {
             let mut switching = false;
             let mut seen_incoming = std::collections::BTreeMap::<String, u64>::new();

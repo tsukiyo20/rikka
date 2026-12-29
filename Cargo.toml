@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/desktop", "crates/rikka-session", "crates/rikka-core", "crates/rikka-input", "crates/rikka-audio", "tools/rikka-lab", "tools/rikka-link", "tools/xtask"]
+members = ["apps/desktop", "crates/rikka-session", "crates/rikka-core", "crates/rikka-input", "crates/rikka-audio", "tools/rikka-lab", "tools/rikka-link", "tools/xtask", "tools/rikka-cli"]
 
 [workspace.package]
 version = "1.3.0-beta.3"
