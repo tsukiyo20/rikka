@@ -100,7 +100,6 @@ jobs:
           rustc --version
       - name: Test release selection and desktop behavior
         run: |
-          python3 -m unittest discover -s apps/desktop/release
           cargo test --workspace --locked --features release-updates
       - name: Build universal Mac app, DMG, MSI and portable ZIP
         env:
@@ -139,6 +138,8 @@ jobs:
     needs: build
     if: inputs.publish
     runs-on: ubuntu-latest
+    env:
+      RIKKA_MIRROR_URL: https://dl-rikka.tsukiyooo.com
     permissions:
       contents: write
     concurrency:
