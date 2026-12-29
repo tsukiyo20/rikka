@@ -3,7 +3,7 @@
 Control the running desktop app from a shell, a launcher or a hardware button. Build both from the same checkout. The CLI runs once per invocation and does not load NSH.
 
 ```sh
-cargo install --locked --path tools/rikka-cli
+cargo install --locked --path apps/cli
 cargo run --locked -p nsh-app-rikka
 ```
 

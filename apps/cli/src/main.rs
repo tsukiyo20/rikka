@@ -1,4 +1,4 @@
-use rikka_cli::Request;
+use rikka_ipc::Request;
 use std::process::ExitCode;
 
 const HELP: &str = "Usage: rikka <command>
@@ -56,7 +56,7 @@ fn main() -> ExitCode {
         eprintln!("RIKKA_PROFILE must be app, test or dev");
         return ExitCode::from(2);
     }
-    match rikka_cli::request(&format!("com.rikka.{profile}"), &command) {
+    match rikka_ipc::request(&format!("com.rikka.{profile}"), &command) {
         Ok(value) => {
             println!("{value}");
             ExitCode::SUCCESS

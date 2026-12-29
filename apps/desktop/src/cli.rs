@@ -1,5 +1,5 @@
 //! Narrow adapter from local automation to ordinary desktop session commands.
-use rikka_cli::{Reply, Request};
+use rikka_ipc::{Reply, Request};
 use rikka_session::{Client, Command, Snapshot, State, SwitchStatus};
 use serde_json::json;
 
@@ -20,7 +20,7 @@ pub async fn start(mut client: Client) {
         if let Err(e) = std::thread::Builder::new()
             .name("rikka-cli".into())
             .spawn(move || {
-                if let Err(e) = rikka_cli::serve(rikka_session::application_id(), |req| {
+                if let Err(e) = rikka_ipc::serve(rikka_session::application_id(), |req| {
                     dispatch(&client.snapshot(), req, |cmd| client.try_send(cmd))
                 }) {
                     tracing::warn!(error=%e,"CLI unavailable");

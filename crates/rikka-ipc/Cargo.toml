@@ -1,14 +1,10 @@
 [package]
-name = "rikka-cli"
+name = "rikka-ipc"
 edition = "2024"
 version.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-
-[[bin]]
-name = "rikka"
-path = "src/main.rs"
 
 [dependencies]
 dirs = "6"

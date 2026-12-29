@@ -9,7 +9,7 @@ default-run = "nsh-app-rikka"
 
 
 [dependencies]
-rikka-cli = { path = "../../tools/rikka-cli" }
+rikka-ipc.workspace = true
 serde = { workspace = true, optional = true }
 ureq = { version = "3.5", optional = true, default-features = false, features = ["rustls"] }
 nsh-updater = { version = "=0.11.1", optional = true }
