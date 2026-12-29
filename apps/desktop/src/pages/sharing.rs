@@ -108,6 +108,163 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             };
             let online = matches!(peer.state, rikka_session::State::Connected);
             let current_speed = s.options.speed.get(&peer.id).copied().unwrap_or(100);
+            let audio_recv_on = s.options.audio_receive.contains(&peer.id);
+            let audio_send_on = s.options.audio_allow_send.contains(&peer.id);
+            let audio_vol = s.options.audio_volume.get(&peer.id).copied().unwrap_or(100);
+            let audio_muted = s.options.audio_muted.contains(&peer.id);
+            let audio_recv_hint = if diag.is_some_and(|d| d.audio_receiving) {
+                t.audio_receiving_active
+            } else if audio_recv_on && diag.is_some_and(|d| !d.peer_audio_supported) {
+                t.audio_peer_unsupported
+            } else if audio_recv_on && diag.is_some_and(|d| !d.peer_audio_allow) {
+                t.audio_wait_peer
+            } else {
+                t.audio_receive_desc
+            };
+            let audio_send_hint = if !s.audio_capture_supported {
+                t.audio_local_unsupported
+            } else if diag.is_some_and(|d| d.audio_sending) {
+                t.audio_sending_active
+            } else if audio_send_on && diag.is_some_and(|d| !d.peer_audio_want) {
+                t.audio_send_waiting
+            } else {
+                t.audio_send_desc
+            };
+            let audio_recv_send = dispatch.clone();
+            let audio_recv_id = peer.id.clone();
+            let audio_send_dispatch = dispatch.clone();
+            let audio_send_id = peer.id.clone();
+            let audio_vol_dispatch = dispatch.clone();
+            let audio_vol_id = peer.id.clone();
+            let audio_mute_dispatch = dispatch.clone();
+            let audio_mute_id = peer.id.clone();
+
+            let mut peer_group = group()
+                .child(setting_row(
+                    t.send_input,
+                    if diag.is_some_and(|d| d.peer_blocks_input) {
+                        t.peer_blocked
+                    } else {
+                        t.send_hint
+                    },
+                    toggle_switch(
+                        t.send_input,
+                        !s.options.block_send.contains(&peer.id),
+                        move |v| send(Command::SetSendInput(send_id.clone(), v)),
+                    ),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.receive_input,
+                    t.receive_hint,
+                    toggle_switch(
+                        t.receive_input,
+                        !s.options.block_receive.contains(&peer.id),
+                        move |v| receive(Command::SetReceiveInput(receive_id.clone(), v)),
+                    ),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.remote_lock,
+                    t.remote_lock_hint,
+                    toggle_switch(
+                        t.remote_lock,
+                        !s.options.block_lock.contains(&peer.id),
+                        move |v| lock(Command::SetRemoteLock(lock_id.clone(), v)),
+                    ),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.clip,
+                    hint,
+                    toggle_switch(t.clip, enabled, move |v| {
+                        clip(Command::SetClipboard(clip_id.clone(), v))
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.game,
+                    game_hint,
+                    toggle_switch(t.game, s.options.game.contains(&peer.id), move |v| {
+                        game(Command::SetGame(game_id.clone(), v))
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.speed,
+                    format!("{current_speed}%"),
+                    crate::ui::choice_menu(
+                        t.speed,
+                        [
+                            ("50%", 50),
+                            ("75%", 75),
+                            ("90%", 90),
+                            ("100%", 100),
+                            ("110%", 110),
+                            ("125%", 125),
+                            ("150%", 150),
+                            ("175%", 175),
+                            ("200%", 200),
+                        ],
+                        current_speed,
+                        move |v| speed(Command::SetSpeed(peer_id.clone(), v)),
+                    ),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.audio_receive_title,
+                    audio_recv_hint,
+                    toggle_switch(t.audio_receive_title, audio_recv_on, move |v| {
+                        audio_recv_send(Command::SetAudioReceive(audio_recv_id.clone(), v))
+                    }),
+                ));
+            if audio_recv_on {
+                peer_group = peer_group.child(line()).child(setting_row(
+                    t.audio_volume_title,
+                    format!("{audio_vol}%"),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(crate::ui::action(
+                            if audio_muted {
+                                t.audio_unmute
+                            } else {
+                                t.audio_mute
+                            },
+                            crate::ui::Kind::Quiet,
+                            move || {
+                                audio_mute_dispatch(Command::SetAudioMuted(
+                                    audio_mute_id.clone(),
+                                    !audio_muted,
+                                ))
+                            },
+                        ))
+                        .child(crate::ui::choice_menu(
+                            t.audio_volume_title,
+                            [
+                                ("25%", 25),
+                                ("50%", 50),
+                                ("75%", 75),
+                                ("100%", 100),
+                                ("125%", 125),
+                                ("150%", 150),
+                                ("200%", 200),
+                            ],
+                            audio_vol,
+                            move |v| {
+                                audio_vol_dispatch(Command::SetAudioVolume(audio_vol_id.clone(), v))
+                            },
+                        )),
+                ));
+            }
+            peer_group = peer_group.child(line()).child(setting_row(
+                t.audio_send_title,
+                audio_send_hint,
+                toggle_switch(t.audio_send_title, audio_send_on, move |v| {
+                    audio_send_dispatch(Command::SetAudioAllowSend(audio_send_id.clone(), v))
+                }),
+            ));
             peers = peers.child(
                 view()
                     .flex_col()
@@ -125,83 +282,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                 t.dev_status_offline
                             })),
                     )
-                    .child(
-                        group()
-                            .child(setting_row(
-                                t.send_input,
-                                if diag.is_some_and(|d| d.peer_blocks_input) {
-                                    t.peer_blocked
-                                } else {
-                                    t.send_hint
-                                },
-                                toggle_switch(
-                                    t.send_input,
-                                    !s.options.block_send.contains(&peer.id),
-                                    move |v| send(Command::SetSendInput(send_id.clone(), v)),
-                                ),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.receive_input,
-                                t.receive_hint,
-                                toggle_switch(
-                                    t.receive_input,
-                                    !s.options.block_receive.contains(&peer.id),
-                                    move |v| {
-                                        receive(Command::SetReceiveInput(receive_id.clone(), v))
-                                    },
-                                ),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.remote_lock,
-                                t.remote_lock_hint,
-                                toggle_switch(
-                                    t.remote_lock,
-                                    !s.options.block_lock.contains(&peer.id),
-                                    move |v| lock(Command::SetRemoteLock(lock_id.clone(), v)),
-                                ),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.clip,
-                                hint,
-                                toggle_switch(t.clip, enabled, move |v| {
-                                    clip(Command::SetClipboard(clip_id.clone(), v))
-                                }),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.game,
-                                game_hint,
-                                toggle_switch(
-                                    t.game,
-                                    s.options.game.contains(&peer.id),
-                                    move |v| game(Command::SetGame(game_id.clone(), v)),
-                                ),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.speed,
-                                format!("{current_speed}%"),
-                                crate::ui::choice_menu(
-                                    t.speed,
-                                    [
-                                        ("50%", 50),
-                                        ("75%", 75),
-                                        ("90%", 90),
-                                        ("100%", 100),
-                                        ("110%", 110),
-                                        ("125%", 125),
-                                        ("150%", 150),
-                                        ("175%", 175),
-                                        ("200%", 200),
-                                    ],
-                                    current_speed,
-                                    move |v| speed(Command::SetSpeed(peer_id.clone(), v)),
-                                ),
-                            )),
-                    ),
+                    .child(peer_group),
             );
         }
         if peer_count == 0 {
@@ -296,110 +377,118 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                 }),
             ));
 
-        view()
-            .flex_col()
-            .gap(px(20.))
-            .child(crate::ui::page_header(
-                crate::ui::SHARING,
-                t.nav_sharing,
-                t.sharing_subtitle,
-            ))
-            .child(
-                view()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(section_label(t.sharing_section_input))
+        let mut body = view().flex_col().gap(px(20.)).child(crate::ui::page_header(
+            crate::ui::SHARING,
+            t.nav_sharing,
+            t.sharing_subtitle,
+        ));
+        if let Some(err) = &s.audio_error {
+            body = body.child(
+                crate::theme::sheet()
+                    .w_full()
+                    .px(px(14.))
+                    .py(px(10.))
                     .child(
-                        input
-                            .child(line())
-                            .child(setting_row(
-                                t.sharing_edge_title,
-                                t.sharing_edge_desc,
-                                segmented(
-                                    &[
-                                        (i18n::edge_label(lang, Edge::Left), Edge::Left),
-                                        (i18n::edge_label(lang, Edge::Right), Edge::Right),
-                                        (i18n::edge_label(lang, Edge::Top), Edge::Top),
-                                        (i18n::edge_label(lang, Edge::Bottom), Edge::Bottom),
-                                    ],
-                                    cfg.edge,
-                                    move |edge| {
-                                        edge_dispatch(Command::SetShareConfig(ShareConfig {
-                                            edge,
-                                            hz: cfg.hz,
-                                        }))
-                                    },
-                                ),
-                            ))
-                            .child(line())
-                            .child(setting_row(t.sharing_rate_title, t.sharing_rate_desc, {
-                                let choices = [
-                                    (t.gen_lang_auto, 0),
-                                    ("125 Hz", 125),
-                                    ("250 Hz", 250),
-                                    ("500 Hz", 500),
-                                    ("1000 Hz", 1000),
-                                    ("2000 Hz · β", 2000),
-                                    ("4000 Hz · β", 4000),
-                                    ("8000 Hz · β", 8000),
-                                ];
-                                crate::ui::choice_menu(
-                                    t.sharing_rate_title,
-                                    choices,
-                                    cfg.hz,
-                                    move |hz| {
-                                        hz_dispatch(Command::SetShareConfig(ShareConfig {
-                                            edge: cfg.edge,
-                                            hz,
-                                        }))
-                                    },
-                                )
-                            })),
-                    )
-                    .child(
-                        group()
-                            .child(setting_row(
-                                t.corners,
-                                t.corners_hint,
-                                toggle_switch(t.corners, s.options.corners, move |v| {
-                                    corners(Command::SetCorners(v))
-                                }),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.fullscreen,
-                                t.fullscreen_hint,
-                                toggle_switch(t.fullscreen, s.options.fullscreen, move |v| {
-                                    fullscreen(Command::SetFullscreen(v))
-                                }),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.sync_lock_title,
-                                t.sync_lock_desc,
-                                toggle_switch(t.sync_lock_title, s.options.sync_lock, move |v| {
-                                    sync_lock(Command::SetSyncLock(v))
-                                }),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.gestures_title,
-                                t.gestures_desc,
-                                toggle_switch(
-                                    t.gestures_title,
-                                    s.options.forward_gestures,
-                                    move |v| gestures(Command::SetForwardGestures(v)),
-                                ),
-                            )),
-                    )
-                    .child(remap_panel(
-                        t,
-                        &s.options.key_remaps,
-                        s.os == "macos",
-                        dispatch.clone(),
-                    )),
-            )
-            .child(peers)
+                        text(format!("{}: {err}", t.audio_error_prefix))
+                            .text_size(px(12.5))
+                            .text_color(crate::theme::ink()),
+                    ),
+            );
+        }
+        body.child(
+            view()
+                .flex_col()
+                .gap(px(8.))
+                .child(section_label(t.sharing_section_input))
+                .child(
+                    input
+                        .child(line())
+                        .child(setting_row(
+                            t.sharing_edge_title,
+                            t.sharing_edge_desc,
+                            segmented(
+                                &[
+                                    (i18n::edge_label(lang, Edge::Left), Edge::Left),
+                                    (i18n::edge_label(lang, Edge::Right), Edge::Right),
+                                    (i18n::edge_label(lang, Edge::Top), Edge::Top),
+                                    (i18n::edge_label(lang, Edge::Bottom), Edge::Bottom),
+                                ],
+                                cfg.edge,
+                                move |edge| {
+                                    edge_dispatch(Command::SetShareConfig(ShareConfig {
+                                        edge,
+                                        hz: cfg.hz,
+                                    }))
+                                },
+                            ),
+                        ))
+                        .child(line())
+                        .child(setting_row(t.sharing_rate_title, t.sharing_rate_desc, {
+                            let choices = [
+                                (t.gen_lang_auto, 0),
+                                ("125 Hz", 125),
+                                ("250 Hz", 250),
+                                ("500 Hz", 500),
+                                ("1000 Hz", 1000),
+                                ("2000 Hz · β", 2000),
+                                ("4000 Hz · β", 4000),
+                                ("8000 Hz · β", 8000),
+                            ];
+                            crate::ui::choice_menu(
+                                t.sharing_rate_title,
+                                choices,
+                                cfg.hz,
+                                move |hz| {
+                                    hz_dispatch(Command::SetShareConfig(ShareConfig {
+                                        edge: cfg.edge,
+                                        hz,
+                                    }))
+                                },
+                            )
+                        })),
+                )
+                .child(
+                    group()
+                        .child(setting_row(
+                            t.corners,
+                            t.corners_hint,
+                            toggle_switch(t.corners, s.options.corners, move |v| {
+                                corners(Command::SetCorners(v))
+                            }),
+                        ))
+                        .child(line())
+                        .child(setting_row(
+                            t.fullscreen,
+                            t.fullscreen_hint,
+                            toggle_switch(t.fullscreen, s.options.fullscreen, move |v| {
+                                fullscreen(Command::SetFullscreen(v))
+                            }),
+                        ))
+                        .child(line())
+                        .child(setting_row(
+                            t.sync_lock_title,
+                            t.sync_lock_desc,
+                            toggle_switch(t.sync_lock_title, s.options.sync_lock, move |v| {
+                                sync_lock(Command::SetSyncLock(v))
+                            }),
+                        ))
+                        .child(line())
+                        .child(setting_row(
+                            t.gestures_title,
+                            t.gestures_desc,
+                            toggle_switch(t.gestures_title, s.options.forward_gestures, move |v| {
+                                gestures(Command::SetForwardGestures(v))
+                            }),
+                        )),
+                )
+                .child(remap_panel(
+                    t,
+                    &s.options.key_remaps,
+                    s.os == "macos",
+                    dispatch.clone(),
+                )),
+        )
+        .child(peers)
     })))
 }
 
@@ -712,6 +801,75 @@ mod tests {
                 Command::SetGame(_, true),
                 Command::SetSpeed(_, 125),
             ]
+        ));
+    }
+
+    #[test]
+    fn audio_controls_dispatch_receive_send_volume_and_mute() {
+        static AUDIO_RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
+
+        #[component]
+        fn AudioSharingFixture() -> impl IntoElement {
+            let log = AUDIO_RECORDED.get_or_init(|| Mutex::new(Vec::new()));
+            log.lock().unwrap().clear();
+            let mut options = rikka_session::Options::default();
+            options.audio_receive.insert("peer-pc".into());
+            options.audio_volume.insert("peer-pc".into(), 100);
+            let mut diagnostics = std::collections::BTreeMap::new();
+            diagnostics.insert(
+                "peer-pc".into(),
+                rikka_session::Diagnostics {
+                    peer_audio_allow: true,
+                    peer_audio_supported: true,
+                    audio_receiving: true,
+                    ..Default::default()
+                },
+            );
+            let state = signal(Snapshot {
+                ready: true,
+                language: LanguagePref::ZhHans,
+                audio_capture_supported: true,
+                options,
+                diagnostics,
+                devices: vec![rikka_session::Device {
+                    id: "peer-pc".into(),
+                    name: "GamingPC".into(),
+                    os: "windows".into(),
+                    app_version: None,
+                    state: rikka_session::State::Connected,
+                    trusted: true,
+                    edge: Edge::Right,
+                    pos: None,
+                    hidden: false,
+                    displays: vec![],
+                    sharing: false,
+                    controlling: false,
+                    rtt_ms: None,
+                    jitter_ms: 0,
+                    effective_hz: 0,
+                }],
+                ..Default::default()
+            });
+            let dispatch: Dispatcher = Arc::new(|cmd| {
+                AUDIO_RECORDED.get().unwrap().lock().unwrap().push(cmd);
+            });
+            page(state, dispatch)
+        }
+
+        let mut app =
+            Headless::start(EngineConfig::new(windowed_root::<AudioSharingFixture>())).unwrap();
+        app.wait_for("接收此设备的音频").unwrap();
+        app.press("接收此设备的音频").unwrap();
+        app.press("静音").unwrap();
+        app.press("允许向此设备发送本机音频").unwrap();
+        let commands = AUDIO_RECORDED.get().unwrap().lock().unwrap();
+        assert!(matches!(
+            commands.as_slice(),
+            [
+                Command::SetAudioReceive(p1, false),
+                Command::SetAudioMuted(p2, true),
+                Command::SetAudioAllowSend(p3, true),
+            ] if p1 == "peer-pc" && p2 == "peer-pc" && p3 == "peer-pc"
         ));
     }
 }
