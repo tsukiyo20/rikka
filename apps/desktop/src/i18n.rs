@@ -478,6 +478,12 @@ pub struct Strings {
     pub audio_mode_desc: &'static str,
     pub audio_mode_opus: &'static str,
     pub audio_mode_pcm: &'static str,
+    pub audio_ws_title: &'static str,
+    pub audio_ws_idle_hint: &'static str,
+    pub audio_ws_this_device: &'static str,
+    pub audio_loopback_hint: &'static str,
+    pub audio_mute_local_title: &'static str,
+    pub audio_mute_local_desc: &'static str,
     pub sharing_kb_title: &'static str,
 
     // General page

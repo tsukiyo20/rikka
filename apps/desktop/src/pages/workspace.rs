@@ -1,4 +1,5 @@
 //! Assemble the workspace without owning panel, gesture or preset logic.
+mod audio;
 mod canvas;
 mod devices;
 mod displays;
@@ -188,6 +189,9 @@ pub fn page(
                 content = content.child(caption(t.ws_subtitle));
                 if let Some(bar) = quick_bar {
                     content = content.child(bar);
+                }
+                if let Some(audio_card) = audio::card(&s, t, dispatch.clone()) {
+                    content = content.child(audio_card);
                 }
             }
             content = content.child(status);
