@@ -28,6 +28,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "無法連結，請檢查螢幕或連接埠是否重複。",
         ChannelNotSaved => "無法儲存更新頻道。",
         AppearanceNotSaved => "無法儲存外觀設定。",
+        CliNotSaved => "無法儲存命令列與自動化設定。",
         DiagnosticsNotSaved => "無法儲存詳細偵錯日誌設定。",
         LanguageNotSaved => "無法儲存語言設定。",
         ResetFailed => "無法重設配置。",
@@ -75,6 +76,9 @@ pub(super) const STRINGS: Strings = Strings {
     diag_hint: "匯出狀態、效能資料與本機日誌，可能包含先前的執行紀錄。分享前請檢查內容。",
     diag_saved: "診斷記錄已儲存",
     diag_error: "無法儲存 .log 檔案。請選擇有寫入權限的資料夾。",
+    cli_title: "命令列與自動化",
+    cli_hint: "允許本機指令碼切換工作區、暫停或恢復共享，以及鎖定裝置。",
+    cli_error: "本機控制服務無法使用，請關閉後重新開啟。",
     diag_verbose: "詳細除錯日誌",
     diag_verbose_hint: "開啟後記錄詳細的跨屏與輸入事件以利排查問題，關閉後無額外效能開銷。",
     #[cfg(feature = "release-updates")]

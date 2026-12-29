@@ -11,6 +11,7 @@ use rikka_session::{Command, LanguagePref, ShareState, Snapshot, State, ThemeMod
 
 pub fn page(
     state: Signal<Snapshot>,
+    cli_error: Signal<bool>,
     dispatch: Dispatcher,
     guide: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
@@ -30,6 +31,7 @@ pub fn page(
             let s = stable_state.get();
             let lang = i18n::current(s.language);
             let t = i18n::strings(lang);
+            let cli_dispatch = dispatch.clone();
             let theme_dispatch = dispatch.clone();
             let verbose_dispatch = dispatch.clone();
             let lang_dispatch = dispatch.clone();
@@ -151,6 +153,20 @@ pub fn page(
                 )
                 .child(
                     group()
+                        .child(setting_row(
+                            t.cli_title,
+                            if s.notice == Some(rikka_session::SessionNotice::CliNotSaved) {
+                                (t.notice)(rikka_session::SessionNotice::CliNotSaved)
+                            } else if cli_error.get() {
+                                t.cli_error
+                            } else {
+                                t.cli_hint
+                            },
+                            toggle_switch(t.cli_title, s.cli_enabled, move |on| {
+                                cli_dispatch(Command::SetCliEnabled(on));
+                            }),
+                        ))
+                        .child(line())
                         .child(super::backup::row(t, s.backup_status, dispatch.clone()))
                         .child(line())
                         .child(setting_row(
@@ -282,6 +298,9 @@ mod tests {
             ..Snapshot::default()
         });
         let dispatch: Dispatcher = Arc::new(move |cmd| {
+            if let Command::SetCliEnabled(on) = cmd {
+                state.update(|s| s.cli_enabled = on);
+            }
             if let Command::SetVerboseInput(on) = cmd {
                 state.update(|s| s.verbose_input = on);
             }
@@ -289,9 +308,10 @@ mod tests {
                 log.lock().unwrap().push(cmd);
             }
         });
+        let cli_error = signal(false);
         app_window()
             .id("main")
-            .content(move || page(state, dispatch.clone(), || {}))
+            .content(move || page(state, cli_error, dispatch.clone(), || {}))
     }
 
     #[test]
@@ -303,6 +323,8 @@ mod tests {
         })
         .unwrap();
         app.wait_for("外观模式").unwrap();
+        app.press("命令行与自动化").unwrap();
+        app.press("命令行与自动化").unwrap();
         app.press("权限与链路诊断").unwrap();
         app.wait_for("诊断日志").unwrap();
         app.press("详细调试日志").unwrap();
@@ -324,6 +346,8 @@ mod tests {
         assert!(matches!(
             commands.as_slice(),
             [
+                Command::SetCliEnabled(true),
+                Command::SetCliEnabled(false),
                 Command::SetVerboseInput(true),
                 Command::SetVerboseInput(false),
                 Command::SetThemeMode(ThemeMode::Dark),

@@ -408,3 +408,29 @@ async fn verbose_input_changes_only_after_successful_save() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn cli_requires_successful_opt_in_but_revokes_even_if_saving_fails() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    assert!(Command::SetCliEnabled(false).restricts());
+    a.hub.save = |_| Err("disk full".into());
+    a.command(Command::SetCliEnabled(true));
+    let state = a.hub.snapshot(&a.local);
+    assert!(!state.cli_enabled);
+    assert_eq!(state.notice, Some(SessionNotice::CliNotSaved));
+    a.hub.save = |_| Ok(());
+    a.command(Command::SetCliEnabled(true));
+    assert!(a.hub.snapshot(&a.local).cli_enabled);
+    let mut old = a.hub.vault.clone();
+    let mut marker = tempfile::tempfile()?;
+    a.hub.protection = safety::Protection::startup(&mut marker, &mut old)?;
+    a.hub.save = |_| Err("disk full".into());
+    a.command(Command::SetCliEnabled(false));
+    let state = a.hub.snapshot(&a.local);
+    assert!(!state.cli_enabled);
+    assert_eq!(state.notice, Some(SessionNotice::CliNotSaved));
+    assert!(state.permissions_unsaved);
+    safety::Protection::startup(&mut marker, &mut old)?;
+    assert!(!old.cli_enabled);
+    Ok(())
+}

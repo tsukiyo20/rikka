@@ -3,37 +3,54 @@ use rikka_ipc::{Reply, Request};
 use rikka_session::{Client, Command, Snapshot, State, SwitchStatus};
 use serde_json::json;
 
-pub async fn start(mut client: Client) {
-    // A second launch or a recovery prompt must not replace the active endpoint.
-    if !client.snapshot().ready {
-        loop {
-            let Some(snapshot) = client.changed().await else {
-                return;
-            };
-            if snapshot.ready {
-                break;
-            }
-        }
+use std::sync::Mutex;
+
+static SERVER: Mutex<Option<rikka_ipc::Server>> = Mutex::new(None);
+
+pub fn stop() {
+    if let Some(server) = SERVER.lock().unwrap().take()
+        && let Err(error) = server.stop()
+    {
+        tracing::warn!(%error, "CLI cleanup failed");
     }
-    static START: std::sync::Once = std::sync::Once::new();
-    START.call_once(move || {
-        if let Err(e) = std::thread::Builder::new()
-            .name("rikka-cli".into())
-            .spawn(move || {
-                if let Err(e) = rikka_ipc::serve(rikka_session::application_id(), |req| {
-                    dispatch(&client.snapshot(), req, |cmd| client.try_send(cmd))
-                }) {
-                    tracing::warn!(error=%e,"CLI unavailable");
-                }
-            })
-        {
-            tracing::warn!(error=%e,"CLI thread unavailable");
+}
+
+// Called only on a ready/setting transition. A secondary launch must never
+// remove the current owner's credentials.
+pub fn reconcile(client: &Client, enabled: Option<bool>) -> bool {
+    let Some(enabled) = enabled else {
+        stop();
+        return false;
+    };
+    let mut slot = SERVER.lock().unwrap();
+    let id = rikka_session::application_id();
+    let result = if enabled {
+        if slot.is_some() {
+            return false;
         }
-    });
+        let client = client.clone();
+        rikka_ipc::Server::start(id, move |req| {
+            dispatch(&client.snapshot(), req, |cmd| client.try_send(cmd))
+        })
+        .map(|server| *slot = Some(server))
+    } else if let Some(server) = slot.take() {
+        server.stop()
+    } else {
+        rikka_ipc::clear_stale_endpoint(id)
+    };
+    if let Err(error) = result {
+        tracing::warn!(%error, "Could not update CLI service");
+        return true;
+    }
+    false
+}
+
+pub fn desired(s: &Snapshot) -> Option<bool> {
+    (s.ready && !s.recovery && !s.service_stopped).then_some(s.cli_enabled)
 }
 
 fn dispatch(s: &Snapshot, req: Request, queue: impl FnOnce(Command) -> bool) -> Reply {
-    if !s.ready || s.recovery {
+    if desired(s) != Some(true) {
         return Err("Session unavailable".into());
     }
     let busy = s.switch_status == SwitchStatus::Pending;
@@ -106,6 +123,7 @@ mod tests {
     fn ready() -> Snapshot {
         Snapshot {
             ready: true,
+            cli_enabled: true,
             ..Default::default()
         }
     }
@@ -115,6 +133,31 @@ mod tests {
             allow_inputs: false,
         }
     }
+    #[test]
+    fn disabled_or_inactive_session_rejects_even_authenticated_requests() {
+        let mut s = Snapshot::default();
+        assert_eq!(desired(&s), None);
+        s.ready = true;
+        assert_eq!(desired(&s), Some(false));
+        for req in [
+            Request::Status,
+            Request::List,
+            Request::LockAll,
+            Request::Resume,
+            Request::Pause,
+            switch(),
+        ] {
+            assert!(dispatch(&s, req, |_| panic!()).is_err());
+        }
+        s.cli_enabled = true;
+        assert_eq!(desired(&s), Some(true));
+        s.recovery = true;
+        assert_eq!(desired(&s), None);
+        s.recovery = false;
+        s.service_stopped = true;
+        assert_eq!(desired(&s), None);
+    }
+
     #[test]
     fn queries_do_not_send_commands() {
         let s = ready();

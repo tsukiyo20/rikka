@@ -104,6 +104,7 @@ pub enum Command {
     ProbeResults(Vec<(String, Probe)>),
     SetBetaUpdates(bool),
     SetThemeMode(ThemeMode),
+    SetCliEnabled(bool),
     SetVerboseInput(bool),
     SetLanguage(LanguagePref),
     ResetLayout,
@@ -602,6 +603,14 @@ impl Hub {
                 next.theme_mode = mode;
                 if self.persist(next).is_err() {
                     self.notice = Some(SessionNotice::AppearanceNotSaved);
+                }
+            }
+            Command::SetCliEnabled(on) => {
+                let mut next = self.vault.clone();
+                next.cli_enabled = on;
+                // Revocation takes effect even if the database write fails.
+                if self.commit(next, !on).is_err() {
+                    self.notice = Some(SessionNotice::CliNotSaved);
                 }
             }
             Command::SetVerboseInput(on) => {

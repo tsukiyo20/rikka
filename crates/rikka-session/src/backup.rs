@@ -104,6 +104,7 @@ mod tests {
         let path = dir.path().join("backup.json");
         let mut v = Vault::new()?;
         v.theme_mode = ThemeMode::Dark;
+        v.cli_enabled = true;
         v.options.clipboard.insert("private-peer".into());
         Preferences::from_vault(&v).save(&path)?;
         let raw = fs::read_to_string(&path)?;
@@ -113,18 +114,24 @@ mod tests {
             "trusted",
             "keyboard",
             "share_enabled",
+            "cli_enabled",
         ] {
             assert!(!raw.contains(key))
         }
         let mut dst = Vault::new()?;
         dst.options.block_receive.insert("other".into());
         Preferences::load(&path)?.apply(&mut dst);
+        assert!(!dst.cli_enabled);
+        dst.cli_enabled = true;
+        Preferences::load(&path)?.apply(&mut dst);
+        assert!(dst.cli_enabled);
         assert_eq!(dst.theme_mode, ThemeMode::Dark);
         assert!(dst.options.block_receive.contains("other"));
         assert!(dst.options.clipboard.is_empty());
         for bad in [
             raw.replace("\"version\": 1", "\"version\": 2"),
             raw.replacen('{', "{\"keyboard\":true,", 1),
+            raw.replacen('{', "{\"cli_enabled\":true,", 1),
             " ".repeat(65537),
         ] {
             fs::write(&path, bad)?;

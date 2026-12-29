@@ -1,4 +1,4 @@
-//! A fresh endpoint per desktop launch. Only loopback is used. The per-user
+//! A fresh endpoint each time automation starts. Only loopback is used. The per-user
 //! credential never travels over the socket. Authenticate before dispatch.
 use super::{Reply, Request};
 use ring::{
@@ -8,7 +8,7 @@ use ring::{
 use std::{
     fs,
     io::{self, Read, Write},
-    net::{Ipv4Addr, TcpListener, TcpStream},
+    net::{Ipv4Addr, TcpStream},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -119,15 +119,8 @@ fn handle(stream: TcpStream, key: &hmac::Key, run: &impl Fn(Request) -> Reply) -
     )
 }
 
-/// Run on a dedicated blocking thread, only after the desktop holds its instance lock.
-pub fn serve(id: &str, run: impl Fn(Request) -> Reply) -> io::Result<()> {
-    let listener = TcpListener::bind((LOCAL, 0))?;
-    let key = publish(&endpoint(id)?, listener.local_addr()?.port())?;
-    for stream in listener.incoming() {
-        let _ = handle(stream?, &key, &run);
-    }
-    Ok(())
-}
+mod server;
+pub use server::{Server, clear_stale_endpoint};
 
 fn exchange(path: &Path, request: &Request) -> io::Result<Reply> {
     let mut bytes = [0; 34];
@@ -151,14 +144,14 @@ fn exchange(path: &Path, request: &Request) -> io::Result<Reply> {
 
 pub fn request(id: &str, command: &Request) -> Reply {
     endpoint(id).and_then(|path|exchange(&path,command))
-        .map_err(|e|format!("No verified reply from Rikka ({e}). Check the desktop app and profile before retrying."))?
+        .map_err(|e|format!("No verified reply from Rikka ({e}). Check the profile and enable Command Line & Automation in Rikka’s General settings."))?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::thread;
+    use std::{net::TcpListener, thread};
 
     #[test]
     fn round_trip_rotates_credentials_and_reports_rejections() -> io::Result<()> {

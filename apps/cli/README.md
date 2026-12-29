@@ -7,6 +7,8 @@ cargo install --locked --path apps/cli
 cargo run --locked -p nsh-app-rikka
 ```
 
+Enable **General → Command Line & Automation** in the desktop app. Access is off by default. The setting persists on this computer and is excluded from portable backups.
+
 Run the commands below in another terminal. On macOS set `export RIKKA_PROFILE=dev` for an unbundled desktop build, or `test` for a test build. The default profile is `app` for the distribution bundle and Windows.
 
 ```sh
@@ -41,4 +43,4 @@ A Stream Deck button can run the same script. Use separate pause and resume butt
 
 ## Local access
 
-The desktop listens on an ephemeral IPv4 loopback port after session startup. Each launch replaces the credential in the profile's local application data directory (`control-v1`). Requests and replies use HMAC-SHA256 with fresh challenges. The transport authenticates messages and does not encrypt their contents. Any process with access to that credential can issue these commands. Keep the profile directory private. No inbound LAN port or cloud token is needed.
+Only while enabled, the desktop listens on an ephemeral IPv4 loopback port. Turning the switch off closes the listener and current connection, stops the worker and removes the credential. Commands already queued can still complete. Each activation creates a new credential in the profile's local application data directory (`control-v1`). Requests and replies use HMAC-SHA256 with fresh challenges. The transport authenticates messages and does not encrypt their contents. Any process with access to that credential can issue these commands. Keep the profile directory private. No inbound LAN port or cloud token is needed.

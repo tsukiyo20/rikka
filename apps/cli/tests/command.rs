@@ -28,20 +28,11 @@ fn separate_process_targets_an_isolated_profile() {
             .unwrap()
     };
     assert_eq!(invoke(&["status"]).status.code(), Some(1));
-    let path = dir.clone();
-    std::thread::spawn(move || {
-        rikka_ipc::serve(path.to_str().unwrap(), |req| match req {
-            Request::Switch { name, allow_inputs } => Ok(json!([name, allow_inputs])),
-            _ => Err("unavailable".into()),
-        })
-        .unwrap()
-    });
-    for _ in 0..200 {
-        if dir.join("control-v1").exists() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    let server = rikka_ipc::Server::start(dir.to_str().unwrap(), |req| match req {
+        Request::Switch { name, allow_inputs } => Ok(json!([name, allow_inputs])),
+        _ => Err("unavailable".into()),
+    })
+    .unwrap();
     let out = invoke(&["workspace", "switch", "专注 A", "--inputs"]);
     assert!(out.status.success(), "{:?}", out);
     assert_eq!(
@@ -54,6 +45,9 @@ fn separate_process_targets_an_isolated_profile() {
         serde_json::from_slice::<serde_json::Value>(&rejected.stderr).unwrap(),
         json!({"error":"unavailable"})
     );
+    drop(server);
+    assert_eq!(invoke(&["status"]).status.code(), Some(1));
+    assert!(!dir.join("control-v1").exists());
 }
 
 #[test]

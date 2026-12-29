@@ -108,6 +108,9 @@ pub struct Strings {
     pub diag_hint: &'static str,
     pub diag_saved: &'static str,
     pub diag_error: &'static str,
+    pub cli_title: &'static str,
+    pub cli_hint: &'static str,
+    pub cli_error: &'static str,
     pub diag_verbose: &'static str,
     pub diag_verbose_hint: &'static str,
     #[cfg(feature = "release-updates")]
@@ -593,6 +596,7 @@ mod tests {
             DirectConnectionFailed,
             PairingEnded,
             WorkspaceNotSaved,
+            CliNotSaved,
             DiagnosticsNotSaved,
             LanguageNotSaved,
         ] {
@@ -625,6 +629,9 @@ mod tests {
                 t.menu_edit,
                 t.menu_view,
                 t.menu_window,
+                t.cli_title,
+                t.cli_hint,
+                t.cli_error,
                 t.diag_verbose,
                 t.diag_verbose_hint,
                 t.file_reveal,
@@ -643,6 +650,9 @@ mod tests {
                 ("menu_edit", en.menu_edit, t.menu_edit),
                 ("menu_view", en.menu_view, t.menu_view),
                 ("menu_window", en.menu_window, t.menu_window),
+                ("cli_title", en.cli_title, t.cli_title),
+                ("cli_hint", en.cli_hint, t.cli_hint),
+                ("cli_error", en.cli_error, t.cli_error),
                 ("diag_verbose", en.diag_verbose, t.diag_verbose),
                 (
                     "diag_verbose_hint",

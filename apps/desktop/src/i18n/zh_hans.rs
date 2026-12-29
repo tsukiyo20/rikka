@@ -28,6 +28,7 @@ pub(super) const STRINGS: Strings = Strings {
         LinkConflict => "无法关联，请检查屏幕和端口是否重复。",
         ChannelNotSaved => "保存更新通道失败。",
         AppearanceNotSaved => "保存外观设置失败。",
+        CliNotSaved => "无法保存命令行与自动化设置。",
         DiagnosticsNotSaved => "无法保存详细调试日志设置。",
         LanguageNotSaved => "保存语言设置失败。",
         ResetFailed => "重置布局失败。",
@@ -75,6 +76,9 @@ pub(super) const STRINGS: Strings = Strings {
     diag_hint: "导出状态、性能数据和本地日志，可能包含之前运行的记录。分享前请检查内容。",
     diag_saved: "诊断日志已保存",
     diag_error: "无法保存 .log 文件。请选择有写入权限的文件夹。",
+    cli_title: "命令行与自动化",
+    cli_hint: "允许本机脚本切换工作区、暂停或恢复共享，以及锁定设备。",
+    cli_error: "本地控制服务不可用，请关闭后重新开启。",
     diag_verbose: "详细调试日志",
     diag_verbose_hint: "开启后记录详细的穿屏与输入事件以便排查问题，关闭后无额外性能开销。",
     #[cfg(feature = "release-updates")]

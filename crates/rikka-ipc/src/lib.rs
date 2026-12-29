@@ -1,6 +1,6 @@
 //! Local control protocol. Keep the standalone binary independent of NSH and the session.
 mod transport;
-pub use transport::{request, serve};
+pub use transport::{Server, clear_stale_endpoint, request};
 
 use serde::{Deserialize, Serialize};
 
