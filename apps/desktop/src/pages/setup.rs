@@ -373,124 +373,138 @@ pub fn guide(
             return header.child(caption(s.notice.map_or(t.dev_preparing, t.notice)));
         }
         if !pairing.get() {
-            let mut prefs = group().child(login.row(t));
+            // Step 1: Permissions & LAN readiness first so macOS Accessibility / Windows
+            // System Input Service is never accidentally skipped before starting.
+            let mut setup_group = group();
             if let Some(svc_row) = input_service.row(t) {
-                prefs = prefs.child(line()).child(svc_row);
+                setup_group = setup_group.child(svc_row).child(line());
             }
-            prefs = prefs
+            setup_group = setup_group
+                .child(permission(t, allowed, send.clone()))
                 .child(line())
                 .child(setting_row(
-                    t.ws_share,
-                    t.setup_motion,
-                    toggle_switch(t.ws_share, s.share_enabled, move |v| {
-                        mouse(Command::SetShareEnabled(v))
-                    }),
-                ))
-                .child(line())
-                .child(setting_row(
-                    t.sharing_kb_title,
-                    t.keyboard_hint,
-                    toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
-                        keys(Command::SetKeyboard(v))
-                    }),
-                ))
-                .child(line())
-                .child(setting_row(
-                    t.clip,
-                    t.setup_clipboard_hint,
-                    toggle_switch(t.clip, s.options.auto_clipboard, move |v| {
-                        clip(Command::SetAutoClipboard(v))
-                    }),
-                ))
-                .child(line())
-                .child(setting_row(
-                    t.file_edge_drop_title,
-                    t.file_edge_drop_desc,
-                    toggle_switch(t.file_edge_drop_title, s.options.edge_drag_drop, move |v| {
-                        edge_drop(Command::SetEdgeDragDrop(v))
-                    }),
-                ))
-                .child(line())
-                .child(setting_row(
-                    t.corners,
-                    t.corners_hint,
-                    toggle_switch(t.corners, s.options.corners, move |v| {
-                        corners(Command::SetCorners(v))
-                    }),
+                    t.lan,
+                    format!(
+                        "{}  {} · {}",
+                        t.lan_hint,
+                        t.found_count,
+                        s.devices
+                            .iter()
+                            .filter(|d| d.state != rikka_session::State::Offline)
+                            .count()
+                    ),
+                    dot(!s.network_denied && s.lan_available != Some(false)),
                 ));
+            let skip_allowed = cfg!(not(target_os = "macos")) || allowed.get();
+            let mut footer = view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(10.));
+            if skip_allowed {
+                footer = footer.child(action(
+                    if first { t.skip } else { t.nav_workspace },
+                    Kind::Quiet,
+                    move || {
+                        if first {
+                            dismiss(Command::SetupDone(true));
+                        }
+                        close();
+                    },
+                ));
+            } else {
+                footer = footer.child(caption(t.access_hint));
+            }
+            footer = footer.child(action(t.setup_next, Kind::Primary, move || {
+                refresh_access(allowed, &access, false);
+                scan(Command::Scan);
+                pairing.set(true)
+            }));
             return header
-                .child(heading_step(1, t.setup_preferences))
-                .child(prefs)
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(action(
-                            if first { t.skip } else { t.nav_workspace },
-                            Kind::Quiet,
-                            move || {
-                                if first {
-                                    dismiss(Command::SetupDone(true));
-                                }
-                                close();
-                            },
-                        ))
-                        .child(action(t.setup_next, Kind::Primary, move || {
-                            refresh_access(allowed, &access, false);
-                            scan(Command::Scan);
-                            pairing.set(true)
-                        })),
-                );
+                .child(heading_step(1, t.connect))
+                .child(setup_group)
+                .child(caption(if s.network_denied {
+                    t.network_denied
+                } else if s.lan_available == Some(false) {
+                    t.no_route
+                } else {
+                    s.notice.map_or(t.troubleshoot, t.notice)
+                }))
+                .child(footer);
         }
+        let prefs = group()
+            .child(login.row(t))
+            .child(line())
+            .child(setting_row(
+                t.ws_share,
+                t.setup_motion,
+                toggle_switch(t.ws_share, s.share_enabled, move |v| {
+                    mouse(Command::SetShareEnabled(v))
+                }),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.sharing_kb_title,
+                t.keyboard_hint,
+                toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
+                    keys(Command::SetKeyboard(v))
+                }),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.clip,
+                t.setup_clipboard_hint,
+                toggle_switch(t.clip, s.options.auto_clipboard, move |v| {
+                    clip(Command::SetAutoClipboard(v))
+                }),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.file_edge_drop_title,
+                t.file_edge_drop_desc,
+                toggle_switch(t.file_edge_drop_title, s.options.edge_drag_drop, move |v| {
+                    edge_drop(Command::SetEdgeDragDrop(v))
+                }),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.corners,
+                t.corners_hint,
+                toggle_switch(t.corners, s.options.corners, move |v| {
+                    corners(Command::SetCorners(v))
+                }),
+            ));
         header
-            .child(heading_step(2, t.connect))
-            .child(
-                group()
-                    .child(permission(t, allowed, send.clone()))
-                    .child(line())
-                    .child(setting_row(
-                        t.lan,
-                        format!(
-                            "{}  {} · {}",
-                            t.lan_hint,
-                            t.found_count,
-                            s.devices
-                                .iter()
-                                .filter(|d| d.state != rikka_session::State::Offline)
-                                .count()
-                        ),
-                        dot(!s.network_denied && s.lan_available != Some(false)),
-                    )),
-            )
+            .child(heading_step(2, t.setup_preferences))
+            .child(prefs)
             .child(caption(t.pair_hint))
             .child(
                 view()
                     .flex_row()
                     .items_center()
+                    .justify_between()
                     .gap(px(10.))
-                    .child(view().flex_1().child(caption(if s.network_denied {
-                        t.network_denied
-                    } else if s.lan_available == Some(false) {
-                        t.no_route
-                    } else {
-                        s.notice.map_or(t.troubleshoot, t.notice)
-                    })))
                     .child(action(t.setup_back, Kind::Quiet, move || {
                         pairing.set(false)
                     }))
-                    .child(action(t.setup_finish, Kind::Quiet, move || {
-                        if first {
-                            dismiss(Command::SetupDone(true));
-                        }
-                        close();
-                    }))
-                    .child(action(t.ws_go_pair, Kind::Primary, move || {
-                        if first {
-                            finish(Command::SetupDone(true));
-                        }
-                        devices()
-                    })),
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(action(t.setup_finish, Kind::Quiet, move || {
+                                if first {
+                                    dismiss(Command::SetupDone(true));
+                                }
+                                close();
+                            }))
+                            .child(action(t.ws_go_pair, Kind::Primary, move || {
+                                if first {
+                                    finish(Command::SetupDone(true));
+                                }
+                                devices()
+                            })),
+                    ),
             )
     })))
 }
@@ -592,23 +606,23 @@ mod tests {
         assert!(!first_run(&s));
         let mut app = Headless::start(EngineConfig::new(windowed_root::<SetupFixture>())).unwrap();
         app.wait_for("欢迎使用 Rikka").unwrap();
+        app.wait_for("允许键鼠控制").unwrap();
+        app.press("下一步").unwrap();
         app.wait_for("登录时自动启动").unwrap();
         app.press("键盘跟随鼠标").unwrap();
         app.press("共享剪贴板").unwrap();
         app.press("保护屏幕四角").unwrap();
-        app.press("下一步").unwrap();
         app.press("稍后配对").unwrap();
         app.press("上一步").unwrap();
-        app.press("使用默认设置开始").unwrap();
+        app.wait_for("允许键鼠控制").unwrap();
         assert!(matches!(
             ACTIONS.lock().unwrap().as_slice(),
             [
+                Command::Scan,
                 Command::SetKeyboard(false),
                 Command::SetAutoClipboard(false),
                 Command::SetCorners(false),
-                Command::Scan,
                 Command::SetupDone(true),
-                Command::SetupDone(true)
             ]
         ));
     }

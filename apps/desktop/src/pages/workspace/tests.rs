@@ -136,7 +136,6 @@ fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
     app.press("屏幕设置").unwrap();
     app.wait_for("Studio Display").unwrap();
     let texts = app.screen().texts();
-    assert!(texts.contains(&"系统连接 2 · 参与本机布局 2"));
     assert!(texts.contains(&"参与本机布局"));
     assert!(texts.contains(&"Built-in Retina"));
     assert!(!texts.contains(&"尺寸对比"));

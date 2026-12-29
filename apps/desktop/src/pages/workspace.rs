@@ -110,11 +110,7 @@ pub fn page(
                 .justify_between()
                 .w_full()
                 .child(picker.header(&s, t, dispatch.clone()))
-                .child(crate::ui::icon_button(
-                    t.ws_details,
-                    crate::ui::MORE_HORIZONTAL,
-                    move || details.set(true),
-                ));
+                .child(action(t.ws_details, Kind::Quiet, move || details.set(true)));
             let mut content = view()
                 .flex_col()
                 .w_full()

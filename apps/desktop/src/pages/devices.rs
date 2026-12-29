@@ -49,17 +49,6 @@ fn device_row(
     if let Some(ver) = d.app_version.as_deref().filter(|s| !s.is_empty()) {
         detail.push_str(&format!(" · v{ver}"));
     }
-    let metric = match (d.rtt_ms, d.sharing) {
-        (Some(rtt), true) if d.effective_hz > 0 => {
-            Some(format!("{rtt} ms · {} Hz", d.effective_hz))
-        }
-        (Some(rtt), _) => Some(format!("{rtt} ms")),
-        (None, true) if d.effective_hz > 0 => Some(format!("{} Hz", d.effective_hz)),
-        _ => None,
-    };
-    if metric.is_none() && d.sharing && d.effective_hz > 0 {
-        detail.push_str(&format!(" · {} Hz", d.effective_hz));
-    }
     let summary = view()
         .flex_1()
         .flex_col()
@@ -90,9 +79,6 @@ fn device_row(
             if online { theme::ink() } else { theme::muted() },
         ))
         .child(summary);
-    if let Some(badge) = metric {
-        row = row.child(crate::ui::pill(badge));
-    }
 
     let key = id.clone();
     match d.state {
@@ -337,6 +323,7 @@ fn device_lists(
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     let forget: Signal<Option<(String, String)>> = signal(None);
     let manual_ip = signal(String::new());
+    let manual_open = signal(false);
     let list_dispatch = dispatch.clone();
     let auto_scanned = signal(false);
     let scan_dispatch = dispatch.clone();
@@ -377,8 +364,27 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             .w_full()
             .flex_col()
             .gap(px(8.))
-            .child(section_label(t.dev_connect_ip_title))
-            .child(
+            .child(crate::ui::ghost_button(
+                t.dev_connect_ip_title,
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(section_label(t.dev_connect_ip_title))
+                    .child(crate::ui::glyph(
+                        if manual_open.get() {
+                            crate::ui::CHEVRON_UP
+                        } else {
+                            crate::ui::CHEVRON_DOWN
+                        },
+                        13.,
+                        crate::theme::muted(),
+                    )),
+                move || manual_open.set(!manual_open.get_untracked()),
+            ))
+            .child(if !manual_open.get() {
+                view()
+            } else {
                 group().child(
                     view()
                         .flex_col()
@@ -404,8 +410,8 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                     }),
                                 )),
                         ),
-                ),
-            )
+                )
+            })
     });
 
     view()
@@ -415,7 +421,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             view()
                 .child(header)
                 .child(dynamic(move || {
-                    let s = state.get();
+                    let s = stable_state.get();
                     let t = i18n::strings(i18n::current(s.language));
                     device_lists(s, t, forget, list_dispatch.clone())
                 }))

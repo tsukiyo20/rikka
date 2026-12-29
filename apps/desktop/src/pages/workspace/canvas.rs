@@ -4,7 +4,7 @@ use crate::{
     i18n,
     pages::devices::Dispatcher,
     theme,
-    ui::{Kind, action, caption, dot, group},
+    ui::{Kind, action, dot, group},
 };
 use nsh_core::{element::ImageSrc, prelude::*};
 use rikka_session::{Command, Device, DisplayInfo, Snapshot, State};
@@ -203,39 +203,28 @@ pub(super) fn toolbar(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatc
     let hide_offline = s.hide_offline;
     let hide_offline_dispatch = dispatch.clone();
     let reset_dispatch = dispatch.clone();
-    let local_count = s.local_displays.len();
-    let local_visible_count = s.local_displays.iter().filter(|d| !d.hidden).count();
     let toolbar = view()
         .flex_row()
         .items_center()
-        .justify_between()
+        .justify_end()
+        .gap(px(10.))
         .py(px(10.))
-        .child(caption(format!(
-            "{} {local_count} · {} {local_visible_count}",
-            t.ws_attached, t.ws_routed
-        )))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(10.))
-                .child(action(
-                    if hide_offline {
-                        t.ws_show_offline
-                    } else {
-                        t.ws_hide_offline
-                    },
-                    if hide_offline {
-                        Kind::Primary
-                    } else {
-                        Kind::Quiet
-                    },
-                    move || hide_offline_dispatch(Command::SetHideOffline(!hide_offline)),
-                ))
-                .child(action(t.ws_reset_layout, Kind::Quiet, move || {
-                    reset_dispatch(Command::ResetLayout)
-                })),
-        );
+        .child(action(
+            if hide_offline {
+                t.ws_show_offline
+            } else {
+                t.ws_hide_offline
+            },
+            if hide_offline {
+                Kind::Primary
+            } else {
+                Kind::Quiet
+            },
+            move || hide_offline_dispatch(Command::SetHideOffline(!hide_offline)),
+        ))
+        .child(action(t.ws_reset_layout, Kind::Quiet, move || {
+            reset_dispatch(Command::ResetLayout)
+        }));
 
     group().child(toolbar)
 }
