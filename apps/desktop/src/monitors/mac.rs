@@ -47,6 +47,8 @@ struct Owned(Ref);
 impl Drop for Owned {
     fn drop(&mut self) {
         if !self.0.is_null() {
+            // SAFETY: `Owned` holds a retained CoreFoundation object reference
+            // (checked non-null above) that has not yet been released.
             unsafe { CFRelease(self.0) }
         }
     }

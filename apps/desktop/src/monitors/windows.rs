@@ -150,6 +150,8 @@ pub(super) fn read() -> Vec<(String, Probe)> {
 pub(super) fn scan(change: Option<&mut Change>) -> Vec<(String, Probe)> {
     type Scan<'a, 'b> = (Names, Vec<(String, Probe)>, Option<&'a mut Change<'b>>);
     unsafe extern "system" fn collect(m: HMONITOR, _: HDC, _: *mut RECT, data: isize) -> i32 {
+        // SAFETY: `EnumDisplayMonitors` invokes `collect` synchronously on the
+        // calling thread with `data` pointing to the live `Scan` tuple on the stack.
         let (names, out, change) = unsafe { &mut *(data as *mut Scan) };
         if let Some(item) = probe(m, names, change.as_deref_mut()) {
             out.push(item)

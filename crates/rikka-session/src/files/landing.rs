@@ -79,7 +79,7 @@ fn move_new(src: &Path, dst: &Path) -> io::Result<()> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let src = CString::new(src.as_os_str().as_bytes())?;
     let dst = CString::new(dst.as_os_str().as_bytes())?;
-    // Both NUL-terminated paths outlive this synchronous, exclusive rename.
+    // SAFETY: Both NUL-terminated paths outlive this synchronous, exclusive rename.
     if unsafe { libc::renamex_np(src.as_ptr(), dst.as_ptr(), libc::RENAME_EXCL) } == 0 {
         Ok(())
     } else {
@@ -92,7 +92,8 @@ fn move_new(src: &Path, dst: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
     let (src, dst) = (wide(src), wide(dst));
-    // MoveFileW refuses existing destinations, including directories.
+    // SAFETY: Both UTF-16 NUL-terminated paths outlive this synchronous Win32
+    // `MoveFileW` call, which refuses existing destinations.
     if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileW(src.as_ptr(), dst.as_ptr()) }
         != 0
     {

@@ -32,7 +32,8 @@ unsafe extern "C" {
 
 #[cfg(target_os = "macos")]
 fn mac_hid_left_button_held() -> bool {
-    // kCGEventSourceStateHIDSystemState = 1, kCGMouseButtonLeft = 0.
+    // SAFETY: `CGEventSourceButtonState(kCGEventSourceStateHIDSystemState=1,
+    // kCGMouseButtonLeft=0)` is a stateless CoreGraphics query.
     // Reads hardware HID state directly because CGEventTap swallowed LeftMouseDown
     // while controlling a remote peer, leaving NSEvent::pressedMouseButtons() == 0.
     unsafe { CGEventSourceButtonState(1, 0) }
@@ -45,6 +46,7 @@ pub(super) fn is_left_button_held() -> bool {
     #[cfg(windows)]
     {
         use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        // SAFETY: `GetAsyncKeyState` is a stateless Win32 query for `VK_LBUTTON`.
         unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) < 0 }
     }
     #[cfg(target_os = "macos")]
@@ -105,7 +107,8 @@ pub(super) fn start(paths: Vec<PathBuf>) {
     }
     #[cfg(windows)]
     {
-        // Hand off the pointer capture held by the NSH source window.
+        // SAFETY: `ReleaseCapture` takes no arguments and safely releases any
+        // mouse capture held by the current thread's window.
         let _ = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture() };
         // OLE runs a nested message loop. Give it a dedicated STA so the
         // UI and input forwarding can keep running until mouse-up.
@@ -300,7 +303,8 @@ mod mac {
             });
         });
         let callback = block2::RcBlock::new(move |timer: std::ptr::NonNull<NSTimer>| {
-            // The timer owns this callback for its full lifetime.
+            // SAFETY: `NSTimer` passes a valid non-null reference to itself for
+            // the duration of this main-thread callback.
             let timer = unsafe { timer.as_ref() };
             if !ACTIVE.with_borrow(|s| s.as_ref().is_some_and(|a| a.seq == seq)) {
                 timer.invalidate();
@@ -332,7 +336,8 @@ mod mac {
                 NSApplication::sharedApplication(mtm).postEvent_atStart(&event, false);
             }
         });
-        // The callback runs exclusively on this main run loop.
+        // SAFETY: `callback` is copied by `NSTimer` and runs exclusively on
+        // the main run loop; `NSRunLoopCommonModes` is an immutable Foundation constant.
         unsafe {
             let timer = NSTimer::timerWithTimeInterval_repeats_block(1. / 120., true, &callback);
             NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
@@ -361,6 +366,8 @@ mod mac {
             #[allow(deprecated)]
             let icon =
                 NSWorkspace::sharedWorkspace().iconForFileType(&NSString::from_str("public.data"));
+            // SAFETY: `NSImage` is a valid retained dragging-item contents object
+            // accepted by `setDraggingFrame:contents:`.
             unsafe {
                 item.setDraggingFrame_contents(
                     NSRect::new(point, NSSize::new(32., 32.)),
@@ -378,7 +385,7 @@ mod mac {
                 ProtocolObject::from_ref(&*url),
             );
             let icon = NSWorkspace::sharedWorkspace().iconForFile(&name);
-            // NSImage is accepted as the dragging item's retained contents.
+            // SAFETY: `NSImage` is a valid retained dragging-item contents object.
             unsafe {
                 item.setDraggingFrame_contents(
                     NSRect::new(point, NSSize::new(32., 32.)),
@@ -392,6 +399,8 @@ mod mac {
         }
         thread_local! {static SOURCE: std::cell::OnceCell<Retained<Source>> = const { std::cell::OnceCell::new() };}
         SOURCE.with(|cell| {
+            // SAFETY: `Source` inherits directly from `NSObject` on the main
+            // thread and `init` returns a retained `Source` instance.
             let source = cell.get_or_init(|| unsafe { msg_send![Source::alloc(mtm), init] });
             if let Some(t) = &guard.0
                 && !t.claim()
@@ -439,6 +448,7 @@ mod win {
     struct Apartment;
     impl Drop for Apartment {
         fn drop(&mut self) {
+            // SAFETY: Balances the successful `OleInitialize(None)` call on this STA thread.
             unsafe { OleUninitialize() }
         }
     }
@@ -446,6 +456,8 @@ mod win {
     impl Drop for Ids {
         fn drop(&mut self) {
             for &id in &self.0 {
+                // SAFETY: Each PIDL in `self.0` was allocated by `SHParseDisplayName`
+                // and is freed exactly once here.
                 unsafe { ILFree(Some(id)) }
             }
         }
@@ -515,15 +527,19 @@ mod win {
                 System::Threading::{AttachThreadInput, GetCurrentThreadId},
                 UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
             };
+            // SAFETY: `GetForegroundWindow` is a stateless Win32 query.
             let fg_hwnd = unsafe { GetForegroundWindow() };
             if fg_hwnd.is_invalid() {
                 return None;
             }
+            // SAFETY: `fg_hwnd` is non-null; `GetWindowThreadProcessId` validates the handle.
             let fg = unsafe { GetWindowThreadProcessId(fg_hwnd, None) };
+            // SAFETY: `GetCurrentThreadId` is a stateless Win32 query.
             let cur = unsafe { GetCurrentThreadId() };
             if fg == 0 || fg == cur {
                 return None;
             }
+            // SAFETY: `cur` and `fg` are distinct valid thread IDs; `Drop` detaches on exit.
             if unsafe { AttachThreadInput(cur, fg, true) }.as_bool() {
                 Some(Self { cur, fg })
             } else {
@@ -534,14 +550,16 @@ mod win {
     impl Drop for ForegroundAttach {
         fn drop(&mut self) {
             use windows::Win32::System::Threading::AttachThreadInput;
+            // SAFETY: Detaches the thread input pair attached in `acquire`.
             unsafe {
                 let _ = AttachThreadInput(self.cur, self.fg, false);
             }
         }
     }
     pub(super) fn begin(paths: &[PathBuf], ticket: Option<DragTicket>) -> Result<()> {
-        // Initialize and tear down COM on this thread. Keep every PIDL and
-        // the data object alive until the shell finishes or cancels the drag.
+        // SAFETY: Initializes and tears down OLE on this dedicated STA thread;
+        // RAII guards keep every PIDL and the data object alive until
+        // `SHDoDragDrop` finishes or cancels.
         unsafe {
             OleInitialize(None)?;
             let _apt = Apartment;

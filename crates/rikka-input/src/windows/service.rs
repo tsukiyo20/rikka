@@ -457,6 +457,7 @@ pub fn run_worker() -> i32 {
                 )
             } != 0;
             if !ok {
+                // SAFETY: `GetLastError` reads the calling thread's last Win32 error code.
                 let err = unsafe { GetLastError() };
                 if err == ERROR_BROKEN_PIPE {
                     break;
@@ -490,6 +491,7 @@ struct ServiceControl {
 // SAFETY: Win32 `HANDLE`s here are kernel event/service-status handles safe to
 // signal from the SCM control handler thread.
 unsafe impl Send for ServiceControl {}
+// SAFETY: `ServiceControl` is only accessed through `SERVICE_CTRL: OnceLock<Mutex<...>>`.
 unsafe impl Sync for ServiceControl {}
 
 static SERVICE_CTRL: OnceLock<Mutex<ServiceControl>> = OnceLock::new();
@@ -605,6 +607,7 @@ fn spawn_worker_in_session(session_id: u32) -> Option<HANDLE> {
         )
     } != 0;
     if !set_sid_ok {
+        // SAFETY: `primary_token` was opened via `DuplicateTokenEx` and is closed on error.
         unsafe {
             CloseHandle(primary_token);
         }
@@ -612,10 +615,12 @@ fn spawn_worker_in_session(session_id: u32) -> Option<HANDLE> {
     }
 
     let mut desktop = wide(r"winsta0\default");
+    // SAFETY: `STARTUPINFOW` is a plain Win32 C struct where all-zero is valid.
     let mut si: STARTUPINFOW = unsafe { std::mem::zeroed() };
     si.cb = size_of::<STARTUPINFOW>() as u32;
     si.lpDesktop = desktop.as_mut_ptr();
 
+    // SAFETY: `PROCESS_INFORMATION` is a plain Win32 C out-struct where all-zero is valid.
     let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     let mut sd = null_mut();
     // SAFETY: NUL-terminated SDDL. The descriptor lives through process creation.
@@ -664,6 +669,7 @@ fn spawn_worker_in_session(session_id: u32) -> Option<HANDLE> {
         return None;
     }
     if !pi.hThread.is_null() {
+        // SAFETY: `CreateProcessAsUserW` succeeded and returned an owned thread handle.
         unsafe {
             CloseHandle(pi.hThread);
         }
@@ -694,6 +700,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
 
     // SAFETY: creates two unnamed kernel events for stop and session-change wakeups.
     let stop_event = unsafe { CreateEventW(null(), 1, 0, null()) };
+    // SAFETY: creates an unnamed auto-reset kernel event for session-change wakeups.
     let wake_event = unsafe { CreateEventW(null(), 0, 0, null()) };
 
     let _ = SERVICE_CTRL.set(Mutex::new(ServiceControl {
@@ -742,11 +749,13 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
         } else if waited == WAIT_OBJECT_0 + 2 {
             // worker exited unexpectedly; clean up and respawn after brief backoff
             if let Some((_, proc_handle)) = worker.take() {
+                // SAFETY: `proc_handle` is our owned child process handle, closed once.
                 unsafe {
                     CloseHandle(proc_handle);
                 }
             }
             if !STOP_REQUESTED.load(Ordering::SeqCst) {
+                // SAFETY: `stop_event` is a valid kernel event handle kept open until exit.
                 unsafe {
                     let _ = WaitForSingleObject(stop_event, 1000);
                 }
@@ -756,11 +765,13 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
 
     terminate_worker(&mut worker);
     if !stop_event.is_null() {
+        // SAFETY: `stop_event` is closed once after the service loop exits.
         unsafe {
             CloseHandle(stop_event);
         }
     }
     if !wake_event.is_null() {
+        // SAFETY: `wake_event` is closed once after the service loop exits.
         unsafe {
             CloseHandle(wake_event);
         }

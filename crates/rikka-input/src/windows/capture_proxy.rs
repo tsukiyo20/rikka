@@ -59,6 +59,7 @@ struct Connection {
 // SAFETY: Win32 pipe HANDLEs are process-wide kernel handles safe to send/share
 // when synchronized by `Mutex`.
 unsafe impl Send for Connection {}
+// SAFETY: All interior state is synchronized via `Mutex` or atomics.
 unsafe impl Sync for Connection {}
 
 impl Connection {
@@ -208,6 +209,7 @@ fn open_pipe(name: &str, access: u32) -> Option<HANDLE> {
 fn start_connection() -> Option<Arc<Connection>> {
     let ctl = open_pipe(CAPTURE_CONTROL_PIPE, GENERIC_WRITE)?;
     let Some(evt) = open_pipe(CAPTURE_EVENTS_PIPE, GENERIC_READ) else {
+        // SAFETY: `ctl` was opened above and is not shared yet; close on error.
         unsafe {
             let _ = CloseHandle(ctl);
         }
@@ -271,6 +273,7 @@ fn start_connection() -> Option<Arc<Connection>> {
             }
         }
         reader_conn.evt_pipe.store(0, Ordering::Release);
+        // SAFETY: This reader thread is the sole owner of `h` and is exiting.
         unsafe {
             let _ = CloseHandle(h);
         }

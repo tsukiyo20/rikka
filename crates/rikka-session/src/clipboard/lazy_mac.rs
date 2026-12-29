@@ -80,6 +80,8 @@ impl LazyProvider {
             index: Cell::new(index),
             change_count,
         });
+        // SAFETY: `this` is freshly allocated with initialized ivars and
+        // `NSObject`'s `-init` returns a retained instance of `Self`.
         unsafe { msg_send![super(this), init] }
     }
 }

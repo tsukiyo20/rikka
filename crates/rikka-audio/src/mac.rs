@@ -175,10 +175,14 @@ unsafe extern "C" fn io_proc(
     // SAFETY: `in_client_data` points to an `Arc<CallbackContext>` kept alive
     // until `AudioDeviceStop` and `AudioDeviceDestroyIOProcID` complete.
     let ctx = unsafe { &*(in_client_data as *const CallbackContext) };
+    // SAFETY: `in_input_data` was checked non-null above and is provided by
+    // CoreAudio for the duration of this `io_proc` invocation.
     let list = unsafe { &*in_input_data };
     if list.number_buffers == 0 {
         return 0;
     }
+    // SAFETY: `AudioBufferList` is a flexible array struct whose `buffers`
+    // array contains `list.number_buffers` contiguous `AudioBuffer` elements.
     let buffers =
         unsafe { std::slice::from_raw_parts(list.buffers.as_ptr(), list.number_buffers as usize) };
     let Ok(mut packer) = ctx.packer.try_lock() else {
@@ -188,6 +192,8 @@ unsafe extern "C" fn io_proc(
         let b = &buffers[0];
         if !b.data.is_null() && b.data_byte_size >= 4 {
             let count = (b.data_byte_size as usize) / std::mem::size_of::<f32>();
+            // SAFETY: `b.data` is non-null and CoreAudio guarantees at least
+            // `b.data_byte_size` bytes of 32-bit float samples.
             let slice = unsafe { std::slice::from_raw_parts(b.data as *const f32, count) };
             packer.push_f32(slice, |pkt| (ctx.on_packet)(pkt));
         }
@@ -198,7 +204,10 @@ unsafe extern "C" fn io_proc(
         if !b0.data.is_null() && !b1.data.is_null() {
             let frames =
                 ((b0.data_byte_size.min(b1.data_byte_size)) as usize) / std::mem::size_of::<f32>();
+            // SAFETY: `b0.data` and `b1.data` are non-null and each has at least
+            // `frames * size_of::<f32>()` valid bytes provided by CoreAudio.
             let left = unsafe { std::slice::from_raw_parts(b0.data as *const f32, frames) };
+            // SAFETY: See `left` above; `frames` is bounded by `b1.data_byte_size`.
             let right = unsafe { std::slice::from_raw_parts(b1.data as *const f32, frames) };
             if let Ok(mut scratch) = ctx.scratch.try_lock() {
                 scratch.clear();
@@ -294,7 +303,10 @@ impl SystemAudioCapture {
         let tap_desc = create_tap_description(tap_cls)?;
 
         let mut tap_id: AudioObjectID = 0;
+        // SAFETY: `tap_desc` is a valid retained `CATapDescription` and `tap_id`
+        // is a valid stack out-parameter.
         let status = unsafe { create_tap(tap_desc, &raw mut tap_id) };
+        // SAFETY: Releases our retained reference to `tap_desc` after the call.
         unsafe {
             let _: () = msg_send![tap_desc, release];
         }
@@ -312,6 +324,8 @@ impl SystemAudioCapture {
             scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
             element: K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
         };
+        // SAFETY: `tap_id` is a live CoreAudio tap and `asbd`/`asbd_size` point
+        // to valid stack storage matching `AudioStreamBasicDescription`.
         let fmt_status = unsafe {
             AudioObjectGetPropertyData(
                 tap_id,
@@ -340,6 +354,8 @@ impl SystemAudioCapture {
             scope: K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL,
             element: K_AUDIO_OBJECT_PROPERTY_ELEMENT_MAIN,
         };
+        // SAFETY: `tap_id` is a live CoreAudio tap and `tap_uid_ptr`/`uid_size`
+        // receive a retained `CFString`/`NSString` pointer on success.
         let uid_status = unsafe {
             AudioObjectGetPropertyData(
                 tap_id,
@@ -351,6 +367,7 @@ impl SystemAudioCapture {
             )
         };
         if uid_status != 0 || tap_uid_ptr.is_null() {
+            // SAFETY: Cleans up `tap_id` before returning the error.
             unsafe {
                 let _ = destroy_tap(tap_id);
             }
@@ -361,16 +378,21 @@ impl SystemAudioCapture {
 
         // Build a private aggregate device attached to the process tap.
         let agg_dict = build_aggregate_dict(tap_uid_ptr)?;
+        // SAFETY: Releases the retained `CFString` returned by `AudioObjectGetPropertyData`.
         unsafe {
             let _: () = msg_send![tap_uid_ptr, release];
         }
         let mut aggregate_id: AudioObjectID = 0;
+        // SAFETY: `agg_dict` is a valid retained `NSDictionary` and `aggregate_id`
+        // is a valid stack out-parameter.
         let agg_status =
             unsafe { AudioHardwareCreateAggregateDevice(agg_dict.cast(), &raw mut aggregate_id) };
+        // SAFETY: Releases our retained reference to `agg_dict`.
         unsafe {
             let _: () = msg_send![agg_dict, release];
         }
         if agg_status != 0 || aggregate_id == 0 {
+            // SAFETY: Destroys `tap_id` on aggregate creation failure.
             unsafe {
                 let _ = destroy_tap(tap_id);
             }
@@ -386,6 +408,8 @@ impl SystemAudioCapture {
         });
 
         let mut io_proc_id: AudioDeviceIOProcID = std::ptr::null_mut();
+        // SAFETY: `aggregate_id` is a valid CoreAudio device and `ctx` stays
+        // owned by `Self::_ctx` until `AudioDeviceDestroyIOProcID` completes in `Drop`.
         let proc_status = unsafe {
             AudioDeviceCreateIOProcID(
                 aggregate_id,
@@ -395,6 +419,7 @@ impl SystemAudioCapture {
             )
         };
         if proc_status != 0 || io_proc_id.is_null() {
+            // SAFETY: Tears down aggregate device and tap on IOProc creation failure.
             unsafe {
                 let _ = AudioHardwareDestroyAggregateDevice(aggregate_id);
                 let _ = destroy_tap(tap_id);
@@ -404,8 +429,10 @@ impl SystemAudioCapture {
             )));
         }
 
+        // SAFETY: `aggregate_id` and `io_proc_id` are valid handles created above.
         let start_status = unsafe { AudioDeviceStart(aggregate_id, io_proc_id) };
         if start_status != 0 {
+            // SAFETY: Destroys IOProc, aggregate device, and tap in reverse order on failure.
             unsafe {
                 let _ = AudioDeviceDestroyIOProcID(aggregate_id, io_proc_id);
                 let _ = AudioHardwareDestroyAggregateDevice(aggregate_id);

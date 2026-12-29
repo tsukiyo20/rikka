@@ -125,6 +125,8 @@ pub(super) fn run(work: &Work) -> Outcome {
         1
     }
     let mut handles = Vec::<HWND>::new();
+    // SAFETY: `EnumWindows` invokes `collect` synchronously on this thread with
+    // `&raw mut handles` valid for the entire duration of the call.
     if unsafe { EnumWindows(Some(collect), (&raw mut handles) as isize) } == 0 {
         return Outcome::Status(WindowStatus::Unavailable);
     }
@@ -181,6 +183,8 @@ pub(super) fn applications() -> Vec<AppIdentity> {
         1
     }
     let mut pids = BTreeSet::new();
+    // SAFETY: `EnumWindows` invokes `collect` synchronously on this thread with
+    // `&raw mut pids` valid for the entire duration of the call.
     unsafe {
         EnumWindows(Some(collect), (&raw mut pids) as isize);
     }

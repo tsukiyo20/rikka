@@ -54,11 +54,13 @@ fn cursor_snapshot(hider: HWND, pt: (i32, i32)) -> (u32, usize, bool) {
         hCursor: null_mut(),
         ptScreenPos: windows_sys::Win32::Foundation::POINT::default(),
     };
+    // SAFETY: `info.cbSize` is initialized to `size_of::<CURSORINFO>()`.
     let (flags, hcur) = if unsafe { GetCursorInfo(&raw mut info) } != 0 {
         (info.flags, info.hCursor as usize)
     } else {
         (u32::MAX, 0)
     };
+    // SAFETY: `WindowFromPoint` is a stateless Win32 query taking screen coordinates.
     let under =
         unsafe { WindowFromPoint(windows_sys::Win32::Foundation::POINT { x: pt.0, y: pt.1 }) };
     (flags, hcur, under == hider)
@@ -282,6 +284,7 @@ impl Hider {
             x: pending.from.0,
             y: pending.from.1,
         };
+        // SAFETY: `live` is a valid stack `POINT` out-parameter.
         if unsafe { GetCursorPos(&raw mut live) != 0 }
             && ((live.x - pending.from.0).abs() > 16 || (live.y - pending.from.1).abs() > 16)
         {
@@ -312,6 +315,7 @@ impl Hider {
             // `self.edge_window` is STILL covering `pending.from`, so the cursor
             // transitions directly from hidden-edge into hidden-center with zero
             // gap for Desktop/Chrome to restore IDC_ARROW.
+            // SAFETY: Moves the system cursor to the pre-placed hidden anchor window.
             let warped = unsafe { SetCursorPos(pending.anchor.0, pending.anchor.1) != 0 };
             if warped {
                 self.hide_edge();
@@ -367,6 +371,8 @@ impl Hider {
     /// Synchronously drain pending messages (notably `WM_SETCURSOR`) for both
     /// hider windows so Windows applies the hidden cursor immediately.
     pub(crate) fn flush_hide(&self) {
+        // SAFETY: Pumps only messages belonging to our thread-owned hider windows
+        // and clears the cursor image on this capture thread.
         unsafe {
             let mut msg: MSG = std::mem::zeroed();
             for hwnd in [self.edge_window, self.window] {

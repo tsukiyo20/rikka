@@ -42,6 +42,9 @@ pub fn init(client: &Client) {
                 tracing::info!("macOS workspace wake notification received; triggering LAN rescan");
                 wake_client.send(Command::Scan);
             });
+            // SAFETY: `name` is a static AppKit workspace notification constant
+            // and `block` is copied by `NSNotificationCenter` for the leaked
+            // observer token's lifetime.
             let observer = unsafe {
                 center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block)
             };
@@ -52,6 +55,8 @@ pub fn init(client: &Client) {
             tracing::info!("macOS workspace will-sleep notification received; releasing focus");
             sleep_client.send(Command::ReleaseFocus);
         });
+        // SAFETY: `NSWorkspaceWillSleepNotification` is a static AppKit constant
+        // and `sleep_block` is copied by `NSNotificationCenter`.
         let sleep_observer = unsafe {
             center.addObserverForName_object_queue_usingBlock(
                 Some(NSWorkspaceWillSleepNotification),

@@ -22,11 +22,14 @@ fn post_key_chord(keycode: u16, flags: u64) -> Result<()> {
     // SAFETY: creating synthetic keydown/keyup CGEvents with explicit modifier flags.
     let down = unsafe { CGEventCreateKeyboardEvent(null_mut(), keycode, true) };
     if !down.is_null() {
+        // SAFETY: `down` is non-null and owned by this function until `post_tagged`.
         unsafe { CGEventSetFlags(down, flags) };
     }
     post_tagged(down)?;
+    // SAFETY: Creating a standalone synthetic keyup CGEvent with a null source.
     let up = unsafe { CGEventCreateKeyboardEvent(null_mut(), keycode, false) };
     if !up.is_null() {
+        // SAFETY: `up` is non-null and owned by this function until `post_tagged`.
         unsafe { CGEventSetFlags(up, flags) };
     }
     post_tagged(up)?;
@@ -204,6 +207,7 @@ impl MacMouse {
         // SAFETY: creating a standalone CoreGraphics button event.
         let ev = unsafe { CGEventCreateMouseEvent(null_mut(), kind, pos, button) };
         if !ev.is_null() {
+            // SAFETY: `ev` is non-null and owned by this function.
             unsafe {
                 CGEventSetIntegerValueField(ev, Field::MOUSE_EVENT_CLICK_STATE, click_state);
             }
@@ -228,7 +232,8 @@ impl MacMouse {
         // SAFETY: creating a standalone CoreGraphics mouse event.
         let mv = unsafe { CGEventCreateMouseEvent(null_mut(), move_type, pos, move_btn) };
         if f.kind == REL_MOVE && !mv.is_null() {
-            // Keep the cursor anchored for clients reading CGEvent deltas.
+            // SAFETY: `mv` is non-null and owned by this function; sets delta fields
+            // so clients reading CGEvent deltas keep the cursor anchored.
             unsafe {
                 CGEventSetIntegerValueField(mv, Field::MOUSE_EVENT_DELTA_X, f.at.motion.x);
                 CGEventSetIntegerValueField(mv, Field::MOUSE_EVENT_DELTA_Y, f.at.motion.y);
@@ -488,6 +493,8 @@ impl Keyboard {
         };
         // Keep the CapsLock bit aligned with macOS's live HID state so locally
         // toggled CapsLock is never clobbered by a stale tracked flag.
+        // SAFETY: `CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState=1)`
+        // is a stateless CoreGraphics query.
         let live_caps = unsafe { CGEventSourceFlagsState(1) };
         let synced = Self::sync_caps(*flags, live_caps);
         let Some(next) = Self::next_flags(synced, key, down, repeat) else {
@@ -555,7 +562,8 @@ fn relative_event_exposes_signed_deltas_without_moving_the_anchor() {
     let anchor = CGPoint::new(100., 150.);
     let event = mouse.motion_event(anchor, f);
     assert!(!event.is_null());
-    // Read the constructed event without posting it into the user's session.
+    // SAFETY: `event` was asserted non-null above and is released at the end of
+    // this block without being posted to the user's session.
     unsafe {
         assert_eq!(
             CGEventGetIntegerValueField(event, Field::MOUSE_EVENT_DELTA_X),
@@ -603,6 +611,7 @@ fn click_tracker_increments_and_sets_click_state_on_cgevent() {
     // Verify CGEvent carries MOUSE_EVENT_CLICK_STATE = 2.
     let ev = MacMouse::button_event(E::LeftMouseDown as u32, p, 0, 2);
     assert!(!ev.is_null());
+    // SAFETY: `ev` was asserted non-null above and is released once below.
     unsafe {
         assert_eq!(
             CGEventGetIntegerValueField(ev, Field::MOUSE_EVENT_CLICK_STATE),
