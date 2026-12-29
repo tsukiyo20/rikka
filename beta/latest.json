@@ -1,45 +1,45 @@
 {
   "id": "com.rikka.app",
-  "version": "1.3.0-beta.2",
+  "version": "1.3.0-beta.3",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.2/Rikka-1.3.0-beta.2-macos-aarch64.tar.gz",
-      "sha256": "772c99f7d862ff27e2fd39aae7640bd429a2e248daeb528a172aef10c1a6b7f0",
-      "size": 18278105
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.3/Rikka-1.3.0-beta.3-macos-aarch64.tar.gz",
+      "sha256": "916180ba06eabaecf148727a8b1641ad693b7c887a888f8da69071843dd32bfc",
+      "size": 18335145
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.2/Rikka-1.3.0-beta.2-macos-x86_64.tar.gz",
-      "sha256": "086bd597055258c88b08cf7ea0ee817da8c36fbd491be79ce07471806905ab5f",
-      "size": 19846738
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.3/Rikka-1.3.0-beta.3-macos-x86_64.tar.gz",
+      "sha256": "a5a8d0e63bf38b61cbd3cbcdb7a44ac123b336df42cad4dba21dd803a6b5b5be",
+      "size": 19926242
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.2/Rikka-1.3.0-beta.2-windows-x86_64.zip",
-      "sha256": "eb00781d72a46acab60392ddf170ecbcf2466b796bdc1200250ea49d21790702",
-      "size": 36218263
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.3/Rikka-1.3.0-beta.3-windows-x86_64.zip",
+      "sha256": "ae57b50935b6ea5a4a5c69f08554e29c7d805ea7874c94f56ac3614fd91202ac",
+      "size": 36266406
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.2/Rikka-1.3.0-beta.2-windows-x86_64.msi",
-      "sha256": "fe7a9b5a42f2780cbd5ae11c470e12eae97ca0ed6f32b8641c6e63087bb3838a",
-      "size": 41559552
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.3/Rikka-1.3.0-beta.3-windows-x86_64.msi",
+      "sha256": "cd31a16866f1f2309cc061d5a097f74b155e26a7fb6a4c6d18201ec2034cf6bb",
+      "size": 41600512
     }
   },
-  "notes": "## Single-Monitor KVM & LAN Audio Forward (Beta 2)\n\n### Fixes in Beta 2\n- **Fixed macOS crash when enabling LAN audio forwarding**: Corrected the `CATapDescription` Objective-C selector (`setPrivate:`), added `NSAudioCaptureUsageDescription` for macOS system audio capture permissions, and added runtime verification tests.\n\n### Highlights from Beta 1\n- **Multi-host Single-Monitor KVM (2, 3, and 4+ computers)**: Dedicated KVM shortcut, direct host switching in Workspace, hardware-KVM compatible auto-forward, and HPD-safe window restore with focus recovery.\n- **Zero-driver LAN Audio Forward (Opus & Lossless PCM)**: Streams system audio over QUIC datagrams on Windows (WASAPI Loopback) and macOS 14.2+ (CoreAudio Process Tap), with pure-Rust Opus (~128 kbps) and Lossless PCM (~1.5 Mbps) live switching, bilateral consent, anti-loopback, per-peer volume, and mute.\n",
+  "notes": "### Highlights\n\n- **Workspace LAN Audio Control**: Control LAN audio directly from the Workspace page with a one-click listen switch per online computer, clear directional status (`Peer -> This device`), an inline synced **Opus / Lossless PCM** mode switcher, and a smooth **0\u2013100%** volume slider.\n- **Zero-Friction Trusted Audio**: Paired trusted computers now allow audio forwarding by default (with an opt-out privacy toggle in Sharing), eliminating manual two-sided setup.\n- **Higher Fidelity & Hearing Protection**:\n  - Upgraded Opus to **256 kbps** (`Application::Audio`, complexity 8) while keeping 5 ms low-latency framing and Lossless PCM.\n  - Added a 15 ms per-frame smooth gain ramp, startup fade-in, NaN/Inf sanitization, and a brick-wall safety ceiling (`-0.7 dBFS`) to prevent sudden volume spikes or clipping.\n  - Added **Mute local speakers while forwarding** (default on): macOS uses native `CATapDescription` mute behavior; Windows temporarily lowers local speaker output while capturing WASAPI loopback and restores it automatically on stop.\n- **Runtime Reliability & Safety Gates**:\n  - Isolated Objective-C exceptions (`objc2::exception::catch`) across macOS audio, clipboard, window management, Dock, power observers, and native drag bridges.\n  - Added an audio startup crash-loop guard so a native initialization crash can never trap the app in a restart loop.\n  - Audited all workspace `unsafe` blocks and enabled `clippy::undocumented_unsafe_blocks = \"deny\"` and `clippy::missing_safety_doc = \"deny\"`.\n",
   "localizedNotes": {
     "zh-Hans": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.2/notes.zh-Hans.md",
-      "sha256": "c65d3d1df503dc4d1c542aecf89bece5d547a3627ad9d61b1b11269257b3ccef"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.3/notes.zh-Hans.md",
+      "sha256": "54cfe2d28afc2995e2e5d4b6e45145e38699f0119afb8ef3e42de3e00d9f8280"
     },
     "zh-Hant": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.2/notes.zh-Hant.md",
-      "sha256": "d8f7c11eda5733dc0f2e924e5827ec4096de163e4fc754eec3db222fc6cea93f"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.3/notes.zh-Hant.md",
+      "sha256": "be597313edbe51a5cfa2c532fa73e0ed679dcd91d7a5f5ef2bb42becea54b553"
     },
     "ja": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.2/notes.ja.md",
-      "sha256": "eb6dd1ae84a5e3fe235293dc8513cdef4e547499f59138ab4fd2598d98a019e8"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.3/notes.ja.md",
+      "sha256": "abfded6d9002abbea5b93d90365936641dc8fbf3b4e4d04bc0d1254aef65eda1"
     },
     "ko": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.2/notes.ko.md",
-      "sha256": "7804643a79b4c10417758334051e44481a279c77d71e9cc77029226cae03c25f"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.3/notes.ko.md",
+      "sha256": "163341b951d7c06c975cefd17ea4ea03f72ed78fd3ab1a707bb87e63189d5582"
     }
   }
 }
