@@ -283,9 +283,11 @@ impl Hub {
                 "DDC switch finished"
             );
             // If this computer just regained ownership of the monitor (returning
-            // from a peer), release any remote input capture immediately.
+            // from a peer), release any remote input capture immediately and arm
+            // automatic HPD-safe window layout restoration.
             if j.link.on_peer {
                 self.focus.release_all();
+                self.arm_kvm_window_restore();
             }
         } else {
             tracing::warn!(
@@ -295,6 +297,11 @@ impl Hub {
                 result = ?status,
                 "DDC switch finished without verification"
             );
+            // Emergency focus recovery: if a return-to-local switch failed or
+            // timed out, never leave keyboard/mouse trapped on the remote peer.
+            if j.link.on_peer {
+                self.focus.release_all();
+            }
         }
         self.switch_status = status;
         if let Some(a) = self
@@ -583,6 +590,9 @@ impl Hub {
                 && ((phase == Phase::Request && !l.on_peer)
                     || (phase == Phase::Verify && l.on_peer))
             {
+                if phase == Phase::Request && !l.on_peer {
+                    self.capture_kvm_windows(local, tasks);
+                }
                 self.begin(id.clone(), l.clone(), token, tasks);
             }
             // Concurrent clicks on both ends describe the same operation.

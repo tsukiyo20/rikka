@@ -7,8 +7,9 @@ impl Hub {
     }
     pub(super) fn reconcile(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
         self.drive_switch(local, tasks);
-        self.poll_kvm_delegate();
+        self.poll_kvm_delegate(tasks);
         self.sync_kvm_relay();
+        self.poll_kvm_window_restore(local, tasks);
         let was_running = self.scene.is_some();
         self.advance_scene(local, tasks);
         if was_running && self.scene.is_none() {

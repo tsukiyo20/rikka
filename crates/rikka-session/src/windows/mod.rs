@@ -181,6 +181,7 @@ fn arrange<T>(
 struct Work {
     screens: Vec<DisplayInfo>,
     saved: Option<Vec<Saved>>,
+    delay: Duration,
     active: Weak<()>,
 }
 impl Work {
@@ -188,8 +189,8 @@ impl Work {
         self.active.upgrade().is_none()
     }
     fn run(self) -> Outcome {
-        if self.saved.is_some() {
-            std::thread::sleep(Duration::from_millis(450));
+        if !self.delay.is_zero() {
+            std::thread::sleep(self.delay);
         }
         if self.cancelled() {
             return Outcome::Status(WindowStatus::Cancelled);
@@ -202,15 +203,29 @@ impl Work {
 }
 
 pub(super) struct Completed(u64, Outcome);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PendingTarget {
+    Preset(String),
+    KvmCapture,
+    KvmRestore,
+}
+
 struct Pending {
     id: u64,
-    name: String,
+    target: PendingTarget,
     screens: Vec<DisplayInfo>,
     _active: Arc<()>,
+}
+struct KvmSnapshot {
+    screens: Vec<DisplayInfo>,
+    windows: Vec<Saved>,
 }
 pub(super) struct Manager {
     runner: fn(Work) -> Outcome,
     pending: Option<Pending>,
+    kvm_saved: Option<KvmSnapshot>,
+    kvm_restore_armed: Option<Instant>,
     pub status: WindowStatus,
 }
 impl Default for Manager {
@@ -218,17 +233,27 @@ impl Default for Manager {
         Self {
             runner: Work::run,
             pending: None,
+            kvm_saved: None,
+            kvm_restore_armed: None,
             status: WindowStatus::Idle,
         }
     }
 }
 impl Manager {
     pub fn check(&mut self, screens: &[DisplayInfo], presets: &[String], busy: bool) {
-        if let Some(p) = &self.pending
-            && (busy || !presets.contains(&p.name) || !same_screens(&p.screens, screens))
-        {
-            self.pending = None;
-            self.status = WindowStatus::Cancelled
+        if let Some(p) = &self.pending {
+            let invalid = match &p.target {
+                PendingTarget::Preset(name) => {
+                    busy || !presets.contains(name) || !same_screens(&p.screens, screens)
+                }
+                // Capture runs concurrently with an outgoing DDC switch before HPD fires.
+                PendingTarget::KvmCapture => false,
+                PendingTarget::KvmRestore => busy || !same_screens(&p.screens, screens),
+            };
+            if invalid {
+                self.pending = None;
+                self.status = WindowStatus::Cancelled
+            }
         }
     }
 }
@@ -274,11 +299,16 @@ impl Hub {
         let work = Work {
             screens: screens.clone(),
             saved: (action == WindowAction::Restore).then(|| p.windows.clone()),
+            delay: if action == WindowAction::Restore {
+                Duration::from_millis(450)
+            } else {
+                Duration::ZERO
+            },
             active: Arc::downgrade(&active),
         };
         self.windows.pending = Some(Pending {
             id,
-            name,
+            target: PendingTarget::Preset(name),
             screens,
             _active: active,
         });
@@ -286,24 +316,143 @@ impl Hub {
         let runner = self.windows.runner;
         tasks.spawn_blocking(move || Event::Windows(Completed(id, runner(work))));
     }
+
+    /// Take an ephemeral window-layout snapshot right before a shared monitor
+    /// switches away from this computer so HPD resets can be automatically
+    /// restored when the monitor returns.
+    pub(super) fn capture_kvm_windows(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
+        if self.windows.pending.is_some() {
+            return;
+        }
+        let screens = self.snapshot(local).local_displays;
+        if screens.iter().all(|s| s.hidden) {
+            return;
+        }
+        self.seq += 1;
+        let id = self.seq;
+        let active = Arc::new(());
+        let work = Work {
+            screens: screens.clone(),
+            saved: None,
+            delay: Duration::ZERO,
+            active: Arc::downgrade(&active),
+        };
+        self.windows.pending = Some(Pending {
+            id,
+            target: PendingTarget::KvmCapture,
+            screens,
+            _active: active,
+        });
+        let runner = self.windows.runner;
+        tasks.spawn_blocking(move || Event::Windows(Completed(id, runner(work))));
+    }
+
+    /// Arm automatic restoration of the ephemeral KVM window snapshot once the
+    /// shared monitor returns and its display geometry stabilizes after HPD.
+    pub(super) fn arm_kvm_window_restore(&mut self) {
+        if self.windows.kvm_saved.is_some() {
+            self.windows.kvm_restore_armed = Some(Instant::now());
+        }
+    }
+
+    /// Trigger the armed KVM window restore once the display has returned with
+    /// non-zero visible geometry (waiting up to 6s for HPD settle if needed).
+    pub(super) fn poll_kvm_window_restore(&mut self, local: &Local, tasks: &mut JoinSet<Event>) {
+        let Some(armed_at) = self.windows.kvm_restore_armed else {
+            return;
+        };
+        if self.scene.is_some() || self.switch_job.is_some() || self.windows.pending.is_some() {
+            return;
+        }
+        let Some(saved) = self.windows.kvm_saved.as_ref() else {
+            self.windows.kvm_restore_armed = None;
+            return;
+        };
+        let screens = self.snapshot(local).local_displays;
+        let has_visible = screens
+            .iter()
+            .any(|d| !d.hidden && d.width > 0 && d.height > 0);
+        if !has_visible {
+            if armed_at.elapsed() >= Duration::from_secs(6) {
+                self.windows.kvm_restore_armed = None;
+            }
+            return;
+        }
+        // If DisplayPort HPD temporarily reports a tiny fallback resolution,
+        // wait briefly for the original resolution to come back before restoring.
+        let geometry_matched = saved.screens.iter().all(|old| {
+            old.hidden
+                || screens.iter().any(|cur| {
+                    !cur.hidden
+                        && cur.id == old.id
+                        && cur.width == old.width
+                        && cur.height == old.height
+                })
+        });
+        if !geometry_matched && armed_at.elapsed() < Duration::from_millis(1800) {
+            return;
+        }
+        self.windows.kvm_restore_armed = None;
+        let records = saved.windows.clone();
+        self.seq += 1;
+        let id = self.seq;
+        let active = Arc::new(());
+        let work = Work {
+            screens: screens.clone(),
+            saved: Some(records),
+            delay: Duration::from_millis(650),
+            active: Arc::downgrade(&active),
+        };
+        self.windows.pending = Some(Pending {
+            id,
+            target: PendingTarget::KvmRestore,
+            screens,
+            _active: active,
+        });
+        let runner = self.windows.runner;
+        tasks.spawn_blocking(move || Event::Windows(Completed(id, runner(work))));
+    }
+
     pub(super) fn complete_windows(&mut self, Completed(id, outcome): Completed) {
         if self.windows.pending.as_ref().is_none_or(|p| p.id != id) {
             return;
         }
         let p = self.windows.pending.take().unwrap();
-        self.windows.status = match outcome {
-            Outcome::Status(s) => s,
-            Outcome::Captured(records) => {
-                let mut next = self.vault.clone();
-                let Some(preset) = next.presets.get_mut(&p.name) else {
-                    return;
-                };
-                let count = records.len();
-                preset.windows = records;
-                if self.persist(next).is_ok() {
-                    WindowStatus::Saved(count)
-                } else {
-                    WindowStatus::Unavailable
+        match p.target {
+            PendingTarget::Preset(name) => {
+                self.windows.status = match outcome {
+                    Outcome::Status(s) => s,
+                    Outcome::Captured(records) => {
+                        let mut next = self.vault.clone();
+                        let Some(preset) = next.presets.get_mut(&name) else {
+                            return;
+                        };
+                        let count = records.len();
+                        preset.windows = records;
+                        if self.persist(next).is_ok() {
+                            WindowStatus::Saved(count)
+                        } else {
+                            WindowStatus::Unavailable
+                        }
+                    }
+                }
+            }
+            PendingTarget::KvmCapture => {
+                if let Outcome::Captured(records) = outcome {
+                    tracing::info!(
+                        windows = records.len(),
+                        "captured ephemeral KVM window layout before monitor switch"
+                    );
+                    self.windows.kvm_saved = Some(KvmSnapshot {
+                        screens: p.screens,
+                        windows: records,
+                    });
+                }
+            }
+            PendingTarget::KvmRestore => {
+                if let Outcome::Status(status) = outcome {
+                    tracing::info!(?status, "completed automatic KVM window restore");
+                    self.windows.status = status;
                 }
             }
         }
@@ -437,6 +586,7 @@ mod tests {
             active: Arc::downgrade(&active),
             screens: vec![screen()],
             saved: None,
+            delay: Duration::ZERO,
         };
         let Outcome::Captured(records) = arrange(
             vec![window(1, -1900), window(2, -950)],
