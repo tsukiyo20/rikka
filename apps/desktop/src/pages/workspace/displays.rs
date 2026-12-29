@@ -73,7 +73,7 @@ pub(super) fn section(
             _ => t.ws_routed.into(),
         };
         if matches!(disp.probe.input, InputStatus::Source(1..=255)) {
-            sub.push_str(&format!(" · DDC {}", input_label(disp.probe.input, t)));
+            sub.push_str(&format!(" · {}", input_label(disp.probe.input, t)));
         }
         if let Some((dev, link)) = panel
             && dev.state == State::Connected

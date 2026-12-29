@@ -54,12 +54,12 @@ fn status_line(s: &Snapshot, lang: i18n::Lang) -> String {
     }
 }
 
-fn ddc_port_label(code: u16) -> String {
+fn ddc_port_label(code: u16, t: &i18n::Strings) -> String {
     match code {
         15..=16 => format!("DP {}", code - 14),
         17..=18 => format!("HDMI {}", code - 16),
         27 => "USB-C".into(),
-        n => format!("VCP 0x{n:02X}"),
+        n => format!("{} 0x{n:02X}", t.port_prefix),
     }
 }
 
@@ -113,7 +113,7 @@ fn ready_ddc_switches(s: &Snapshot, t: &i18n::Strings) -> Vec<TrayDdcSwitch> {
                 (peer.name.as_str(), there)
             };
             switches.push(TrayDdcSwitch {
-                label: format!("{} {} · {}", t.switch_ddc, device, ddc_port_label(port)),
+                label: format!("{} {} · {}", t.switch_ddc, device, ddc_port_label(port, t)),
                 peer: peer.id.clone(),
                 screen: link.local.clone(),
                 generation,
@@ -320,6 +320,7 @@ pub fn install(
         };
         let toggle_next = !s.share_enabled;
         let toggle_dispatch = dispatch.clone();
+        let resume_all_dispatch = dispatch.clone();
 
         let lock_dispatch = dispatch.clone();
         let lock_all_dispatch = dispatch.clone();
@@ -327,11 +328,18 @@ pub fn install(
         let cursor_locked = s.options.cursor_locked;
         let show_files = show_files.clone();
         let open_item = open_window.clone();
+        let primary_item = if paused {
+            MenuItem::new(t.resume_all)
+                .disabled(!s.ready || s.service_stopped)
+                .on_select(move || resume_all_dispatch(Command::SetAllPaused(false)))
+        } else {
+            MenuItem::new(toggle_label)
+                .disabled(!s.ready || s.service_stopped)
+                .on_select(move || toggle_dispatch(Command::SetShareEnabled(toggle_next)))
+        };
         let mut menu = vec![
             MenuItem::new(summary.clone()).disabled(true),
-            MenuItem::new(toggle_label)
-                .disabled(!s.ready || s.service_stopped || paused)
-                .on_select(move || toggle_dispatch(Command::SetShareEnabled(toggle_next))),
+            primary_item,
             MenuItem::new(t.tray_lock_cursor)
                 .checked(cursor_locked)
                 .disabled(!s.ready || s.service_stopped || paused || !s.share_enabled)

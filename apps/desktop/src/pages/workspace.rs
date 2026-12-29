@@ -9,7 +9,7 @@ mod presets;
 use crate::{
     i18n,
     pages::devices::Dispatcher,
-    ui::{caption, group, line, page_shell, page_title, section_label, setting_row, toggle_switch},
+    ui::{caption, group, page_shell, page_title, section_label, toggle_switch},
 };
 use crate::{
     theme,
@@ -155,11 +155,15 @@ pub fn page(
                     open,
                 ))
                 .child(if s.options.all_paused {
+                    let resume = dispatch.clone();
                     view()
                         .flex_row()
                         .items_center()
                         .gap(px(8.))
                         .child(caption(t.paused_all))
+                        .child(action(t.resume_all, Kind::Quiet, move || {
+                            resume(Command::SetAllPaused(false))
+                        }))
                 } else {
                     view()
                         .flex_row()
@@ -212,14 +216,6 @@ pub fn page(
         }
         let placement_section =
             devices::placement(&trusted, lang, dispatch.clone(), open_devices.clone());
-        let status_text = match &s.share_state {
-            ShareState::Active(_) => t.share_status_active.to_owned(),
-            ShareState::Idle => t.share_status_idle.to_owned(),
-            ShareState::Paused if s.options.all_paused => t.paused_all.to_owned(),
-            ShareState::Paused => t.share_status_paused.to_owned(),
-            ShareState::Unavailable(stage) => t.input_issue(stage).to_owned(),
-        };
-        let toggle_dispatch = dispatch.clone();
 
         let mut body = view()
             .flex_col()
@@ -255,18 +251,7 @@ pub fn page(
                     .flex_col()
                     .gap(px(8.))
                     .child(section_label(t.ws_section_quick))
-                    .child(
-                        group()
-                            .child(relay_row(&s, t, dispatch.clone()))
-                            .child(line())
-                            .child(setting_row(
-                                t.ws_auto_share,
-                                status_text,
-                                toggle_switch(t.ws_auto_share, s.share_enabled, move |enabled| {
-                                    toggle_dispatch(Command::SetShareEnabled(enabled))
-                                }),
-                            )),
-                    ),
+                    .child(group().child(relay_row(&s, t, dispatch.clone()))),
             ),
         ));
         if let Some(modal) = panels::modal_overlay(&s, t, dispatch.clone(), panel_editor) {

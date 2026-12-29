@@ -4,9 +4,7 @@ use crate::{
     ui::{group, line, page_shell, section_label, segmented, setting_row, toggle_switch},
 };
 use nsh_core::prelude::*;
-use rikka_session::{
-    AudioMode, Command, Edge, KeyRemap, RemapKey, ShareConfig, ShareState, Snapshot,
-};
+use rikka_session::{Command, Edge, KeyRemap, RemapKey, ShareConfig, Snapshot};
 
 pub(super) fn exchange_hint<'a>(
     t: &'a i18n::Strings,
@@ -29,6 +27,7 @@ pub(super) fn exchange_hint<'a>(
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     let switch_recording = signal(false);
     let kvm_recording = signal(false);
+    let advanced_open = signal(false);
     let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
     page_shell(view().child(dynamic(move || {
         let s = stable_state.get();
@@ -41,28 +40,11 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             .filter(|d| d.trusted && matches!(d.state, rikka_session::State::Connected))
             .filter_map(|d| s.diagnostics.get(&d.id))
             .collect();
-        let peer_share_paused = s.share_enabled
-            && !s.options.all_paused
-            && !connected_diags.is_empty()
-            && connected_diags.iter().all(|d| !d.peer_willing);
         let peer_keyboard_off = s.keyboard
             && !s.options.all_paused
             && !connected_diags.is_empty()
             && connected_diags.iter().any(|d| !d.peer_keyboard);
-        let status_text = if s.options.all_paused {
-            t.paused_all.to_owned()
-        } else if peer_share_paused {
-            t.peer_share_paused.to_owned()
-        } else {
-            match &s.share_state {
-                ShareState::Active(_) => t.share_status_active.to_owned(),
-                ShareState::Idle => t.share_status_idle.to_owned(),
-                ShareState::Paused => t.share_status_paused.to_owned(),
-                ShareState::Unavailable(stage) => t.input_issue(stage).to_owned(),
-            }
-        };
 
-        let toggle_dispatch = dispatch.clone();
         let key_dispatch = dispatch.clone();
         let edge_dispatch = dispatch.clone();
         let hz_dispatch = dispatch.clone();
@@ -71,7 +53,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         let fullscreen = dispatch.clone();
         let sync_lock = dispatch.clone();
         let gestures = dispatch.clone();
-        let audio_mode_dispatch = dispatch.clone();
+        let mute_local_dispatch = dispatch.clone();
         let mut peers = view().flex_col().gap(px(16.));
         let mut peer_count = 0usize;
         for peer in s.devices.iter().filter(|d| d.trusted) {
@@ -235,34 +217,25 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         let pause = dispatch.clone();
         let paused = s.options.all_paused;
         let label = if paused { t.resume_all } else { t.pause_all };
-        let input = group()
-            .child(setting_row(
-                if paused { t.paused_all } else { t.nav_sharing },
-                t.paused_hint,
-                crate::ui::action(label, crate::ui::Kind::Quiet, move || {
-                    pause(Command::SetAllPaused(!paused))
-                }),
-            ))
-            .child(line())
-            .child(setting_row(
-                t.sharing_mouse_title,
-                status_text,
-                toggle_switch(t.sharing_mouse_title, s.share_enabled, move |enabled| {
-                    toggle_dispatch(Command::SetShareEnabled(enabled))
-                }),
-            ))
-            .child(line())
-            .child(setting_row(
-                t.sharing_kb_title,
-                if peer_keyboard_off {
-                    t.peer_keyboard_off
-                } else {
-                    t.keyboard_hint
-                },
-                toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
-                    key_dispatch(Command::SetKeyboard(v))
-                }),
-            ));
+        let pause_card = group().child(setting_row(
+            if paused { t.paused_all } else { t.nav_sharing },
+            t.paused_hint,
+            crate::ui::action(label, crate::ui::Kind::Quiet, move || {
+                pause(Command::SetAllPaused(!paused))
+            }),
+        ));
+
+        let input = group().child(setting_row(
+            t.sharing_kb_title,
+            if peer_keyboard_off {
+                t.peer_keyboard_off
+            } else {
+                t.keyboard_hint
+            },
+            toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
+                key_dispatch(Command::SetKeyboard(v))
+            }),
+        ));
         let input = if s.devices.iter().any(|d| s.can_map_mac(d)) {
             let map = dispatch.clone();
             input.child(line()).child(setting_row(
@@ -277,24 +250,22 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         };
 
         let switch_send = dispatch.clone();
-        let kvm_shortcut_send = dispatch.clone();
-        let kvm_relay_send = dispatch.clone();
-        let input = input
-            .child(line())
-            .child(setting_row(
+        let input = input.child(line()).child(setting_row(
+            t.switch_shortcut_title,
+            t.switch_shortcut_desc,
+            crate::pages::files::shortcut_recorder_with(
+                switch_recording,
+                s.options.switch_shortcut.clone(),
+                s.os == "macos",
                 t.switch_shortcut_title,
-                t.switch_shortcut_desc,
-                crate::pages::files::shortcut_recorder_with(
-                    switch_recording,
-                    s.options.switch_shortcut.clone(),
-                    s.os == "macos",
-                    t.switch_shortcut_title,
-                    t,
-                    move |combo| switch_send(Command::SetSwitchShortcut(combo)),
-                ),
-            ))
-            .child(line())
-            .child(setting_row(
+                t,
+                move |combo| switch_send(Command::SetSwitchShortcut(combo)),
+            ),
+        ));
+        let has_shared_monitor = s.kvm.is_some() || !s.panels.is_empty();
+        let input = if has_shared_monitor {
+            let kvm_shortcut_send = dispatch.clone();
+            input.child(line()).child(setting_row(
                 t.kvm_shortcut_title,
                 t.kvm_shortcut_desc,
                 crate::pages::files::shortcut_recorder_with(
@@ -306,14 +277,133 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                     move |combo| kvm_shortcut_send(Command::SetKvmShortcut(combo)),
                 ),
             ))
+        } else {
+            input
+        };
+
+        let behavior = group()
+            .child(setting_row(
+                t.corners,
+                t.corners_hint,
+                toggle_switch(t.corners, s.options.corners, move |v| {
+                    corners(Command::SetCorners(v))
+                }),
+            ))
             .child(line())
             .child(setting_row(
-                t.kvm_auto_relay_title,
-                t.kvm_auto_relay_desc,
-                toggle_switch(t.kvm_auto_relay_title, s.options.kvm_auto_relay, move |v| {
-                    kvm_relay_send(Command::SetKvmAutoRelay(v))
+                t.fullscreen,
+                t.fullscreen_hint,
+                toggle_switch(t.fullscreen, s.options.fullscreen, move |v| {
+                    fullscreen(Command::SetFullscreen(v))
                 }),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.sync_lock_title,
+                t.sync_lock_desc,
+                toggle_switch(t.sync_lock_title, s.options.sync_lock, move |v| {
+                    sync_lock(Command::SetSyncLock(v))
+                }),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.gestures_title,
+                t.gestures_desc,
+                toggle_switch(t.gestures_title, s.options.forward_gestures, move |v| {
+                    gestures(Command::SetForwardGestures(v))
+                }),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.audio_mute_local_title,
+                t.audio_mute_local_desc,
+                toggle_switch(
+                    t.audio_mute_local_title,
+                    s.options.audio_mute_local,
+                    move |v| mute_local_dispatch(Command::SetAudioMuteLocal(v)),
+                ),
             ));
+
+        let advanced_section = view()
+            .flex_col()
+            .gap(px(8.))
+            .child(crate::ui::ghost_button(
+                t.sharing_section_advanced,
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(section_label(t.sharing_section_advanced))
+                    .child(crate::ui::glyph(
+                        if advanced_open.get() {
+                            crate::ui::CHEVRON_UP
+                        } else {
+                            crate::ui::CHEVRON_DOWN
+                        },
+                        13.,
+                        crate::theme::muted(),
+                    )),
+                move || advanced_open.set(!advanced_open.get_untracked()),
+            ))
+            .child(if !advanced_open.get() {
+                view()
+            } else {
+                view()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        group()
+                            .child(setting_row(
+                                t.sharing_edge_title,
+                                t.sharing_edge_desc,
+                                segmented(
+                                    &[
+                                        (i18n::edge_label(lang, Edge::Left), Edge::Left),
+                                        (i18n::edge_label(lang, Edge::Right), Edge::Right),
+                                        (i18n::edge_label(lang, Edge::Top), Edge::Top),
+                                        (i18n::edge_label(lang, Edge::Bottom), Edge::Bottom),
+                                    ],
+                                    cfg.edge,
+                                    move |edge| {
+                                        edge_dispatch(Command::SetShareConfig(ShareConfig {
+                                            edge,
+                                            hz: cfg.hz,
+                                        }))
+                                    },
+                                ),
+                            ))
+                            .child(line())
+                            .child(setting_row(t.sharing_rate_title, t.sharing_rate_desc, {
+                                let choices = [
+                                    (t.gen_lang_auto, 0),
+                                    ("125 Hz", 125),
+                                    ("250 Hz", 250),
+                                    ("500 Hz", 500),
+                                    ("1000 Hz", 1000),
+                                    ("2000 Hz · β", 2000),
+                                    ("4000 Hz · β", 4000),
+                                    ("8000 Hz · β", 8000),
+                                ];
+                                crate::ui::choice_menu(
+                                    t.sharing_rate_title,
+                                    choices,
+                                    cfg.hz,
+                                    move |hz| {
+                                        hz_dispatch(Command::SetShareConfig(ShareConfig {
+                                            edge: cfg.edge,
+                                            hz,
+                                        }))
+                                    },
+                                )
+                            })),
+                    )
+                    .child(remap_panel(
+                        t,
+                        &s.options.key_remaps,
+                        s.os == "macos",
+                        dispatch.clone(),
+                    ))
+            });
 
         let mut body = view().flex_col().gap(px(20.)).child(crate::ui::page_header(
             crate::ui::SHARING,
@@ -333,126 +423,17 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                     ),
             );
         }
-        body.child(
-            view()
-                .flex_col()
-                .gap(px(8.))
-                .child(section_label(t.sharing_section_input))
-                .child(
-                    input
-                        .child(line())
-                        .child(setting_row(
-                            t.sharing_edge_title,
-                            t.sharing_edge_desc,
-                            segmented(
-                                &[
-                                    (i18n::edge_label(lang, Edge::Left), Edge::Left),
-                                    (i18n::edge_label(lang, Edge::Right), Edge::Right),
-                                    (i18n::edge_label(lang, Edge::Top), Edge::Top),
-                                    (i18n::edge_label(lang, Edge::Bottom), Edge::Bottom),
-                                ],
-                                cfg.edge,
-                                move |edge| {
-                                    edge_dispatch(Command::SetShareConfig(ShareConfig {
-                                        edge,
-                                        hz: cfg.hz,
-                                    }))
-                                },
-                            ),
-                        ))
-                        .child(line())
-                        .child(setting_row(t.sharing_rate_title, t.sharing_rate_desc, {
-                            let choices = [
-                                (t.gen_lang_auto, 0),
-                                ("125 Hz", 125),
-                                ("250 Hz", 250),
-                                ("500 Hz", 500),
-                                ("1000 Hz", 1000),
-                                ("2000 Hz · β", 2000),
-                                ("4000 Hz · β", 4000),
-                                ("8000 Hz · β", 8000),
-                            ];
-                            crate::ui::choice_menu(
-                                t.sharing_rate_title,
-                                choices,
-                                cfg.hz,
-                                move |hz| {
-                                    hz_dispatch(Command::SetShareConfig(ShareConfig {
-                                        edge: cfg.edge,
-                                        hz,
-                                    }))
-                                },
-                            )
-                        })),
-                )
-                .child(
-                    group()
-                        .child(setting_row(
-                            t.corners,
-                            t.corners_hint,
-                            toggle_switch(t.corners, s.options.corners, move |v| {
-                                corners(Command::SetCorners(v))
-                            }),
-                        ))
-                        .child(line())
-                        .child(setting_row(
-                            t.fullscreen,
-                            t.fullscreen_hint,
-                            toggle_switch(t.fullscreen, s.options.fullscreen, move |v| {
-                                fullscreen(Command::SetFullscreen(v))
-                            }),
-                        ))
-                        .child(line())
-                        .child(setting_row(
-                            t.sync_lock_title,
-                            t.sync_lock_desc,
-                            toggle_switch(t.sync_lock_title, s.options.sync_lock, move |v| {
-                                sync_lock(Command::SetSyncLock(v))
-                            }),
-                        ))
-                        .child(line())
-                        .child(setting_row(
-                            t.gestures_title,
-                            t.gestures_desc,
-                            toggle_switch(t.gestures_title, s.options.forward_gestures, move |v| {
-                                gestures(Command::SetForwardGestures(v))
-                            }),
-                        ))
-                        .child(line())
-                        .child(setting_row(
-                            t.audio_mode_title,
-                            t.audio_mode_desc,
-                            segmented(
-                                &[
-                                    (t.audio_mode_opus, AudioMode::Opus),
-                                    (t.audio_mode_pcm, AudioMode::LosslessPcm),
-                                ],
-                                s.options.audio_mode,
-                                move |mode| audio_mode_dispatch(Command::SetAudioMode(mode)),
-                            ),
-                        ))
-                        .child(line())
-                        .child(setting_row(
-                            t.audio_mute_local_title,
-                            t.audio_mute_local_desc,
-                            {
-                                let mute_local_dispatch = dispatch.clone();
-                                toggle_switch(
-                                    t.audio_mute_local_title,
-                                    s.options.audio_mute_local,
-                                    move |v| mute_local_dispatch(Command::SetAudioMuteLocal(v)),
-                                )
-                            },
-                        )),
-                )
-                .child(remap_panel(
-                    t,
-                    &s.options.key_remaps,
-                    s.os == "macos",
-                    dispatch.clone(),
-                )),
-        )
-        .child(peers)
+        body.child(pause_card)
+            .child(peers)
+            .child(
+                view()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(section_label(t.sharing_section_input))
+                    .child(input)
+                    .child(behavior),
+            )
+            .child(advanced_section)
     })))
 }
 
@@ -614,7 +595,7 @@ mod tests {
     use nsh_core::element::desktop::window as app_window;
     use nsh_engine::EngineConfig;
     use nsh_testing::{Headless, windowed_root};
-    use rikka_session::LanguagePref;
+    use rikka_session::{LanguagePref, ShareState};
     use std::sync::{Arc, Mutex, OnceLock};
 
     static RECORDED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
@@ -720,11 +701,12 @@ mod tests {
             config
         })
         .unwrap();
-        app.wait_for("共享鼠标").unwrap();
+        app.wait_for("暂停全部共享").unwrap();
         app.press("暂停全部共享").unwrap();
-        app.press("共享鼠标").unwrap();
         app.press("键盘跟随鼠标").unwrap();
         app.press("Mac 键盘自动映射").unwrap();
+        app.press("高级输入设置").unwrap();
+        app.wait_for("左侧").unwrap();
         app.press("左侧").unwrap();
         app.press("500 Hz").unwrap();
         app.choose_menu_item("1000 Hz").unwrap();
@@ -744,7 +726,6 @@ mod tests {
             commands.as_slice(),
             [
                 Command::SetAllPaused(true),
-                Command::SetShareEnabled(false),
                 Command::SetKeyboard(false),
                 Command::SetMacShortcuts(true),
                 Command::SetShareConfig(ShareConfig {
@@ -823,14 +804,12 @@ mod tests {
         let mut app =
             Headless::start(EngineConfig::new(windowed_root::<AudioSharingFixture>())).unwrap();
         app.wait_for("允许向此设备发送本机音频").unwrap();
-        app.press("PCM 无损").unwrap();
         app.press("转发时自动静音本机扬声器").unwrap();
         app.press("允许向此设备发送本机音频").unwrap();
         let commands = AUDIO_RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(
             commands.as_slice(),
             [
-                Command::SetAudioMode(AudioMode::LosslessPcm),
                 Command::SetAudioMuteLocal(false),
                 Command::SetAudioAllowSend(p3, false),
             ] if p3 == "peer-pc"

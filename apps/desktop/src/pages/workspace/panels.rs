@@ -43,7 +43,7 @@ pub(super) fn input_label(status: InputStatus, t: &i18n::Strings) -> String {
         Source(n @ 15..=16) => format!("DP {}", n - 14),
         Source(n @ 17..=18) => format!("HDMI {}", n - 16),
         Source(27) => "USB-C".into(),
-        Source(n) => format!("VCP 0x{n:02X}"),
+        Source(n) => format!("{} 0x{n:02X}", t.port_prefix),
         Unsupported => t.ddc_unsupported.into(),
         NoReply => t.ddc_no_reply.into(),
         Unknown => t.ddc_unknown.into(),

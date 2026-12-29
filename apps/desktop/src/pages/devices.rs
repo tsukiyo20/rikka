@@ -699,7 +699,7 @@ mod tests {
     fn incompatible_protocol_peer_shows_update_hint_without_pair_button() {
         let mut app =
             Headless::start(EngineConfig::new(windowed_root::<IncompatibleFixture>())).unwrap();
-        app.wait_for("协议不兼容 · 请更新本机 Rikka · Windows · v2.0.0")
+        app.wait_for("版本不匹配 · 请更新本机 Rikka · Windows · v2.0.0")
             .unwrap();
         assert!(!app.screen().texts().contains(&"配对"));
     }

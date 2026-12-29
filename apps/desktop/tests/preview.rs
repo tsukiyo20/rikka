@@ -20,7 +20,9 @@ fn empty_workspace_shows_local_only_and_navigates_tabs() {
 
     app.press("Sharing").unwrap();
     app.wait_for("Mouse & Input").unwrap();
-    assert!(app.screen().texts().contains(&"Top"));
+    assert!(!app.screen().texts().contains(&"Top"));
+    app.press("Advanced input").unwrap();
+    app.wait_for("Top").unwrap();
     assert!(app.screen().texts().contains(&"Bottom"));
 
     app.press("General").unwrap();

@@ -405,8 +405,8 @@ pub struct Strings {
     pub ddc_no_reply: &'static str,
     pub ddc_unknown: &'static str,
     pub ddc_unsupported: &'static str,
+    pub port_prefix: &'static str,
     pub ws_local_displays_hint: &'static str,
-    pub ws_auto_share: &'static str,
     pub share_status_active: &'static str,
     pub share_status_idle: &'static str,
     pub share_status_paused: &'static str,
@@ -447,7 +447,7 @@ pub struct Strings {
     // Sharing page
     pub sharing_subtitle: &'static str,
     pub sharing_section_input: &'static str,
-    pub sharing_mouse_title: &'static str,
+    pub sharing_section_advanced: &'static str,
     pub sharing_edge_title: &'static str,
     pub sharing_edge_desc: &'static str,
     pub sharing_rate_title: &'static str,
@@ -472,7 +472,6 @@ pub struct Strings {
     pub audio_local_unsupported: &'static str,
     pub audio_error_prefix: &'static str,
     pub audio_mode_title: &'static str,
-    pub audio_mode_desc: &'static str,
     pub audio_mode_opus: &'static str,
     pub audio_mode_pcm: &'static str,
     pub audio_ws_this_device: &'static str,
@@ -679,6 +678,12 @@ mod tests {
                     t.audio_volume_title,
                 ),
                 ("audio_mute", en.audio_mute, t.audio_mute),
+                ("port_prefix", en.port_prefix, t.port_prefix),
+                (
+                    "sharing_section_advanced",
+                    en.sharing_section_advanced,
+                    t.sharing_section_advanced,
+                ),
             ] {
                 assert_ne!(english, local, "{name} is untranslated in {lang:?}");
             }
