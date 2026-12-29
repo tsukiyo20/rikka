@@ -43,19 +43,15 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Verify the shared desktop build sequence
-        run: python3 apps/desktop/release/bump.py --check
       - run: rustup update stable --no-self-update
       - run: rustup component add rustfmt --toolchain stable
+      - name: Verify the shared desktop build sequence
+        run: cargo +stable xtask bump --check
       - run: cargo +stable fmt --all --check
       - run: cargo +stable test --locked -p rikka-core
       - run: cargo +stable test --locked -p rikka-link -- --ignored local_quic
-      - name: Test release metadata and MSI tables
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y msitools wixl
-          cd "$RUNNER_TEMP"
-          python3 -B -m unittest discover -s "$GITHUB_WORKSPACE/apps/desktop/release"
+      - name: Test release tooling (xtask)
+        run: cargo +stable test --locked -p xtask
       - name: Check dependency advisories
         run: |
           cargo +stable install cargo-deny --locked --version 0.20.2
