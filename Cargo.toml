@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/desktop", "crates/rikka-session", "crates/rikka-core", "crates/rikka-input", "tools/rikka-lab", "tools/rikka-link"]
+members = ["apps/desktop", "crates/rikka-session", "crates/rikka-core", "crates/rikka-input", "crates/rikka-audio", "tools/rikka-lab", "tools/rikka-link"]
 
 [workspace.package]
 version = "1.3.0-beta.1"
@@ -19,6 +19,7 @@ unimplemented = "warn"
 [workspace.dependencies]
 rikka-core = { path = "crates/rikka-core" }
 rikka-input = { path = "crates/rikka-input" }
+rikka-audio = { path = "crates/rikka-audio" }
 rikka-session = { path = "crates/rikka-session" }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
