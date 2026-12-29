@@ -3,7 +3,7 @@ resolver = "3"
 members = ["apps/desktop", "crates/rikka-session", "crates/rikka-core", "crates/rikka-input", "tools/rikka-lab", "tools/rikka-link"]
 
 [workspace.package]
-version = "1.2.10-beta.3"
+version = "1.2.10"
 publish = false
 license = "GPL-3.0-only"
 rust-version = "1.97"
