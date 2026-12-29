@@ -3640,6 +3640,7 @@ dependencies = [
  "objc2-foundation",
  "quinn",
  "rcgen",
+ "rikka-audio",
  "rikka-core",
  "rikka-input",
  "ring",

@@ -63,6 +63,14 @@ pub struct Options {
     pub block_send: BTreeSet<Id>,
     pub block_receive: BTreeSet<Id>,
     pub clipboard: BTreeSet<Id>,
+    /// Peers whose system audio this computer wants to receive and play locally.
+    pub audio_receive: BTreeSet<Id>,
+    /// Peers explicitly permitted to receive this computer's system audio.
+    pub audio_allow_send: BTreeSet<Id>,
+    /// Per-peer audio receive volume percentage (`0..=200`, defaults to 100).
+    pub audio_volume: BTreeMap<Id, u16>,
+    /// Per-peer audio receive mute toggles.
+    pub audio_muted: BTreeSet<Id>,
     /// Peers that require explicit local confirmation before saving incoming files.
     /// Empty by default (paired devices auto-receive verified files into Downloads).
     pub confirm_files: BTreeSet<Id>,
@@ -105,6 +113,10 @@ impl Default for Options {
             block_send: BTreeSet::new(),
             block_receive: BTreeSet::new(),
             clipboard: BTreeSet::new(),
+            audio_receive: BTreeSet::new(),
+            audio_allow_send: BTreeSet::new(),
+            audio_volume: BTreeMap::new(),
+            audio_muted: BTreeSet::new(),
             confirm_files: BTreeSet::new(),
             ddc_grants: BTreeMap::new(),
             ddc_blocked: BTreeMap::new(),
@@ -242,6 +254,27 @@ impl Hub {
             }
             Command::SetClipboard(id, false) => {
                 next.options.clipboard.remove(&id);
+            }
+            Command::SetAudioReceive(id, true) if next.trusted.contains_key(&id) => {
+                next.options.audio_receive.insert(id);
+            }
+            Command::SetAudioReceive(id, false) => {
+                next.options.audio_receive.remove(&id);
+            }
+            Command::SetAudioAllowSend(id, true) if next.trusted.contains_key(&id) => {
+                next.options.audio_allow_send.insert(id);
+            }
+            Command::SetAudioAllowSend(id, false) => {
+                next.options.audio_allow_send.remove(&id);
+            }
+            Command::SetAudioVolume(id, v) if next.trusted.contains_key(&id) && v <= 200 => {
+                next.options.audio_volume.insert(id, v);
+            }
+            Command::SetAudioMuted(id, true) if next.trusted.contains_key(&id) => {
+                next.options.audio_muted.insert(id);
+            }
+            Command::SetAudioMuted(id, false) => {
+                next.options.audio_muted.remove(&id);
             }
             _ => return false,
         }

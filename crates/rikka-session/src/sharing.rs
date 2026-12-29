@@ -59,6 +59,9 @@ impl Hub {
                 extended_keys: true,
                 extended_mouse: true,
                 extended_gestures: true,
+                audio_want: s.options.audio_receive.contains(id) && d.trusted,
+                audio_allow: s.options.audio_allow_send.contains(id) && d.trusted,
+                audio_supported: self.audio.capture_supported(),
                 relay,
                 app_version: local.app_version.clone(),
                 neighbors: s
@@ -166,6 +169,7 @@ impl Hub {
                 stop.drop_changed = self.drop_changed.clone();
                 stop.input_ready = self.input_ready.clone();
                 stop.kvm_trigger = self.kvm_trigger.clone();
+                stop.on_audio_datagram = Some(self.audio.sink_for(id.clone()));
                 permissions(&stop);
                 stop.focus = self.focus.clone();
                 stop.handoff = a.handoff;
@@ -253,5 +257,6 @@ impl Hub {
         self.shares.retain(|id, _| keep.contains(id));
         // Validate drag jobs against the new input permissions and routes.
         self.sync_drags();
+        self.reconcile_audio(local);
     }
 }

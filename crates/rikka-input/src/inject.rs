@@ -76,7 +76,16 @@ pub(crate) async fn run(
                 used = 0;
                 Frame::parse(&bytes, screen, false)?
             }
-            packet = conn.read_datagram() => Frame::parse(&packet?, screen, true)?
+            packet = conn.read_datagram() => {
+                let bytes = packet?;
+                if bytes.first() == Some(&0xA1) {
+                    if let Some(cb) = &stop.on_audio_datagram {
+                        cb(&bytes);
+                    }
+                    continue;
+                }
+                Frame::parse(&bytes, screen, true)?
+            }
         };
         #[cfg(any(windows, target_os = "macos"))]
         let exit = (f.kind == EXIT && crate::verbose_diagnostics()).then(Instant::now);

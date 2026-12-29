@@ -1,5 +1,6 @@
 //! A single background actor owns discovery, pending approvals and live connections.
 mod actor;
+mod audio;
 mod automation;
 mod clipboard;
 mod commands;
@@ -164,6 +165,9 @@ struct Active {
     extended_keys: bool,
     extended_mouse: bool,
     extended_gestures: bool,
+    audio_want: bool,
+    audio_allow: bool,
+    audio_supported: bool,
     relay: bool,
     willing: bool,
     recovery: recovery::Recovery,
@@ -193,6 +197,7 @@ struct Hub {
     lazy_clips: BTreeMap<Id, files::LazyClipJob>,
     downloads: Option<std::path::PathBuf>,
     automation: automation::Engine,
+    audio: audio::AudioHub,
     monitor_io: MonitorIo,
     windows: windows::Manager,
     scene: Option<scenes::Batch>,
@@ -235,6 +240,7 @@ impl Hub {
         Self {
             protection: Default::default(),
             automation: Default::default(),
+            audio: Default::default(),
             receiving_epoch: StopHandle::receiving_epoch,
             input_ready: Default::default(),
             drag_ready: Default::default(),
