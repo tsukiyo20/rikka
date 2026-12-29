@@ -77,7 +77,7 @@ msi_version="${msi_version%.*}.$build"
 mkdir -p "$tmp/Rikka"
 set --
 if [[ -n "${RIKKA_UPDATE_URL:-}${RIKKA_UPDATE_REPO:-}${RIKKA_UPDATE_PUBLIC_KEY:-}" ]]; then
-  python3 apps/desktop/package-updates.py "$version" "$bundle/Contents/Resources" "$tmp/Rikka"
+  cargo xtask package-updates "$version" "$bundle/Contents/Resources" "$tmp/Rikka"
   set -- --features release-updates
 fi
 cargo build "$@" --locked --release -p nsh-app-rikka --bin nsh-app-rikka
@@ -130,5 +130,5 @@ fi
 (cd "$tmp/msi" && wixl ${worker[@]+"${worker[@]}"} -D AppIcon=1 -D "ProductVersion=$msi_version" -a x64 -o "$out/Rikka-Windows-x64.msi" windows.wxs)
 ui_args=()
 if [[ $# -gt 0 && "$version" != *-* ]]; then ui_args+=(--stable); fi
-python3 apps/desktop/release/msi_ui.py "$out/Rikka-Windows-x64.msi" ${ui_args[@]+"${ui_args[@]}"}
+cargo xtask msi-ui "$out/Rikka-Windows-x64.msi" ${ui_args[@]+"${ui_args[@]}"}
 (cd "$tmp" && zip -qr "$out/Rikka-Windows-x64.zip" Rikka)

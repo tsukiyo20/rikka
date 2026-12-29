@@ -128,13 +128,13 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$UPDATE_KEY" > "$key"
           unset UPDATE_KEY
-          python3 apps/desktop/release/prepare.py "$RIKKA_BUILD" "$key" "$RUNNER_TEMP/notes.md"
+          cargo xtask prepare "$RIKKA_BUILD" "$key" "$RUNNER_TEMP/notes.md"
           cargo test --locked -p nsh-app-rikka --features release-updates --test update_release -- --ignored
       - name: Verify draft assets and publish
         if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 apps/desktop/release/publish.py "$RIKKA_BUILD" "$RUNNER_TEMP/notes.md"
+        run: cargo xtask publish "$RIKKA_BUILD" "$RUNNER_TEMP/notes.md"
   channels:
     needs: build
     if: inputs.publish
@@ -148,7 +148,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout: apps/desktop/release
       - name: Sync release binaries to Cloudflare R2 before refreshing feeds
         env:
           GH_TOKEN: ${{ github.token }}
@@ -166,22 +165,12 @@ jobs:
             exit 0
           fi
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-          tags=$(python3 - <<'PY'
-          import json, os, sys
-          sys.path.insert(0, "apps/desktop/release")
-          import channels
-          repo = os.environ["GITHUB_REPOSITORY"]
-          pages = json.loads(channels.gh("api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"))
-          selected = channels.select(r for page in pages for r in page)
-          for tag in sorted(set(selected.values())):
-              print(tag)
-          PY
-          )
+          tags=$(cargo xtask channels --print-tags)
           for tag in $tags; do
             dir="$RUNNER_TEMP/r2-$tag"
             mkdir -p "$dir"
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir"
-            python3 apps/desktop/release/release_notes.py "$dir"
+            cargo xtask verify-notes "$dir"
             aws s3 sync "$dir/" "s3://${R2_BUCKET}/${tag}/" \
               --endpoint-url "$endpoint" \
               --cache-control "public, max-age=31536000, immutable" \
@@ -195,7 +184,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RIKKA_MIRROR_URL: https://dl-rikka.tsukiyooo.com
-        run: python3 apps/desktop/release/channels.py
+        run: cargo xtask channels
       - name: Sync channel feeds to Cloudflare R2
         env:
           GH_TOKEN: ${{ github.token }}

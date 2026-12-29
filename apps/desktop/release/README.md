@@ -24,7 +24,7 @@ To exercise a published Beta update on a clean Windows runner, run **Verify Wind
 
 ## Version and build number
 
-Run `python3 apps/desktop/release/bump.py --version X.Y.Z` from the repository root. For a Beta, use `X.Y.Z-beta.N` instead. Use Python 3.11 or newer. All workspace members inherit the version and publishing policy from the root Cargo.toml. The command updates that manifest, local Cargo.lock entries, nsh.json and Info.plist together. Keep protocol and schema versions independent. The release after 1.2.10-beta.1 (Build 46) uses Build 10047. Each subsequent release advances by one across both channels. Repeating the same version keeps its build.
+Run `cargo xtask bump --version X.Y.Z` from the repository root. For a Beta, use `X.Y.Z-beta.N` instead. All workspace members inherit the version and publishing policy from the root Cargo.toml. The command updates that manifest, local Cargo.lock entries, nsh.json and Info.plist together. Keep protocol and schema versions independent. The release after 1.2.10-beta.1 (Build 46) uses Build 10047. Each subsequent release advances by one across both channels. Repeating the same version keeps its build.
 
 ## Local packaging
 
@@ -41,7 +41,7 @@ export RIKKA_UPDATE_REPO=tsukiyolab/rikka
 export RIKKA_UPDATE_PUBLIC_KEY="$(cat "$HOME/rikka-update.pub")"
 export RIKKA_BUILD="$PWD/target/release-packages/$(date +%s)"
 apps/desktop/package-mac.sh "$RIKKA_BUILD"
-python3 apps/desktop/release/prepare.py "$RIKKA_BUILD" "$HOME/rikka-update.secret" /path/to/notes.md
+cargo xtask prepare "$RIKKA_BUILD" "$HOME/rikka-update.secret" /path/to/notes.md
 cargo test --locked -p nsh-app-rikka --features release-updates --test update_release -- --ignored
 python3 -m unittest discover -s apps/desktop/release
 ```
@@ -59,7 +59,7 @@ Use the same verified draft publisher as Actions from the exact source commit. T
 ```sh
 export GITHUB_REPOSITORY="$RIKKA_UPDATE_REPO"
 export GITHUB_SHA="$(git rev-parse HEAD)"
-python3 apps/desktop/release/publish.py "$RIKKA_BUILD" /path/to/notes.md
+cargo xtask publish "$RIKKA_BUILD" /path/to/notes.md
 ```
 
 | Tag | GitHub pre-release | Eligible channels |
