@@ -56,6 +56,7 @@ pub enum Command {
     SetSpeed(Id, u16),
     SetGame(Id, bool),
     SetClipboard(Id, bool),
+    SetAudioSink(Option<Id>),
     SetAudioReceive(Id, bool),
     SetAudioAllowSend(Id, bool),
     SetAudioVolume(Id, u16),
@@ -458,6 +459,7 @@ impl Hub {
             | Command::SetKvmAutoRelay(_)
             | Command::SetKeyRemaps(_)
             | Command::SetClipboard(..)
+            | Command::SetAudioSink(_)
             | Command::SetAudioReceive(..)
             | Command::SetAudioAllowSend(..)
             | Command::SetAudioVolume(..)

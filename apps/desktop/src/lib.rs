@@ -69,6 +69,10 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
             Command::SetIslandShortcut(shortcut) => s.options.island_shortcut = shortcut,
             Command::SetKvmShortcut(shortcut) => s.options.kvm_shortcut = shortcut,
             Command::SetKvmAutoRelay(on) => s.options.kvm_auto_relay = on,
+            Command::SetAudioSink(target) => {
+                s.options.audio_sink = target;
+                s.options.audio_sink_rev = s.options.audio_sink_rev.saturating_add(1);
+            }
             Command::SetAudioReceive(id, true) => {
                 s.options.audio_receive.insert(id);
             }

@@ -111,40 +111,20 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             };
             let online = matches!(peer.state, rikka_session::State::Connected);
             let current_speed = s.options.speed.get(&peer.id).copied().unwrap_or(100);
-            let audio_recv_on = s.options.audio_receive.contains(&peer.id);
             let audio_send_on = !s.options.audio_block_send.contains(&peer.id);
-            let audio_vol = s.options.audio_volume.get(&peer.id).copied().unwrap_or(100);
-            let audio_muted = s.options.audio_muted.contains(&peer.id);
-            let audio_recv_hint = if diag.is_some_and(|d| d.audio_receiving) {
-                t.audio_receiving_active
-            } else if audio_recv_on && diag.is_some_and(|d| d.audio_sending) {
-                t.audio_loopback_hint
-            } else if audio_recv_on && diag.is_some_and(|d| !d.peer_audio_supported) {
-                t.audio_peer_unsupported
-            } else if audio_recv_on && diag.is_some_and(|d| !d.peer_audio_allow) {
-                t.audio_wait_peer
-            } else {
-                t.audio_receive_desc
-            };
             let audio_send_hint = if !s.audio_capture_supported {
                 t.audio_local_unsupported
             } else if diag.is_some_and(|d| d.audio_sending) {
                 t.audio_sending_active
-            } else if audio_send_on && diag.is_some_and(|d| !d.peer_audio_want) {
+            } else if audio_send_on {
                 t.audio_send_waiting
             } else {
                 t.audio_send_desc
             };
-            let audio_recv_send = dispatch.clone();
-            let audio_recv_id = peer.id.clone();
             let audio_send_dispatch = dispatch.clone();
             let audio_send_id = peer.id.clone();
-            let audio_vol_dispatch = dispatch.clone();
-            let audio_vol_id = peer.id.clone();
-            let audio_mute_dispatch = dispatch.clone();
-            let audio_mute_id = peer.id.clone();
 
-            let mut peer_group = group()
+            let peer_group = group()
                 .child(setting_row(
                     t.send_input,
                     if diag.is_some_and(|d| d.peer_blocks_input) {
@@ -217,51 +197,12 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                 ))
                 .child(line())
                 .child(setting_row(
-                    t.audio_receive_title,
-                    audio_recv_hint,
-                    toggle_switch(t.audio_receive_title, audio_recv_on, move |v| {
-                        audio_recv_send(Command::SetAudioReceive(audio_recv_id.clone(), v))
+                    t.audio_send_title,
+                    audio_send_hint,
+                    toggle_switch(t.audio_send_title, audio_send_on, move |v| {
+                        audio_send_dispatch(Command::SetAudioAllowSend(audio_send_id.clone(), v))
                     }),
                 ));
-            if audio_recv_on {
-                let vol_clamped = audio_vol.min(100);
-                peer_group = peer_group.child(line()).child(setting_row(
-                    t.audio_volume_title,
-                    format!("{vol_clamped}%"),
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(crate::ui::volume_slider(
-                            t.audio_volume_title,
-                            vol_clamped,
-                            move |v| {
-                                audio_vol_dispatch(Command::SetAudioVolume(audio_vol_id.clone(), v))
-                            },
-                        ))
-                        .child(crate::ui::action(
-                            if audio_muted {
-                                t.audio_unmute
-                            } else {
-                                t.audio_mute
-                            },
-                            crate::ui::Kind::Quiet,
-                            move || {
-                                audio_mute_dispatch(Command::SetAudioMuted(
-                                    audio_mute_id.clone(),
-                                    !audio_muted,
-                                ))
-                            },
-                        )),
-                ));
-            }
-            peer_group = peer_group.child(line()).child(setting_row(
-                t.audio_send_title,
-                audio_send_hint,
-                toggle_switch(t.audio_send_title, audio_send_on, move |v| {
-                    audio_send_dispatch(Command::SetAudioAllowSend(audio_send_id.clone(), v))
-                }),
-            ));
             peers = peers.child(
                 view()
                     .flex_col()
@@ -881,20 +822,18 @@ mod tests {
 
         let mut app =
             Headless::start(EngineConfig::new(windowed_root::<AudioSharingFixture>())).unwrap();
-        app.wait_for("接收此设备的音频").unwrap();
+        app.wait_for("允许向此设备发送本机音频").unwrap();
         app.press("PCM 无损").unwrap();
-        app.press("接收此设备的音频").unwrap();
-        app.press("静音").unwrap();
+        app.press("转发时自动静音本机扬声器").unwrap();
         app.press("允许向此设备发送本机音频").unwrap();
         let commands = AUDIO_RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(
             commands.as_slice(),
             [
                 Command::SetAudioMode(AudioMode::LosslessPcm),
-                Command::SetAudioReceive(p1, false),
-                Command::SetAudioMuted(p2, true),
+                Command::SetAudioMuteLocal(false),
                 Command::SetAudioAllowSend(p3, false),
-            ] if p1 == "peer-pc" && p2 == "peer-pc" && p3 == "peer-pc"
+            ] if p3 == "peer-pc"
         ));
     }
 }

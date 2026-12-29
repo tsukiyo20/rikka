@@ -76,6 +76,15 @@ pub struct Options {
     /// Peers whose system audio this computer wants to receive and play locally.
     #[serde(default)]
     pub audio_receive: BTreeSet<Id>,
+    /// Active desk-wide Audio Output Hub device ID (`None` = off / local playback,
+    /// `Some(id)` = all other connected peers stream their system audio to `id`).
+    /// Synced across connected peers via `audio_sink_rev`.
+    #[serde(default)]
+    pub audio_sink: Option<Id>,
+    /// Lamport revision counter for `audio_sink` so any computer on the desk
+    /// can switch or turn off the active audio output hub in one click.
+    #[serde(default)]
+    pub audio_sink_rev: u64,
     /// Trusted peers explicitly blocked from receiving this computer's system
     /// audio. Empty by default so paired devices can listen in one click.
     #[serde(default)]
@@ -141,6 +150,8 @@ impl Default for Options {
             block_receive: BTreeSet::new(),
             clipboard: BTreeSet::new(),
             audio_receive: BTreeSet::new(),
+            audio_sink: None,
+            audio_sink_rev: 0,
             audio_block_send: BTreeSet::new(),
             audio_volume: BTreeMap::new(),
             audio_muted: BTreeSet::new(),
@@ -284,6 +295,10 @@ impl Hub {
             }
             Command::SetClipboard(id, false) => {
                 next.options.clipboard.remove(&id);
+            }
+            Command::SetAudioSink(target) => {
+                next.options.audio_sink = target;
+                next.options.audio_sink_rev = next.options.audio_sink_rev.saturating_add(1);
             }
             Command::SetAudioReceive(id, true) if next.trusted.contains_key(&id) => {
                 next.options.audio_receive.insert(id);

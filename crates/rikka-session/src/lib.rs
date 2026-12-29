@@ -445,7 +445,7 @@ impl Hub {
             Event::Layout(id, n, layout)
                 if self.live.get(&id).is_some_and(|a| a.generation == n) =>
             {
-                self.receive_layout(id, n, layout, local, tasks);
+                self.receive_layout(id, n, *layout, local, tasks);
             }
             Event::ShareEnded(id, n, err)
                 if self.shares.get(&id).is_some_and(|s| s.generation == n) =>
@@ -485,7 +485,7 @@ enum Event {
     Windows(windows::Completed),
     SceneWake,
     Monitor(u64, switching::Completion),
-    Layout(Id, u64, Layout),
+    Layout(Id, u64, Box<Layout>),
     Inbound(Option<Link>),
     DirectDialed(Option<Link>),
     Dialed(Id, u64, bool, Option<Link>),

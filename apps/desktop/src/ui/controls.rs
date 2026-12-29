@@ -186,6 +186,18 @@ pub fn segmented_owned<T: Copy + PartialEq + 'static>(
     selected: T,
     on_select: impl Fn(T) + Clone + 'static,
 ) -> View {
+    let named: Vec<(SharedString, SharedString, T)> = items
+        .iter()
+        .map(|(l, v)| (l.clone(), l.clone(), *v))
+        .collect();
+    segmented_named(&named, selected, on_select)
+}
+
+pub fn segmented_named<T: Copy + PartialEq + 'static>(
+    items: &[(SharedString, SharedString, T)],
+    selected: T,
+    on_select: impl Fn(T) + Clone + 'static,
+) -> View {
     let mut track = view()
         .flex_row()
         .items_center()
@@ -193,12 +205,12 @@ pub fn segmented_owned<T: Copy + PartialEq + 'static>(
         .gap(px(2.))
         .rounded(px(8.))
         .bg(theme::segment_track());
-    for (label, value) in items {
+    for (label, a11y, value) in items {
         let value = *value;
         let is_active = value == selected;
         let on_select = on_select.clone();
         let mut item = button()
-            .accessibility_label(label.clone())
+            .accessibility_label(a11y.clone())
             .on_press(move || on_select(value))
             .h(px(26.))
             .px(px(11.))
