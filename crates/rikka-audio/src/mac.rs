@@ -11,6 +11,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2_foundation::{NSArray, NSNumber, NSString, NSUUID};
 use std::ffi::{c_char, c_void};
+use std::sync::atomic::AtomicU8;
 use std::sync::{Arc, Mutex};
 
 type OSStatus = i32;
@@ -242,6 +243,7 @@ impl SystemAudioCapture {
     /// prevent echo/feedback loops).
     pub fn start(
         epoch: u16,
+        codec: Arc<AtomicU8>,
         on_packet: impl Fn(&[u8]) + Send + Sync + 'static,
     ) -> Result<Self, AudioError> {
         let Some((create_tap, destroy_tap)) = resolve_tap_fns() else {
@@ -364,7 +366,7 @@ impl SystemAudioCapture {
         }
 
         let ctx = Arc::new(CallbackContext {
-            packer: Mutex::new(FramePacker::new(in_rate, in_channels, epoch)),
+            packer: Mutex::new(FramePacker::with_codec(in_rate, in_channels, epoch, codec)),
             on_packet: Box::new(on_packet),
             scratch: Mutex::new(Vec::with_capacity(2048)),
         });

@@ -90,6 +90,7 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
             Command::SetAudioMuted(id, false) => {
                 s.options.audio_muted.remove(&id);
             }
+            Command::SetAudioMode(mode) => s.options.audio_mode = mode,
             _ => {}
         });
     })

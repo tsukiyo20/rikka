@@ -1,5 +1,5 @@
-//! Adaptive jitter buffer with clock-drift-compensating linear resampling and
-//! smooth packet-loss fade-out.
+//! Adaptive jitter buffer with clock-drift-compensating linear resampling,
+//! per-peer Opus decoding + packet-loss concealment (PLC), and smooth fade-out.
 //!
 //! Two independent PCs have crystal oscillators that typically drift by
 //! 20–100 ppm (~1–5 samples/sec at 48 kHz). Without drift compensation, any
@@ -7,7 +7,11 @@
 //! minutes. We track the smoothed queue fill level around a low target depth
 //! (default 20 ms = 4 packets) and nudge the resampling step by up to ±0.4%
 //! (inaudible pitch shift) so the buffer stays centered indefinitely.
-use crate::protocol::{AudioPacket, CHANNELS, FRAME_SAMPLES, i16_to_f32};
+use crate::protocol::{
+    AudioPacket, AudioPayload, CHANNELS, Codec, FRAME_SAMPLES, PACKET_I16_LEN, SAMPLE_RATE,
+    i16_to_f32,
+};
+use rusty_opus::OpusDecoder;
 use std::collections::VecDeque;
 
 /// Target jitter buffer depth in stereo frames (20 ms at 48 kHz = 960 frames).
@@ -32,6 +36,10 @@ pub struct JitterBuffer {
     priming: bool,
     /// Exponentially smoothed fill level in stereo frames.
     smoothed_fill: f64,
+    /// Lazily initialized pure-Rust Opus decoder for this peer stream.
+    opus_decoder: Option<OpusDecoder>,
+    /// Reusable interleaved stereo decode scratch buffer (5 ms = 480 f32s).
+    decode_buf: Vec<f32>,
     /// Total underrun frames (for diagnostics).
     pub underruns: u64,
     /// Total trimmed overflow frames (for diagnostics).
@@ -56,6 +64,8 @@ impl JitterBuffer {
             prev: [0.0; CHANNELS],
             priming: true,
             smoothed_fill: TARGET_DEPTH_FRAMES as f64,
+            opus_decoder: None,
+            decode_buf: vec![0.0; PACKET_I16_LEN],
             underruns: 0,
             overflows: 0,
             dropped_packets: 0,
@@ -69,6 +79,7 @@ impl JitterBuffer {
         self.priming = true;
         self.smoothed_fill = TARGET_DEPTH_FRAMES as f64;
         self.last_seq = None;
+        self.opus_decoder = None;
     }
 
     /// Current buffered audio in stereo frames.
@@ -76,7 +87,7 @@ impl JitterBuffer {
         self.queue.len() / CHANNELS
     }
 
-    /// Push a decoded audio packet into the jitter buffer.
+    /// Push a wire-decoded audio packet into the jitter buffer.
     pub fn push(&mut self, packet: &AudioPacket) {
         if packet.epoch != self.epoch {
             self.epoch = packet.epoch;
@@ -89,11 +100,27 @@ impl JitterBuffer {
                 self.dropped_packets += 1;
                 return;
             }
-            // Insert bounded silence for small gaps (1..=3 missing packets) so
-            // playback continuity stays aligned; larger gaps re-prime cleanly.
+            // Conceal small gaps (1..=3 missing packets) so playback continuity
+            // stays aligned; larger gaps re-prime cleanly.
             if delta > 1 && delta <= 4 && !self.priming {
-                let missing_frames = ((delta - 1) as usize) * FRAME_SAMPLES;
-                self.push_fade_silence(missing_frames);
+                let missing_packets = (delta - 1) as usize;
+                if packet.codec == Codec::Opus
+                    && let Some(dec) = self.opus_decoder.as_mut()
+                {
+                    for _ in 0..missing_packets {
+                        if let Ok(decoded_frames) =
+                            dec.decode(&[], FRAME_SAMPLES, &mut self.decode_buf)
+                        {
+                            for &s in &self.decode_buf[..decoded_frames * CHANNELS] {
+                                self.queue.push_back(s);
+                            }
+                        } else {
+                            push_fade_silence(&mut self.queue, self.prev, FRAME_SAMPLES);
+                        }
+                    }
+                } else {
+                    push_fade_silence(&mut self.queue, self.prev, missing_packets * FRAME_SAMPLES);
+                }
             } else if delta > 4 {
                 self.priming = true;
                 self.queue.clear();
@@ -111,8 +138,37 @@ impl JitterBuffer {
             return;
         }
 
-        for &s in &packet.samples {
-            self.queue.push_back(i16_to_f32(s));
+        match &packet.payload {
+            AudioPayload::Silence => return,
+            AudioPayload::Pcm(samples) => {
+                for &s in samples {
+                    self.queue.push_back(i16_to_f32(s));
+                }
+            }
+            AudioPayload::Opus(bytes) => {
+                if self.opus_decoder.is_none() {
+                    match OpusDecoder::new(SAMPLE_RATE as i32, CHANNELS) {
+                        Ok(dec) => self.opus_decoder = Some(dec),
+                        Err(err) => {
+                            tracing::warn!(error = ?err, "failed to initialize Opus decoder");
+                            return;
+                        }
+                    }
+                }
+                if let Some(dec) = self.opus_decoder.as_mut() {
+                    match dec.decode(bytes, FRAME_SAMPLES, &mut self.decode_buf) {
+                        Ok(decoded_frames) => {
+                            for &s in &self.decode_buf[..decoded_frames * CHANNELS] {
+                                self.queue.push_back(s);
+                            }
+                        }
+                        Err(_) => {
+                            self.dropped_packets += 1;
+                            return;
+                        }
+                    }
+                }
+            }
         }
 
         // Prevent latency runaway if the OS stalled the playback callback.
@@ -120,14 +176,6 @@ impl JitterBuffer {
         if excess > 0 {
             self.queue.drain(..excess * CHANNELS);
             self.overflows += excess as u64;
-        }
-    }
-
-    fn push_fade_silence(&mut self, frames: usize) {
-        for i in 0..frames {
-            let decay = 1.0 - (i as f32 / frames.max(1) as f32);
-            self.queue.push_back(self.prev[0] * decay * 0.25);
-            self.queue.push_back(self.prev[1] * decay * 0.25);
         }
     }
 
@@ -159,7 +207,7 @@ impl JitterBuffer {
         self.smoothed_fill = self.smoothed_fill * 0.96 + fill * 0.04;
         let error = (self.smoothed_fill - TARGET_DEPTH_FRAMES as f64) / TARGET_DEPTH_FRAMES as f64;
         let drift_adjust = (error * 0.002).clamp(-MAX_DRIFT_RATIO, MAX_DRIFT_RATIO);
-        let base_ratio = f64::from(crate::protocol::SAMPLE_RATE) / f64::from(output_sample_rate);
+        let base_ratio = f64::from(SAMPLE_RATE) / f64::from(output_sample_rate);
         let step = base_ratio * (1.0 + drift_adjust);
 
         for frame in dst.as_chunks_mut::<CHANNELS>().0 {
@@ -198,10 +246,21 @@ impl JitterBuffer {
     }
 }
 
+fn push_fade_silence(queue: &mut VecDeque<f32>, prev: [f32; CHANNELS], frames: usize) {
+    for i in 0..frames {
+        let decay = 1.0 - (i as f32 / frames.max(1) as f32);
+        queue.push_back(prev[0] * decay * 0.25);
+        queue.push_back(prev[1] * decay * 0.25);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{Codec, PACKET_I16_LEN, f32_to_i16};
+    use crate::capture::FramePacker;
+    use crate::protocol::f32_to_i16;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicU8;
 
     fn tone_packet(epoch: u16, seq: u32, amp: f32) -> AudioPacket {
         let s = f32_to_i16(amp);
@@ -210,7 +269,7 @@ mod tests {
             seq,
             codec: Codec::Pcm16Le,
             flags: 0,
-            samples: vec![s; PACKET_I16_LEN],
+            payload: AudioPayload::Pcm(vec![s; PACKET_I16_LEN]),
         }
     }
 
@@ -248,5 +307,40 @@ mod tests {
             "buffer stayed bounded: {}",
             jb.buffered_frames()
         );
+    }
+
+    #[test]
+    fn decodes_opus_stream_and_conceals_single_packet_loss() {
+        let codec = Arc::new(AtomicU8::new(Codec::Opus as u8));
+        let mut packer = FramePacker::with_codec(48_000, 2, 1, codec);
+        let mut wire_packets = Vec::new();
+        let mut tone = Vec::with_capacity(FRAME_SAMPLES * CHANNELS * 12);
+        for i in 0..(FRAME_SAMPLES * 12) {
+            let s =
+                (2.0 * std::f32::consts::PI * 440.0 * i as f32 / SAMPLE_RATE as f32).sin() * 0.5;
+            tone.push(s);
+            tone.push(s);
+        }
+        packer.push_f32(&tone, |bytes| wire_packets.push(bytes.to_vec()));
+        assert_eq!(wire_packets.len(), 12);
+
+        let mut jb = JitterBuffer::new();
+        let mut out = vec![0.0f32; FRAME_SAMPLES * CHANNELS];
+        let mut peak = 0.0f32;
+        for (idx, raw) in wire_packets.iter().enumerate() {
+            // Simulate dropping packet #7 to exercise Opus PLC.
+            if idx == 7 {
+                continue;
+            }
+            let pkt = AudioPacket::decode(raw).expect("valid opus");
+            jb.push(&pkt);
+            out.fill(0.0);
+            jb.mix_into(&mut out, 48_000, 1.0);
+            for &s in &out {
+                peak = peak.max(s.abs());
+            }
+        }
+        assert!(peak > 0.2, "expected audible Opus output, peak={peak}");
+        assert_eq!(jb.underruns, 0);
     }
 }

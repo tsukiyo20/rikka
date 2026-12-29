@@ -21,6 +21,16 @@ pub struct CachedEndpoint {
     pub cert: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioMode {
+    /// Low-bandwidth pure-Rust Opus (~128 kbps, 5 ms CELT + PLC).
+    #[default]
+    Opus,
+    /// Uncompressed 48 kHz stereo 16-bit PCM (~1.5 Mbps, zero codec latency).
+    LosslessPcm,
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Options {
@@ -71,6 +81,9 @@ pub struct Options {
     pub audio_volume: BTreeMap<Id, u16>,
     /// Per-peer audio receive mute toggles.
     pub audio_muted: BTreeSet<Id>,
+    /// Preferred codec when receiving LAN audio (`Opus` ~128 kbps or `LosslessPcm` ~1.5 Mbps).
+    #[serde(default)]
+    pub audio_mode: AudioMode,
     /// Peers that require explicit local confirmation before saving incoming files.
     /// Empty by default (paired devices auto-receive verified files into Downloads).
     pub confirm_files: BTreeSet<Id>,
@@ -117,6 +130,7 @@ impl Default for Options {
             audio_allow_send: BTreeSet::new(),
             audio_volume: BTreeMap::new(),
             audio_muted: BTreeSet::new(),
+            audio_mode: AudioMode::Opus,
             confirm_files: BTreeSet::new(),
             ddc_grants: BTreeMap::new(),
             ddc_blocked: BTreeMap::new(),
@@ -275,6 +289,9 @@ impl Hub {
             }
             Command::SetAudioMuted(id, false) => {
                 next.options.audio_muted.remove(&id);
+            }
+            Command::SetAudioMode(mode) => {
+                next.options.audio_mode = mode;
             }
             _ => return false,
         }

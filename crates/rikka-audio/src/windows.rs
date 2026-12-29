@@ -2,6 +2,7 @@
 use crate::AudioError;
 use crate::capture::{FramePacker, push_i16};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use std::sync::atomic::AtomicU8;
 use std::sync::{Arc, Mutex};
 
 pub fn is_supported() -> bool {
@@ -17,6 +18,7 @@ impl SystemAudioCapture {
     /// Start capturing the default Windows output device via WASAPI loopback.
     pub fn start(
         epoch: u16,
+        codec: Arc<AtomicU8>,
         on_packet: impl Fn(&[u8]) + Send + Sync + 'static,
     ) -> Result<Self, AudioError> {
         let host = cpal::default_host();
@@ -33,7 +35,12 @@ impl SystemAudioCapture {
         let in_channels = usize::from(default_cfg.channels()).max(1);
         let config: cpal::StreamConfig = default_cfg.into();
 
-        let packer = Arc::new(Mutex::new(FramePacker::new(in_rate, in_channels, epoch)));
+        let packer = Arc::new(Mutex::new(FramePacker::with_codec(
+            in_rate,
+            in_channels,
+            epoch,
+            codec,
+        )));
         let cb = Arc::new(on_packet);
         let err_fn = |err: cpal::StreamError| {
             tracing::warn!(error = %err, "Windows WASAPI loopback stream error");

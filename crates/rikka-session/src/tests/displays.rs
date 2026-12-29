@@ -33,6 +33,8 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         audio_want: false,
         audio_allow: false,
         audio_supported: false,
+        audio_opus: false,
+        audio_lossless: false,
         relay: false,
         app_version: String::new(),
         neighbors: Default::default(),

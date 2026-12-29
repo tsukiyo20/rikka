@@ -62,6 +62,8 @@ impl Hub {
                 audio_want: s.options.audio_receive.contains(id) && d.trusted,
                 audio_allow: s.options.audio_allow_send.contains(id) && d.trusted,
                 audio_supported: self.audio.capture_supported(),
+                audio_opus: true,
+                audio_lossless: s.options.audio_mode == AudioMode::LosslessPcm,
                 relay,
                 app_version: local.app_version.clone(),
                 neighbors: s

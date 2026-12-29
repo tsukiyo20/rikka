@@ -21,7 +21,9 @@ pub use capture::FramePacker;
 pub use jitter::JitterBuffer;
 pub use mixer::Mixer;
 pub use playback::AudioPlayer;
-pub use protocol::{AUDIO_MAGIC, AudioPacket, CHANNELS, Codec, FRAME_SAMPLES, SAMPLE_RATE};
+pub use protocol::{
+    AUDIO_MAGIC, AudioPacket, AudioPayload, CHANNELS, Codec, FRAME_SAMPLES, SAMPLE_RATE,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AudioError {
@@ -76,23 +78,24 @@ pub struct SystemAudioCapture {
 impl SystemAudioCapture {
     pub fn start(
         epoch: u16,
+        codec: std::sync::Arc<std::sync::atomic::AtomicU8>,
         on_packet: impl Fn(&[u8]) + Send + Sync + 'static,
     ) -> Result<Self, AudioError> {
         #[cfg(target_os = "macos")]
         {
             Ok(Self {
-                _inner: mac::SystemAudioCapture::start(epoch, on_packet)?,
+                _inner: mac::SystemAudioCapture::start(epoch, codec, on_packet)?,
             })
         }
         #[cfg(windows)]
         {
             Ok(Self {
-                _inner: windows::SystemAudioCapture::start(epoch, on_packet)?,
+                _inner: windows::SystemAudioCapture::start(epoch, codec, on_packet)?,
             })
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         {
-            let _ = (epoch, on_packet);
+            let _ = (epoch, codec, on_packet);
             Err(AudioError::UnsupportedPlatform)
         }
     }

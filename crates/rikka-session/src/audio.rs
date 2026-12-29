@@ -2,9 +2,10 @@
 //! anti-loopback enforcement, lazy capture/playback lifecycle, and multi-peer
 //! fan-out/mixing over existing authenticated QUIC datagrams.
 use super::*;
-use rikka_audio::{AUDIO_MAGIC, AudioPacket, AudioPlayer, Mixer, SystemAudioCapture};
+use rikka_audio::{AUDIO_MAGIC, AudioPacket, AudioPlayer, Codec, Mixer, SystemAudioCapture};
 #[cfg(test)]
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, RwLock};
 
 pub(super) struct AudioHub {
@@ -12,6 +13,8 @@ pub(super) struct AudioHub {
     player: Option<AudioPlayer>,
     capture: Option<SystemAudioCapture>,
     send_targets: Arc<RwLock<Vec<quinn::Connection>>>,
+    /// Shared active wire codec for the local capture callback (`Codec::Opus` or `Codec::Pcm16Le`).
+    pub(super) active_codec: Arc<AtomicU8>,
     standby_readers: BTreeMap<Id, tokio::task::AbortHandle>,
     pub(super) receiving: BTreeSet<Id>,
     pub(super) sending: BTreeSet<Id>,
@@ -32,6 +35,7 @@ impl Default for AudioHub {
             player: None,
             capture: None,
             send_targets: Arc::new(RwLock::new(Vec::new())),
+            active_codec: Arc::new(AtomicU8::new(Codec::Opus as u8)),
             standby_readers: BTreeMap::new(),
             receiving: BTreeSet::new(),
             sending: BTreeSet::new(),
@@ -93,6 +97,7 @@ impl Hub {
         let mut want_receive = BTreeSet::new();
         let mut want_send = BTreeSet::new();
         let mut send_conns = Vec::new();
+        let mut all_targets_want_opus = true;
 
         for (id, a) in &self.live {
             if a.state != State::Connected || paused {
@@ -122,8 +127,19 @@ impl Hub {
             if send_active {
                 want_send.insert(id.clone());
                 send_conns.push(a.conn.clone());
+                if !a.audio_opus || a.audio_lossless {
+                    all_targets_want_opus = false;
+                }
             }
         }
+        let desired_codec = if !send_conns.is_empty() && all_targets_want_opus {
+            Codec::Opus
+        } else {
+            Codec::Pcm16Le
+        };
+        self.audio
+            .active_codec
+            .store(desired_codec as u8, Ordering::Relaxed);
 
         // Remove stale peer sources from the mixer when a peer stops or disconnects.
         let removed: Vec<Id> = self
@@ -224,7 +240,8 @@ impl Hub {
         } else if !skip_hw && self.audio.capture.is_none() {
             self.audio.epoch = self.audio.epoch.wrapping_add(1).max(1);
             let targets = Arc::clone(&self.audio.send_targets);
-            match SystemAudioCapture::start(self.audio.epoch, move |pkt| {
+            let codec = Arc::clone(&self.audio.active_codec);
+            match SystemAudioCapture::start(self.audio.epoch, codec, move |pkt| {
                 if let Ok(conns) = targets.try_read() {
                     for conn in conns.iter() {
                         let _ = conn.send_datagram(pkt.to_vec().into());

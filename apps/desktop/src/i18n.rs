@@ -474,6 +474,10 @@ pub struct Strings {
     pub audio_send_waiting: &'static str,
     pub audio_local_unsupported: &'static str,
     pub audio_error_prefix: &'static str,
+    pub audio_mode_title: &'static str,
+    pub audio_mode_desc: &'static str,
+    pub audio_mode_opus: &'static str,
+    pub audio_mode_pcm: &'static str,
     pub sharing_kb_title: &'static str,
 
     // General page

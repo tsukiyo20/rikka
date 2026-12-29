@@ -8,6 +8,7 @@ edition = "2024"
 
 [dependencies]
 cpal = "0.15"
+rusty-opus = "1.2"
 tracing = "0.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -4,7 +4,9 @@ use crate::{
     ui::{group, line, page_shell, section_label, segmented, setting_row, toggle_switch},
 };
 use nsh_core::prelude::*;
-use rikka_session::{Command, Edge, KeyRemap, RemapKey, ShareConfig, ShareState, Snapshot};
+use rikka_session::{
+    AudioMode, Command, Edge, KeyRemap, RemapKey, ShareConfig, ShareState, Snapshot,
+};
 
 pub(super) fn exchange_hint<'a>(
     t: &'a i18n::Strings,
@@ -69,6 +71,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         let fullscreen = dispatch.clone();
         let sync_lock = dispatch.clone();
         let gestures = dispatch.clone();
+        let audio_mode_dispatch = dispatch.clone();
         let mut peers = view().flex_col().gap(px(16.));
         let mut peer_count = 0usize;
         for peer in s.devices.iter().filter(|d| d.trusted) {
@@ -479,6 +482,19 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                             toggle_switch(t.gestures_title, s.options.forward_gestures, move |v| {
                                 gestures(Command::SetForwardGestures(v))
                             }),
+                        ))
+                        .child(line())
+                        .child(setting_row(
+                            t.audio_mode_title,
+                            t.audio_mode_desc,
+                            segmented(
+                                &[
+                                    (t.audio_mode_opus, AudioMode::Opus),
+                                    (t.audio_mode_pcm, AudioMode::LosslessPcm),
+                                ],
+                                s.options.audio_mode,
+                                move |mode| audio_mode_dispatch(Command::SetAudioMode(mode)),
+                            ),
                         )),
                 )
                 .child(remap_panel(
@@ -859,6 +875,7 @@ mod tests {
         let mut app =
             Headless::start(EngineConfig::new(windowed_root::<AudioSharingFixture>())).unwrap();
         app.wait_for("接收此设备的音频").unwrap();
+        app.press("PCM 无损").unwrap();
         app.press("接收此设备的音频").unwrap();
         app.press("静音").unwrap();
         app.press("允许向此设备发送本机音频").unwrap();
@@ -866,6 +883,7 @@ mod tests {
         assert!(matches!(
             commands.as_slice(),
             [
+                Command::SetAudioMode(AudioMode::LosslessPcm),
                 Command::SetAudioReceive(p1, false),
                 Command::SetAudioMuted(p2, true),
                 Command::SetAudioAllowSend(p3, true),
