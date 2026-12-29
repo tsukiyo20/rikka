@@ -51,19 +51,26 @@ windowing, drag-and-drop):
 
 ## 4. Local Build, Package & Sign
 
-1. Build macOS universal bundle + DMG:
+Always set `RIKKA_MIRROR_URL=https://dl-rikka.tsukiyooo.com` for official
+`tsukiyolab/rikka` releases (`cargo xtask` enforces this and refuses to package
+or sign without it unless `RIKKA_ALLOW_NO_MIRROR=1` is explicitly set).
+
+1. Export release environment variables and build macOS universal + Windows x64:
    ```bash
-   ./apps/desktop/package-mac.sh
+   export RIKKA_UPDATE_REPO=tsukiyolab/rikka
+   export RIKKA_MIRROR_URL=https://dl-rikka.tsukiyooo.com
+   export RIKKA_UPDATE_PUBLIC_KEY="$(cat "$HOME/rikka-update.pub")"
+   export RIKKA_BUILD="$PWD/target/release-packages/X.Y.Z"
+   ./apps/desktop/package-mac.sh "$RIKKA_BUILD"
    ```
-2. Build Windows installer / portable bundle (or download artifacts from CI).
-3. Package signed update archives and `latest.json` manifests:
+2. Sign the update manifest and stage all 11 release assets:
    ```bash
-   cargo xtask prepare --help
-   cargo xtask package-updates --help
+   cargo xtask prepare "$RIKKA_BUILD" "$HOME/rikka-update.secret" /path/to/notes.md
    ```
-4. Verify release notes for the tag:
+3. Verify all 5 localized release notes and confirm every URL in
+   `latest.json` points to `https://dl-rikka.tsukiyooo.com/`:
    ```bash
-   cargo xtask verify-notes --tag vX.Y.Z
+   cargo xtask verify-notes "$RIKKA_BUILD/vX.Y.Z" --require-all
    ```
 
 ## 5. Sequential Upload & Channel Verification

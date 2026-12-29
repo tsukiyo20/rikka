@@ -45,6 +45,17 @@ pub fn cli(args: &[String]) -> Result<()> {
         if !valid_repo(&repo) {
             return Err("Expected owner/repository".into());
         }
+        if repo == "tsukiyolab/rikka"
+            && mirror.is_empty()
+            && env::var("RIKKA_ALLOW_NO_MIRROR").ok().as_deref() != Some("1")
+        {
+            return Err(
+                "RIKKA_MIRROR_URL is required for tsukiyolab/rikka releases \
+                 (export RIKKA_MIRROR_URL=https://dl-rikka.tsukiyooo.com, or set \
+                 RIKKA_ALLOW_NO_MIRROR=1 to intentionally bypass)"
+                    .into(),
+            );
+        }
         let base = if mirror.is_empty() {
             format!("https://raw.githubusercontent.com/{repo}/rikka-updates")
         } else {

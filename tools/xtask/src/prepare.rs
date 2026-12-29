@@ -98,6 +98,17 @@ pub fn prepare(build: &Path, key: &Path, notes_src: &Path) -> Result<()> {
         .unwrap_or_default()
         .trim_end_matches('/')
         .to_string();
+    if repo == "tsukiyolab/rikka"
+        && mirror.is_empty()
+        && env::var("RIKKA_ALLOW_NO_MIRROR").ok().as_deref() != Some("1")
+    {
+        return Err(
+            "RIKKA_MIRROR_URL is required for tsukiyolab/rikka releases \
+             (export RIKKA_MIRROR_URL=https://dl-rikka.tsukiyooo.com, or set \
+             RIKKA_ALLOW_NO_MIRROR=1 to intentionally bypass)"
+                .into(),
+        );
+    }
     let (id, name, version) = distribution_info(&root)?;
     let tag = format!("v{version}");
     if rank(&tag).is_none() {
