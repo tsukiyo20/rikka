@@ -253,31 +253,7 @@ impl SystemAudioCapture {
             return Err(AudioError::UnsupportedPlatform);
         };
 
-        // Exclude our own process object so Rikka playback never feeds back.
-        let excluded: Retained<NSArray<NSNumber>> = if let Some(obj_id) = self_process_object_id() {
-            NSArray::from_retained_slice(&[NSNumber::new_u32(obj_id)])
-        } else {
-            NSArray::new()
-        };
-
-        // SAFETY: Standard CoreAudio `CATapDescription` Objective-C initializer.
-        let tap_desc: *mut AnyObject = unsafe {
-            let alloc: *mut AnyObject = msg_send![tap_cls, alloc];
-            let init: *mut AnyObject = msg_send![
-                alloc,
-                initStereoGlobalTapButExcludeProcesses: &*excluded
-            ];
-            if init.is_null() {
-                return Err(AudioError::Device(
-                    "failed to initialize CATapDescription".into(),
-                ));
-            }
-            let _: () = msg_send![init, setMuteBehavior: 0isize];
-            let _: () = msg_send![init, setPrivateTap: true];
-            let name = NSString::from_str("Rikka Audio Tap");
-            let _: () = msg_send![init, setName: &*name];
-            init
-        };
+        let tap_desc = create_tap_description(tap_cls)?;
 
         let mut tap_id: AudioObjectID = 0;
         let status = unsafe { create_tap(tap_desc, &raw mut tap_id) };
@@ -417,6 +393,34 @@ impl SystemAudioCapture {
     }
 }
 
+fn create_tap_description(tap_cls: &AnyClass) -> Result<*mut AnyObject, AudioError> {
+    // Exclude our own process object so Rikka playback never feeds back.
+    let excluded: Retained<NSArray<NSNumber>> = if let Some(obj_id) = self_process_object_id() {
+        NSArray::from_retained_slice(&[NSNumber::new_u32(obj_id)])
+    } else {
+        NSArray::new()
+    };
+
+    // SAFETY: Standard CoreAudio `CATapDescription` Objective-C initializer.
+    unsafe {
+        let alloc: *mut AnyObject = msg_send![tap_cls, alloc];
+        let init: *mut AnyObject = msg_send![
+            alloc,
+            initStereoGlobalTapButExcludeProcesses: &*excluded
+        ];
+        if init.is_null() {
+            return Err(AudioError::Device(
+                "failed to initialize CATapDescription".into(),
+            ));
+        }
+        let _: () = msg_send![init, setMuteBehavior: 0isize];
+        let _: () = msg_send![init, setPrivate: true];
+        let name = NSString::from_str("Rikka Audio Tap");
+        let _: () = msg_send![init, setName: &*name];
+        Ok(init)
+    }
+}
+
 fn build_aggregate_dict(tap_uid: *mut AnyObject) -> Result<*mut AnyObject, AudioError> {
     let Some(dict_cls) = AnyClass::get(c"NSMutableDictionary") else {
         return Err(AudioError::UnsupportedPlatform);
@@ -451,5 +455,35 @@ fn build_aggregate_dict(tap_uid: *mut AnyObject) -> Result<*mut AnyObject, Audio
         let _: () = msg_send![dict, setObject: &*yes, forKey: &*k_tap_auto];
         let _: () = msg_send![dict, setObject: tap_list, forKey: &*k_tap_list];
         Ok(dict)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constructs_catap_description_and_aggregate_dict_without_objc_exception() {
+        if !is_supported() {
+            return;
+        }
+        let tap_cls = AnyClass::get(c"CATapDescription").expect("CATapDescription class");
+        let tap_desc = create_tap_description(tap_cls).expect("create CATapDescription");
+        // SAFETY: `tap_desc` is a valid retained `CATapDescription` instance.
+        unsafe {
+            let is_private: bool = msg_send![tap_desc, isPrivate];
+            assert!(is_private, "CATapDescription should be private");
+            let _: () = msg_send![tap_desc, release];
+        }
+
+        let fake_uid = NSString::from_str("00000000-0000-0000-0000-000000000000");
+        let dict = build_aggregate_dict((&*fake_uid as *const NSString).cast_mut().cast())
+            .expect("build aggregate dict");
+        // SAFETY: `dict` is a valid retained `NSMutableDictionary`.
+        unsafe {
+            let count: usize = msg_send![dict, count];
+            assert_eq!(count, 5);
+            let _: () = msg_send![dict, release];
+        }
     }
 }
