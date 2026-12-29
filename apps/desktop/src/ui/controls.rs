@@ -140,6 +140,38 @@ pub fn toggle_switch(
         )
 }
 
+pub fn volume_slider(
+    label: &'static str,
+    value: u16,
+    on_change: impl Fn(u16) + 'static,
+) -> impl IntoElement {
+    let clamped = f64::from(value.min(100));
+    nsh_base::slider()
+        .accessibility_label(label)
+        .value(nsh_base::SliderValue::Single(clamped))
+        .min(0.0)
+        .max(100.0)
+        .step(1.0)
+        .track_style(|s| s.w(px(140.)).h(px(24.)).justify_center())
+        .indicator_style(|s| s.h(px(5.)).rounded(px(3.)).bg(theme::switch_off()))
+        .range_style(|s| s.rounded(px(3.)).bg(theme::switch_on()))
+        .thumb_style(|s| {
+            s.w(px(16.))
+                .h(px(16.))
+                .rounded(px(8.))
+                .bg(theme::primary_fg())
+                .border_1()
+                .border_color(theme::card_border())
+                .shadow_sm()
+        })
+        .on_change(move |next: &nsh_base::SliderValue| {
+            let v = match *next {
+                nsh_base::SliderValue::Single(n) | nsh_base::SliderValue::Range(_, n) => n,
+            };
+            on_change(v.round().clamp(0.0, 100.0) as u16);
+        })
+}
+
 pub fn segmented<T: Copy + PartialEq + 'static>(
     items: &[(&'static str, T)],
     selected: T,

@@ -117,6 +117,8 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             let audio_muted = s.options.audio_muted.contains(&peer.id);
             let audio_recv_hint = if diag.is_some_and(|d| d.audio_receiving) {
                 t.audio_receiving_active
+            } else if audio_recv_on && diag.is_some_and(|d| d.audio_sending) {
+                t.audio_loopback_hint
             } else if audio_recv_on && diag.is_some_and(|d| !d.peer_audio_supported) {
                 t.audio_peer_unsupported
             } else if audio_recv_on && diag.is_some_and(|d| !d.peer_audio_allow) {
@@ -222,13 +224,21 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                     }),
                 ));
             if audio_recv_on {
+                let vol_clamped = audio_vol.min(100);
                 peer_group = peer_group.child(line()).child(setting_row(
                     t.audio_volume_title,
-                    format!("{audio_vol}%"),
+                    format!("{vol_clamped}%"),
                     view()
                         .flex_row()
                         .items_center()
-                        .gap(px(8.))
+                        .gap(px(10.))
+                        .child(crate::ui::volume_slider(
+                            t.audio_volume_title,
+                            vol_clamped,
+                            move |v| {
+                                audio_vol_dispatch(Command::SetAudioVolume(audio_vol_id.clone(), v))
+                            },
+                        ))
                         .child(crate::ui::action(
                             if audio_muted {
                                 t.audio_unmute
@@ -241,22 +251,6 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                     audio_mute_id.clone(),
                                     !audio_muted,
                                 ))
-                            },
-                        ))
-                        .child(crate::ui::choice_menu(
-                            t.audio_volume_title,
-                            [
-                                ("25%", 25),
-                                ("50%", 50),
-                                ("75%", 75),
-                                ("100%", 100),
-                                ("125%", 125),
-                                ("150%", 150),
-                                ("200%", 200),
-                            ],
-                            audio_vol,
-                            move |v| {
-                                audio_vol_dispatch(Command::SetAudioVolume(audio_vol_id.clone(), v))
                             },
                         )),
                 ));
@@ -495,6 +489,19 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                 s.options.audio_mode,
                                 move |mode| audio_mode_dispatch(Command::SetAudioMode(mode)),
                             ),
+                        ))
+                        .child(line())
+                        .child(setting_row(
+                            t.audio_mute_local_title,
+                            t.audio_mute_local_desc,
+                            {
+                                let mute_local_dispatch = dispatch.clone();
+                                toggle_switch(
+                                    t.audio_mute_local_title,
+                                    s.options.audio_mute_local,
+                                    move |v| mute_local_dispatch(Command::SetAudioMuteLocal(v)),
+                                )
+                            },
                         )),
                 )
                 .child(remap_panel(
