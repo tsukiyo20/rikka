@@ -32,8 +32,8 @@ pub const PCM_PAYLOAD_LEN: usize = PACKET_I16_LEN * 2;
 /// Maximum wire payload bytes allowed for a single 5 ms Opus frame.
 pub const MAX_OPUS_PAYLOAD_LEN: usize = 512;
 
-/// Target Opus bitrate for LAN high-fidelity low-latency audio (~128 kbps).
-pub const OPUS_BITRATE_BPS: i32 = 128_000;
+/// Target Opus bitrate for LAN high-fidelity low-latency audio (~256 kbps).
+pub const OPUS_BITRATE_BPS: i32 = 256_000;
 
 /// Maximum wire packet length (header + 5 ms stereo PCM16LE).
 pub const MAX_PACKET_LEN: usize = HEADER_LEN + PCM_PAYLOAD_LEN;

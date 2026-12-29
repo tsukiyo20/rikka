@@ -112,7 +112,7 @@ impl JitterBuffer {
                             dec.decode(&[], FRAME_SAMPLES, &mut self.decode_buf)
                         {
                             for &s in &self.decode_buf[..decoded_frames * CHANNELS] {
-                                self.queue.push_back(s);
+                                self.queue.push_back(sanitize_sample(s));
                             }
                         } else {
                             push_fade_silence(&mut self.queue, self.prev, FRAME_SAMPLES);
@@ -159,7 +159,7 @@ impl JitterBuffer {
                     match dec.decode(bytes, FRAME_SAMPLES, &mut self.decode_buf) {
                         Ok(decoded_frames) => {
                             for &s in &self.decode_buf[..decoded_frames * CHANNELS] {
-                                self.queue.push_back(s);
+                                self.queue.push_back(sanitize_sample(s));
                             }
                         }
                         Err(_) => {
@@ -182,19 +182,44 @@ impl JitterBuffer {
     /// Pull `out_frames` stereo frames at `output_sample_rate` (adding into `dst`
     /// multiplied by `gain`).
     pub fn mix_into(&mut self, dst: &mut [f32], output_sample_rate: u32, gain: f32) {
+        let mut g = gain;
+        self.mix_into_ramped(dst, output_sample_rate, &mut g, gain, 1.0);
+    }
+
+    /// Pull `out_frames` stereo frames at `output_sample_rate`, smoothly ramping
+    /// `*current_gain` toward `target_gain` by at most `max_gain_step` per stereo
+    /// frame to eliminate volume-slider clicks and startup pops.
+    pub fn mix_into_ramped(
+        &mut self,
+        dst: &mut [f32],
+        output_sample_rate: u32,
+        current_gain: &mut f32,
+        target_gain: f32,
+        max_gain_step: f32,
+    ) {
         let out_frames = dst.len() / CHANNELS;
         if out_frames == 0 || output_sample_rate == 0 {
             return;
         }
+        let step_gain = |cur: &mut f32| -> f32 {
+            let diff = target_gain - *cur;
+            if diff.abs() <= max_gain_step {
+                *cur = target_gain;
+            } else {
+                *cur += diff.signum() * max_gain_step;
+            }
+            *cur
+        };
 
         if self.priming {
             if self.buffered_frames() < TARGET_DEPTH_FRAMES {
                 // Fade residual previous sample smoothly to zero to avoid clicks.
                 for frame in dst.as_chunks_mut::<CHANNELS>().0 {
+                    let g = step_gain(current_gain);
                     self.prev[0] *= 0.92;
                     self.prev[1] *= 0.92;
-                    frame[0] += self.prev[0] * gain;
-                    frame[1] += self.prev[1] * gain;
+                    frame[0] += self.prev[0] * g;
+                    frame[1] += self.prev[1] * g;
                 }
                 return;
             }
@@ -211,6 +236,7 @@ impl JitterBuffer {
         let step = base_ratio * (1.0 + drift_adjust);
 
         for frame in dst.as_chunks_mut::<CHANNELS>().0 {
+            let g = step_gain(current_gain);
             // Advance whole frames consumed by `self.frac`.
             while self.frac >= 1.0 {
                 if self.queue.len() >= CHANNELS {
@@ -227,8 +253,8 @@ impl JitterBuffer {
                 self.underruns += 1;
                 self.prev[0] *= 0.92;
                 self.prev[1] *= 0.92;
-                frame[0] += self.prev[0] * gain;
-                frame[1] += self.prev[1] * gain;
+                frame[0] += self.prev[0] * g;
+                frame[1] += self.prev[1] * g;
                 self.priming = true;
                 self.frac = 0.0;
                 continue;
@@ -239,10 +265,19 @@ impl JitterBuffer {
             let t = self.frac as f32;
             let l = self.prev[0] + (next_l - self.prev[0]) * t;
             let r = self.prev[1] + (next_r - self.prev[1]) * t;
-            frame[0] += l * gain;
-            frame[1] += r * gain;
+            frame[0] += l * g;
+            frame[1] += r * g;
             self.frac += step;
         }
+    }
+}
+
+#[inline]
+fn sanitize_sample(s: f32) -> f32 {
+    if s.is_finite() {
+        s.clamp(-1.5, 1.5)
+    } else {
+        0.0
     }
 }
 

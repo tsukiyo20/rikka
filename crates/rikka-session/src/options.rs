@@ -74,16 +74,30 @@ pub struct Options {
     pub block_receive: BTreeSet<Id>,
     pub clipboard: BTreeSet<Id>,
     /// Peers whose system audio this computer wants to receive and play locally.
+    #[serde(default)]
     pub audio_receive: BTreeSet<Id>,
-    /// Peers explicitly permitted to receive this computer's system audio.
-    pub audio_allow_send: BTreeSet<Id>,
-    /// Per-peer audio receive volume percentage (`0..=200`, defaults to 100).
+    /// Trusted peers explicitly blocked from receiving this computer's system
+    /// audio. Empty by default so paired devices can listen in one click.
+    #[serde(default)]
+    pub audio_block_send: BTreeSet<Id>,
+    /// Per-peer audio receive volume percentage (`0..=100`, defaults to 100).
+    #[serde(default)]
     pub audio_volume: BTreeMap<Id, u16>,
     /// Per-peer audio receive mute toggles.
+    #[serde(default)]
     pub audio_muted: BTreeSet<Id>,
-    /// Preferred codec when receiving LAN audio (`Opus` ~128 kbps or `LosslessPcm` ~1.5 Mbps).
+    /// Preferred codec for LAN audio (`Opus` ~256 kbps or `LosslessPcm` ~1.5 Mbps),
+    /// synced bidirectionally across connected peers via `audio_mode_rev`.
     #[serde(default)]
     pub audio_mode: AudioMode,
+    /// Lamport revision counter for `audio_mode` so either peer can change the
+    /// active transport mode and have the other end sync automatically.
+    #[serde(default)]
+    pub audio_mode_rev: u64,
+    /// When true (default), mute this computer's local speakers while actively
+    /// forwarding its system audio to another device.
+    #[serde(default = "default_true")]
+    pub audio_mute_local: bool,
     /// Peers that require explicit local confirmation before saving incoming files.
     /// Empty by default (paired devices auto-receive verified files into Downloads).
     pub confirm_files: BTreeSet<Id>,
@@ -127,10 +141,12 @@ impl Default for Options {
             block_receive: BTreeSet::new(),
             clipboard: BTreeSet::new(),
             audio_receive: BTreeSet::new(),
-            audio_allow_send: BTreeSet::new(),
+            audio_block_send: BTreeSet::new(),
             audio_volume: BTreeMap::new(),
             audio_muted: BTreeSet::new(),
             audio_mode: AudioMode::Opus,
+            audio_mode_rev: 0,
+            audio_mute_local: true,
             confirm_files: BTreeSet::new(),
             ddc_grants: BTreeMap::new(),
             ddc_blocked: BTreeMap::new(),
@@ -276,12 +292,12 @@ impl Hub {
                 next.options.audio_receive.remove(&id);
             }
             Command::SetAudioAllowSend(id, true) if next.trusted.contains_key(&id) => {
-                next.options.audio_allow_send.insert(id);
+                next.options.audio_block_send.remove(&id);
             }
-            Command::SetAudioAllowSend(id, false) => {
-                next.options.audio_allow_send.remove(&id);
+            Command::SetAudioAllowSend(id, false) if next.trusted.contains_key(&id) => {
+                next.options.audio_block_send.insert(id);
             }
-            Command::SetAudioVolume(id, v) if next.trusted.contains_key(&id) && v <= 200 => {
+            Command::SetAudioVolume(id, v) if next.trusted.contains_key(&id) && v <= 100 => {
                 next.options.audio_volume.insert(id, v);
             }
             Command::SetAudioMuted(id, true) if next.trusted.contains_key(&id) => {
@@ -292,6 +308,10 @@ impl Hub {
             }
             Command::SetAudioMode(mode) => {
                 next.options.audio_mode = mode;
+                next.options.audio_mode_rev = next.options.audio_mode_rev.saturating_add(1);
+            }
+            Command::SetAudioMuteLocal(mute) => {
+                next.options.audio_mute_local = mute;
             }
             _ => return false,
         }

@@ -76,13 +76,13 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
                 s.options.audio_receive.remove(&id);
             }
             Command::SetAudioAllowSend(id, true) => {
-                s.options.audio_allow_send.insert(id);
+                s.options.audio_block_send.remove(&id);
             }
             Command::SetAudioAllowSend(id, false) => {
-                s.options.audio_allow_send.remove(&id);
+                s.options.audio_block_send.insert(id);
             }
             Command::SetAudioVolume(id, vol) => {
-                s.options.audio_volume.insert(id, vol);
+                s.options.audio_volume.insert(id, vol.min(100));
             }
             Command::SetAudioMuted(id, true) => {
                 s.options.audio_muted.insert(id);
@@ -90,7 +90,11 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
             Command::SetAudioMuted(id, false) => {
                 s.options.audio_muted.remove(&id);
             }
-            Command::SetAudioMode(mode) => s.options.audio_mode = mode,
+            Command::SetAudioMode(mode) => {
+                s.options.audio_mode = mode;
+                s.options.audio_mode_rev = s.options.audio_mode_rev.saturating_add(1);
+            }
+            Command::SetAudioMuteLocal(mute) => s.options.audio_mute_local = mute,
             _ => {}
         });
     })

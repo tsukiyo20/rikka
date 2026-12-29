@@ -56,6 +56,8 @@ pub(super) struct Layout {
     #[serde(default)]
     pub audio_lossless: bool,
     #[serde(default)]
+    pub audio_mode_rev: u64,
+    #[serde(default)]
     pub relay: bool,
     #[serde(default)]
     pub app_version: String,
@@ -476,6 +478,16 @@ impl Hub {
         a.introduced.clone_from(&layout.introduced);
         a.relay = layout.relay && layout.handoff;
         a.neighbors.clone_from(&layout.neighbors);
+        if layout.audio_opus && layout.audio_mode_rev > self.vault.options.audio_mode_rev {
+            let synced = if layout.audio_lossless {
+                AudioMode::LosslessPcm
+            } else {
+                AudioMode::Opus
+            };
+            self.vault.options.audio_mode = synced;
+            self.vault.options.audio_mode_rev = layout.audio_mode_rev;
+            let _ = self.persist(self.vault.clone());
+        }
         self.lock_capability(&id, layout.remote_lock, layout.lock_epoch, tasks);
         self.apply_layout(id, layout, local);
     }

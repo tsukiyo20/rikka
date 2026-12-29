@@ -20,21 +20,10 @@ async fn audio_requires_bilateral_consent_prevents_loopback_and_delivers_datagra
     // Disable mock input sharing on A so the standby QUIC datagram reader handles
     // incoming audio datagrams directly (mock_share does not poll read_datagram).
     a.command(Command::SetShareEnabled(false));
-    // Receiver opts in alone: nothing streams until sender also consents.
+    // Trusted peers allow audio forwarding by default: enabling receive on A
+    // activates both sides in one click with no extra popup/toggle on B.
     a.command(Command::SetAudioReceive(bid.clone(), true));
     a.command(Command::SetAudioVolume(bid.clone(), 80));
-    timeout(Duration::from_secs(3), async {
-        while !b.hub.live.get(&aid).is_some_and(|l| l.audio_want) {
-            tokio::select! { r = a.step() => r?, r = b.step() => r? }
-        }
-        Ok::<_, Error>(())
-    })
-    .await??;
-    assert!(!a.hub.audio.receiving.contains(&bid));
-    assert!(!b.hub.audio.sending.contains(&aid));
-
-    // Sender grants permission -> both sides activate in default Opus mode.
-    b.command(Command::SetAudioAllowSend(aid.clone(), true));
     timeout(Duration::from_secs(3), async {
         while !(a.hub.audio.receiving.contains(&bid) && b.hub.audio.sending.contains(&aid)) {
             tokio::select! { r = a.step() => r?, r = b.step() => r? }
@@ -48,10 +37,24 @@ async fn audio_requires_bilateral_consent_prevents_loopback_and_delivers_datagra
         "default mode between modern peers should negotiate Opus"
     );
 
-    // Switching receiver preference to LosslessPcm updates sender codec live.
+    // Switching mode on A syncs both A and B to LosslessPcm live.
     a.command(Command::SetAudioMode(AudioMode::LosslessPcm));
     timeout(Duration::from_secs(3), async {
-        while b.hub.audio.active_codec.load(Ordering::Relaxed) != Codec::Pcm16Le as u8 {
+        while b.hub.vault.options.audio_mode != AudioMode::LosslessPcm
+            || b.hub.audio.active_codec.load(Ordering::Relaxed) != Codec::Pcm16Le as u8
+        {
+            tokio::select! { r = a.step() => r?, r = b.step() => r? }
+        }
+        Ok::<_, Error>(())
+    })
+    .await??;
+
+    // Switching mode back on B (the sender) also syncs A and the live link back to Opus.
+    b.command(Command::SetAudioMode(AudioMode::Opus));
+    timeout(Duration::from_secs(3), async {
+        while a.hub.vault.options.audio_mode != AudioMode::Opus
+            || b.hub.audio.active_codec.load(Ordering::Relaxed) != Codec::Opus as u8
+        {
             tokio::select! { r = a.step() => r?, r = b.step() => r? }
         }
         Ok::<_, Error>(())
@@ -122,8 +125,18 @@ async fn audio_crash_guard_disables_persisted_audio_on_startup_after_uncleaned_m
 
     let peer_id = Id::from("peer-crash-test");
     let mut vault = Vault::new()?;
+    vault.trusted.insert(
+        peer_id.clone(),
+        crate::store::TrustedDevice {
+            name: "Peer".into(),
+            os: "windows".into(),
+            edge: Edge::Right,
+            pos: None,
+            hidden: false,
+            displays: vec![],
+        },
+    );
     vault.options.audio_receive.insert(peer_id.clone());
-    vault.options.audio_allow_send.insert(peer_id.clone());
 
     // Without a stale guard file, startup leaves persisted audio flags intact.
     assert!(!crate::audio::recover_from_crash_guard(
@@ -131,7 +144,7 @@ async fn audio_crash_guard_disables_persisted_audio_on_startup_after_uncleaned_m
         &mut vault
     ));
     assert!(vault.options.audio_receive.contains(&peer_id));
-    assert!(vault.options.audio_allow_send.contains(&peer_id));
+    assert!(!vault.options.audio_block_send.contains(&peer_id));
 
     // Simulate a previous run that crashed while initializing native audio.
     std::fs::write(&guard_path, b"1")?;
@@ -144,7 +157,7 @@ async fn audio_crash_guard_disables_persisted_audio_on_startup_after_uncleaned_m
         "guard file must be removed on recovery"
     );
     assert!(vault.options.audio_receive.is_empty());
-    assert!(vault.options.audio_allow_send.is_empty());
+    assert!(vault.options.audio_block_send.contains(&peer_id));
 
     // Reconciling with crash_tripped preserves the recovery notice for the UI.
     let mut node = Node::new("RecoveredMac", vault)?;

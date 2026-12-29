@@ -79,23 +79,24 @@ impl SystemAudioCapture {
     pub fn start(
         epoch: u16,
         codec: std::sync::Arc<std::sync::atomic::AtomicU8>,
+        mute_local: bool,
         on_packet: impl Fn(&[u8]) + Send + Sync + 'static,
     ) -> Result<Self, AudioError> {
         #[cfg(target_os = "macos")]
         {
             Ok(Self {
-                _inner: mac::SystemAudioCapture::start(epoch, codec, on_packet)?,
+                _inner: mac::SystemAudioCapture::start(epoch, codec, mute_local, on_packet)?,
             })
         }
         #[cfg(windows)]
         {
             Ok(Self {
-                _inner: windows::SystemAudioCapture::start(epoch, codec, on_packet)?,
+                _inner: windows::SystemAudioCapture::start(epoch, codec, mute_local, on_packet)?,
             })
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         {
-            let _ = (epoch, codec, on_packet);
+            let _ = (epoch, codec, mute_local, on_packet);
             Err(AudioError::UnsupportedPlatform)
         }
     }
