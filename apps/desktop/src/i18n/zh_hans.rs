@@ -450,6 +450,10 @@ pub(super) const STRINGS: Strings = Strings {
     audio_send_waiting: "已允许；对方开启接收音频后立即开始转发",
     audio_local_unsupported: "零驱动系统音频捕获需要 macOS 14.2+ 或 Windows",
     audio_error_prefix: "音频转发暂不可用",
+    audio_mode_title: "音频传输模式",
+    audio_mode_desc: "Opus 压缩（~128 kbps）更省 Wi-Fi 带宽且带丢包补偿；PCM 无损（~1.5 Mbps）零压缩延迟。",
+    audio_mode_opus: "Opus 压缩",
+    audio_mode_pcm: "PCM 无损",
 
     gen_subtitle: "外观、语言、启动项与局域网诊断",
     gen_section_appearance: "外观与语言",

@@ -466,6 +466,10 @@ pub(super) const STRINGS: Strings = Strings {
     audio_send_waiting: "허용됨(상대 기기가 오디오 수신을 켜면 즉시 시작)",
     audio_local_unsupported: "드라이버 없는 오디오 캡처는 macOS 14.2+ 또는 Windows가 필요합니다",
     audio_error_prefix: "오디오 전달을 사용할 수 없음",
+    audio_mode_title: "오디오 전송 모드",
+    audio_mode_desc: "Opus 압축(~128 kbps)은 Wi-Fi 대역폭을 절약하고 패킷 손실 보정을 지원합니다. PCM 무손실(~1.5 Mbps)은 비압축 초저지연으로 전송합니다.",
+    audio_mode_opus: "Opus 압축",
+    audio_mode_pcm: "PCM 무손실",
 
     gen_subtitle: "외관, 언어, 시작 설정 및 링크 진단",
     gen_section_appearance: "외관 및 언어",

@@ -296,6 +296,8 @@ impl Hub {
                 audio_want: false,
                 audio_allow: false,
                 audio_supported: false,
+                audio_opus: false,
+                audio_lossless: false,
                 relay: false,
                 app_version: String::new(),
                 introduced: Default::default(),

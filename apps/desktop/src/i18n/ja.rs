@@ -466,6 +466,10 @@ pub(super) const STRINGS: Strings = Strings {
     audio_send_waiting: "許可済み（相手が音声受信を有効にすると開始します）",
     audio_local_unsupported: "ドライバ不要の音声キャプチャには macOS 14.2+ または Windows が必要です",
     audio_error_prefix: "音声転送を利用できません",
+    audio_mode_title: "音声転送モード",
+    audio_mode_desc: "Opus 圧縮（約128 kbps）は Wi-Fi 帯域を節約しパケットロス補完に対応します。PCM ロスレス（約1.5 Mbps）は非圧縮で低遅延です。",
+    audio_mode_opus: "Opus 圧縮",
+    audio_mode_pcm: "PCM ロスレス",
 
     gen_subtitle: "外観・言語・起動設定とリンク診断",
     gen_section_appearance: "外観と言語",

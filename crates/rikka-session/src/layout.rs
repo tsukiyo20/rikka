@@ -52,6 +52,10 @@ pub(super) struct Layout {
     #[serde(default)]
     pub audio_supported: bool,
     #[serde(default)]
+    pub audio_opus: bool,
+    #[serde(default)]
+    pub audio_lossless: bool,
+    #[serde(default)]
     pub relay: bool,
     #[serde(default)]
     pub app_version: String,
@@ -467,6 +471,8 @@ impl Hub {
         a.audio_want = layout.audio_want;
         a.audio_allow = layout.audio_allow;
         a.audio_supported = layout.audio_supported;
+        a.audio_opus = layout.audio_opus;
+        a.audio_lossless = layout.audio_lossless;
         a.introduced.clone_from(&layout.introduced);
         a.relay = layout.relay && layout.handoff;
         a.neighbors.clone_from(&layout.neighbors);

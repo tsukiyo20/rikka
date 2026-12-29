@@ -468,6 +468,10 @@ pub(super) const STRINGS: Strings = Strings {
     audio_send_waiting: "Allowed; streaming starts when the other computer enables Receive audio",
     audio_local_unsupported: "Zero-driver audio capture requires macOS 14.2+ or Windows",
     audio_error_prefix: "Audio forwarding unavailable",
+    audio_mode_title: "Audio streaming mode",
+    audio_mode_desc: "Opus (~128 kbps) saves Wi-Fi bandwidth with packet-loss concealment; Lossless PCM (~1.5 Mbps) skips compression.",
+    audio_mode_opus: "Opus (128 kbps)",
+    audio_mode_pcm: "Lossless PCM",
 
     gen_subtitle: "Appearance, language, startup & diagnostics",
     gen_section_appearance: "Appearance & Language",

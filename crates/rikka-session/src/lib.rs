@@ -87,7 +87,7 @@ pub use files::{
 };
 pub use kvm::{KvmHost, KvmState};
 use layout::Layout;
-pub use options::{DEFAULT_ISLAND_SHORTCUT, Options};
+pub use options::{AudioMode, DEFAULT_ISLAND_SHORTCUT, Options};
 pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
 pub use paste_file::{clipboard_to_file_on_pasteboard, paste_clipboard_as_file};
 use quality::Quality;
@@ -168,6 +168,8 @@ struct Active {
     audio_want: bool,
     audio_allow: bool,
     audio_supported: bool,
+    audio_opus: bool,
+    audio_lossless: bool,
     relay: bool,
     willing: bool,
     recovery: recovery::Recovery,

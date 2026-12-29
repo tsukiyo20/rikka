@@ -81,7 +81,9 @@ impl Mixer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{CHANNELS, Codec, FRAME_SAMPLES, PACKET_I16_LEN, f32_to_i16};
+    use crate::protocol::{
+        AudioPayload, CHANNELS, Codec, FRAME_SAMPLES, PACKET_I16_LEN, f32_to_i16,
+    };
 
     #[test]
     fn mixes_multiple_peers_with_soft_limiting() {
@@ -91,7 +93,7 @@ mod tests {
             seq,
             codec: Codec::Pcm16Le,
             flags: 0,
-            samples: vec![f32_to_i16(amp); PACKET_I16_LEN],
+            payload: AudioPayload::Pcm(vec![f32_to_i16(amp); PACKET_I16_LEN]),
         };
         for seq in 1..=5 {
             mixer.push("pc-1", &make(seq, 0.7));

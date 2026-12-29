@@ -60,6 +60,7 @@ pub enum Command {
     SetAudioAllowSend(Id, bool),
     SetAudioVolume(Id, u16),
     SetAudioMuted(Id, bool),
+    SetAudioMode(AudioMode),
     SetDropDestination(Id, DropDestination),
     SetIslandDestination(DropDestination),
     SetDirectFiles(Id, bool),
@@ -459,7 +460,8 @@ impl Hub {
             | Command::SetAudioReceive(..)
             | Command::SetAudioAllowSend(..)
             | Command::SetAudioVolume(..)
-            | Command::SetAudioMuted(..)) => {
+            | Command::SetAudioMuted(..)
+            | Command::SetAudioMode(_)) => {
                 if !self.update_options(cmd) {
                     return;
                 }

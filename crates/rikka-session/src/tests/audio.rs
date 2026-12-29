@@ -1,5 +1,5 @@
 use super::*;
-use rikka_audio::protocol::{AudioPacket, Codec, PACKET_I16_LEN};
+use rikka_audio::protocol::{AudioPacket, AudioPayload, Codec, PACKET_I16_LEN};
 use std::sync::atomic::Ordering;
 
 #[tokio::test]
@@ -33,10 +33,25 @@ async fn audio_requires_bilateral_consent_prevents_loopback_and_delivers_datagra
     assert!(!a.hub.audio.receiving.contains(&bid));
     assert!(!b.hub.audio.sending.contains(&aid));
 
-    // Sender grants permission -> both sides activate.
+    // Sender grants permission -> both sides activate in default Opus mode.
     b.command(Command::SetAudioAllowSend(aid.clone(), true));
     timeout(Duration::from_secs(3), async {
         while !(a.hub.audio.receiving.contains(&bid) && b.hub.audio.sending.contains(&aid)) {
+            tokio::select! { r = a.step() => r?, r = b.step() => r? }
+        }
+        Ok::<_, Error>(())
+    })
+    .await??;
+    assert_eq!(
+        b.hub.audio.active_codec.load(Ordering::Relaxed),
+        Codec::Opus as u8,
+        "default mode between modern peers should negotiate Opus"
+    );
+
+    // Switching receiver preference to LosslessPcm updates sender codec live.
+    a.command(Command::SetAudioMode(AudioMode::LosslessPcm));
+    timeout(Duration::from_secs(3), async {
+        while b.hub.audio.active_codec.load(Ordering::Relaxed) != Codec::Pcm16Le as u8 {
             tokio::select! { r = a.step() => r?, r = b.step() => r? }
         }
         Ok::<_, Error>(())
@@ -49,7 +64,7 @@ async fn audio_requires_bilateral_consent_prevents_loopback_and_delivers_datagra
         seq: 1,
         codec: Codec::Pcm16Le,
         flags: 0,
-        samples: vec![1234; PACKET_I16_LEN],
+        payload: AudioPayload::Pcm(vec![1234; PACKET_I16_LEN]),
     };
     let mut wire = Vec::new();
     pkt.encode(&mut wire);

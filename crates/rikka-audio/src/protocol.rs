@@ -1,13 +1,12 @@
 //! Compact QUIC-datagram audio packet format.
 //!
-//! Designed for LAN ultra-low-latency streaming:
+//! Designed for LAN ultra-low-latency streaming with dual codec modes:
 //! - Magic byte `AUDIO_MAGIC` (`0xA1`) cleanly separates audio datagrams from
 //!   input motion datagrams on a shared QUIC connection.
-//! - Codec byte (`Codec::Pcm16Le` = `1`, reserved `Codec::Opus` = `2`) lets
-//!   future releases add compressed codecs without breaking framing.
-//! - 5 ms stereo 48 kHz 16-bit PCM = 240 frames * 2 channels * 2 bytes = 960 B,
-//!   so header (12 B) + payload (960 B) = 972 B fits safely inside a single
-//!   1200-byte QUIC datagram MTU with zero fragmentation and zero codec latency.
+//! - `Codec::Opus` (`2`, default): 5 ms 48 kHz stereo CELT (~128 kbps, ~90 B/pkt)
+//!   via pure-Rust `rusty-opus` with built-in packet-loss concealment (PLC).
+//! - `Codec::Pcm16Le` (`1`, lossless): 5 ms 48 kHz stereo 16-bit PCM (960 B + 12 B
+//!   header = 972 B/pkt), zero codec latency, fits inside a single 1200 B QUIC MTU.
 
 /// First byte of every audio QUIC datagram (disjoint from `rikka-input` frame tags).
 pub const AUDIO_MAGIC: u8 = 0xA1;
@@ -30,6 +29,12 @@ pub const HEADER_LEN: usize = 12;
 /// Byte length of a full PCM16LE 5 ms stereo payload.
 pub const PCM_PAYLOAD_LEN: usize = PACKET_I16_LEN * 2;
 
+/// Maximum wire payload bytes allowed for a single 5 ms Opus frame.
+pub const MAX_OPUS_PAYLOAD_LEN: usize = 512;
+
+/// Target Opus bitrate for LAN high-fidelity low-latency audio (~128 kbps).
+pub const OPUS_BITRATE_BPS: i32 = 128_000;
+
 /// Maximum wire packet length (header + 5 ms stereo PCM16LE).
 pub const MAX_PACKET_LEN: usize = HEADER_LEN + PCM_PAYLOAD_LEN;
 
@@ -45,7 +50,7 @@ pub const DTX_SILENCE_THRESHOLD: f32 = 0.0005;
 pub enum Codec {
     /// Uncompressed 48 kHz stereo signed 16-bit little-endian PCM.
     Pcm16Le = 1,
-    /// Reserved for future Opus support.
+    /// Pure-Rust Opus 48 kHz stereo 5 ms CELT frame (~128 kbps).
     Opus = 2,
 }
 
@@ -59,7 +64,18 @@ impl Codec {
     }
 }
 
-/// Decoded audio datagram header + PCM payload.
+/// Wire payload carried by an [`AudioPacket`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AudioPayload {
+    /// DTX silence marker (no audio bytes transmitted).
+    Silence,
+    /// Interleaved stereo `i16` samples (`PACKET_I16_LEN` entries).
+    Pcm(Vec<i16>),
+    /// Raw Opus encoded frame bytes (5 ms @ 48 kHz stereo).
+    Opus(Vec<u8>),
+}
+
+/// Decoded audio datagram header + payload.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AudioPacket {
     /// Session epoch so stale packets from a previous start/stop cycle are dropped.
@@ -68,34 +84,46 @@ pub struct AudioPacket {
     pub seq: u32,
     pub codec: Codec,
     pub flags: u8,
-    /// Interleaved stereo `i16` samples (`PACKET_I16_LEN` for PCM, empty for silence DTX).
-    pub samples: Vec<i16>,
+    pub payload: AudioPayload,
 }
 
 impl AudioPacket {
     pub fn is_silence(&self) -> bool {
-        self.flags & FLAG_SILENCE != 0
+        self.flags & FLAG_SILENCE != 0 || matches!(self.payload, AudioPayload::Silence)
     }
 
-    /// Encode a 5 ms stereo PCM packet (or silence DTX packet) into `out`.
+    /// Encode an audio packet (PCM, Opus, or DTX silence) into `out`.
     pub fn encode(&self, out: &mut Vec<u8>) {
         out.clear();
-        let payload_len = if self.is_silence() {
-            0
-        } else {
-            self.samples.len() * 2
+        let (flags, payload_len) = match &self.payload {
+            AudioPayload::Silence => (self.flags | FLAG_SILENCE, 0),
+            AudioPayload::Pcm(samples) if self.flags & FLAG_SILENCE == 0 => {
+                (self.flags, samples.len() * 2)
+            }
+            AudioPayload::Opus(bytes) if self.flags & FLAG_SILENCE == 0 => {
+                (self.flags, bytes.len())
+            }
+            _ => (self.flags | FLAG_SILENCE, 0),
         };
         out.reserve(HEADER_LEN + payload_len);
         out.push(AUDIO_MAGIC);
         out.push(self.codec as u8);
-        out.push(self.flags);
+        out.push(flags);
         out.push(0); // reserved
         out.extend_from_slice(&self.epoch.to_le_bytes());
         out.extend_from_slice(&self.seq.to_le_bytes());
         out.extend_from_slice(&(payload_len as u16).to_le_bytes());
-        if !self.is_silence() {
-            for &s in &self.samples {
-                out.extend_from_slice(&s.to_le_bytes());
+        if flags & FLAG_SILENCE == 0 {
+            match &self.payload {
+                AudioPayload::Pcm(samples) => {
+                    for &s in samples {
+                        out.extend_from_slice(&s.to_le_bytes());
+                    }
+                }
+                AudioPayload::Opus(bytes) => {
+                    out.extend_from_slice(bytes);
+                }
+                AudioPayload::Silence => {}
             }
         }
     }
@@ -123,7 +151,7 @@ impl AudioPacket {
                 seq,
                 codec,
                 flags,
-                samples: Vec::new(),
+                payload: AudioPayload::Silence,
             });
         }
         match codec {
@@ -140,10 +168,21 @@ impl AudioPacket {
                     seq,
                     codec,
                     flags,
-                    samples,
+                    payload: AudioPayload::Pcm(samples),
                 })
             }
-            Codec::Opus => None,
+            Codec::Opus => {
+                if payload_len == 0 || payload_len > MAX_OPUS_PAYLOAD_LEN {
+                    return None;
+                }
+                Some(Self {
+                    epoch,
+                    seq,
+                    codec,
+                    flags,
+                    payload: AudioPayload::Opus(bytes[HEADER_LEN..].to_vec()),
+                })
+            }
         }
     }
 }
@@ -184,7 +223,7 @@ mod tests {
             seq: 42_000,
             codec: Codec::Pcm16Le,
             flags: 0,
-            samples: samples.clone(),
+            payload: AudioPayload::Pcm(samples),
         };
         let mut buf = Vec::new();
         pkt.encode(&mut buf);
@@ -193,7 +232,24 @@ mod tests {
             buf.len() < 1200,
             "must fit inside standard QUIC datagram MTU"
         );
-        let decoded = AudioPacket::decode(&buf).expect("valid packet");
+        let decoded = AudioPacket::decode(&buf).expect("valid pcm packet");
+        assert_eq!(decoded, pkt);
+    }
+
+    #[test]
+    fn opus_packet_round_trips_compactly() {
+        let opus_frame = vec![0xFC, 0x01, 0x02, 0x03, 0x04, 0x05];
+        let pkt = AudioPacket {
+            epoch: 2,
+            seq: 123,
+            codec: Codec::Opus,
+            flags: 0,
+            payload: AudioPayload::Opus(opus_frame.clone()),
+        };
+        let mut buf = Vec::new();
+        pkt.encode(&mut buf);
+        assert_eq!(buf.len(), HEADER_LEN + opus_frame.len());
+        let decoded = AudioPacket::decode(&buf).expect("valid opus packet");
         assert_eq!(decoded, pkt);
     }
 
@@ -202,16 +258,16 @@ mod tests {
         let pkt = AudioPacket {
             epoch: 3,
             seq: 99,
-            codec: Codec::Pcm16Le,
+            codec: Codec::Opus,
             flags: FLAG_SILENCE,
-            samples: vec![1, 2, 3],
+            payload: AudioPayload::Silence,
         };
         let mut buf = Vec::new();
         pkt.encode(&mut buf);
         assert_eq!(buf.len(), HEADER_LEN);
         let decoded = AudioPacket::decode(&buf).expect("valid silence packet");
         assert!(decoded.is_silence());
-        assert!(decoded.samples.is_empty());
+        assert_eq!(decoded.payload, AudioPayload::Silence);
         assert_eq!(decoded.epoch, 3);
         assert_eq!(decoded.seq, 99);
     }
@@ -226,5 +282,11 @@ mod tests {
         buf[1] = Codec::Pcm16Le as u8;
         buf[10..12].copy_from_slice(&(PCM_PAYLOAD_LEN as u16).to_le_bytes());
         assert!(AudioPacket::decode(&buf[..MAX_PACKET_LEN - 4]).is_none());
+
+        // Empty non-silence Opus payload is rejected.
+        let mut empty_opus = vec![0u8; HEADER_LEN];
+        empty_opus[0] = AUDIO_MAGIC;
+        empty_opus[1] = Codec::Opus as u8;
+        assert!(AudioPacket::decode(&empty_opus).is_none());
     }
 }
