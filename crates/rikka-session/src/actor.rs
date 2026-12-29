@@ -228,11 +228,15 @@ impl Client {
     ) -> Self {
         let (tx, rx_commands) = mpsc::channel(32);
         let (control, priority) = mpsc::unbounded_channel();
+        let kvm_control = control.clone();
         let mut commands = Inbox {
             normal: rx_commands,
             priority,
             protection: Default::default(),
             after_update,
+            kvm_trigger: Some(Arc::new(move || {
+                let _ = kvm_control.send(Command::CycleKvm(None));
+            })),
         };
         let (updates, rx) = watch::channel(Snapshot::default());
         let shutdown = Arc::new(Notify::new());
@@ -335,6 +339,7 @@ pub(super) struct Inbox {
     priority: mpsc::UnboundedReceiver<Command>,
     protection: safety::Protection,
     after_update: bool,
+    kvm_trigger: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 #[cfg(test)]
 impl Inbox {
@@ -353,6 +358,7 @@ impl From<mpsc::Receiver<Command>> for Inbox {
             priority: mpsc::unbounded_channel().1,
             protection: Default::default(),
             after_update: false,
+            kvm_trigger: None,
         }
     }
 }
@@ -376,6 +382,7 @@ pub(super) async fn run_actor(
 ) -> Result<()> {
     let mut hub = Hub::new(vault, save);
     hub.protection = std::mem::take(&mut commands.protection);
+    hub.kvm_trigger = commands.kvm_trigger.take();
     hub.monitor_io = monitor_io;
     let mut discovery = Discovery::start(&local, &mut hub, commands.after_update);
     let mut tasks = JoinSet::new();
@@ -630,6 +637,7 @@ async fn shutdown_preempts_full_command_queue() {
         priority,
         protection: Default::default(),
         after_update: false,
+        kvm_trigger: None,
     };
     let (_, rx) = watch::channel(Snapshot::default());
     let client = Client {

@@ -39,6 +39,10 @@ pub struct Options {
     pub island_shortcut: String,
     /// Optional global shortcut to switch pointer/keyboard focus to the next computer.
     pub switch_shortcut: String,
+    /// Optional global shortcut to cycle the shared monitor (Single-Monitor KVM).
+    pub kvm_shortcut: String,
+    /// Automatically keep input relay aligned with the shared monitor's active host.
+    pub kvm_auto_relay: bool,
     #[serde(default)]
     pub key_remaps: Vec<KeyRemap>,
     pub rules: Vec<Rule>,
@@ -84,6 +88,8 @@ impl Default for Options {
             edge_drag_drop: true,
             island_shortcut: default_island_shortcut(),
             switch_shortcut: String::new(),
+            kvm_shortcut: String::new(),
+            kvm_auto_relay: false,
             key_remaps: Vec::new(),
             rules: Vec::new(),
             automation_paused: false,
@@ -209,6 +215,18 @@ impl Hub {
                 }
                 next.options.switch_shortcut = cleaned;
             }
+            Command::SetKvmShortcut(raw) => {
+                let cleaned = raw.trim().to_ascii_lowercase();
+                if cleaned.len() > 48
+                    || cleaned
+                        .chars()
+                        .any(|c| !c.is_ascii() || c.is_ascii_control())
+                {
+                    return false;
+                }
+                next.options.kvm_shortcut = cleaned;
+            }
+            Command::SetKvmAutoRelay(v) => next.options.kvm_auto_relay = v,
             Command::SetKeyRemaps(rules) => {
                 let mut dedup = Vec::new();
                 for rule in rules.into_iter().take(16) {

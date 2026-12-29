@@ -95,6 +95,8 @@ pub struct StopHandle {
     pub mac_shortcuts: Arc<AtomicBool>,
     pub key_remaps: Arc<std::sync::RwLock<Vec<crate::KeyRemap>>>,
     pub switch_chord: Arc<std::sync::RwLock<Option<crate::SwitchChord>>>,
+    pub kvm_chord: Arc<std::sync::RwLock<Option<crate::SwitchChord>>>,
+    pub kvm_trigger: Option<Arc<dyn Fn() + Send + Sync>>,
     pub keyboard: Arc<AtomicBool>,
     pub game: Arc<AtomicBool>,
     pub in_game: Arc<AtomicBool>,
@@ -126,6 +128,13 @@ impl StopHandle {
         if self.can_send() && self.ready.load(Ordering::Acquire) {
             self.force_enter.store(true, Ordering::Release);
             self.wake.signal();
+        }
+    }
+    /// Invoke the registered KVM switch callback when the KVM hotkey is
+    /// intercepted during remote keyboard capture.
+    pub(crate) fn trigger_kvm(&self) {
+        if let Some(cb) = &self.kvm_trigger {
+            cb();
         }
     }
     pub(crate) fn reply(&self) -> Result<tokio::sync::mpsc::Sender<crate::Frame>> {

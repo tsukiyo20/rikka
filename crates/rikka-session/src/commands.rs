@@ -64,6 +64,9 @@ pub enum Command {
     SetIslandShortcut(String),
     SetSwitchShortcut(String),
     SwitchNextPeer,
+    SetKvmShortcut(String),
+    SetKvmAutoRelay(bool),
+    CycleKvm(Option<Id>),
     SetKeyRemaps(Vec<KeyRemap>),
     SetKeyboard(bool),
     SetMacShortcuts(bool),
@@ -117,10 +120,11 @@ impl Hub {
             Command::SetLanguage(_) if self.notice != Some(SessionNotice::LanguageNotSaved) => {}
             _ => self.notice = None,
         }
-        if (self.scene.is_some() || self.switch_job.is_some())
+        if (self.scene.is_some() || self.switch_job.is_some() || self.kvm_delegate.is_some())
             && matches!(
                 cmd,
                 Command::Monitor { .. }
+                    | Command::CycleKvm(_)
                     | Command::SwitchPreset(_)
                     | Command::ApplyPreset(_)
                     | Command::ActivatePreset(_)
@@ -145,6 +149,7 @@ impl Hub {
                 | Command::SwitchPreset(_)
                 | Command::Windows(..)
                 | Command::Monitor { grant: None, .. }
+                | Command::CycleKvm(_)
                 | Command::EditPanel { .. }
                 | Command::ConfigurePanel { .. }
                 | Command::ResetLayout
@@ -210,6 +215,9 @@ impl Hub {
                     session.stop.trigger_enter();
                 }
                 return;
+            }
+            Command::CycleKvm(target) => {
+                self.cycle_kvm(local, target, tasks);
             }
             Command::DismissLockResults => {
                 self.locks.results.retain(|_, r| *r == LockResult::Pending);
@@ -440,6 +448,8 @@ impl Hub {
             | Command::SetConfirmFiles(..)
             | Command::SetIslandShortcut(_)
             | Command::SetSwitchShortcut(_)
+            | Command::SetKvmShortcut(_)
+            | Command::SetKvmAutoRelay(_)
             | Command::SetKeyRemaps(_)
             | Command::SetClipboard(..)) => {
                 if !self.update_options(cmd) {
