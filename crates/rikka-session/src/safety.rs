@@ -65,6 +65,7 @@ impl Command {
                     | Self::SetAudioVolume(..)
                     | Self::SetAudioMuted(..)
                     | Self::SetAudioMode(_)
+                    | Self::SetAudioMuteLocal(_)
                     | Self::SetAutoClipboard(_)
                     | Self::SetDirectFiles(..)
                     | Self::SetGame(..)

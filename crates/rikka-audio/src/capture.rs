@@ -153,14 +153,10 @@ impl FramePacker {
 
     fn emit_opus(&mut self, emit: &mut impl FnMut(&[u8])) -> bool {
         if self.opus_encoder.is_none() {
-            match OpusEncoder::new(
-                SAMPLE_RATE as i32,
-                CHANNELS,
-                Application::RestrictedLowDelay,
-            ) {
+            match OpusEncoder::new(SAMPLE_RATE as i32, CHANNELS, Application::Audio) {
                 Ok(mut enc) => {
                     enc.bitrate_bps = OPUS_BITRATE_BPS;
-                    enc.complexity = 5;
+                    enc.complexity = 8;
                     self.opus_encoder = Some(enc);
                 }
                 Err(err) => {

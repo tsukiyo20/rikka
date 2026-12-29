@@ -3587,6 +3587,7 @@ dependencies = [
  "objc2-foundation",
  "rusty-opus",
  "tracing",
+ "windows 0.62.2",
 ]
 
 [[package]]

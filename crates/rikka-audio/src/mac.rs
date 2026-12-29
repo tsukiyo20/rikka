@@ -295,11 +295,12 @@ impl SystemAudioCapture {
     pub fn start(
         epoch: u16,
         codec: Arc<AtomicU8>,
+        mute_local: bool,
         on_packet: impl Fn(&[u8]) + Send + Sync + 'static,
     ) -> Result<Self, AudioError> {
         objc2::rc::autoreleasepool(|_| {
             catch_objc("SystemAudioCapture::start", move || {
-                Self::start_inner(epoch, codec, on_packet)
+                Self::start_inner(epoch, codec, mute_local, on_packet)
             })
         })
     }
@@ -307,6 +308,7 @@ impl SystemAudioCapture {
     fn start_inner(
         epoch: u16,
         codec: Arc<AtomicU8>,
+        mute_local: bool,
         on_packet: impl Fn(&[u8]) + Send + Sync + 'static,
     ) -> Result<Self, AudioError> {
         let Some((create_tap, destroy_tap)) = resolve_tap_fns() else {
@@ -316,7 +318,7 @@ impl SystemAudioCapture {
             return Err(AudioError::UnsupportedPlatform);
         };
 
-        let tap_desc = create_tap_description(tap_cls)?;
+        let tap_desc = create_tap_description(tap_cls, mute_local)?;
 
         let mut tap_id: AudioObjectID = 0;
         // SAFETY: `tap_desc` is a valid retained `CATapDescription` and `tap_id`
@@ -484,13 +486,18 @@ impl SystemAudioCapture {
     }
 }
 
-fn create_tap_description(tap_cls: &AnyClass) -> Result<*mut AnyObject, AudioError> {
+fn create_tap_description(
+    tap_cls: &AnyClass,
+    mute_local: bool,
+) -> Result<*mut AnyObject, AudioError> {
     // Exclude our own process object so Rikka playback never feeds back.
     let excluded: Retained<NSArray<NSNumber>> = if let Some(obj_id) = self_process_object_id() {
         NSArray::from_retained_slice(&[NSNumber::new_u32(obj_id)])
     } else {
         NSArray::new()
     };
+    // CATapUnmuted = 0, CATapMutedWhenTapped = 1.
+    let mute_behavior: isize = if mute_local { 1 } else { 0 };
 
     // SAFETY: Standard CoreAudio `CATapDescription` Objective-C initializer.
     unsafe {
@@ -504,7 +511,7 @@ fn create_tap_description(tap_cls: &AnyClass) -> Result<*mut AnyObject, AudioErr
                 "failed to initialize CATapDescription".into(),
             ));
         }
-        let _: () = msg_send![init, setMuteBehavior: 0isize];
+        let _: () = msg_send![init, setMuteBehavior: mute_behavior];
         let _: () = msg_send![init, setPrivate: true];
         let name = NSString::from_str("Rikka Audio Tap");
         let _: () = msg_send![init, setName: &*name];
@@ -559,7 +566,7 @@ mod tests {
             return;
         }
         let tap_cls = AnyClass::get(c"CATapDescription").expect("CATapDescription class");
-        let tap_desc = create_tap_description(tap_cls).expect("create CATapDescription");
+        let tap_desc = create_tap_description(tap_cls, true).expect("create CATapDescription");
         // SAFETY: `tap_desc` is a valid retained `CATapDescription` instance.
         unsafe {
             let is_private: bool = msg_send![tap_desc, isPrivate];

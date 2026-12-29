@@ -140,7 +140,9 @@ impl Write for SharedFileWriter {
 /// Initialize global `tracing` subscriber and crash-safe panic hook.
 pub fn init() {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        EnvFilter::new("warn,nsh_app_rikka=info,rikka_session=info,rikka_input=info")
+        EnvFilter::new(
+            "warn,nsh_app_rikka=info,rikka_session=info,rikka_input=info,rikka_audio=info",
+        )
     });
 
     if let Some(dir) = log_directory() {

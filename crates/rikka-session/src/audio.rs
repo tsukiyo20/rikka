@@ -27,7 +27,9 @@ pub(super) fn recover_from_crash_guard(guard_path: &Path, vault: &mut Vault) -> 
         "detected uncleaned audio init guard from previous crash; disabling persisted audio forwarding"
     );
     vault.options.audio_receive.clear();
-    vault.options.audio_allow_send.clear();
+    for id in vault.trusted.keys() {
+        vault.options.audio_block_send.insert(id.clone());
+    }
     true
 }
 
@@ -35,6 +37,7 @@ pub(super) struct AudioHub {
     mixer: Arc<Mutex<Mixer>>,
     player: Option<AudioPlayer>,
     capture: Option<SystemAudioCapture>,
+    capture_muted_local: bool,
     send_targets: Arc<RwLock<Vec<quinn::Connection>>>,
     /// Shared active wire codec for the local capture callback (`Codec::Opus` or `Codec::Pcm16Le`).
     pub(super) active_codec: Arc<AtomicU8>,
@@ -62,6 +65,7 @@ impl Default for AudioHub {
             mixer: Arc::new(Mutex::new(Mixer::new())),
             player: None,
             capture: None,
+            capture_muted_local: true,
             send_targets: Arc::new(RwLock::new(Vec::new())),
             active_codec: Arc::new(AtomicU8::new(Codec::Opus as u8)),
             standby_readers: BTreeMap::new(),
@@ -205,8 +209,9 @@ impl Hub {
             }
             let can_recv =
                 self.vault.options.audio_receive.contains(id) && a.audio_allow && a.audio_supported;
-            let can_send =
-                self.vault.options.audio_allow_send.contains(id) && a.audio_want && local_supported;
+            let can_send = !self.vault.options.audio_block_send.contains(id)
+                && a.audio_want
+                && local_supported;
 
             // Anti-loopback guard: never allow simultaneous bidirectional audio
             // between the same pair of computers. Break ties deterministically
@@ -232,7 +237,10 @@ impl Hub {
                 }
             }
         }
-        let desired_codec = if !send_conns.is_empty() && all_targets_want_opus {
+        let desired_codec = if !send_conns.is_empty()
+            && all_targets_want_opus
+            && self.vault.options.audio_mode == AudioMode::Opus
+        {
             Codec::Opus
         } else {
             Codec::Pcm16Le
@@ -344,27 +352,34 @@ impl Hub {
         }
         if self.audio.sending.is_empty() {
             self.audio.capture = None;
-        } else if !skip_hw && self.audio.capture.is_none() {
-            self.audio.epoch = self.audio.epoch.wrapping_add(1).max(1);
-            let targets = Arc::clone(&self.audio.send_targets);
-            let codec = Arc::clone(&self.audio.active_codec);
-            self.audio.arm_guard();
-            match SystemAudioCapture::start(self.audio.epoch, codec, move |pkt| {
-                if let Ok(conns) = targets.try_read() {
-                    for conn in conns.iter() {
-                        let _ = conn.send_datagram(pkt.to_vec().into());
+        } else if !skip_hw {
+            let mute_local = self.vault.options.audio_mute_local;
+            if self.audio.capture.is_some() && self.audio.capture_muted_local != mute_local {
+                self.audio.capture = None;
+            }
+            if self.audio.capture.is_none() {
+                self.audio.epoch = self.audio.epoch.wrapping_add(1).max(1);
+                let targets = Arc::clone(&self.audio.send_targets);
+                let codec = Arc::clone(&self.audio.active_codec);
+                self.audio.arm_guard();
+                match SystemAudioCapture::start(self.audio.epoch, codec, mute_local, move |pkt| {
+                    if let Ok(conns) = targets.try_read() {
+                        for conn in conns.iter() {
+                            let _ = conn.send_datagram(pkt.to_vec().into());
+                        }
                     }
-                }
-            }) {
-                Ok(cap) => {
-                    self.audio.capture = Some(cap);
-                    self.audio.last_error = None;
-                    self.audio.schedule_guard_disarm();
-                }
-                Err(err) => {
-                    self.audio.disarm_guard_now();
-                    tracing::warn!(error = %err, "failed to start system audio capture");
-                    self.audio.last_error = Some(err.to_string());
+                }) {
+                    Ok(cap) => {
+                        self.audio.capture = Some(cap);
+                        self.audio.capture_muted_local = mute_local;
+                        self.audio.last_error = None;
+                        self.audio.schedule_guard_disarm();
+                    }
+                    Err(err) => {
+                        self.audio.disarm_guard_now();
+                        tracing::warn!(error = %err, "failed to start system audio capture");
+                        self.audio.last_error = Some(err.to_string());
+                    }
                 }
             }
         }

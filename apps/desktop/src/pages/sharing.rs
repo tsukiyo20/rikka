@@ -112,7 +112,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             let online = matches!(peer.state, rikka_session::State::Connected);
             let current_speed = s.options.speed.get(&peer.id).copied().unwrap_or(100);
             let audio_recv_on = s.options.audio_receive.contains(&peer.id);
-            let audio_send_on = s.options.audio_allow_send.contains(&peer.id);
+            let audio_send_on = !s.options.audio_block_send.contains(&peer.id);
             let audio_vol = s.options.audio_volume.get(&peer.id).copied().unwrap_or(100);
             let audio_muted = s.options.audio_muted.contains(&peer.id);
             let audio_recv_hint = if diag.is_some_and(|d| d.audio_receiving) {
@@ -886,7 +886,7 @@ mod tests {
                 Command::SetAudioMode(AudioMode::LosslessPcm),
                 Command::SetAudioReceive(p1, false),
                 Command::SetAudioMuted(p2, true),
-                Command::SetAudioAllowSend(p3, true),
+                Command::SetAudioAllowSend(p3, false),
             ] if p1 == "peer-pc" && p2 == "peer-pc" && p3 == "peer-pc"
         ));
     }
