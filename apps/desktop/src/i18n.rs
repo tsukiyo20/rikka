@@ -460,6 +460,20 @@ pub struct Strings {
     pub kvm_shortcut_desc: &'static str,
     pub kvm_auto_relay_title: &'static str,
     pub kvm_auto_relay_desc: &'static str,
+    pub audio_receive_title: &'static str,
+    pub audio_receive_desc: &'static str,
+    pub audio_receiving_active: &'static str,
+    pub audio_wait_peer: &'static str,
+    pub audio_peer_unsupported: &'static str,
+    pub audio_volume_title: &'static str,
+    pub audio_mute: &'static str,
+    pub audio_unmute: &'static str,
+    pub audio_send_title: &'static str,
+    pub audio_send_desc: &'static str,
+    pub audio_sending_active: &'static str,
+    pub audio_send_waiting: &'static str,
+    pub audio_local_unsupported: &'static str,
+    pub audio_error_prefix: &'static str,
     pub sharing_kb_title: &'static str,
 
     // General page
@@ -648,6 +662,18 @@ mod tests {
                     en.kvm_auto_relay_desc,
                     t.kvm_auto_relay_desc,
                 ),
+                (
+                    "audio_receive_title",
+                    en.audio_receive_title,
+                    t.audio_receive_title,
+                ),
+                ("audio_send_title", en.audio_send_title, t.audio_send_title),
+                (
+                    "audio_volume_title",
+                    en.audio_volume_title,
+                    t.audio_volume_title,
+                ),
+                ("audio_mute", en.audio_mute, t.audio_mute),
             ] {
                 assert_ne!(english, local, "{name} is untranslated in {lang:?}");
             }
