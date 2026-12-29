@@ -380,9 +380,9 @@ pub fn guide(
             prefs = prefs
                 .child(line())
                 .child(setting_row(
-                    t.sharing_mouse_title,
+                    t.ws_share,
                     t.setup_motion,
-                    toggle_switch(t.sharing_mouse_title, s.share_enabled, move |v| {
+                    toggle_switch(t.ws_share, s.share_enabled, move |v| {
                         mouse(Command::SetShareEnabled(v))
                     }),
                 ))

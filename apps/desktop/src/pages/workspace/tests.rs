@@ -847,7 +847,7 @@ fn multi_host_single_monitor_kvm_card_switches_target_and_toggles_auto_relay() {
     app.wait_for("WorkPC · HDMI 1").unwrap();
     app.wait_for("MacBook · USB-C").unwrap();
     app.press("MacBook · USB-C").unwrap();
-    app.press("单显示器 KVM 自动跟随转发").unwrap();
+    app.press("切屏时自动跟随键鼠").unwrap();
 
     let commands = KVM_COMMANDS.get().unwrap().lock().unwrap();
     assert!(matches!(
