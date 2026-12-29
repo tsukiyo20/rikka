@@ -531,38 +531,35 @@ async fn single_monitor_kvm_three_host_cycle_with_delegation() -> Result<()> {
     let bid = b.local.id.clone();
     let cid = c.local.id.clone();
 
-    let confirm_for = |node: &Node, peer_id: &Id| -> u64 {
-        let snap = node.hub.snapshot(&node.local);
-        match &snap
-            .devices
-            .iter()
-            .find(|d| &d.id == peer_id)
-            .expect("peer present")
-            .state
-        {
-            State::Confirm(n, _) => *n,
-            other => panic!("expected Confirm for {peer_id}, got {other:?}"),
+    // A third peer can deliver unrelated events during pairing. Wait for
+    // each peer's actual handshake state rather than counting task completions.
+    async fn pair(left: &mut Node, right: &mut Node) -> Result<()> {
+        async fn accept(node: &mut Node, id: Id) -> Result<()> {
+            node.until(|h| {
+                h.live
+                    .get(&id)
+                    .is_some_and(|p| matches!(p.state, State::Confirm(..)))
+            })
+            .await?;
+            let State::Confirm(n, _) = node.hub.live[&id].state else {
+                unreachable!()
+            };
+            node.command(Command::Allow(id.clone(), n));
+            node.until(|h| {
+                h.live
+                    .get(&id)
+                    .is_some_and(|p| p.state == State::Connected && p.received_displays)
+            })
+            .await
         }
-    };
-
-    // Pair all three computers (full mesh).
-    a.open(&mut b, true).await?;
-    a.command(Command::Allow(bid.clone(), confirm_for(&a, &bid)));
-    b.command(Command::Allow(aid.clone(), confirm_for(&b, &aid)));
-    tokio::try_join!(a.step(), b.step())?;
-    tokio::try_join!(a.step(), b.step())?;
-
-    a.open(&mut c, true).await?;
-    a.command(Command::Allow(cid.clone(), confirm_for(&a, &cid)));
-    c.command(Command::Allow(aid.clone(), confirm_for(&c, &aid)));
-    tokio::try_join!(a.step(), c.step())?;
-    tokio::try_join!(a.step(), c.step())?;
-
-    b.open(&mut c, true).await?;
-    b.command(Command::Allow(cid.clone(), confirm_for(&b, &cid)));
-    c.command(Command::Allow(bid.clone(), confirm_for(&c, &bid)));
-    tokio::try_join!(b.step(), c.step())?;
-    tokio::try_join!(b.step(), c.step())?;
+        left.open(right, true).await?;
+        let (a, b) = (left.local.id.clone(), right.local.id.clone());
+        tokio::try_join!(accept(left, b), accept(right, a))?;
+        Ok(())
+    }
+    pair(&mut a, &mut b).await?;
+    pair(&mut a, &mut c).await?;
+    pair(&mut b, &mut c).await?;
 
     // Wire the shared monitor across all three hosts: A=15, B=17, C=27.
     // Configure B <-> C first, then A <-> B and A <-> C so A is the initial owner (PORT = 15).
@@ -582,6 +579,21 @@ async fn single_monitor_kvm_three_host_cycle_with_delegation() -> Result<()> {
             },
         ),
     });
+    // Finish the first wiring edit on both hosts before introducing a
+    // competing owner. Command submission alone does not order QUIC streams.
+    timeout(Duration::from_secs(3), async {
+        while !(b.hub.permissions().get(&(cid.clone(), "HostB".into())) == Some(&true)
+            && c.hub.permissions().get(&(bid.clone(), "HostC".into())) == Some(&true))
+        {
+            tokio::select! {
+                r = b.step() => r?,
+                r = c.step() => r?,
+            }
+        }
+        Ok::<_, Error>(())
+    })
+    .await
+    .map_err(|_| "B-C wiring did not settle")??;
     a.command(Command::ConfigurePanel {
         peer: bid.clone(),
         screen: "HostA".into(),
