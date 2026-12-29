@@ -1,45 +1,49 @@
 {
   "id": "com.rikka.app",
-  "version": "1.3.0-beta.1",
+  "version": "1.2.10",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.1/Rikka-1.3.0-beta.1-macos-aarch64.tar.gz",
-      "sha256": "ac8f531125e6d41cf571b51eb33fe3de7c71aa5c289e346d852dc44d3623bc66",
-      "size": 18280769
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/Rikka-1.2.10-macos-aarch64.tar.gz",
+      "sha256": "b0410dce78036656fe96608e4a71721b32a5c1e02cfd2dbcae83393cfd8b2ad9",
+      "size": 17733485
     },
     "macos-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.1/Rikka-1.3.0-beta.1-macos-x86_64.tar.gz",
-      "sha256": "561a1b4ae0109c85d04fbd6ca1e7f5b5f2e5d8bb5ddc206c6c35860e78b75d5d",
-      "size": 19845989
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/Rikka-1.2.10-macos-x86_64.tar.gz",
+      "sha256": "06e5eb537f2817230833b253aad807773904a25f8a0291327e493219b01d035e",
+      "size": 19262917
     },
     "windows-x86_64": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.1/Rikka-1.3.0-beta.1-windows-x86_64.zip",
-      "sha256": "0eec9572fe86b4bb688cf12698a6c9f864b1ec938449e8c9fd06536377d60abd",
-      "size": 36217504
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/Rikka-1.2.10-windows-x86_64.zip",
+      "sha256": "6e0bdf8cc807b7a23f2420801d04ec4d3916847d7bada2a483f6bb4146e13331",
+      "size": 35235802
     },
     "windows-x86_64-msi": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.1/Rikka-1.3.0-beta.1-windows-x86_64.msi",
-      "sha256": "6c9f1a67231199aa4293768280e4875f89665104a533319e6d73fc5d6d7b9e5c",
-      "size": 41558528
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/Rikka-1.2.10-windows-x86_64.msi",
+      "sha256": "68a10b1e01b9cf5b2b7c496899e3658a925f0164ec2390a4a2e3e5d443ad9d19",
+      "size": 40508928
     }
   },
-  "notes": "## Single-Monitor KVM & LAN Audio Forward (Beta 1)\n\n### Single-Monitor KVM\n- **Multi-host Single-Monitor KVM (2, 3, and 4+ computers)**: Share one physical monitor across multiple computers with deterministic ring cycling, direct host buttons in the Workspace quick bar, and delegated switching on 3+ host setups.\n- **Independent KVM shortcut**: Configure a dedicated **Shared monitor KVM shortcut** in Sharing settings. The shortcut is intercepted directly during remote keyboard capture on macOS and Windows so you can always switch back or cycle hosts even when the host has no visible screen.\n- **Auto-forward aligned with monitor owner**: Enable **Single-monitor KVM auto-forward** to keep keyboard and mouse forwarding aligned with the active monitor host while remaining fully compatible with monitors that have a built-in hardware USB KVM.\n- **HPD-safe automatic window restore & focus recovery**: Rikka captures an ephemeral window snapshot before switching a shared monitor away, restores window placement once the monitor returns and settles after HPD, and always releases remote focus if a DDC switch fails or times out.\n\n### LAN Low-Latency Audio Forward\n- **Zero-driver system audio capture**: Stream system audio from Windows (WASAPI Loopback) and macOS 14.2+ (CoreAudio Process Tap excluding Rikka itself) over the existing encrypted QUIC datagram channel with no virtual audio driver required.\n- **Dual streaming modes (Opus & Lossless PCM)**: Defaults to pure-Rust **Opus (~128 kbps, 5 ms CELT + packet-loss concealment)** for Wi-Fi-friendly bandwidth, with instant live switching to **Lossless PCM (~1.5 Mbps, 48 kHz 16-bit stereo)** in Sharing settings plus DTX silence suppression.\n- **Bilateral consent, anti-loopback, and per-peer mixing**: Both receiver opt-in and sender explicit permission are required before audio streams. Multi-peer audio is mixed with clock-drift compensation, soft limiting, per-device volume (`25%`\u2013`200%`), and one-click mute.\n\n### Input & Edge Switching\n- **Smoother Win/Mac edge handoff**: Prioritized macOS cursor hiding and flushed pending Windows edge motion during screen transitions to reduce transition latency and stray cursor flashes.\n",
+  "returnToStable": {
+    "protocol": 1,
+    "schema": 2
+  },
+  "notes": "## Rikka 1.2.10 \u00b7 Build 10049\n\n- On macOS, reopening the main window restores its size and layout. The Dock icon follows window visibility while sharing continues in the background.\n- Rikka checks for updates silently every 24 hours and shows a badge when an update is available. Manual checks and release notes now use the app language when available.\n- Improved cursor handoff between screens and added detailed input logging. Logging is off by default and remembers your choice.\n",
   "localizedNotes": {
     "zh-Hans": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.1/notes.zh-Hans.md",
-      "sha256": "6c2e02fef946ccb5c03a3ac10b0b8939ab04f5098dd77381f397460383048cf7"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/notes.zh-Hans.md",
+      "sha256": "0f674a0538c47fac51e57d94e05ceaa58cf25fb86ad94d63b9ba508e00e95e1a"
     },
     "zh-Hant": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.1/notes.zh-Hant.md",
-      "sha256": "040458aa430db4557f7beaec09c79956b6bee48aa9ca655480d692bec13a464a"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/notes.zh-Hant.md",
+      "sha256": "49be54299971688106d7455e2430674b81de31cd1def7eae1450e2dbc8368340"
     },
     "ja": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.1/notes.ja.md",
-      "sha256": "2b392c181d61af80387b690a7a77e1dedccc91965f5000126354cc0c7e5dd128"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/notes.ja.md",
+      "sha256": "39a6c495d6b5290a1f55c9c75ab4e4ffb85c4a5ba3d0b86d2ee39929d13fea8b"
     },
     "ko": {
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.1/notes.ko.md",
-      "sha256": "3b2c33bcc4ccd74c305dced71031ea334711ad5b9790c94e47f3c092a8d15768"
+      "url": "https://dl-rikka.tsukiyooo.com/v1.2.10/notes.ko.md",
+      "sha256": "0e85096d36811eff80fc2c78f2a0b2593d0bc29e9f1a3fc3f72615d1abd1972a"
     }
   }
 }
