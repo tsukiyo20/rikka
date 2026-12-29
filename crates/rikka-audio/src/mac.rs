@@ -160,6 +160,22 @@ fn self_process_object_id() -> Option<AudioObjectID> {
     (status == 0 && obj_id != 0).then_some(obj_id)
 }
 
+/// Safely view a CoreAudio float32 buffer only when non-null and properly aligned.
+///
+/// # Safety
+/// `data` must point to at least `byte_len` readable bytes valid for lifetime `'a`
+/// when non-null.
+unsafe fn audio_buffer_f32<'a>(data: *mut c_void, byte_len: u32) -> Option<&'a [f32]> {
+    let count = (byte_len as usize) / std::mem::size_of::<f32>();
+    if data.is_null() || count == 0 || !(data as usize).is_multiple_of(std::mem::align_of::<f32>())
+    {
+        return None;
+    }
+    // SAFETY: Caller guarantees `data` is valid for `byte_len` bytes, and we
+    // verified it is non-null, non-empty, and aligned to `f32`.
+    Some(unsafe { std::slice::from_raw_parts(data as *const f32, count) })
+}
+
 unsafe extern "C" fn io_proc(
     _in_device: AudioObjectID,
     _in_now: *const c_void,
@@ -190,25 +206,23 @@ unsafe extern "C" fn io_proc(
     };
     if buffers.len() == 1 {
         let b = &buffers[0];
-        if !b.data.is_null() && b.data_byte_size >= 4 {
-            let count = (b.data_byte_size as usize) / std::mem::size_of::<f32>();
-            // SAFETY: `b.data` is non-null and CoreAudio guarantees at least
-            // `b.data_byte_size` bytes of 32-bit float samples.
-            let slice = unsafe { std::slice::from_raw_parts(b.data as *const f32, count) };
+        // SAFETY: `b.data` is provided by CoreAudio for `b.data_byte_size` bytes.
+        if let Some(slice) = unsafe { audio_buffer_f32(b.data, b.data_byte_size) } {
             packer.push_f32(slice, |pkt| (ctx.on_packet)(pkt));
         }
     } else if buffers.len() >= 2 {
         // Non-interleaved stereo: interleave L/R into scratch buffer.
         let b0 = &buffers[0];
         let b1 = &buffers[1];
-        if !b0.data.is_null() && !b1.data.is_null() {
-            let frames =
-                ((b0.data_byte_size.min(b1.data_byte_size)) as usize) / std::mem::size_of::<f32>();
-            // SAFETY: `b0.data` and `b1.data` are non-null and each has at least
-            // `frames * size_of::<f32>()` valid bytes provided by CoreAudio.
-            let left = unsafe { std::slice::from_raw_parts(b0.data as *const f32, frames) };
-            // SAFETY: See `left` above; `frames` is bounded by `b1.data_byte_size`.
-            let right = unsafe { std::slice::from_raw_parts(b1.data as *const f32, frames) };
+        let shared_bytes = b0.data_byte_size.min(b1.data_byte_size);
+        // SAFETY: `b0.data` and `b1.data` are provided by CoreAudio for at least `shared_bytes`.
+        if let (Some(left), Some(right)) = unsafe {
+            (
+                audio_buffer_f32(b0.data, shared_bytes),
+                audio_buffer_f32(b1.data, shared_bytes),
+            )
+        } {
+            let frames = left.len().min(right.len());
             if let Ok(mut scratch) = ctx.scratch.try_lock() {
                 scratch.clear();
                 scratch.reserve(frames * 2);
@@ -283,8 +297,10 @@ impl SystemAudioCapture {
         codec: Arc<AtomicU8>,
         on_packet: impl Fn(&[u8]) + Send + Sync + 'static,
     ) -> Result<Self, AudioError> {
-        catch_objc("SystemAudioCapture::start", move || {
-            Self::start_inner(epoch, codec, on_packet)
+        objc2::rc::autoreleasepool(|_| {
+            catch_objc("SystemAudioCapture::start", move || {
+                Self::start_inner(epoch, codec, on_packet)
+            })
         })
     }
 
@@ -377,7 +393,17 @@ impl SystemAudioCapture {
         }
 
         // Build a private aggregate device attached to the process tap.
-        let agg_dict = build_aggregate_dict(tap_uid_ptr)?;
+        let agg_dict = match build_aggregate_dict(tap_uid_ptr) {
+            Ok(dict) => dict,
+            Err(err) => {
+                // SAFETY: Release `tap_uid_ptr` and destroy `tap_id` before returning.
+                unsafe {
+                    let _: () = msg_send![tap_uid_ptr, release];
+                    let _ = destroy_tap(tap_id);
+                }
+                return Err(err);
+            }
+        };
         // SAFETY: Releases the retained `CFString` returned by `AudioObjectGetPropertyData`.
         unsafe {
             let _: () = msg_send![tap_uid_ptr, release];
@@ -572,5 +598,27 @@ mod tests {
             msg.contains("Objective-C exception"),
             "unexpected error message: {msg}"
         );
+    }
+
+    #[test]
+    fn audio_buffer_f32_rejects_null_and_unaligned_pointers() {
+        // SAFETY: Null pointer is rejected before creating a slice.
+        assert!(unsafe { audio_buffer_f32(std::ptr::null_mut(), 16) }.is_none());
+
+        let mut bytes = [0u8; 16];
+        let base = bytes.as_mut_ptr();
+        let unaligned = if (base as usize).is_multiple_of(std::mem::align_of::<f32>()) {
+            base.wrapping_add(1)
+        } else {
+            base
+        };
+        // SAFETY: Unaligned pointer is rejected before creating a slice.
+        assert!(unsafe { audio_buffer_f32(unaligned.cast(), 8) }.is_none());
+
+        let mut samples = [0.25f32, -0.5f32];
+        // SAFETY: `samples` is valid, aligned, and 8 bytes long.
+        let slice = unsafe { audio_buffer_f32(samples.as_mut_ptr().cast(), 8) }
+            .expect("aligned f32 buffer");
+        assert_eq!(slice, &[0.25, -0.5]);
     }
 }

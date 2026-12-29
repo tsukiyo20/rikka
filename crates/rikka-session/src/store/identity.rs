@@ -37,8 +37,17 @@ fn dpapi(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>> {
         if ok == 0 {
             return Err(std::io::Error::last_os_error().into());
         }
-        let data = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-        LocalFree(out.pbData.cast());
+        let data = if out.pbData.is_null() {
+            Vec::new()
+        } else {
+            let bytes = if out.cbData == 0 {
+                Vec::new()
+            } else {
+                std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec()
+            };
+            LocalFree(out.pbData.cast());
+            bytes
+        };
         Ok(data)
     }
 }
