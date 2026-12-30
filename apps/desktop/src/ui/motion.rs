@@ -8,6 +8,41 @@ pub const DURATION_NORMAL: f32 = 140.;
 /// on the GPU compositor thread, exiting cleanly once settled (0% idle CPU).
 /// Honors the system's Reduce Motion preference by snapping immediately.
 pub fn spring_to(val: AnimatedValue, token: Signal<u64>, current: Signal<f32>, target: f32) {
+    spring_with(val, token, current, target, 22.0, 1.0, 0.2, 0.5);
+}
+
+/// Organic slightly-underdamped spring (zeta = 0.80) for Dynamic Island morphing
+/// (`scale`, `translate_y`, `opacity`) with subtle Apple-style physical bounce.
+pub fn spring_bounce(
+    val: AnimatedValue,
+    token: Signal<u64>,
+    current: Signal<f32>,
+    target: f32,
+    epsilon: f32,
+) {
+    spring_with(
+        val,
+        token,
+        current,
+        target,
+        26.0,
+        0.80,
+        epsilon,
+        epsilon * 4.0,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spring_with(
+    val: AnimatedValue,
+    token: Signal<u64>,
+    current: Signal<f32>,
+    target: f32,
+    omega: f32,
+    zeta: f32,
+    pos_eps: f32,
+    vel_eps: f32,
+) {
     let run = token.get_untracked().wrapping_add(1);
     token.set(run);
     if nsh_core::element::reduce_motion() {
@@ -19,7 +54,6 @@ pub fn spring_to(val: AnimatedValue, token: Signal<u64>, current: Signal<f32>, t
         let mut pos = current.get_untracked();
         let mut vel = 0.0_f32;
         let mut last = std::time::Instant::now();
-        let omega = 22.0_f32;
         while token.get_untracked() == run {
             next_frame().await;
             if token.get_untracked() != run {
@@ -29,10 +63,10 @@ pub fn spring_to(val: AnimatedValue, token: Signal<u64>, current: Signal<f32>, t
             let dt = (now - last).as_secs_f32().clamp(0.001, 0.033);
             last = now;
             let disp = pos - target;
-            let acc = -omega * omega * disp - 2.0 * omega * vel;
+            let acc = -omega * omega * disp - 2.0 * zeta * omega * vel;
             vel += acc * dt;
             pos += vel * dt;
-            if (pos - target).abs() < 0.2 && vel.abs() < 0.5 {
+            if (pos - target).abs() < pos_eps && vel.abs() < vel_eps {
                 pos = target;
                 current.set(pos);
                 val.set(pos);

@@ -70,6 +70,8 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
             Command::SetShareEnabled(enabled) => s.share_enabled = enabled,
             Command::SetHideOffline(hide) => s.hide_offline = hide,
             Command::SetIslandShortcut(shortcut) => s.options.island_shortcut = shortcut,
+            Command::SetIslandAutoHideSecs(secs) => s.options.island_auto_hide_secs = secs,
+            Command::SetIslandAudioLive(on) => s.options.island_audio_live = on,
             Command::SetKvmShortcut(shortcut) => s.options.kvm_shortcut = shortcut,
             Command::SetKvmAutoRelay(on) => s.options.kvm_auto_relay = on,
             Command::SetAudioRoute { source, target } => {
@@ -145,6 +147,7 @@ enum Tab {
     Workspace,
     Devices,
     Sharing,
+    Island,
     Files,
     General,
 }
@@ -155,7 +158,8 @@ impl Tab {
             Self::Workspace => Some(0),
             Self::Devices => Some(1),
             Self::Sharing => Some(2),
-            Self::Files => Some(3),
+            Self::Island => Some(3),
+            Self::Files => Some(4),
             Self::General => None,
         }
     }
@@ -447,6 +451,11 @@ pub fn App() -> impl IntoElement {
                 } else if active_since.is_empty() {
                     island.close_if_progress();
                 }
+                if value.options.island_audio_live && value.audio_sound_active {
+                    island.open_audio_live();
+                } else {
+                    island.close_if_audio_live();
+                }
                 if !value.screen_locked
                     && value.lock_results.values().any(|v| {
                         !matches!(
@@ -724,6 +733,13 @@ pub fn App() -> impl IntoElement {
                                                 move || active_tab.set(Tab::Sharing),
                                             ))
                                             .child(nav_badged(
+                                                t.island_title,
+                                                ISLAND,
+                                                false,
+                                                move || active_tab.get() == Tab::Island,
+                                                move || active_tab.set(Tab::Island),
+                                            ))
+                                            .child(nav_badged(
                                                 t.file_files,
                                                 FILES,
                                                 pending_files,
@@ -785,10 +801,13 @@ pub fn App() -> impl IntoElement {
                                 pages::sharing::page(state, dispatch.clone(), open_devices)
                                     .into_element()
                             }
+                            Tab::Island => {
+                                pages::island::page(state, dispatch.clone(), Some(island))
+                                    .into_element()
+                            }
                             Tab::Files => pages::files::page(
                                 state,
                                 dispatch.clone(),
-                                Some(island),
                                 open_devices,
                                 move || active_tab.set(Tab::Sharing),
                             )

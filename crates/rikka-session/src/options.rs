@@ -11,6 +11,10 @@ fn default_island_shortcut() -> String {
     DEFAULT_ISLAND_SHORTCUT.to_owned()
 }
 
+fn default_island_auto_hide_secs() -> u32 {
+    30
+}
+
 /// Last-known reachable LAN addresses and pinned TLS certificate for a paired
 /// peer, enabling direct QUIC reconnects when mDNS is silent (e.g. sleep).
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -47,6 +51,12 @@ pub struct Options {
     pub edge_drag_drop: bool,
     #[serde(default = "default_island_shortcut")]
     pub island_shortcut: String,
+    /// Seconds of inactivity before a manually opened Rikka Island auto-hides (`0` = never).
+    #[serde(default = "default_island_auto_hide_secs")]
+    pub island_auto_hide_secs: u32,
+    /// Whether active LAN audio sending/receiving automatically surfaces a compact Live Activity pill.
+    #[serde(default = "default_true")]
+    pub island_audio_live: bool,
     /// Optional global shortcut to switch pointer/keyboard focus to the next computer.
     pub switch_shortcut: String,
     /// Optional global shortcut to cycle the shared monitor (Single-Monitor KVM).
@@ -141,6 +151,8 @@ impl Default for Options {
             direct_files: None,
             edge_drag_drop: true,
             island_shortcut: default_island_shortcut(),
+            island_auto_hide_secs: default_island_auto_hide_secs(),
+            island_audio_live: true,
             switch_shortcut: String::new(),
             kvm_shortcut: String::new(),
             kvm_auto_relay: false,
@@ -295,6 +307,12 @@ impl Hub {
                     return false;
                 }
                 next.options.island_shortcut = cleaned;
+            }
+            Command::SetIslandAutoHideSecs(secs) => {
+                next.options.island_auto_hide_secs = secs.min(300);
+            }
+            Command::SetIslandAudioLive(v) => {
+                next.options.island_audio_live = v;
             }
             Command::SetSwitchShortcut(raw) => {
                 let cleaned = raw.trim().to_ascii_lowercase();

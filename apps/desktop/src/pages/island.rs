@@ -1,0 +1,157 @@
+//! Dedicated Rikka Island settings page (shortcut, idle auto-hide, and Live Activities).
+use super::devices::Dispatcher;
+use super::files::{IslandController, shortcut_recorder_with};
+use crate::ui::{Kind, action, choice_menu, group, line, page_header, page_shell, setting_row};
+use nsh_core::{element::desktop::MenuItem, prelude::*};
+use rikka_session::{Command, DEFAULT_ISLAND_SHORTCUT, Snapshot};
+
+pub fn page(
+    state: Signal<Snapshot>,
+    dispatch: Dispatcher,
+    island: Option<IslandController>,
+) -> impl IntoElement {
+    let recording = signal(false);
+    let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
+    page_shell(view().child(dynamic(move || {
+        let s = stable_state.get();
+        let t = crate::i18n::strings(crate::i18n::current(s.language));
+        let shortcut_sub = if island.as_ref().is_some_and(|i| i.has_conflict()) {
+            t.island_shortcut_conflict
+        } else {
+            t.island_desc
+        };
+
+        let shortcut_send = dispatch.clone();
+        let menu_send = dispatch.clone();
+        let hide_send = dispatch.clone();
+        let audio_live_send = dispatch.clone();
+
+        let toggle_ctrl = island.map(|ctrl| {
+            let open = ctrl.is_open();
+            let label = if open { t.island_hide } else { t.island_show };
+            let kind = if open { Kind::Quiet } else { Kind::Primary };
+            action(label, kind, move || ctrl.toggle())
+        });
+
+        let mut behavior_card = group();
+        if let Some(btn) = toggle_ctrl {
+            behavior_card = behavior_card
+                .child(setting_row(t.island_title, t.island_desc, btn))
+                .child(line());
+        }
+        behavior_card = behavior_card
+            .child(setting_row(
+                t.island_shortcut_label,
+                if island.as_ref().is_some_and(|i| i.has_conflict()) {
+                    shortcut_sub
+                } else {
+                    ""
+                },
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(shortcut_recorder_with(
+                        recording,
+                        s.options.island_shortcut.clone(),
+                        s.os == "macos",
+                        t.island_shortcut_label,
+                        t,
+                        move |v| shortcut_send(Command::SetIslandShortcut(v)),
+                    ))
+                    .child(crate::ui::icon_button(
+                        t.island_shortcut_label,
+                        crate::ui::MORE_HORIZONTAL,
+                        move || {
+                            let reset = menu_send.clone();
+                            let clear = menu_send.clone();
+                            crate::ui::open_popup_menu(vec![
+                                MenuItem::new(t.island_shortcut_reset).on_select(move || {
+                                    reset(Command::SetIslandShortcut(
+                                        DEFAULT_ISLAND_SHORTCUT.to_owned(),
+                                    ))
+                                }),
+                                MenuItem::new(t.island_shortcut_clear).on_select(move || {
+                                    clear(Command::SetIslandShortcut(String::new()))
+                                }),
+                            ]);
+                        },
+                    )),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.island_auto_hide_title,
+                t.island_auto_hide_desc,
+                choice_menu(
+                    t.island_auto_hide_title,
+                    [
+                        (t.island_auto_hide_10s, 10_u32),
+                        (t.island_auto_hide_30s, 30_u32),
+                        (t.island_auto_hide_60s, 60_u32),
+                        (t.island_auto_hide_never, 0_u32),
+                    ],
+                    s.options.island_auto_hide_secs,
+                    move |secs| hide_send(Command::SetIslandAutoHideSecs(secs)),
+                ),
+            ));
+
+        let live_card = group().child(setting_row(
+            t.island_audio_live_title,
+            t.island_audio_live_desc,
+            crate::ui::toggle_switch(
+                t.island_audio_live_title,
+                s.options.island_audio_live,
+                move |on| audio_live_send(Command::SetIslandAudioLive(on)),
+            ),
+        ));
+
+        view()
+            .flex_col()
+            .gap(px(16.))
+            .child(page_header(crate::ui::ISLAND, t.island_title, ""))
+            .child(behavior_card)
+            .child(live_card)
+    })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::element::desktop::window as app_window;
+    use nsh_engine::EngineConfig;
+    use nsh_testing::{Headless, windowed_root};
+    use rikka_session::LanguagePref;
+    use std::sync::{Arc, Mutex};
+
+    static COMMANDS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
+
+    #[component]
+    fn IslandSettingsFixture() -> impl IntoElement {
+        let state = signal(Snapshot {
+            language: LanguagePref::ZhHans,
+            ..Default::default()
+        });
+        app_window()
+            .id("island-settings")
+            .content(move || page(state, Arc::new(|c| COMMANDS.lock().unwrap().push(c)), None))
+    }
+
+    #[test]
+    fn island_settings_page_renders_and_dispatches_audio_live_toggle() {
+        COMMANDS.lock().unwrap().clear();
+        let mut config = EngineConfig::new(windowed_root::<IslandSettingsFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("灵动岛").unwrap();
+        app.wait_for("无操作自动收起").unwrap();
+        app.wait_for("30 秒").unwrap();
+        app.wait_for("音频活跃时自动上岛").unwrap();
+
+        app.press("音频活跃时自动上岛").unwrap();
+        let cmds = COMMANDS.lock().unwrap();
+        assert!(
+            cmds.iter()
+                .any(|c| matches!(c, Command::SetIslandAudioLive(false)))
+        );
+    }
+}

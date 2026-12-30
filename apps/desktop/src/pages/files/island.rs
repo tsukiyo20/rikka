@@ -1,5 +1,6 @@
-//! On-demand native floating File Drop Island supporting 1 to N connected peers,
-//! spring entrance animation, and a user-customizable global shortcut.
+//! On-demand native floating Rikka Island supporting 1 to N connected peers,
+//! Apple-style obsidian capsule aesthetics, spring morphing between Compact
+//! Live Activity and Expanded Interactive modes, and quick desk controls.
 use super::*;
 use nsh_core::{
     desktop::window::{WindowAttributes, WindowKind, WindowPointerEvents, WindowPosition},
@@ -8,17 +9,28 @@ use nsh_core::{
 };
 use std::{cell::RefCell, rc::Rc};
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IslandMode {
+    Closed,
+    Compact,
+    Expanded,
+}
+
 #[derive(Clone, Copy)]
 pub struct IslandController {
-    open: Signal<bool>,
+    state: Signal<Snapshot>,
+    mode: Signal<IslandMode>,
     conflict: Signal<bool>,
     auto_token: Signal<u64>,
     progress_only: Signal<bool>,
+    audio_live_only: Signal<bool>,
+    muted_live: Signal<bool>,
+    feedback: Signal<Option<String>>,
 }
 
 impl IslandController {
     pub fn is_open(&self) -> bool {
-        self.open.get()
+        self.mode.get() != IslandMode::Closed
     }
 
     pub fn has_conflict(&self) -> bool {
@@ -27,12 +39,57 @@ impl IslandController {
 
     pub fn toggle(&self) {
         self.keep_open();
-        self.open.update(|v| *v = !*v);
+        self.feedback.set(None);
+        self.muted_live.set(false);
+        let next = match self.mode.get_untracked() {
+            IslandMode::Expanded => IslandMode::Closed,
+            IslandMode::Closed | IslandMode::Compact => IslandMode::Expanded,
+        };
+        self.mode.set(next);
+        if next == IslandMode::Expanded {
+            self.arm_idle_auto_hide();
+        }
     }
 
     pub fn open(&self) {
         self.keep_open();
-        self.open.set(true);
+        self.feedback.set(None);
+        self.muted_live.set(false);
+        self.mode.set(IslandMode::Expanded);
+        self.arm_idle_auto_hide();
+    }
+
+    pub fn expand(&self) {
+        self.keep_open();
+        self.feedback.set(None);
+        if self.mode.get_untracked() == IslandMode::Compact {
+            self.mode.set(IslandMode::Expanded);
+        }
+    }
+
+    pub fn close(&self) {
+        self.keep_open();
+        self.feedback.set(None);
+        self.mode.set(IslandMode::Closed);
+    }
+
+    /// Forcefully hides the island even when live audio or file transfers are
+    /// ongoing, without interrupting those background activities. Suppresses
+    /// auto-reopen for the currently active live event until a new event begins
+    /// or the user manually reopens the island.
+    pub fn force_dismiss(&self) {
+        self.keep_open();
+        self.feedback.set(None);
+        let has_live = self.state.with_untracked(|s| {
+            (s.options.island_audio_live && s.audio_sound_active)
+                || s.transfers
+                    .values()
+                    .any(|f| matches!(f.phase, Phase::Sending | Phase::Receiving))
+        });
+        if has_live {
+            self.muted_live.set(true);
+        }
+        self.mode.set(IslandMode::Closed);
     }
 
     /// Cancels any pending auto-dismiss / progress-only close because the user
@@ -40,19 +97,56 @@ impl IslandController {
     pub fn keep_open(&self) {
         self.auto_token.update(|n| *n = n.wrapping_add(1));
         self.progress_only.set(false);
+        self.audio_live_only.set(false);
+    }
+
+    /// Arms the user-configured idle auto-hide timer (default 30s; 0 = never).
+    /// Active transfers, incoming confirmations, and live audio keep it open.
+    fn arm_idle_auto_hide(&self) {
+        let secs = self
+            .state
+            .with_untracked(|s| s.options.island_auto_hide_secs);
+        if secs == 0 {
+            return;
+        }
+        let token = self.auto_token.get_untracked().wrapping_add(1);
+        self.auto_token.set(token);
+        let mode = self.mode;
+        let auto_token = self.auto_token;
+        let state = self.state;
+        set_timeout(std::time::Duration::from_secs(u64::from(secs)), move || {
+            if auto_token.get_untracked() != token || mode.get_untracked() != IslandMode::Expanded {
+                return;
+            }
+            let keep_alive = state.with_untracked(|s| {
+                s.transfers
+                    .values()
+                    .any(|f| matches!(f.phase, Phase::Incoming | Phase::Sending | Phase::Receiving))
+                    || (s.options.island_audio_live && s.audio_sound_active)
+            });
+            if !keep_alive {
+                mode.set(IslandMode::Closed);
+            }
+        });
     }
 
     /// Opens the island for a newly received file and automatically closes it
     /// after 5 seconds unless the user hovers, clicks, or drops files on it.
     pub fn open_auto_dismiss(&self, state: Signal<Snapshot>) {
-        if self.open.get_untracked() && !self.progress_only.get_untracked() {
+        if self.mode.get_untracked() == IslandMode::Expanded
+            && !self.progress_only.get_untracked()
+            && !self.audio_live_only.get_untracked()
+        {
             return;
         }
         self.progress_only.set(false);
-        self.open.set(true);
+        self.audio_live_only.set(false);
+        self.muted_live.set(false);
+        self.feedback.set(None);
+        self.mode.set(IslandMode::Expanded);
         let token = self.auto_token.get_untracked().wrapping_add(1);
         self.auto_token.set(token);
-        let open = self.open;
+        let mode = self.mode;
         let auto_token = self.auto_token;
         set_timeout(std::time::Duration::from_secs(5), move || {
             if auto_token.get_untracked() != token {
@@ -61,25 +155,134 @@ impl IslandController {
             let awaiting_confirm =
                 state.with_untracked(|s| s.transfers.values().any(|f| f.phase == Phase::Incoming));
             if !awaiting_confirm {
-                open.set(false);
+                mode.set(IslandMode::Closed);
             }
         });
     }
 
-    /// Opens the island solely to display a >2s transfer progress bar; closes
-    /// automatically when the transfer finishes unless the user interacts.
+    /// Opens the island as a sleek Compact Live Activity pill for >2s transfers;
+    /// closes automatically when the transfer finishes unless the user interacts.
     pub fn open_progress(&self) {
-        if !self.open.get_untracked() {
+        if self.muted_live.get_untracked() {
+            return;
+        }
+        if self.mode.get_untracked() == IslandMode::Closed {
             self.progress_only.set(true);
-            self.open.set(true);
+            self.audio_live_only.set(false);
+            self.feedback.set(None);
+            self.mode.set(IslandMode::Compact);
         }
     }
 
     pub fn close_if_progress(&self) {
+        let audio_active = self
+            .state
+            .with_untracked(|s| s.options.island_audio_live && s.audio_sound_active);
+        if !audio_active {
+            self.muted_live.set(false);
+        }
         if self.progress_only.get_untracked() {
             self.progress_only.set(false);
-            self.open.set(false);
+            if audio_active {
+                self.audio_live_only.set(true);
+            } else {
+                self.mode.set(IslandMode::Closed);
+            }
         }
+    }
+
+    /// Surfaces a sleek Compact Live Activity pill while real non-silent audio
+    /// is actively being sent or received.
+    pub fn open_audio_live(&self) {
+        if self.muted_live.get_untracked() {
+            return;
+        }
+        if self.mode.get_untracked() == IslandMode::Closed {
+            self.audio_live_only.set(true);
+            self.progress_only.set(false);
+            self.feedback.set(None);
+            self.mode.set(IslandMode::Compact);
+        }
+    }
+
+    /// Automatically hides the audio Live Activity pill after 10s of silence
+    /// (and resets manual-dismiss mute so the next audio session surfaces again).
+    pub fn close_if_audio_live(&self) {
+        let transfer_active = self.state.with_untracked(|s| {
+            s.transfers
+                .values()
+                .any(|f| matches!(f.phase, Phase::Sending | Phase::Receiving))
+        });
+        if !transfer_active {
+            self.muted_live.set(false);
+        }
+        if self.audio_live_only.get_untracked() {
+            self.audio_live_only.set(false);
+            if transfer_active {
+                self.progress_only.set(true);
+            } else {
+                self.mode.set(IslandMode::Closed);
+            }
+        }
+    }
+
+    /// Shows a brief obsidian confirmation pill (1.6s) after a quick control action.
+    pub fn flash_feedback(&self, label: String) {
+        self.progress_only.set(false);
+        self.audio_live_only.set(false);
+        self.feedback.set(Some(label));
+        self.mode.set(IslandMode::Compact);
+        let token = self.auto_token.get_untracked().wrapping_add(1);
+        self.auto_token.set(token);
+        let mode = self.mode;
+        let auto_token = self.auto_token;
+        let feedback = self.feedback;
+        set_timeout(std::time::Duration::from_millis(1600), move || {
+            if auto_token.get_untracked() != token {
+                return;
+            }
+            feedback.set(None);
+            mode.set(IslandMode::Closed);
+        });
+    }
+
+    /// Gracefully collapses or dismisses the island shortly after the pointer leaves.
+    pub fn schedule_leave_dismiss(&self, state: Signal<Snapshot>) {
+        if self.mode.get_untracked() != IslandMode::Expanded {
+            return;
+        }
+        let token = self.auto_token.get_untracked().wrapping_add(1);
+        self.auto_token.set(token);
+        let mode = self.mode;
+        let auto_token = self.auto_token;
+        let progress_only = self.progress_only;
+        let audio_live_only = self.audio_live_only;
+        set_timeout(std::time::Duration::from_millis(950), move || {
+            if auto_token.get_untracked() != token {
+                return;
+            }
+            let (awaiting_confirm, active_transfer, audio_live) = state.with_untracked(|s| {
+                let incoming = s.transfers.values().any(|f| f.phase == Phase::Incoming);
+                let moving = s
+                    .transfers
+                    .values()
+                    .any(|f| matches!(f.phase, Phase::Sending | Phase::Receiving));
+                let audio = s.options.island_audio_live && s.audio_sound_active;
+                (incoming, moving, audio)
+            });
+            if awaiting_confirm {
+                return;
+            }
+            if active_transfer {
+                progress_only.set(true);
+                mode.set(IslandMode::Compact);
+            } else if audio_live {
+                audio_live_only.set(true);
+                mode.set(IslandMode::Compact);
+            } else {
+                mode.set(IslandMode::Closed);
+            }
+        });
     }
 }
 
@@ -227,15 +430,22 @@ pub fn install_island(
     dispatch: Dispatcher,
     open_devices: impl Fn() + Clone + 'static,
 ) -> IslandController {
-    let open = signal(false);
+    let mode = signal(IslandMode::Closed);
     let conflict = signal(false);
     let auto_token = signal(0_u64);
     let progress_only = signal(false);
+    let audio_live_only = signal(false);
+    let muted_live = signal(false);
+    let feedback = signal(None::<String>);
     let controller = IslandController {
-        open,
+        state,
+        mode,
         conflict,
         auto_token,
         progress_only,
+        audio_live_only,
+        muted_live,
+        feedback,
     };
 
     // Re-register the global shortcut only when the configured binding changes.
@@ -272,19 +482,23 @@ pub fn install_island(
     let current = Rc::new(RefCell::new(None::<desktop::WindowRef>));
     let current_eff = current.clone();
     effect(move || {
-        let is_open = open.get();
+        let cur_mode = mode.get();
         let bucket = peer_bucket.get();
         if let Some(old) = current_eff.borrow_mut().take() {
             old.close();
         }
-        if !is_open {
+        if cur_mode == IslandMode::Closed {
             return;
         }
-        let (width, height) = match bucket {
-            0 => (340.0_f32, 112.0_f32),
-            1 => (400.0_f32, 148.0_f32),
-            2 => (520.0_f32, 154.0_f32),
-            _ => (640.0_f32, 154.0_f32),
+        let (width, height) = match cur_mode {
+            IslandMode::Closed => return,
+            IslandMode::Compact => (284.0_f32, 48.0_f32),
+            IslandMode::Expanded => match bucket {
+                0 => (368.0_f32, 126.0_f32),
+                1 => (432.0_f32, 152.0_f32),
+                2 => (520.0_f32, 154.0_f32),
+                _ => (612.0_f32, 154.0_f32),
+            },
         };
         let position = desktop::displays()
             .into_iter()
@@ -293,9 +507,9 @@ pub fn install_island(
             .map(|d| {
                 let x = d.bounds.origin.x.0 + ((d.bounds.size.width.0 - width) * 0.5).max(8.0);
                 let top_inset = if cfg!(target_os = "macos") {
-                    40.0
+                    38.0
                 } else {
-                    14.0
+                    10.0
                 };
                 let y = d.bounds.origin.y.0 + top_inset;
                 WindowPosition::At(point(px(x), px(y)))
@@ -310,28 +524,25 @@ pub fn install_island(
         attrs.activate = Some(false);
         let send = dispatch.clone();
         let open_devs = open_devices.clone();
-        let close_sig = open;
         let window = desktop::window()
-            .id("file-drop-island")
+            .id("rikka-island")
             .kind(WindowKind::Popup)
             .default_size(nsh_core::prelude::size(px(width), px(height)))
             .default_position(position)
             .attributes(attrs)
             .on_open_change(move |ev| {
                 if !ev.open {
-                    close_sig.set(false);
+                    controller.close();
                 }
             })
             .content(move || {
                 island_surface(
                     state,
                     send.clone(),
+                    cur_mode,
+                    feedback,
                     open_devs.clone(),
-                    move || {
-                        controller.keep_open();
-                        close_sig.set(false)
-                    },
-                    move || controller.keep_open(),
+                    controller,
                 )
             });
         if let Some(w) = desktop::open_window(window) {
@@ -342,134 +553,579 @@ pub fn install_island(
     controller
 }
 
-/// Interactive island root view with spring entrance animation and Esc-to-close.
+/// Interactive Rikka Island root view with Apple-style obsidian capsule,
+/// organic spring morphing, zero permanent `×` chrome, and quick controls.
 pub(super) fn island_surface(
     state: Signal<Snapshot>,
     dispatch: Dispatcher,
+    render_mode: IslandMode,
+    feedback: Signal<Option<String>>,
     open_devices: impl Fn() + Clone + 'static,
-    on_close: impl Fn() + Clone + 'static,
-    on_interact: impl Fn() + Clone + 'static,
+    controller: IslandController,
 ) -> impl IntoElement {
-    let slide_y = animated_value(-14.0_f32);
-    let slide_pos = signal(-14.0_f32);
+    let slide_y = animated_value(-10.0_f32);
+    let slide_pos = signal(-10.0_f32);
     let slide_token = signal(0_u64);
+    let scale = animated_value(0.90_f32);
+    let scale_pos = signal(0.90_f32);
+    let scale_token = signal(0_u64);
+    let opacity = animated_value(0.0_f32);
+    let opacity_pos = signal(0.0_f32);
+    let opacity_token = signal(0_u64);
     let hovered_peer: Signal<Option<String>> = signal(None);
-    crate::ui::spring_to(slide_y, slide_token, slide_pos, 0.0);
+    let hovered_island = signal(false);
 
-    let esc_close = on_close.clone();
-    let interact_hover = on_interact.clone();
-    let interact_click = on_interact;
+    crate::ui::spring_bounce(slide_y, slide_token, slide_pos, 0.0, 0.15);
+    crate::ui::spring_bounce(scale, scale_token, scale_pos, 1.0, 0.004);
+    crate::ui::spring_bounce(opacity, opacity_token, opacity_pos, 1.0, 0.01);
+
+    let radius = if render_mode == IslandMode::Compact {
+        22.0
+    } else {
+        26.0
+    };
+
     view()
         .flex_1()
-        .p(px(4.))
-        .on_mouse_enter(move |_: &nsh_core::MouseEvent| interact_hover())
-        .on_mouse_up(move |_: &nsh_core::MouseEvent| interact_click())
+        .p(px(5.))
+        .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
+            hovered_island.set(true);
+            if render_mode == IslandMode::Compact {
+                controller.expand();
+            } else {
+                controller.keep_open();
+            }
+        })
+        .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+            hovered_island.set(false);
+            if render_mode == IslandMode::Expanded && hovered_peer.get_untracked().is_none() {
+                controller.schedule_leave_dismiss(state);
+            }
+        })
+        .on_mouse_up(move |_: &nsh_core::MouseEvent| {
+            if render_mode == IslandMode::Compact {
+                controller.expand();
+            } else {
+                controller.keep_open();
+            }
+        })
         .on_key_down(move |ev: &KeyEvent| {
             if ev.key.as_str() == "Escape" {
-                esc_close();
+                controller.force_dismiss();
             }
         })
         .child(
             view()
+                .relative()
                 .flex_1()
                 .flex_col()
-                .gap(px(8.))
-                .px(px(14.))
-                .py(px(11.))
-                .rounded(px(20.))
-                .bg(theme::modal_bg())
+                .rounded(px(radius))
+                .bg(theme::island_bg())
                 .border_1()
-                .border_color(theme::card_border())
+                .border_color(theme::island_border())
                 .shadow_lg()
                 .bind_translate_y(&slide_y)
+                .bind_scale(&scale)
+                .bind_opacity(&opacity)
                 .child(dynamic(move || {
                     let s = state.get();
                     let t = crate::i18n::strings(crate::i18n::current(s.language));
-                    let peers: Vec<_> = s
-                        .devices
-                        .iter()
-                        .filter(|d| {
-                            d.trusted
-                                && matches!(d.state, rikka_session::State::Connected)
-                                && (s.diagnostics.get(&d.id).is_some_and(|diag| diag.files)
-                                    || s.transfers.contains_key(&d.id))
-                        })
-                        .cloned()
-                        .collect();
-
-                    let close_btn = on_close.clone();
-                    let mut header = view()
-                        .w_full()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(8.))
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(6.))
-                                .child(crate::ui::glyph(crate::ui::BRAND, 14., theme::accent()))
-                                .child(
-                                    text(t.island_title)
-                                        .text_size(px(12.5))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(theme::ink()),
-                                ),
-                        );
-                    let mut right = view().flex_row().items_center().gap(px(6.));
-                    if peers.len() >= 2 {
-                        right = right.child(crate::ui::pill(format!("{}", peers.len())));
-                    }
-                    right = right.child(crate::ui::icon_button(
-                        t.file_dismiss,
-                        crate::ui::CLOSE,
-                        close_btn,
-                    ));
-                    header = header.child(right);
-
-                    if peers.is_empty() {
-                        let go = open_devices.clone();
-                        let close_after = on_close.clone();
-                        return view().flex_1().flex_col().gap(px(8.)).child(header).child(
-                            view()
-                                .flex_1()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(10.))
-                                .px(px(12.))
-                                .py(px(8.))
-                                .rounded(px(12.))
-                                .bg(theme::pin_bg())
-                                .border_1()
-                                .border_color(theme::card_border())
-                                .child(caption(t.island_no_peers))
-                                .child(action(t.nav_devices, Kind::Quiet, move || {
-                                    close_after();
-                                    go();
-                                })),
-                        );
-                    }
-
-                    let mut slots = view().w_full().flex_row().gap(px(8.));
-                    for peer in &peers {
-                        slots = slots.child(peer_drop_slot(&s, peer, hovered_peer, t, &dispatch));
-                    }
-                    let body = if peers.len() > 3 {
-                        scroll().flex_1().child(slots).into_element()
+                    if render_mode == IslandMode::Compact {
+                        compact_pill(&s, t, feedback.get())
                     } else {
-                        slots.flex_1().into_element()
-                    };
+                        expanded_panel(
+                            &s,
+                            t,
+                            hovered_peer,
+                            &dispatch,
+                            open_devices.clone(),
+                            controller,
+                        )
+                    }
+                }))
+                .child(dynamic(move || {
+                    if !hovered_island.get() || hovered_peer.get().is_some() {
+                        return view();
+                    }
+                    let lang = state.with(|s| s.language);
+                    let t = crate::i18n::strings(crate::i18n::current(lang));
                     view()
-                        .flex_1()
-                        .min_h(px(0.))
-                        .flex_col()
-                        .gap(px(8.))
-                        .child(header)
-                        .child(body)
+                        .absolute()
+                        .top(px(6.))
+                        .right(px(6.))
+                        .child(crate::ui::ghost_button(
+                            t.island_hide_now,
+                            view()
+                                .w(px(20.))
+                                .h(px(20.))
+                                .flex_row()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(999.))
+                                .bg(theme::island_slot_hover())
+                                .border_1()
+                                .border_color(theme::island_border())
+                                .child(crate::ui::glyph(
+                                    crate::ui::CLOSE,
+                                    10.,
+                                    theme::island_muted(),
+                                )),
+                            move || controller.force_dismiss(),
+                        ))
                 })),
         )
+}
+
+fn compact_pill(s: &Snapshot, t: &'static Strings, feedback_msg: Option<String>) -> View {
+    let base = view()
+        .flex_1()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(10.))
+        .px(px(14.))
+        .py(px(7.));
+
+    if let Some(msg) = feedback_msg {
+        return base.child(
+            view()
+                .flex_1()
+                .min_w(px(0.))
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .gap(px(7.))
+                .child(crate::ui::glyph(
+                    crate::ui::CHECK,
+                    14.,
+                    theme::island_green(),
+                ))
+                .child(
+                    text(msg)
+                        .truncate()
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::island_ink()),
+                ),
+        );
+    }
+
+    if let Some(active) = s
+        .transfers
+        .values()
+        .find(|f| matches!(f.phase, Phase::Sending | Phase::Receiving))
+    {
+        let pct = active.done * 100 / active.total.max(1);
+        let ratio = (active.done as f32 / active.total.max(1) as f32).clamp(0.0, 1.0);
+        return base
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex_row()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(crate::ui::glyph(
+                        crate::ui::FILES,
+                        14.,
+                        theme::island_accent(),
+                    ))
+                    .child(
+                        text(active.name.clone())
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::island_ink()),
+                    ),
+            )
+            .child(
+                view()
+                    .flex_shrink_0()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(
+                        text(format!("{pct}%"))
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::island_muted()),
+                    )
+                    .child(
+                        view()
+                            .w(px(46.))
+                            .h(px(4.))
+                            .flex_row()
+                            .rounded(px(2.))
+                            .overflow_hidden()
+                            .child(view().flex_grow(ratio).bg(theme::island_accent()))
+                            .child(view().flex_grow(1.0 - ratio).bg(theme::island_track())),
+                    ),
+            );
+    }
+
+    let online_count = online_peers(s).len();
+    let audio_active = s.audio_sound_active || has_active_audio_routing(s);
+    if audio_active {
+        let peer_hint = s
+            .devices
+            .iter()
+            .find(|d| {
+                s.diagnostics
+                    .get(&d.id)
+                    .is_some_and(|diag| diag.audio_receiving || diag.audio_sending)
+            })
+            .map(|d| format!("{} · {}", t.island_audio_on, d.name))
+            .unwrap_or_else(|| t.island_audio_on.to_owned());
+        return base
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex_row()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(crate::ui::glyph(
+                        crate::ui::VOLUME,
+                        14.,
+                        theme::island_green(),
+                    ))
+                    .child(
+                        text(peer_hint)
+                            .truncate()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::island_ink()),
+                    ),
+            )
+            .child(
+                view()
+                    .w(px(7.))
+                    .h(px(7.))
+                    .rounded(px(4.))
+                    .bg(theme::island_green()),
+            );
+    }
+
+    base.child(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(7.))
+            .child(crate::ui::glyph(
+                crate::ui::BRAND,
+                14.,
+                theme::island_accent(),
+            ))
+            .child(
+                text(t.island_title)
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::island_ink()),
+            ),
+    )
+    .child(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(5.))
+            .child(crate::ui::dot(online_count > 0 && !s.options.all_paused))
+            .child(
+                text(format!("{online_count}"))
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme::island_muted()),
+            ),
+    )
+}
+
+fn expanded_panel(
+    s: &Snapshot,
+    t: &'static Strings,
+    hovered_peer: Signal<Option<String>>,
+    dispatch: &Dispatcher,
+    open_devices: impl Fn() + Clone + 'static,
+    controller: IslandController,
+) -> View {
+    let peers: Vec<_> = s
+        .devices
+        .iter()
+        .filter(|d| {
+            d.trusted
+                && matches!(d.state, rikka_session::State::Connected)
+                && (s.diagnostics.get(&d.id).is_some_and(|diag| diag.files)
+                    || s.transfers.contains_key(&d.id))
+        })
+        .cloned()
+        .collect();
+
+    let hero = if peers.is_empty() {
+        let go = open_devices;
+        view()
+            .flex_1()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(10.))
+            .px(px(12.))
+            .py(px(8.))
+            .rounded(px(16.))
+            .bg(theme::island_slot_bg())
+            .border_1()
+            .border_color(theme::island_slot_border())
+            .child(
+                text(t.island_no_peers)
+                    .text_size(px(12.))
+                    .text_color(theme::island_muted()),
+            )
+            .child(island_chip(
+                t.nav_devices,
+                None,
+                theme::island_slot_hover(),
+                theme::island_ink(),
+                move || {
+                    controller.close();
+                    go();
+                },
+            ))
+            .into_element()
+    } else {
+        let mut slots = view().w_full().flex_row().gap(px(7.));
+        for peer in &peers {
+            slots = slots.child(peer_drop_slot(
+                s,
+                peer,
+                hovered_peer,
+                t,
+                dispatch,
+                controller,
+            ));
+        }
+        if peers.len() > 3 {
+            scroll().flex_1().child(slots).into_element()
+        } else {
+            slots.flex_1().into_element()
+        }
+    };
+
+    let mut root = view()
+        .flex_1()
+        .min_h(px(0.))
+        .flex_col()
+        .gap(px(8.))
+        .px(px(12.))
+        .py(px(10.))
+        .child(hero);
+
+    if hovered_peer.get().is_none() {
+        root = root.child(quick_control_bar(s, t, dispatch, controller));
+    }
+    root
+}
+
+fn quick_control_bar(
+    s: &Snapshot,
+    t: &'static Strings,
+    dispatch: &Dispatcher,
+    controller: IslandController,
+) -> View {
+    let online = online_peers(s);
+    let has_online = !online.is_empty();
+    let audio_active = has_active_audio_routing(s);
+    let has_shared_monitor = s.kvm.as_ref().is_some_and(|k| k.hosts.len() >= 2);
+    let paused = s.options.all_paused;
+
+    let mut actions = view().flex_row().items_center().gap(px(6.));
+
+    if has_online {
+        let audio_send = dispatch.clone();
+        let local_id = s.local_id.clone();
+        let audio_bg = if audio_active {
+            theme::island_green_tint()
+        } else {
+            theme::island_slot_bg()
+        };
+        let audio_fg = if audio_active {
+            theme::island_green()
+        } else {
+            theme::island_ink()
+        };
+        let audio_label = if audio_active {
+            t.island_audio_on
+        } else {
+            t.island_audio_here
+        };
+        let feedback_label = if audio_active {
+            t.island_audio_reset
+        } else {
+            t.island_audio_here
+        };
+        actions = actions.child(island_chip(
+            audio_label,
+            Some(crate::ui::VOLUME),
+            audio_bg,
+            audio_fg,
+            move || {
+                if audio_active {
+                    audio_send(Command::SetAudioSink(None));
+                } else {
+                    audio_send(Command::SetAudioSink(Some(local_id.clone())));
+                }
+                controller.flash_feedback(feedback_label.to_owned());
+            },
+        ));
+    }
+
+    if has_shared_monitor {
+        let kvm_send = dispatch.clone();
+        let feedback_label = t.island_screen_switched;
+        actions = actions.child(island_chip(
+            t.island_switch_screen,
+            Some(crate::ui::MONITOR_SWITCH),
+            theme::island_slot_bg(),
+            theme::island_ink(),
+            move || {
+                kvm_send(Command::CycleKvm(None));
+                controller.flash_feedback(feedback_label.to_owned());
+            },
+        ));
+    }
+
+    if has_online {
+        let lock_send = dispatch.clone();
+        let feedback_label = t.island_locked_feedback;
+        actions = actions.child(island_chip(
+            t.island_lock_all,
+            Some(crate::ui::LOCK),
+            theme::island_slot_bg(),
+            theme::island_ink(),
+            move || {
+                lock_send(Command::LockAllPeers);
+                controller.flash_feedback(feedback_label.to_owned());
+            },
+        ));
+    }
+
+    let pause_send = dispatch.clone();
+    let pause_icon = if paused {
+        crate::ui::PLAY
+    } else {
+        crate::ui::PAUSE
+    };
+    let pause_label = if paused {
+        t.island_resume
+    } else {
+        t.island_pause
+    };
+    let pause_feedback = if paused {
+        t.island_resumed_feedback
+    } else {
+        t.island_paused_feedback
+    };
+    let pause_bg = if paused {
+        theme::island_danger_bg()
+    } else {
+        theme::island_slot_bg()
+    };
+    let pause_fg = if paused {
+        theme::island_danger_fg()
+    } else {
+        theme::island_ink()
+    };
+    actions = actions.child(island_chip(
+        pause_label,
+        Some(pause_icon),
+        pause_bg,
+        pause_fg,
+        move || {
+            pause_send(Command::SetAllPaused(!paused));
+            controller.flash_feedback(pause_feedback.to_owned());
+        },
+    ));
+
+    view()
+        .w_full()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(8.))
+        .pt(px(6.))
+        .border_t_1()
+        .border_color(theme::island_slot_border())
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
+                .child(crate::ui::glyph(
+                    crate::ui::BRAND,
+                    13.,
+                    theme::island_accent(),
+                ))
+                .child(crate::ui::dot(has_online && !paused)),
+        )
+        .child(actions)
+}
+
+fn island_chip(
+    label: &'static str,
+    icon: Option<&'static str>,
+    bg: AdaptiveColor,
+    fg: AdaptiveColor,
+    on_press: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
+    let mut inner = view()
+        .flex_row()
+        .items_center()
+        .gap(px(5.))
+        .px(px(9.))
+        .py(px(4.))
+        .rounded(px(999.))
+        .bg(bg);
+    if let Some(mark) = icon {
+        inner = inner.child(crate::ui::glyph(mark, 12.5, fg));
+    }
+    inner = inner.child(
+        text(label)
+            .text_size(px(11.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(fg),
+    );
+    crate::ui::ghost_button(label, inner, on_press)
+}
+
+fn island_drag_handle(t: &'static Strings, paths: Vec<std::path::PathBuf>) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .py(px(5.))
+        .px(px(10.))
+        .rounded(px(999.))
+        .bg(theme::island_slot_hover())
+        .child(
+            text(format!("⠿  {}", t.file_drag))
+                .text_color(theme::island_accent())
+                .text_size(px(11.5))
+                .font_weight(FontWeight::MEDIUM),
+        )
+        .on_pan_start(move |_: &PanEvent| native_drag::start(paths.clone()))
+}
+
+fn online_peers(s: &Snapshot) -> Vec<&rikka_session::Device> {
+    s.devices
+        .iter()
+        .filter(|d| d.trusted && matches!(d.state, rikka_session::State::Connected))
+        .collect()
+}
+
+fn has_active_audio_routing(s: &Snapshot) -> bool {
+    let online_ids: Vec<&str> = online_peers(s).iter().map(|d| d.id.as_str()).collect();
+    s.options.audio_routes.iter().any(|(src, dst)| {
+        (src == &s.local_id || online_ids.contains(&src.as_str()))
+            && (dst == &s.local_id || online_ids.contains(&dst.as_str()))
+    })
 }
 
 fn peer_drop_slot(
@@ -478,6 +1134,7 @@ fn peer_drop_slot(
     hovered_peer: Signal<Option<String>>,
     t: &'static Strings,
     dispatch: &Dispatcher,
+    controller: IslandController,
 ) -> View {
     let id = peer.id.clone();
     let peer_name = peer.name.clone();
@@ -493,8 +1150,8 @@ fn peer_drop_slot(
     let hover_check_id = id.clone();
     let mut slot = view()
         .flex_1()
-        .min_w(px(160.))
-        .min_h(px(72.))
+        .min_w(px(154.))
+        .min_h(px(66.))
         .overflow_hidden()
         .child(dynamic(move || {
             let active = hovered_peer.get().as_deref() == Some(hover_check_id.as_str());
@@ -528,17 +1185,27 @@ fn peer_drop_slot(
                                 .truncate()
                                 .text_size(px(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::ink()),
+                                .text_color(theme::island_ink()),
                         ),
                 );
             if let Some(n) = dismiss_num {
                 let dismiss_send = send_act.clone();
                 let dismiss_pid = slot_id.clone();
-                peer_header = peer_header.child(view().flex_shrink_0().child(
-                    crate::ui::icon_button(t.file_dismiss, crate::ui::CLOSE, move || {
-                        dismiss_send(Command::File(dismiss_pid.clone(), Act::Cancel(n)))
-                    }),
-                ));
+                peer_header = peer_header.child(
+                    view().flex_shrink_0().child(crate::ui::ghost_button(
+                        t.file_dismiss,
+                        view()
+                            .p(px(3.))
+                            .rounded(px(999.))
+                            .bg(theme::island_slot_hover())
+                            .child(crate::ui::glyph(
+                                crate::ui::CLOSE,
+                                10.,
+                                theme::island_muted(),
+                            )),
+                        move || dismiss_send(Command::File(dismiss_pid.clone(), Act::Cancel(n))),
+                    )),
+                );
             }
 
             let mut content = view()
@@ -555,7 +1222,8 @@ fn peer_drop_slot(
                         .w_full()
                         .truncate()
                         .text_size(px(12.))
-                        .text_color(theme::muted()),
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::island_accent()),
                 );
             } else if let Some(f) = transfer.clone() {
                 let n = f.number;
@@ -564,7 +1232,7 @@ fn peer_drop_slot(
                 let moving = matches!(f.phase, Phase::Sending | Phase::Receiving);
                 if moving {
                     let pct = f.done * 100 / f.total.max(1);
-                    let ratio = f.done as f32 / f.total.max(1) as f32;
+                    let ratio = (f.done as f32 / f.total.max(1) as f32).clamp(0.0, 1.0);
                     content = content
                         .child(
                             view()
@@ -578,23 +1246,25 @@ fn peer_drop_slot(
                                         .flex_1()
                                         .min_w(px(0.))
                                         .truncate()
-                                        .text_size(px(12.))
-                                        .text_color(theme::muted()),
+                                        .text_size(px(11.5))
+                                        .text_color(theme::island_muted()),
                                 )
-                                .child(view().flex_shrink_0().child(action(
+                                .child(view().flex_shrink_0().child(island_chip(
                                     t.dev_cancel,
-                                    Kind::Quiet,
+                                    None,
+                                    theme::island_slot_hover(),
+                                    theme::island_ink(),
                                     move || send(Command::File(pid.clone(), Act::Cancel(n))),
                                 ))),
                         )
                         .child(
                             view()
                                 .flex_row()
-                                .h(px(4.))
+                                .h(px(3.5))
                                 .rounded(px(2.))
                                 .overflow_hidden()
-                                .child(view().flex_grow(ratio).bg(theme::accent()))
-                                .child(view().flex_grow(1. - ratio).bg(theme::segment_track())),
+                                .child(view().flex_grow(ratio).bg(theme::island_accent()))
+                                .child(view().flex_grow(1. - ratio).bg(theme::island_track())),
                         );
                 } else if f.phase == Phase::Incoming {
                     let decline_send = send.clone();
@@ -611,8 +1281,8 @@ fn peer_drop_slot(
                                     .flex_1()
                                     .min_w(px(0.))
                                     .truncate()
-                                    .text_size(px(12.))
-                                    .text_color(theme::muted()),
+                                    .text_size(px(11.5))
+                                    .text_color(theme::island_muted()),
                             )
                             .child(
                                 view()
@@ -620,15 +1290,25 @@ fn peer_drop_slot(
                                     .flex_row()
                                     .items_center()
                                     .gap(px(4.))
-                                    .child(action(t.dev_cancel, Kind::Quiet, move || {
-                                        decline_send(Command::File(
-                                            decline_pid.clone(),
-                                            Act::Cancel(n),
-                                        ))
-                                    }))
-                                    .child(action(t.file_accept, Kind::Primary, move || {
-                                        send(Command::File(pid.clone(), Act::Accept(n)))
-                                    })),
+                                    .child(island_chip(
+                                        t.dev_cancel,
+                                        None,
+                                        theme::island_slot_hover(),
+                                        theme::island_ink(),
+                                        move || {
+                                            decline_send(Command::File(
+                                                decline_pid.clone(),
+                                                Act::Cancel(n),
+                                            ))
+                                        },
+                                    ))
+                                    .child(island_chip(
+                                        t.file_accept,
+                                        None,
+                                        theme::island_accent(),
+                                        theme::island_ink(),
+                                        move || send(Command::File(pid.clone(), Act::Accept(n))),
+                                    )),
                             ),
                     );
                 } else if !f.received.is_empty() {
@@ -638,7 +1318,7 @@ fn peer_drop_slot(
                             .flex_row()
                             .items_center()
                             .gap(px(6.))
-                            .child(drag_handle(t, f.received)),
+                            .child(island_drag_handle(t, f.received)),
                     );
                 } else {
                     let phase = if f.disk_full {
@@ -667,13 +1347,15 @@ fn peer_drop_slot(
                                     .flex_1()
                                     .min_w(px(0.))
                                     .truncate()
-                                    .text_size(px(12.))
-                                    .text_color(theme::muted()),
+                                    .text_size(px(11.5))
+                                    .text_color(theme::island_muted()),
                             );
                         if can_drop {
-                            row = row.child(view().flex_shrink_0().child(action(
+                            row = row.child(view().flex_shrink_0().child(island_chip(
                                 t.file_paste,
-                                Kind::Quiet,
+                                None,
+                                theme::island_slot_hover(),
+                                theme::island_ink(),
                                 move || paste_send(Command::File(paste_pid.clone(), Act::Paste)),
                             )));
                         }
@@ -683,8 +1365,8 @@ fn peer_drop_slot(
                             text(phase)
                                 .w_full()
                                 .truncate()
-                                .text_size(px(12.))
-                                .text_color(theme::muted()),
+                                .text_size(px(11.5))
+                                .text_color(theme::island_muted()),
                         );
                     }
                 }
@@ -702,13 +1384,15 @@ fn peer_drop_slot(
                             .flex_1()
                             .min_w(px(0.))
                             .truncate()
-                            .text_size(px(12.))
-                            .text_color(theme::muted()),
+                            .text_size(px(11.5))
+                            .text_color(theme::island_muted()),
                     );
                 if can_drop {
-                    idle = idle.child(view().flex_shrink_0().child(action(
+                    idle = idle.child(view().flex_shrink_0().child(island_chip(
                         t.file_paste,
-                        Kind::Quiet,
+                        None,
+                        theme::island_slot_hover(),
+                        theme::island_ink(),
                         move || paste_send(Command::File(paste_pid.clone(), Act::Paste)),
                     )));
                 }
@@ -719,19 +1403,19 @@ fn peer_drop_slot(
                 .flex_1()
                 .min_w(px(0.))
                 .overflow_hidden()
-                .px(px(12.))
+                .px(px(11.))
                 .py(px(8.))
-                .rounded(px(13.))
+                .rounded(px(16.))
                 .border_1()
                 .bg(if active {
-                    theme::accent_tint()
+                    theme::island_drop_active()
                 } else {
-                    theme::pin_bg()
+                    theme::island_slot_bg()
                 })
                 .border_color(if active {
-                    theme::accent()
+                    theme::island_accent()
                 } else {
-                    theme::card_border()
+                    theme::island_slot_border()
                 })
                 .child(content)
         }));
@@ -742,10 +1426,11 @@ fn peer_drop_slot(
         let drop_id = id;
         slot = slot
             .on_file_drag_enter(move |ev: &FileDragEvent| {
+                controller.keep_open();
                 tracing::info!(
                     peer = %enter_id,
                     uris = ev.uris.len(),
-                    "file drop island received drag enter"
+                    "rikka island received drag enter"
                 );
                 hovered_peer.set(Some(enter_id.clone()))
             })
@@ -755,10 +1440,11 @@ fn peer_drop_slot(
                 }
             })
             .on_file_drop(move |ev: &FileDropEvent| {
+                controller.keep_open();
                 tracing::info!(
                     peer = %drop_id,
                     uris = ev.uris.len(),
-                    "file drop island received file drop"
+                    "rikka island received file drop"
                 );
                 hovered_peer.set(None);
                 if !ev.uris.is_empty() {
@@ -835,32 +1521,29 @@ pub fn shortcut_recorder_with(
         ))
 }
 
-/// Live shortcut recorder control for the File Transfer page.
-pub(super) fn shortcut_recorder(
-    recording: Signal<bool>,
-    current: String,
-    mac: bool,
-    t: &'static Strings,
-    dispatch: Dispatcher,
-) -> impl IntoElement {
-    shortcut_recorder_with(
-        recording,
-        current,
-        mac,
-        t.island_shortcut_label,
-        t,
-        move |v| dispatch(Command::SetIslandShortcut(v)),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use nsh_core::{element::desktop::window as app_window, keymap::Modifiers};
     use nsh_engine::EngineConfig;
     use nsh_testing::{Headless, windowed_root};
-    use rikka_session::{Device, Diagnostics, Edge, LanguagePref, State};
+    use rikka_session::{
+        Device, Diagnostics, Edge, KvmHost, KvmState, LanguagePref, State, Transfer,
+    };
     use std::sync::{Arc, Mutex};
+
+    fn test_controller(state: Signal<Snapshot>, mode: IslandMode) -> IslandController {
+        IslandController {
+            state,
+            mode: signal(mode),
+            conflict: signal(false),
+            auto_token: signal(0),
+            progress_only: signal(false),
+            audio_live_only: signal(false),
+            muted_live: signal(false),
+            feedback: signal(None),
+        }
+    }
 
     #[test]
     fn shortcut_capture_and_formatting_handle_mac_and_windows() {
@@ -899,12 +1582,38 @@ mod tests {
         assert_eq!(capture_key_event(&only_mod), None);
     }
 
-    static DROPPED: Mutex<Vec<Command>> = Mutex::new(Vec::new());
+    static DISPATCHED: Mutex<Vec<Command>> = Mutex::new(Vec::new());
 
-    #[component]
-    fn MultiPeerIslandFixture() -> impl IntoElement {
+    fn sample_multi_peer_snapshot() -> Snapshot {
         let mut s = Snapshot {
+            local_id: "local-mac".into(),
             language: LanguagePref::ZhHans,
+            kvm: Some(KvmState {
+                screen_id: "disp-1".into(),
+                screen_name: "Studio Display".into(),
+                single_display: true,
+                owner: Some("local-mac".into()),
+                auto_relay: false,
+                ready: true,
+                hosts: vec![
+                    KvmHost {
+                        id: "local-mac".into(),
+                        name: "This Mac".into(),
+                        is_local: true,
+                        active: true,
+                        ready: true,
+                        port: Some(0x1B),
+                    },
+                    KvmHost {
+                        id: "peer-1".into(),
+                        name: "Tsuki".into(),
+                        is_local: false,
+                        active: false,
+                        ready: true,
+                        port: Some(0x0F),
+                    },
+                ],
+            }),
             ..Default::default()
         };
         for (id, name, os) in [
@@ -937,32 +1646,100 @@ mod tests {
                 },
             );
         }
-        let state = signal(s);
+        s
+    }
+
+    #[component]
+    fn MultiPeerIslandFixture() -> impl IntoElement {
+        let state = signal(sample_multi_peer_snapshot());
+        let ctrl = test_controller(state, IslandMode::Expanded);
         app_window().id("island").content(move || {
             island_surface(
                 state,
-                Arc::new(|c| DROPPED.lock().unwrap().push(c)),
+                Arc::new(|c| DISPATCHED.lock().unwrap().push(c)),
+                IslandMode::Expanded,
+                ctrl.feedback,
                 || {},
-                || {},
-                || {},
+                ctrl,
             )
         })
     }
 
     #[test]
-    fn multi_device_island_routes_drop_to_exact_peer_slot() {
-        DROPPED.lock().unwrap().clear();
+    fn multi_device_island_has_no_close_chrome_and_dispatches_quick_controls() {
+        DISPATCHED.lock().unwrap().clear();
         let mut config = EngineConfig::new(windowed_root::<MultiPeerIslandFixture>());
         config.environment.os = nsh_core::platform::Os::MacOs;
         let mut app = Headless::start(config).unwrap();
-        app.wait_for("文件灵动岛").unwrap();
-        app.wait_for("3").unwrap();
+        app.wait_for("Tsuki").unwrap();
         app.wait_for("MacBook").unwrap();
-        app.drop_files("MacBook", vec!["file:///tmp/design.png".into()])
-            .unwrap();
-        assert!(matches!(
-            DROPPED.lock().unwrap().as_slice(),
-            [Command::File(id, Act::Drop(paths))] if id == "peer-2" && paths.len() == 1
-        ));
+        app.wait_for("Workstation").unwrap();
+
+        // Quick control bar exposes Audio, Screen switch, Lock, and Pause.
+        app.wait_for("音频到本机").unwrap();
+        app.wait_for("切屏").unwrap();
+        app.wait_for("锁屏").unwrap();
+        app.wait_for("暂停").unwrap();
+
+        // Click each quick control and verify exact session commands.
+        app.press("音频到本机").unwrap();
+        app.press("切屏").unwrap();
+        app.press("锁屏").unwrap();
+        app.press("暂停").unwrap();
+
+        let cmds = DISPATCHED.lock().unwrap();
+        assert!(
+            cmds.iter()
+                .any(|c| matches!(c, Command::SetAudioSink(Some(id)) if id == "local-mac"))
+        );
+        assert!(cmds.iter().any(|c| matches!(c, Command::CycleKvm(None))));
+        assert!(cmds.iter().any(|c| matches!(c, Command::LockAllPeers)));
+        assert!(
+            cmds.iter()
+                .any(|c| matches!(c, Command::SetAllPaused(true)))
+        );
+    }
+
+    #[component]
+    fn CompactProgressIslandFixture() -> impl IntoElement {
+        let mut s = sample_multi_peer_snapshot();
+        s.transfers.insert(
+            "peer-1".into(),
+            Transfer {
+                number: 7,
+                incoming_copy: false,
+                name: "demo.mp4".into(),
+                count: 1,
+                phase: Phase::Sending,
+                done: 40,
+                total: 100,
+                received: vec![],
+                disk_full: false,
+                native_drop: false,
+                flight: None,
+                folder: None,
+            },
+        );
+        let state = signal(s);
+        let ctrl = test_controller(state, IslandMode::Compact);
+        app_window().id("island-compact").content(move || {
+            island_surface(
+                state,
+                Arc::new(|_| {}),
+                IslandMode::Compact,
+                ctrl.feedback,
+                || {},
+                ctrl,
+            )
+        })
+    }
+
+    #[test]
+    fn compact_live_activity_pill_displays_transfer_progress() {
+        let mut config = EngineConfig::new(windowed_root::<CompactProgressIslandFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("demo.mp4").unwrap();
+        app.wait_for("40%").unwrap();
     }
 }

@@ -148,6 +148,76 @@ pub fn hit_test_clear() -> Rgba {
     rgba(0x0000_0001)
 }
 
+/// Deep obsidian base for Rikka Island (stays obsidian in both light and dark modes).
+pub fn island_bg() -> AdaptiveColor {
+    adaptive_alpha(0x0a0a0d, 0.96, 0x0a0a0d, 0.96)
+}
+
+/// Subtle inner glass rim around the obsidian Rikka Island capsule.
+pub fn island_border() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.14, 0xffffff, 0.14)
+}
+
+/// Frosted dark inner slot surface inside Rikka Island.
+pub fn island_slot_bg() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.07, 0xffffff, 0.07)
+}
+
+/// Elevated dark inner pill surface for interactive chips inside Rikka Island.
+pub fn island_slot_hover() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.14, 0xffffff, 0.14)
+}
+
+/// Hairline divider/border inside Rikka Island.
+pub fn island_slot_border() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.10, 0xffffff, 0.10)
+}
+
+/// Luminous accent fill when files hover over an island peer drop slot.
+pub fn island_drop_active() -> AdaptiveColor {
+    adaptive_alpha(0x0a84ff, 0.26, 0x0a84ff, 0.26)
+}
+
+/// Primary crisp foreground text on obsidian Rikka Island.
+pub fn island_ink() -> AdaptiveColor {
+    adaptive(0xf5f5f7, 0xf5f5f7)
+}
+
+/// Secondary muted text on obsidian Rikka Island.
+pub fn island_muted() -> AdaptiveColor {
+    adaptive_alpha(0xf5f5f7, 0.62, 0xf5f5f7, 0.62)
+}
+
+/// Accent blue optimized for dark obsidian contrast.
+pub fn island_accent() -> AdaptiveColor {
+    adaptive(0x0a84ff, 0x0a84ff)
+}
+
+/// Progress track on obsidian Rikka Island.
+pub fn island_track() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.15, 0xffffff, 0.15)
+}
+
+/// Live audio / active green indicator on obsidian Rikka Island.
+pub fn island_green() -> AdaptiveColor {
+    adaptive(0x30d158, 0x30d158)
+}
+
+/// Active green tint for audio quick-control pill on obsidian Rikka Island.
+pub fn island_green_tint() -> AdaptiveColor {
+    adaptive_alpha(0x30d158, 0.20, 0x30d158, 0.20)
+}
+
+/// Paused / warning red tint on obsidian Rikka Island.
+pub fn island_danger_bg() -> AdaptiveColor {
+    adaptive_alpha(0xff453a, 0.22, 0xff453a, 0.22)
+}
+
+/// Paused / warning red foreground on obsidian Rikka Island.
+pub fn island_danger_fg() -> AdaptiveColor {
+    adaptive(0xff6961, 0xff6961)
+}
+
 pub struct CanvasPalette {
     pub start: AdaptiveColor,
     pub end: AdaptiveColor,

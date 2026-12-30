@@ -73,6 +73,8 @@ pub enum Command {
     SetEdgeDragDrop(bool),
     SetConfirmFiles(Id, bool),
     SetIslandShortcut(String),
+    SetIslandAutoHideSecs(u32),
+    SetIslandAudioLive(bool),
     SetSwitchShortcut(String),
     SwitchNextPeer,
     SetKvmShortcut(String),
@@ -459,6 +461,8 @@ impl Hub {
             | Command::SetEdgeDragDrop(_)
             | Command::SetConfirmFiles(..)
             | Command::SetIslandShortcut(_)
+            | Command::SetIslandAutoHideSecs(_)
+            | Command::SetIslandAudioLive(_)
             | Command::SetSwitchShortcut(_)
             | Command::SetKvmShortcut(_)
             | Command::SetKvmAutoRelay(_)
