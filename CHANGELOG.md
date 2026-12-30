@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.0-beta.7] - 2026-12-30
+
+### Added
+- **Per-Device LAN Audio Routing**: Upgraded Workspace's **Audio output** card to a synchronized per-device 1-hop routing map supporting multi-headphone desks (`C -> A` while `B` stays local, or `C -> A` and `D -> B` simultaneously) with built-in loop prevention and compact idle layout (`Play all here`, `Per device`, `Reset all`).
+
+### Changed
+- **Full-App Usability & Plain-Language Polish**: Removed leftover `DDC` jargon in shared monitor setup, tray menus, and automation rules; added actionable **Open Settings** / **Pair Devices** buttons on error and empty states; removed the duplicate audio error banner from Sharing; moved **Command Line & Automation** into collapsed **Advanced & Diagnostics** on General; promoted device transfer cards above settings on Files; and fixed the Setup Step 1 heading across all 5 locales.
+
 ## [1.3.0-beta.6] - 2026-12-30
 
 ### Fixed
