@@ -58,14 +58,39 @@ define_class!(
     }
 );
 
+pub(super) fn uti_for_filename(name: &str) -> &'static str {
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("png") => "public.png",
+        Some("jpg" | "jpeg") => "public.jpeg",
+        Some("gif") => "com.compuserve.gif",
+        Some("webp") => "org.webmproject.webp",
+        Some("heic" | "heif") => "public.heic",
+        Some("svg") => "public.svg-image",
+        Some("pdf") => "com.adobe.pdf",
+        Some("txt" | "log" | "md" | "csv") => "public.plain-text",
+        Some("json") => "public.json",
+        Some("zip") => "public.zip-archive",
+        Some("mp4") => "public.mpeg-4",
+        Some("mov") => "com.apple.quicktime-movie",
+        Some("mp3") => "public.mp3",
+        Some("wav") => "com.microsoft.waveform-audio",
+        _ => "public.data",
+    }
+}
+
 pub(super) fn item(file: &FilePromise) -> Retained<NSDraggingItem> {
     let writer = Writer::alloc().set_ivars(file.clone());
     // SAFETY: `writer` has initialized ivars and `NSObject`'s `-init` returns a
     // retained `Writer` instance.
     let writer: Retained<Writer> = unsafe { msg_send![super(writer), init] };
+    let uti = uti_for_filename(file.name());
     let provider = NSFilePromiseProvider::initWithFileType_delegate(
         NSFilePromiseProvider::alloc(),
-        &NSString::from_str("public.data"),
+        &NSString::from_str(uti),
         ProtocolObject::from_ref(&*writer),
     );
     // SAFETY: `NSFilePromiseProvider::delegate` is weak, so storing `writer`

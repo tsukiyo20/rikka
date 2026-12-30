@@ -5,6 +5,12 @@ use ring::digest::{Context, SHA256};
 use std::{path::Path, sync::Condvar, time::SystemTime};
 use tokio::sync::Notify;
 
+/// Files below this threshold stage immediately to a real local file (`NSURL`)
+/// so macOS chat/Electron/web apps that do not implement `NSFilePromiseReceiver`
+/// accept cross-screen drops directly without falling back to the floating card.
+#[cfg(not(test))]
+const MIN: u64 = 50 * 1024 * 1024;
+#[cfg(test)]
 const MIN: u64 = 1024 * 1024;
 const HELD: u8 = 2;
 const COMMIT: u8 = 1;
