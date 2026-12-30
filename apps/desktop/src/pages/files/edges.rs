@@ -169,9 +169,13 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                 .default_size(nsh_core::prelude::size(px(w_px), px(h_px)))
                 .default_position(WindowPosition::At(point(px(x), px(y))));
         } else {
+            attrs.pointer_events = Some(WindowPointerEvents::None);
+            let hud_w = 300.0_f32;
+            let hud_h = 84.0_f32;
+            let pos = cursor_hud_position(hud_w, hud_h).unwrap_or(WindowPosition::Center);
             window = window
-                .default_size(nsh_core::prelude::size(px(284.), px(72.)))
-                .default_position(WindowPosition::Center);
+                .default_size(nsh_core::prelude::size(px(hud_w), px(hud_h)))
+                .default_position(pos);
         }
         let send = dispatch.clone();
         let key = target.clone();
@@ -195,10 +199,104 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                 );
             if key.zone.is_none() {
                 if key.ready.is_some() {
-                    return body.child(caption(t.file_copied));
+                    return body.child(caption(t.file_copied)).into_element();
+                }
+                if key.dest == Dest::Continuous {
+                    let peer_id = key.id.clone();
+                    let fallback_name = key.name.clone();
+                    return view()
+                        .flex_1()
+                        .flex_col()
+                        .justify_center()
+                        .gap(px(6.))
+                        .px(px(14.))
+                        .py(px(10.))
+                        .rounded(px(14.))
+                        .bg(theme::modal_bg())
+                        .border_1()
+                        .border_color(theme::accent())
+                        .child(dynamic(move || {
+                            let transfer = state.with(|s| {
+                                s.transfers
+                                    .get(&peer_id)
+                                    .map(|f| (f.name.clone(), f.phase, f.done, f.total, f.count))
+                            });
+                            let (title, detail, pct) = match transfer {
+                                Some((
+                                    name,
+                                    Phase::Receiving | Phase::Preparing | Phase::Verifying,
+                                    done,
+                                    total,
+                                    count,
+                                )) => {
+                                    let label = if name.is_empty() {
+                                        fallback_name.clone()
+                                    } else if count > 1 {
+                                        format!("{name} · {count} {}", t.file_items)
+                                    } else {
+                                        name
+                                    };
+                                    if total > 0 {
+                                        let ratio = (done as f64 / total as f64).clamp(0.0, 1.0);
+                                        let pct_num = (ratio * 100.0).floor() as u32;
+                                        (
+                                            label,
+                                            format!(
+                                                "{} {pct_num}% · {} / {}",
+                                                t.file_receiving,
+                                                super::size(done),
+                                                super::size(total)
+                                            ),
+                                            Some((ratio * 100.0) as f32),
+                                        )
+                                    } else {
+                                        (label, t.file_hold.to_owned(), None)
+                                    }
+                                }
+                                _ => (fallback_name.clone(), t.file_hold.to_owned(), None),
+                            };
+                            view()
+                                .flex_col()
+                                .gap(px(5.))
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(crate::ui::glyph(
+                                            crate::ui::FILES,
+                                            16.,
+                                            theme::accent(),
+                                        ))
+                                        .child(
+                                            text(title)
+                                                .flex_1()
+                                                .truncate()
+                                                .text_size(px(13.))
+                                                .text_color(theme::ink())
+                                                .font_weight(FontWeight::SEMIBOLD),
+                                        ),
+                                )
+                                .child(caption(detail))
+                                .child(
+                                    nsh_base::progress()
+                                        .value(pct.unwrap_or_default())
+                                        .indeterminate(pct.is_none())
+                                        .track_style(|s| {
+                                            s.h(px(4.))
+                                                .rounded_full()
+                                                .overflow_hidden()
+                                                .bg(theme::divider())
+                                        })
+                                        .indicator_style(|s| {
+                                            s.h_full().rounded_full().bg(theme::accent())
+                                        }),
+                                )
+                        }))
+                        .into_element();
                 }
                 let name = match &key.dest {
-                    Dest::Continuous => return body.child(caption(t.file_hold)),
+                    Dest::Continuous => unreachable!(),
                     Dest::Desktop => t.file_desktop,
                     Dest::Downloads => t.file_downloads,
                     Dest::Application => t.file_app,
@@ -207,12 +305,14 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                         .and_then(|name| name.to_str())
                         .unwrap_or(t.file_folder),
                 };
-                return body.child(
-                    text(format!("{} · {}", t.file_landing, name))
-                        .truncate()
-                        .text_size(px(12.))
-                        .text_color(theme::muted()),
-                );
+                return body
+                    .child(
+                        text(format!("{} · {}", t.file_landing, name))
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(theme::muted()),
+                    )
+                    .into_element();
             }
             let id = key.id.clone();
             let enter_log_id = id.clone();
@@ -277,6 +377,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                         )
                         .child(caption(t.file_files))
                 }))
+                .into_element()
         }));
         if let Some(w) = opened {
             tracing::info!(
@@ -383,4 +484,53 @@ fn install_card(state: Signal<Snapshot>) {
             current.replace(Some(w));
         }
     });
+}
+
+fn cursor_hud_position(hud_w: f32, hud_h: f32) -> Option<WindowPosition> {
+    #[cfg(target_os = "macos")]
+    let cursor = {
+        let loc = objc2_app_kit::NSEvent::mouseLocation();
+        let displays = desktop::displays();
+        let primary_h = displays
+            .iter()
+            .find(|d| d.bounds.origin.x.0.abs() < 1.0 && d.bounds.origin.y.0.abs() < 1.0)
+            .or_else(|| displays.first())
+            .map(|d| d.bounds.size.height.0)
+            .unwrap_or(1080.0);
+        Some((loc.x as f32, primary_h - loc.y as f32))
+    };
+    #[cfg(windows)]
+    let cursor = {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut pt = POINT::default();
+        // SAFETY: `GetCursorPos` writes the current screen cursor coordinates into `pt`.
+        let ok = unsafe { GetCursorPos(&mut pt) }.is_ok();
+        ok.then_some((pt.x as f32, pt.y as f32))
+    };
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let cursor: Option<(f32, f32)> = None;
+
+    let (cx, cy) = cursor?;
+    let displays = desktop::displays();
+    let display = displays
+        .iter()
+        .find(|d| {
+            let b = d.bounds;
+            cx >= b.origin.x.0
+                && cx <= b.origin.x.0 + b.size.width.0
+                && cy >= b.origin.y.0
+                && cy <= b.origin.y.0 + b.size.height.0
+        })
+        .or_else(|| displays.first())?;
+    let b = display.bounds;
+    let x = (cx + 20.0).clamp(
+        b.origin.x.0 + 12.0,
+        b.origin.x.0 + b.size.width.0 - hud_w - 12.0,
+    );
+    let y = (cy + 20.0).clamp(
+        b.origin.y.0 + 12.0,
+        b.origin.y.0 + b.size.height.0 - hud_h - 12.0,
+    );
+    Some(WindowPosition::At(point(px(x), px(y))))
 }

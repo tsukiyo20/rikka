@@ -274,11 +274,53 @@ mod mac {
         );
         window.setContentView(Some(&content));
         window.setOpaque(false);
-        window.setAlphaValue(0.0);
+        window.setBackgroundColor(Some(&NSColor::clearColor()));
+        window.setAlphaValue(1.0);
         window.setIgnoresMouseEvents(true);
         window.setLevel(NSFloatingWindowLevel);
         window.orderFrontRegardless();
         window
+    }
+
+    fn drag_preview_for_path(
+        path: &std::path::Path,
+        ns_path: &NSString,
+    ) -> (Retained<NSImage>, NSSize) {
+        let is_image = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| {
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "png"
+                        | "jpg"
+                        | "jpeg"
+                        | "webp"
+                        | "gif"
+                        | "heic"
+                        | "heif"
+                        | "bmp"
+                        | "tiff"
+                        | "tif"
+                )
+            });
+        if is_image
+            && path
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.len() <= 25 * 1024 * 1024)
+            && let Some(img) = NSImage::initWithContentsOfFile(NSImage::alloc(), ns_path)
+        {
+            let raw = img.size();
+            if raw.width > 0.0 && raw.height > 0.0 {
+                let max_dim = 72.0_f64;
+                let scale = (max_dim / raw.width.max(raw.height)).min(1.0);
+                let w = (raw.width * scale).max(32.0);
+                let h = (raw.height * scale).max(32.0);
+                return (img, NSSize::new(w, h));
+            }
+        }
+        let icon = NSWorkspace::sharedWorkspace().iconForFile(ns_path);
+        (icon, NSSize::new(48.0, 48.0))
     }
 
     pub(super) fn handoff(mtm: MainThreadMarker, paths: &[PathBuf]) {
@@ -414,40 +456,46 @@ mod mac {
             }
             return;
         };
-        let mut point = view.convertPoint_fromView(event.locationInWindow(), None);
-        point.x -= 16.;
-        point.y -= 16.;
+        let cursor = view.convertPoint_fromView(event.locationInWindow(), None);
         let mut items = Vec::new();
         if let Some(file) = guard.0.as_ref().and_then(DragTicket::promise) {
             let item = super::apple::item(file);
+            let ext = std::path::Path::new(file.name())
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("public.data");
             #[allow(deprecated)]
-            let icon =
-                NSWorkspace::sharedWorkspace().iconForFileType(&NSString::from_str("public.data"));
+            let icon = NSWorkspace::sharedWorkspace().iconForFileType(&NSString::from_str(ext));
+            let preview_size = NSSize::new(48., 48.);
+            let origin = NSPoint::new(
+                cursor.x - preview_size.width * 0.5,
+                cursor.y - preview_size.height * 0.5,
+            );
             // SAFETY: `NSImage` is a valid retained dragging-item contents object
             // accepted by `setDraggingFrame:contents:`.
             unsafe {
-                item.setDraggingFrame_contents(
-                    NSRect::new(point, NSSize::new(32., 32.)),
-                    Some(&icon),
-                );
+                item.setDraggingFrame_contents(NSRect::new(origin, preview_size), Some(&icon));
             }
             items.push(item);
         }
         for path in paths {
-            let Some(path) = path.to_str() else { return };
-            let name = NSString::from_str(path);
+            let Some(path_str) = path.to_str() else {
+                return;
+            };
+            let name = NSString::from_str(path_str);
             let url = NSURL::fileURLWithPath(&name);
             let item = NSDraggingItem::initWithPasteboardWriter(
                 NSDraggingItem::alloc(),
                 ProtocolObject::from_ref(&*url),
             );
-            let icon = NSWorkspace::sharedWorkspace().iconForFile(&name);
+            let (preview, preview_size) = drag_preview_for_path(path, &name);
+            let origin = NSPoint::new(
+                cursor.x - preview_size.width * 0.5,
+                cursor.y - preview_size.height * 0.5,
+            );
             // SAFETY: `NSImage` is a valid retained dragging-item contents object.
             unsafe {
-                item.setDraggingFrame_contents(
-                    NSRect::new(point, NSSize::new(32., 32.)),
-                    Some(&icon),
-                );
+                item.setDraggingFrame_contents(NSRect::new(origin, preview_size), Some(&preview));
             }
             items.push(item);
         }
