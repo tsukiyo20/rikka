@@ -339,6 +339,8 @@ pub fn install(
         };
         let mut menu = vec![
             MenuItem::new(summary.clone()).disabled(true),
+            MenuItem::new(t.tray_open).on_select(open_item),
+            MenuItem::separator(),
             primary_item,
             MenuItem::new(t.tray_lock_cursor)
                 .checked(cursor_locked)
@@ -388,7 +390,7 @@ pub fn install(
                     .on_select(show_updates.clone()),
             );
         }
-        menu.push(MenuItem::new(t.tray_open).on_select(open_item));
+        menu.push(MenuItem::separator());
         menu.push(MenuItem::new(t.tray_quit).on_select(|| {
             crate::stop_network();
             desktop::quit();
