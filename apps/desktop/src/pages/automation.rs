@@ -107,13 +107,13 @@ fn rule_row(s: &Snapshot, t: &'static Strings, rule: &Rule, send: Dispatcher) ->
         Trigger::Desktop(d) => format!("{} · {}", t.auto_desktop, d.description()),
     };
     let subtitle = if rule.hardware {
-        format!("{description} · DDC")
+        format!("{description} · {}", t.auto_switch_short)
     } else {
         description
     };
     let menu = vec![
         MenuItem::submenu(
-            t.preset_apply,
+            t.auto_target_layout,
             s.presets.iter().map(|n| {
                 item(n.clone(), Edit::Retarget(rule.clone(), n.clone()), &send)
                     .checked(n == &rule.preset)

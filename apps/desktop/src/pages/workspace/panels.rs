@@ -707,8 +707,8 @@ pub(super) fn modal_overlay(
 
     // Section 2: Compact side-by-side signal input ports & DDC toggle (fits without scrolling)
     if let Some(info) = &linked {
-        let local_probe = format!("DDC: {}", input_label(info.readings[0], t));
-        let remote_probe = format!("DDC: {}", input_label(info.readings[1], t));
+        let local_probe = format!("{}: {}", t.current_input, input_label(info.readings[0], t));
+        let remote_probe = format!("{}: {}", t.current_input, input_label(info.readings[1], t));
         let port_col = |title: String, probe: String, picker: View| {
             view()
                 .flex_1()

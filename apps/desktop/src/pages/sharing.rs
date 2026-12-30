@@ -24,7 +24,11 @@ pub(super) fn exchange_hint<'a>(
     }
 }
 
-pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
+pub fn page(
+    state: Signal<Snapshot>,
+    dispatch: Dispatcher,
+    open_devices: impl Fn() + Clone + 'static,
+) -> impl IntoElement {
     let switch_recording = signal(false);
     let kvm_recording = signal(false);
     let advanced_open = signal(false);
@@ -206,11 +210,21 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             );
         }
         if peer_count == 0 {
+            let pair = open_devices.clone();
             peers = peers.child(
                 group().child(
                     view()
                         .py(px(14.))
-                        .child(crate::ui::caption(t.island_no_peers)),
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(12.))
+                        .child(crate::ui::caption(t.island_no_peers))
+                        .child(crate::ui::action(
+                            t.ws_go_pair,
+                            crate::ui::Kind::Primary,
+                            pair,
+                        )),
                 ),
             );
         }
@@ -405,24 +419,11 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                     ))
             });
 
-        let mut body = view().flex_col().gap(px(20.)).child(crate::ui::page_header(
+        let body = view().flex_col().gap(px(20.)).child(crate::ui::page_header(
             crate::ui::SHARING,
             t.nav_sharing,
             t.sharing_subtitle,
         ));
-        if let Some(err) = &s.audio_error {
-            body = body.child(
-                crate::theme::sheet()
-                    .w_full()
-                    .px(px(14.))
-                    .py(px(10.))
-                    .child(
-                        text(format!("{}: {err}", t.audio_error_prefix))
-                            .text_size(px(12.5))
-                            .text_color(crate::theme::ink()),
-                    ),
-            );
-        }
         body.child(pause_card)
             .child(peers)
             .child(
@@ -690,7 +691,7 @@ mod tests {
         });
         app_window()
             .id("main")
-            .content(move || page(state, dispatch.clone()))
+            .content(move || page(state, dispatch.clone(), || {}))
     }
 
     #[test]
@@ -798,7 +799,7 @@ mod tests {
             let dispatch: Dispatcher = Arc::new(|cmd| {
                 AUDIO_RECORDED.get().unwrap().lock().unwrap().push(cmd);
             });
-            page(state, dispatch)
+            page(state, dispatch, || {})
         }
 
         let mut app =

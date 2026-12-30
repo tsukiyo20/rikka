@@ -108,12 +108,11 @@ pub fn page(
                 move |on| edge_drag_dispatch(Command::SetEdgeDragDrop(on)),
             ),
         ));
-        let mut content = view()
-            .flex_col()
-            .gap(px(16.))
-            .child(crate::ui::page_header(crate::ui::FILES, t.file_files, ""))
-            .child(edge_drop_card)
-            .child(island_card);
+        let mut content = view().flex_col().gap(px(16.)).child(crate::ui::page_header(
+            crate::ui::FILES,
+            t.file_files,
+            "",
+        ));
         let mut peers: Vec<_> = s
             .devices
             .iter()
@@ -233,7 +232,7 @@ pub fn page(
             }
             content = content.child(card);
         }
-        content
+        content.child(edge_drop_card).child(island_card)
     })))
 }
 

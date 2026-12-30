@@ -92,15 +92,9 @@ pub(super) fn card(
             .child(action(t.audio_all_here, Kind::Quiet, move || {
                 all_here_dispatch(Command::SetAudioSink(Some(sink_id.clone())));
             }))
-            .child(crate::ui::icon_button(
-                t.audio_hub_title,
-                if show_rows {
-                    crate::ui::CHEVRON_UP
-                } else {
-                    crate::ui::CHEVRON_DOWN
-                },
-                move || expanded.set(!expanded.get_untracked()),
-            ));
+            .child(action(t.audio_per_device, Kind::Quiet, move || {
+                expanded.set(!expanded.get_untracked())
+            }));
     }
 
     let header = view()

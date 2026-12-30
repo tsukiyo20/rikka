@@ -146,27 +146,10 @@ pub fn page(
                                 dispatch.clone(),
                             ))
                         })
-                        .child(caption(format!(
-                            "{} · {}",
-                            t.gen_tray_title, t.gen_tray_desc
-                        ))),
+                        .child(caption(t.gen_tray_desc)),
                 )
                 .child(
                     group()
-                        .child(setting_row(
-                            t.cli_title,
-                            if s.notice == Some(rikka_session::SessionNotice::CliNotSaved) {
-                                (t.notice)(rikka_session::SessionNotice::CliNotSaved)
-                            } else if cli_error.get() {
-                                t.cli_error
-                            } else {
-                                t.cli_hint
-                            },
-                            toggle_switch(t.cli_title, s.cli_enabled, move |on| {
-                                cli_dispatch(Command::SetCliEnabled(on));
-                            }),
-                        ))
-                        .child(line())
                         .child(super::backup::row(t, s.backup_status, dispatch.clone()))
                         .child(line())
                         .child(setting_row(
@@ -216,8 +199,22 @@ pub fn page(
                         } else {
                             group()
                                 .child(setting_row(
+                                    t.cli_title,
+                                    if s.notice == Some(rikka_session::SessionNotice::CliNotSaved) {
+                                        (t.notice)(rikka_session::SessionNotice::CliNotSaved)
+                                    } else if cli_error.get() {
+                                        t.cli_error
+                                    } else {
+                                        t.cli_hint
+                                    },
+                                    toggle_switch(t.cli_title, s.cli_enabled, move |on| {
+                                        cli_dispatch(Command::SetCliEnabled(on));
+                                    }),
+                                ))
+                                .child(line())
+                                .child(setting_row(
                                     t.gen_mdns_title,
-                                    format!("{local_name} · _rikka._udp.local."),
+                                    local_name,
                                     view()
                                         .flex_row()
                                         .items_center()
@@ -323,9 +320,10 @@ mod tests {
         })
         .unwrap();
         app.wait_for("外观模式").unwrap();
+        app.press("高级与诊断").unwrap();
+        app.wait_for("命令行与自动化").unwrap();
         app.press("命令行与自动化").unwrap();
         app.press("命令行与自动化").unwrap();
-        app.press("权限与链路诊断").unwrap();
         app.wait_for("诊断日志").unwrap();
         app.press("详细调试日志").unwrap();
         app.press("详细调试日志").unwrap();

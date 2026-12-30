@@ -782,7 +782,8 @@ pub fn App() -> impl IntoElement {
                                 pages::devices::page(state, dispatch.clone()).into_element()
                             }
                             Tab::Sharing => {
-                                pages::sharing::page(state, dispatch.clone()).into_element()
+                                pages::sharing::page(state, dispatch.clone(), open_devices)
+                                    .into_element()
                             }
                             Tab::Files => pages::files::page(
                                 state,

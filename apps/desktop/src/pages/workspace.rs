@@ -197,7 +197,26 @@ pub fn page(
             }
             content = content.child(status);
             if let ShareState::Unavailable(stage) = &s.share_state {
-                content = content.child(caption(t.input_issue(stage)));
+                #[cfg(target_os = "macos")]
+                let needs_settings = matches!(stage, rikka_session::InputFailure::Permission);
+                #[cfg(not(target_os = "macos"))]
+                let needs_settings = false;
+                if needs_settings {
+                    content = content.child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(caption(t.input_issue(stage)))
+                            .child(action(
+                                t.settings,
+                                Kind::Quiet,
+                                super::setup::open_access_settings,
+                            )),
+                    );
+                } else {
+                    content = content.child(caption(t.input_issue(stage)));
+                }
             }
             let mut root = view()
                 .relative()
