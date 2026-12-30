@@ -1,0 +1,198 @@
+//! Cross-device Now Playing media metadata sync over authenticated QUIC uni-streams.
+//!
+//! Only active while LAN audio forwarding is sending to a peer (0 idle CPU/network).
+//! Artwork bytes are cached to a bounded temp file per peer so `Snapshot` stays
+//! lightweight (`Option<PathBuf>`) and NSH can render JPEG/PNG thumbnails directly.
+use super::*;
+use rikka_audio::NowPlaying;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+pub(super) const TAG: u8 = 0xf9;
+pub(super) const MAX_WIRE_BYTES: usize = 96 * 1024;
+const WRITE_TTL: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PeerMedia {
+    pub peer_id: Id,
+    pub peer_name: String,
+    pub title: String,
+    pub artist: String,
+    pub artwork_path: Option<PathBuf>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) enum Message {
+    Update(Option<NowPlaying>),
+    TogglePlayPause,
+}
+
+#[derive(Default)]
+pub(super) struct MediaState {
+    local: Option<NowPlaying>,
+    poll_in_flight: bool,
+    peers: BTreeMap<Id, CachedPeerMedia>,
+}
+
+#[derive(Clone, Debug)]
+struct CachedPeerMedia {
+    title: String,
+    artist: String,
+    artwork_path: Option<PathBuf>,
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+fn cache_artwork(peer_id: &str, bytes: &[u8]) -> Option<PathBuf> {
+    if bytes.is_empty() || bytes.len() > rikka_audio::media::MAX_ARTWORK_BYTES {
+        return None;
+    }
+    let dir = std::env::temp_dir().join("rikka-media-art");
+    let _ = std::fs::create_dir_all(&dir);
+    let safe_peer: String = peer_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(24)
+        .collect();
+    let ext = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "png"
+    } else {
+        "jpg"
+    };
+    let hash = fnv1a_64(bytes);
+    let path = dir.join(format!("{safe_peer}-{hash:016x}.{ext}"));
+    if !path.exists() && std::fs::write(&path, bytes).is_err() {
+        return None;
+    }
+    Some(path)
+}
+
+fn send(conn: quinn::Connection, msg: Message, tasks: &mut JoinSet<Event>) {
+    tasks.spawn(async move {
+        let write = async {
+            let mut bytes = vec![TAG];
+            bytes.extend(serde_json::to_vec(&msg)?);
+            if bytes.len() > MAX_WIRE_BYTES {
+                return Ok::<_, Error>(());
+            }
+            let mut stream = conn.open_uni().await?;
+            stream.write_all(&bytes).await?;
+            stream.finish()?;
+            Ok::<_, Error>(())
+        };
+        if !matches!(timeout(WRITE_TTL, write).await, Ok(Ok(()))) {
+            tracing::debug!("media metadata write failed");
+        }
+        Event::SceneWake
+    });
+}
+
+impl Hub {
+    /// Polls local OS Now Playing metadata on a blocking worker only while this
+    /// machine is actively forwarding audio to at least one peer.
+    pub(super) fn poll_local_media(&mut self, tasks: &mut JoinSet<Event>) {
+        if self.audio.sending.is_empty() {
+            if self.media.local.take().is_some() {
+                for a in self.live.values().filter(|a| a.state == State::Connected) {
+                    send(a.conn.clone(), Message::Update(None), tasks);
+                }
+            }
+            return;
+        }
+        if self.media.poll_in_flight {
+            return;
+        }
+        self.media.poll_in_flight = true;
+        tasks.spawn(async move {
+            let now = tokio::task::spawn_blocking(rikka_audio::media::read_local_now_playing)
+                .await
+                .ok()
+                .flatten();
+            Event::LocalMedia(now)
+        });
+    }
+
+    pub(super) fn on_local_media(&mut self, next: Option<NowPlaying>, tasks: &mut JoinSet<Event>) {
+        self.media.poll_in_flight = false;
+        let sanitized = next.and_then(NowPlaying::sanitized);
+        if self.media.local == sanitized {
+            return;
+        }
+        self.media.local = sanitized.clone();
+        for id in &self.audio.sending {
+            if let Some(a) = self.live.get(id).filter(|a| a.state == State::Connected) {
+                send(a.conn.clone(), Message::Update(sanitized.clone()), tasks);
+            }
+        }
+    }
+
+    pub(super) fn on_peer_media(&mut self, id: Id, msg: Message) {
+        match msg {
+            Message::Update(Some(raw)) => {
+                if let Some(clean) = raw.sanitized() {
+                    let artwork_path = clean
+                        .artwork
+                        .as_deref()
+                        .and_then(|bytes| cache_artwork(&id, bytes));
+                    self.media.peers.insert(
+                        id,
+                        CachedPeerMedia {
+                            title: clean.title,
+                            artist: clean.artist,
+                            artwork_path,
+                        },
+                    );
+                } else {
+                    self.media.peers.remove(&id);
+                }
+            }
+            Message::Update(None) => {
+                self.media.peers.remove(&id);
+            }
+            Message::TogglePlayPause => {
+                if self.audio.sending.contains(&id) {
+                    tokio::task::spawn_blocking(rikka_audio::media::toggle_local_play_pause);
+                }
+            }
+        }
+    }
+
+    pub(super) fn toggle_peer_media_play_pause(&mut self, id: &str, tasks: &mut JoinSet<Event>) {
+        if let Some(a) = self.live.get(id).filter(|a| a.state == State::Connected) {
+            send(a.conn.clone(), Message::TogglePlayPause, tasks);
+        }
+    }
+
+    pub(super) fn clear_peer_media(&mut self, id: &str) {
+        self.media.peers.remove(id);
+    }
+
+    /// Returns the most relevant active peer media metadata for an audio-receiving peer.
+    pub(super) fn active_now_playing(&self) -> Option<PeerMedia> {
+        for id in &self.audio.receiving {
+            if let Some(cached) = self.media.peers.get(id) {
+                let peer_name = self
+                    .live
+                    .get(id)
+                    .map(|a| a.name.clone())
+                    .or_else(|| self.vault.trusted.get(id).map(|t| t.name.clone()))
+                    .unwrap_or_else(|| id.clone());
+                return Some(PeerMedia {
+                    peer_id: id.clone(),
+                    peer_name,
+                    title: cached.title.clone(),
+                    artist: cached.artist.clone(),
+                    artwork_path: cached.artwork_path.clone(),
+                });
+            }
+        }
+        None
+    }
+}

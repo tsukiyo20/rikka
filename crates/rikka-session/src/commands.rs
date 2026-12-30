@@ -67,6 +67,7 @@ pub enum Command {
     SetAudioMuted(Id, bool),
     SetAudioMode(AudioMode),
     SetAudioMuteLocal(bool),
+    ToggleMediaPlayPause(Id),
     SetDropDestination(Id, DropDestination),
     SetIslandDestination(DropDestination),
     SetDirectFiles(Id, bool),
@@ -606,6 +607,9 @@ impl Hub {
                 if self.persist(next).is_err() {
                     self.notice = Some(SessionNotice::ChannelNotSaved);
                 }
+            }
+            Command::ToggleMediaPlayPause(id) => {
+                self.toggle_peer_media_play_pause(&id, tasks);
             }
             Command::SetThemeMode(mode) => {
                 let mut next = self.vault.clone();

@@ -402,6 +402,7 @@ pub struct Strings {
     pub island_shelf_clear: &'static str,
     pub island_shelf_send: &'static str,
     pub island_shelf_sent: &'static str,
+    pub island_media_play_pause: &'static str,
     pub send_input: &'static str,
     pub peer_blocked: &'static str,
     pub send_hint: &'static str,

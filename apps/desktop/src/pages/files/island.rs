@@ -533,20 +533,23 @@ pub fn install_island(
     let current = Rc::new(RefCell::new(None::<desktop::WindowRef>));
     let current_eff = current.clone();
     let has_shelf = computed(move || !shelf.with(Vec::is_empty));
+    let has_media = computed(move || state.with(|s| s.now_playing.is_some()));
     effect(move || {
         let cur_mode = mode.get();
         let bucket = peer_bucket.get();
         let shelf_open = has_shelf.get();
+        let media_open = has_media.get();
         if let Some(old) = current_eff.borrow_mut().take() {
             old.close();
         }
         if cur_mode == IslandMode::Closed {
             return;
         }
-        let extra_h = if shelf_open { 54.0_f32 } else { 0.0_f32 };
+        let extra_h = if shelf_open { 54.0_f32 } else { 0.0_f32 }
+            + if media_open { 48.0_f32 } else { 0.0_f32 };
         let (width, height) = match cur_mode {
             IslandMode::Closed => return,
-            IslandMode::Compact => (284.0_f32, 48.0_f32),
+            IslandMode::Compact => (296.0_f32, 48.0_f32),
             IslandMode::Expanded => match bucket {
                 0 => (412.0_f32, 138.0_f32 + extra_h),
                 1 => (488.0_f32, 152.0_f32 + extra_h),
@@ -827,6 +830,39 @@ fn compact_pill(
     let online_count = online_peers(s).len();
     let audio_active = s.audio_sound_active || has_active_audio_routing(s);
     if audio_active {
+        if let Some(media) = &s.now_playing {
+            // Level 1 (artwork + title) & Level 2 (title only, crisp green icon badge).
+            return base
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(media_artwork_thumb(
+                            media.artwork_path.as_deref(),
+                            22.0,
+                            6.0,
+                        ))
+                        .child(
+                            text(media.title.clone())
+                                .flex_1()
+                                .min_w(px(0.))
+                                .truncate()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::island_ink()),
+                        ),
+                )
+                .child(crate::ui::glyph(
+                    crate::ui::VOLUME,
+                    13.5,
+                    theme::island_green(),
+                ));
+        }
+
+        // Level 3 graceful fallback: no OS media metadata available.
         let peer_hint = s
             .devices
             .iter()
@@ -1029,10 +1065,123 @@ fn expanded_panel(
         root = root.child(shelf_strip(s, &shelf_items, t, dispatch, controller));
     }
 
+    if let Some(media) = &s.now_playing
+        && hovered_peer.get().is_none()
+    {
+        root = root.child(now_playing_bar(media, t, dispatch));
+    }
+
     if hovered_peer.get().is_none() {
         root = root.child(quick_control_bar(s, t, dispatch, controller));
     }
     root
+}
+
+fn media_artwork_thumb(path: Option<&std::path::Path>, size: f32, radius: f32) -> View {
+    if let Some(p) = path
+        && p.is_file()
+    {
+        let uri = p.to_string_lossy().into_owned();
+        return view()
+            .w(px(size))
+            .h(px(size))
+            .flex_shrink_0()
+            .rounded(px(radius))
+            .overflow_hidden()
+            .bg(theme::island_slot_hover())
+            .child(
+                image(nsh_core::element::ImageSrc::from(uri))
+                    .w(px(size))
+                    .h(px(size)),
+            );
+    }
+    view()
+        .w(px(size))
+        .h(px(size))
+        .flex_shrink_0()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .rounded(px(radius))
+        .bg(theme::island_green_tint())
+        .child(crate::ui::glyph(
+            crate::ui::VOLUME,
+            size * 0.56,
+            theme::island_green(),
+        ))
+}
+
+fn now_playing_bar(
+    media: &rikka_session::PeerMedia,
+    t: &'static Strings,
+    dispatch: &Dispatcher,
+) -> View {
+    let subtitle = if media.artist.is_empty() {
+        media.peer_name.clone()
+    } else {
+        format!("{} · {}", media.artist, media.peer_name)
+    };
+    let send = dispatch.clone();
+    let peer_id = media.peer_id.clone();
+
+    view()
+        .w_full()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(8.))
+        .px(px(9.))
+        .py(px(6.))
+        .rounded(px(14.))
+        .bg(theme::island_slot_bg())
+        .border_1()
+        .border_color(theme::island_slot_border())
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.))
+                .flex_row()
+                .items_center()
+                .gap(px(8.))
+                .child(media_artwork_thumb(
+                    media.artwork_path.as_deref(),
+                    32.0,
+                    8.0,
+                ))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .flex_col()
+                        .gap(px(1.))
+                        .child(
+                            text(media.title.clone())
+                                .truncate()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::island_ink()),
+                        )
+                        .child(
+                            text(subtitle)
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(theme::island_muted()),
+                        ),
+                ),
+        )
+        .child(crate::ui::ghost_button(
+            t.island_media_play_pause,
+            view()
+                .w(px(26.))
+                .h(px(26.))
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .rounded(px(999.))
+                .bg(theme::island_slot_hover())
+                .child(crate::ui::glyph(crate::ui::PAUSE, 12., theme::island_ink())),
+            move || send(Command::ToggleMediaPlayPause(peer_id.clone())),
+        ))
 }
 
 const SHELF_HOVER_KEY: &str = "__rikka_shelf__";
@@ -2064,6 +2213,50 @@ mod tests {
             c,
             Command::File(pid, Act::Drop(uris))
                 if pid == "peer-1" && uris.len() == 2 && uris[0] == "/tmp/deck.pdf"
+        )));
+    }
+
+    static MEDIA_COMMANDS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
+
+    #[component]
+    fn NowPlayingIslandFixture() -> impl IntoElement {
+        let mut s = sample_multi_peer_snapshot();
+        s.audio_sound_active = true;
+        s.now_playing = Some(rikka_session::PeerMedia {
+            peer_id: "peer-1".into(),
+            peer_name: "Tsuki".into(),
+            title: "Midnight City".into(),
+            artist: "M83".into(),
+            artwork_path: None,
+        });
+        let state = signal(s);
+        let ctrl = test_controller(state, IslandMode::Expanded);
+        app_window().id("island-now-playing").content(move || {
+            island_surface(
+                state,
+                Arc::new(|c| MEDIA_COMMANDS.lock().unwrap().push(c)),
+                IslandMode::Expanded,
+                ctrl.feedback,
+                || {},
+                ctrl,
+            )
+        })
+    }
+
+    #[test]
+    fn now_playing_bar_renders_metadata_and_dispatches_play_pause() {
+        MEDIA_COMMANDS.lock().unwrap().clear();
+        let mut config = EngineConfig::new(windowed_root::<NowPlayingIslandFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("Midnight City").unwrap();
+        app.wait_for("M83 · Tsuki").unwrap();
+
+        app.press("播放或暂停").unwrap();
+        let cmds = MEDIA_COMMANDS.lock().unwrap();
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            Command::ToggleMediaPlayPause(pid) if pid == "peer-1"
         )));
     }
 }

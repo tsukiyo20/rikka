@@ -399,6 +399,7 @@ pub(super) const STRINGS: Strings = Strings {
     island_shelf_clear: "Clear all",
     island_shelf_send: "Send to device",
     island_shelf_sent: "Sent to device",
+    island_media_play_pause: "Play or pause",
     send_input: "Control this peer",
     peer_blocked: "This peer has disabled incoming control.",
     send_hint: "Let your pointer cross onto its screens.",

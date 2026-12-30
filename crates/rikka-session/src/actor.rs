@@ -571,6 +571,7 @@ fn maintain(
     hub.retry_permissions();
     hub.prune_stale_partials(now);
     hub.retry_layouts(local, tasks);
+    hub.poll_local_media(tasks);
     for (id, a) in &mut hub.live {
         if a.state != State::Connected {
             continue;
