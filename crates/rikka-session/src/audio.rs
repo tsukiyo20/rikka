@@ -5,11 +5,19 @@ use super::*;
 use rikka_audio::{AUDIO_MAGIC, AudioPacket, AudioPlayer, Codec, Mixer, SystemAudioCapture};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-#[cfg(test)]
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const AUDIO_SILENCE_HIDE_MS: u64 = 10_000;
+
+fn now_mono_ms() -> u64 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    let start = EPOCH.get_or_init(Instant::now);
+    // Add 1 so 0 remains a clean sentinel for "never active yet".
+    start.elapsed().as_millis().saturating_add(1) as u64
+}
 
 pub(super) const AUDIO_CRASH_RECOVERY_NOTICE: &str = "Audio forwarding was automatically disabled after a previous audio initialization crash. You can re-enable it in Sharing settings.";
 
@@ -45,6 +53,8 @@ pub(super) struct AudioHub {
     send_targets: Arc<RwLock<Vec<quinn::Connection>>>,
     /// Shared active wire codec for the local capture callback (`Codec::Opus` or `Codec::Pcm16Le`).
     pub(super) active_codec: Arc<AtomicU8>,
+    /// Monotonic millisecond timestamp of the most recent non-silent sent or received audio frame.
+    pub(super) last_audio_ms: Arc<AtomicU64>,
     standby_readers: BTreeMap<Id, tokio::task::AbortHandle>,
     pub(super) receiving: BTreeSet<Id>,
     pub(super) sending: BTreeSet<Id>,
@@ -72,6 +82,7 @@ impl Default for AudioHub {
             capture_muted_local: true,
             send_targets: Arc::new(RwLock::new(Vec::new())),
             active_codec: Arc::new(AtomicU8::new(Codec::Opus as u8)),
+            last_audio_ms: Arc::new(AtomicU64::new(0)),
             standby_readers: BTreeMap::new(),
             receiving: BTreeSet::new(),
             sending: BTreeSet::new(),
@@ -172,18 +183,30 @@ impl AudioHub {
     /// to `rikka_input::StopHandle::on_audio_datagram`.
     pub(super) fn sink_for(&self, peer_id: Id) -> rikka_input::config::AudioDatagramSink {
         let mixer = Arc::clone(&self.mixer);
+        let last_audio = Arc::clone(&self.last_audio_ms);
         #[cfg(test)]
         let counter = Arc::clone(&self.received_packets);
         Arc::new(move |bytes: &[u8]| {
             let Some(packet) = AudioPacket::decode(bytes) else {
                 return;
             };
+            last_audio.store(now_mono_ms(), Ordering::Relaxed);
             #[cfg(test)]
             counter.fetch_add(1, Ordering::Relaxed);
             if let Ok(mut m) = mixer.lock() {
                 m.push(&peer_id, &packet);
             }
         })
+    }
+
+    /// True while audio forwarding is active AND non-silent audio frames were
+    /// sent or received within the last 10 seconds (DTX silence auto-hides).
+    pub(super) fn is_sound_active(&self) -> bool {
+        if self.receiving.is_empty() && self.sending.is_empty() {
+            return false;
+        }
+        let last = self.last_audio_ms.load(Ordering::Relaxed);
+        last > 0 && now_mono_ms().saturating_sub(last) < AUDIO_SILENCE_HIDE_MS
     }
 
     pub(super) fn capture_supported(&self) -> bool {
@@ -361,8 +384,10 @@ impl Hub {
                 self.audio.epoch = self.audio.epoch.wrapping_add(1).max(1);
                 let targets = Arc::clone(&self.audio.send_targets);
                 let codec = Arc::clone(&self.audio.active_codec);
+                let last_audio = Arc::clone(&self.audio.last_audio_ms);
                 self.audio.arm_guard();
                 match SystemAudioCapture::start(self.audio.epoch, codec, mute_local, move |pkt| {
+                    last_audio.store(now_mono_ms(), Ordering::Relaxed);
                     if let Ok(conns) = targets.try_read() {
                         for conn in conns.iter() {
                             let _ = conn.send_datagram(pkt.to_vec().into());

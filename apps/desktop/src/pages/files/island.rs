@@ -18,10 +18,13 @@ pub enum IslandMode {
 
 #[derive(Clone, Copy)]
 pub struct IslandController {
+    state: Signal<Snapshot>,
     mode: Signal<IslandMode>,
     conflict: Signal<bool>,
     auto_token: Signal<u64>,
     progress_only: Signal<bool>,
+    audio_live_only: Signal<bool>,
+    muted_live: Signal<bool>,
     feedback: Signal<Option<String>>,
 }
 
@@ -37,18 +40,23 @@ impl IslandController {
     pub fn toggle(&self) {
         self.keep_open();
         self.feedback.set(None);
-        self.mode.update(|m| {
-            *m = match *m {
-                IslandMode::Expanded => IslandMode::Closed,
-                IslandMode::Closed | IslandMode::Compact => IslandMode::Expanded,
-            };
-        });
+        self.muted_live.set(false);
+        let next = match self.mode.get_untracked() {
+            IslandMode::Expanded => IslandMode::Closed,
+            IslandMode::Closed | IslandMode::Compact => IslandMode::Expanded,
+        };
+        self.mode.set(next);
+        if next == IslandMode::Expanded {
+            self.arm_idle_auto_hide();
+        }
     }
 
     pub fn open(&self) {
         self.keep_open();
         self.feedback.set(None);
+        self.muted_live.set(false);
         self.mode.set(IslandMode::Expanded);
+        self.arm_idle_auto_hide();
     }
 
     pub fn expand(&self) {
@@ -65,21 +73,75 @@ impl IslandController {
         self.mode.set(IslandMode::Closed);
     }
 
+    /// Forcefully hides the island even when live audio or file transfers are
+    /// ongoing, without interrupting those background activities. Suppresses
+    /// auto-reopen for the currently active live event until a new event begins
+    /// or the user manually reopens the island.
+    pub fn force_dismiss(&self) {
+        self.keep_open();
+        self.feedback.set(None);
+        let has_live = self.state.with_untracked(|s| {
+            (s.options.island_audio_live && s.audio_sound_active)
+                || s.transfers
+                    .values()
+                    .any(|f| matches!(f.phase, Phase::Sending | Phase::Receiving))
+        });
+        if has_live {
+            self.muted_live.set(true);
+        }
+        self.mode.set(IslandMode::Closed);
+    }
+
     /// Cancels any pending auto-dismiss / progress-only close because the user
     /// interacted with or manually opened the island.
     pub fn keep_open(&self) {
         self.auto_token.update(|n| *n = n.wrapping_add(1));
         self.progress_only.set(false);
+        self.audio_live_only.set(false);
+    }
+
+    /// Arms the user-configured idle auto-hide timer (default 30s; 0 = never).
+    /// Active transfers, incoming confirmations, and live audio keep it open.
+    fn arm_idle_auto_hide(&self) {
+        let secs = self
+            .state
+            .with_untracked(|s| s.options.island_auto_hide_secs);
+        if secs == 0 {
+            return;
+        }
+        let token = self.auto_token.get_untracked().wrapping_add(1);
+        self.auto_token.set(token);
+        let mode = self.mode;
+        let auto_token = self.auto_token;
+        let state = self.state;
+        set_timeout(std::time::Duration::from_secs(u64::from(secs)), move || {
+            if auto_token.get_untracked() != token || mode.get_untracked() != IslandMode::Expanded {
+                return;
+            }
+            let keep_alive = state.with_untracked(|s| {
+                s.transfers
+                    .values()
+                    .any(|f| matches!(f.phase, Phase::Incoming | Phase::Sending | Phase::Receiving))
+                    || (s.options.island_audio_live && s.audio_sound_active)
+            });
+            if !keep_alive {
+                mode.set(IslandMode::Closed);
+            }
+        });
     }
 
     /// Opens the island for a newly received file and automatically closes it
     /// after 5 seconds unless the user hovers, clicks, or drops files on it.
     pub fn open_auto_dismiss(&self, state: Signal<Snapshot>) {
-        if self.mode.get_untracked() == IslandMode::Expanded && !self.progress_only.get_untracked()
+        if self.mode.get_untracked() == IslandMode::Expanded
+            && !self.progress_only.get_untracked()
+            && !self.audio_live_only.get_untracked()
         {
             return;
         }
         self.progress_only.set(false);
+        self.audio_live_only.set(false);
+        self.muted_live.set(false);
         self.feedback.set(None);
         self.mode.set(IslandMode::Expanded);
         let token = self.auto_token.get_untracked().wrapping_add(1);
@@ -101,23 +163,73 @@ impl IslandController {
     /// Opens the island as a sleek Compact Live Activity pill for >2s transfers;
     /// closes automatically when the transfer finishes unless the user interacts.
     pub fn open_progress(&self) {
+        if self.muted_live.get_untracked() {
+            return;
+        }
         if self.mode.get_untracked() == IslandMode::Closed {
             self.progress_only.set(true);
+            self.audio_live_only.set(false);
             self.feedback.set(None);
             self.mode.set(IslandMode::Compact);
         }
     }
 
     pub fn close_if_progress(&self) {
+        let audio_active = self
+            .state
+            .with_untracked(|s| s.options.island_audio_live && s.audio_sound_active);
+        if !audio_active {
+            self.muted_live.set(false);
+        }
         if self.progress_only.get_untracked() {
             self.progress_only.set(false);
-            self.mode.set(IslandMode::Closed);
+            if audio_active {
+                self.audio_live_only.set(true);
+            } else {
+                self.mode.set(IslandMode::Closed);
+            }
+        }
+    }
+
+    /// Surfaces a sleek Compact Live Activity pill while real non-silent audio
+    /// is actively being sent or received.
+    pub fn open_audio_live(&self) {
+        if self.muted_live.get_untracked() {
+            return;
+        }
+        if self.mode.get_untracked() == IslandMode::Closed {
+            self.audio_live_only.set(true);
+            self.progress_only.set(false);
+            self.feedback.set(None);
+            self.mode.set(IslandMode::Compact);
+        }
+    }
+
+    /// Automatically hides the audio Live Activity pill after 10s of silence
+    /// (and resets manual-dismiss mute so the next audio session surfaces again).
+    pub fn close_if_audio_live(&self) {
+        let transfer_active = self.state.with_untracked(|s| {
+            s.transfers
+                .values()
+                .any(|f| matches!(f.phase, Phase::Sending | Phase::Receiving))
+        });
+        if !transfer_active {
+            self.muted_live.set(false);
+        }
+        if self.audio_live_only.get_untracked() {
+            self.audio_live_only.set(false);
+            if transfer_active {
+                self.progress_only.set(true);
+            } else {
+                self.mode.set(IslandMode::Closed);
+            }
         }
     }
 
     /// Shows a brief obsidian confirmation pill (1.6s) after a quick control action.
     pub fn flash_feedback(&self, label: String) {
         self.progress_only.set(false);
+        self.audio_live_only.set(false);
         self.feedback.set(Some(label));
         self.mode.set(IslandMode::Compact);
         let token = self.auto_token.get_untracked().wrapping_add(1);
@@ -134,8 +246,7 @@ impl IslandController {
         });
     }
 
-    /// Gracefully collapses or dismisses the island shortly after the pointer leaves,
-    /// eliminating any need for a permanent `×` close button.
+    /// Gracefully collapses or dismisses the island shortly after the pointer leaves.
     pub fn schedule_leave_dismiss(&self, state: Signal<Snapshot>) {
         if self.mode.get_untracked() != IslandMode::Expanded {
             return;
@@ -145,23 +256,28 @@ impl IslandController {
         let mode = self.mode;
         let auto_token = self.auto_token;
         let progress_only = self.progress_only;
+        let audio_live_only = self.audio_live_only;
         set_timeout(std::time::Duration::from_millis(950), move || {
             if auto_token.get_untracked() != token {
                 return;
             }
-            let (awaiting_confirm, active_transfer) = state.with_untracked(|s| {
+            let (awaiting_confirm, active_transfer, audio_live) = state.with_untracked(|s| {
                 let incoming = s.transfers.values().any(|f| f.phase == Phase::Incoming);
                 let moving = s
                     .transfers
                     .values()
                     .any(|f| matches!(f.phase, Phase::Sending | Phase::Receiving));
-                (incoming, moving)
+                let audio = s.options.island_audio_live && s.audio_sound_active;
+                (incoming, moving, audio)
             });
             if awaiting_confirm {
                 return;
             }
             if active_transfer {
                 progress_only.set(true);
+                mode.set(IslandMode::Compact);
+            } else if audio_live {
+                audio_live_only.set(true);
                 mode.set(IslandMode::Compact);
             } else {
                 mode.set(IslandMode::Closed);
@@ -318,12 +434,17 @@ pub fn install_island(
     let conflict = signal(false);
     let auto_token = signal(0_u64);
     let progress_only = signal(false);
+    let audio_live_only = signal(false);
+    let muted_live = signal(false);
     let feedback = signal(None::<String>);
     let controller = IslandController {
+        state,
         mode,
         conflict,
         auto_token,
         progress_only,
+        audio_live_only,
+        muted_live,
         feedback,
     };
 
@@ -452,6 +573,7 @@ pub(super) fn island_surface(
     let opacity_pos = signal(0.0_f32);
     let opacity_token = signal(0_u64);
     let hovered_peer: Signal<Option<String>> = signal(None);
+    let hovered_island = signal(false);
 
     crate::ui::spring_bounce(slide_y, slide_token, slide_pos, 0.0, 0.15);
     crate::ui::spring_bounce(scale, scale_token, scale_pos, 1.0, 0.004);
@@ -467,6 +589,7 @@ pub(super) fn island_surface(
         .flex_1()
         .p(px(5.))
         .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
+            hovered_island.set(true);
             if render_mode == IslandMode::Compact {
                 controller.expand();
             } else {
@@ -474,6 +597,7 @@ pub(super) fn island_surface(
             }
         })
         .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
+            hovered_island.set(false);
             if render_mode == IslandMode::Expanded && hovered_peer.get_untracked().is_none() {
                 controller.schedule_leave_dismiss(state);
             }
@@ -487,11 +611,12 @@ pub(super) fn island_surface(
         })
         .on_key_down(move |ev: &KeyEvent| {
             if ev.key.as_str() == "Escape" {
-                controller.close();
+                controller.force_dismiss();
             }
         })
         .child(
             view()
+                .relative()
                 .flex_1()
                 .flex_col()
                 .rounded(px(radius))
@@ -517,6 +642,36 @@ pub(super) fn island_surface(
                             controller,
                         )
                     }
+                }))
+                .child(dynamic(move || {
+                    if !hovered_island.get() || hovered_peer.get().is_some() {
+                        return view();
+                    }
+                    let lang = state.with(|s| s.language);
+                    let t = crate::i18n::strings(crate::i18n::current(lang));
+                    view()
+                        .absolute()
+                        .top(px(6.))
+                        .right(px(6.))
+                        .child(crate::ui::ghost_button(
+                            t.island_hide_now,
+                            view()
+                                .w(px(20.))
+                                .h(px(20.))
+                                .flex_row()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(999.))
+                                .bg(theme::island_slot_hover())
+                                .border_1()
+                                .border_color(theme::island_border())
+                                .child(crate::ui::glyph(
+                                    crate::ui::CLOSE,
+                                    10.,
+                                    theme::island_muted(),
+                                )),
+                            move || controller.force_dismiss(),
+                        ))
                 })),
         )
 }
@@ -611,8 +766,18 @@ fn compact_pill(s: &Snapshot, t: &'static Strings, feedback_msg: Option<String>)
     }
 
     let online_count = online_peers(s).len();
-    let audio_active = has_active_audio_routing(s);
+    let audio_active = s.audio_sound_active || has_active_audio_routing(s);
     if audio_active {
+        let peer_hint = s
+            .devices
+            .iter()
+            .find(|d| {
+                s.diagnostics
+                    .get(&d.id)
+                    .is_some_and(|diag| diag.audio_receiving || diag.audio_sending)
+            })
+            .map(|d| format!("{} · {}", t.island_audio_on, d.name))
+            .unwrap_or_else(|| t.island_audio_on.to_owned());
         return base
             .child(
                 view()
@@ -627,7 +792,7 @@ fn compact_pill(s: &Snapshot, t: &'static Strings, feedback_msg: Option<String>)
                         theme::island_green(),
                     ))
                     .child(
-                        text(t.island_audio_on)
+                        text(peer_hint)
                             .truncate()
                             .text_size(px(12.))
                             .font_weight(FontWeight::MEDIUM)
@@ -1356,24 +1521,6 @@ pub fn shortcut_recorder_with(
         ))
 }
 
-/// Live shortcut recorder control for the File Transfer page.
-pub(super) fn shortcut_recorder(
-    recording: Signal<bool>,
-    current: String,
-    mac: bool,
-    t: &'static Strings,
-    dispatch: Dispatcher,
-) -> impl IntoElement {
-    shortcut_recorder_with(
-        recording,
-        current,
-        mac,
-        t.island_shortcut_label,
-        t,
-        move |v| dispatch(Command::SetIslandShortcut(v)),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1385,12 +1532,15 @@ mod tests {
     };
     use std::sync::{Arc, Mutex};
 
-    fn test_controller(mode: IslandMode) -> IslandController {
+    fn test_controller(state: Signal<Snapshot>, mode: IslandMode) -> IslandController {
         IslandController {
+            state,
             mode: signal(mode),
             conflict: signal(false),
             auto_token: signal(0),
             progress_only: signal(false),
+            audio_live_only: signal(false),
+            muted_live: signal(false),
             feedback: signal(None),
         }
     }
@@ -1502,7 +1652,7 @@ mod tests {
     #[component]
     fn MultiPeerIslandFixture() -> impl IntoElement {
         let state = signal(sample_multi_peer_snapshot());
-        let ctrl = test_controller(IslandMode::Expanded);
+        let ctrl = test_controller(state, IslandMode::Expanded);
         app_window().id("island").content(move || {
             island_surface(
                 state,
@@ -1571,7 +1721,7 @@ mod tests {
             },
         );
         let state = signal(s);
-        let ctrl = test_controller(IslandMode::Compact);
+        let ctrl = test_controller(state, IslandMode::Compact);
         app_window().id("island-compact").content(move || {
             island_surface(
                 state,
