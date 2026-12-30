@@ -2,44 +2,44 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "95e552e2540835673c93764bbefadec7bee0dab61895c3a66304b4f19ffe987f",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/notes.ja.md"
+      "sha256": "41797286a5621e6d9d531c9bfb1692bec818f453d7d03882a6f9d612abf5af8e",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/notes.ja.md"
     },
     "ko": {
-      "sha256": "7536d5a1b6b6f35e127addb14ce78fa94f35d378d70c27b0009f60494774c64a",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/notes.ko.md"
+      "sha256": "b15bcbe44dc2d11f981803d575873c7e6a49c569c76ee2f6c9964fc966cf7ddb",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "c597ca1a59e4fdd8ff4630556e6399c5dd59113b17b94014c8e52b52264d61cb",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/notes.zh-Hans.md"
+      "sha256": "6c4480d542855bf1a73c59929cbc69ded6c7db8c3d89acc944c651fd33a41edc",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "66a79d8d8d2b3751c892f6dfffce273693e52cba195b191b7ff84418809c5cd4",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/notes.zh-Hant.md"
+      "sha256": "3f136f40c48e55d41d9378f3801e464180805ed94d9389f22d7e5ae4354f61f1",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's New in 1.3.0-beta.9\n\n### Real-Device Polish & Reliability Fixes\n- **Rikka Island Hover Stability**: Fixed an issue where hovering a compact live audio pill immediately closed the Island on expand and eliminated disposed-signal panics during window transitions.\n- **Both-Sides Now Playing Metadata**: Windows SMTC now initializes COM MTA and scans all active playing sessions reliably, and both the audio-sending and audio-receiving computers display song/video titles, artwork, and Play/Pause controls on Rikka Island.\n- **Immediate Cursor Drag Progress HUD**: Fixed a capability restriction and trigger gap so the cursor-near progress pill now appears immediately on both macOS and Windows while cross-screen files are streaming before native drag handoff.\n- **Overlap-Free Inline Info Tips**: Converted `ⓘ` help popups into clean inline collapsible tip boxes so they never overlap neighboring cards or subtitles.\n- **Windows Admin Window Crossing After Reconnect**: Fixed a two-pipe `ERROR_PIPE_BUSY` reconnect race in the Windows SYSTEM capture proxy so elevated Admin windows remain seamlessly crossable after network reconnects.\n- **Safer Tray Menu Layout**: Moved **Open Rikka** to the top of the tray menu and isolated **Quit Rikka** behind a bottom separator to prevent accidental quits.\n",
+  "notes": "## What's New in 1.3.0-beta.10\n\n### Rikka Island Redesign & Gesture Polish\n- **Single-Window In-Place Morphing**: Rikka Island now morphs smoothly in-place between Compact and Expanded modes using native animated window bounds instead of tearing down and recreating the OS popup window — eliminating the Windows disposed-signal crash that hid the audio Island.\n- **Zero `×` Chrome + Swipe-to-Dismiss**: Removed all `×` close buttons from the Island window, Shelf cards, and peer file slots. Press and swipe Rikka Island left or right to slide it away cleanly.\n- **Restrained Passive Expand Timing**: Passively opened Expanded Islands now gracefully collapse back to the Compact Live Activity pill (or close when idle) after a short interval.\n- **Crisp macOS Transparent Capsule**: Disabled macOS native window shadows on all transparent popup overlays to eliminate jagged dark border halos.\n\n### UI, Cross-Screen Drag & Beta Channel Safeguards\n- **True Top-Layer Hover Info Tips**: Restored instant hover `ⓘ` tooltips using NSH's native top-layer overlay so tips never overlap sibling cards or require clicking.\n- **Immediate Mac→Win Cross-Screen Drag Feedback**: Fixed Windows HiDPI coordinate scaling for the cursor-tracking transfer HUD and added an immediate `WM_MOUSEMOVE` wake for Windows `SHDoDragDrop` so native file icons attach on frame 1.\n- **Full-App NSH Reactivity & Leak Hardening**: Split Workspace scroll/modals/cards into fine-grained reactive regions, eliminated timer storms and permission-listener leaks, and stopped 2-second RTT telemetry from rebuilding modals, text inputs, or the Island.\n- **Beta Channel Confirmation Modal**: Switching from Stable to Beta now always prompts for confirmation with a clear notice that Beta builds are for live testing and not recommended for daily use.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "1bce8b0e3fa2498a2a25115c785899ef2cc72732d97b3c31290526b0638245d5",
-      "size": 18447129,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/Rikka-1.3.0-beta.9-macos-aarch64.tar.gz"
+      "sha256": "66e20a21309ee89c206d70e2b8bbeeb74632d27b5b354c489b40b09463e5704c",
+      "size": 18539997,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/Rikka-1.3.0-beta.10-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "83283f35a92cb6eb7abb47fe4c9395d533e9b14479a81219904e28388dd39e2a",
-      "size": 20046541,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/Rikka-1.3.0-beta.9-macos-x86_64.tar.gz"
+      "sha256": "a681eda9bdc252d92a0f932947f2018d1a3108fd322b812e6d3f22f2044c79ed",
+      "size": 20147762,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/Rikka-1.3.0-beta.10-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "2cd35eebd07c85b83d3d135f741f228b402752802f8a8d9ce24c4491e98f1f1f",
-      "size": 36569540,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/Rikka-1.3.0-beta.9-windows-x86_64.zip"
+      "sha256": "79c3d9b3f99498c7b97dafda438c6342e886a8dea494a227e1f631b7c74996fd",
+      "size": 36630884,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/Rikka-1.3.0-beta.10-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "e0fcd7191c051fc642d0cc95c66f3221fdd8b6df59bc598c7a10056a93e95233",
-      "size": 41920512,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/Rikka-1.3.0-beta.9-windows-x86_64.msi"
+      "sha256": "8adc515be71cf73ce93e505531daf381bcbdbdfb7cd4b5c5401751b79f807183",
+      "size": 41966592,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/Rikka-1.3.0-beta.10-windows-x86_64.msi"
     }
   },
-  "version": "1.3.0-beta.9"
+  "version": "1.3.0-beta.10"
 }
