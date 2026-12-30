@@ -477,7 +477,7 @@ fn install_card(state: Signal<Snapshot>) {
                             )
                             .child(action(t.file_dismiss, Kind::Quiet, move || handle.close())),
                     )
-                    .child(drag_handle(t, paths.clone()))
+                    .child(draggable_file_card(paths.clone(), CardTone::Adaptive, None))
             });
         if let Some(w) = desktop::open_window(window) {
             shown.set(number);

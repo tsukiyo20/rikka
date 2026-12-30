@@ -14,9 +14,9 @@ pub use controls::{
     segmented_owned, setting_row, text_input, toggle_switch, volume_slider,
 };
 pub use icons::{
-    ARROW_RIGHT, BRAND, CHECK, CHEVRON_DOWN, CHEVRON_UP, CLOSE, DEVICES, FILES, ISLAND, LAYOUT,
-    LOCK, MONITOR_SWITCH, MORE_HORIZONTAL, PAUSE, PLAY, RADIO, SHARING, SLIDERS, VOLUME, dot,
-    glyph,
+    ARROW_RIGHT, BRAND, CHECK, CHEVRON_DOWN, CHEVRON_UP, CLOSE, DEVICES, FILE_ARCHIVE, FILE_DOC,
+    FILE_FOLDER, FILE_IMAGE, FILE_MEDIA, FILES, ISLAND, LAYOUT, LOCK, MONITOR_SWITCH,
+    MORE_HORIZONTAL, PAUSE, PLAY, RADIO, SEND, SHARING, SHELF, SLIDERS, VOLUME, dot, glyph,
 };
 #[allow(unused_imports)]
 pub use modal::{confirm_body, confirm_dialog, modal, modal_host};

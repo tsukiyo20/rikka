@@ -16,6 +16,23 @@ pub enum IslandMode {
     Expanded,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShelfItem {
+    pub id: u64,
+    pub paths: Vec<std::path::PathBuf>,
+}
+
+fn uri_to_path(raw: &str) -> Option<std::path::PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(p) = nsh_core::access::file_url_path(trimmed) {
+        return Some(p);
+    }
+    Some(std::path::PathBuf::from(trimmed))
+}
+
 #[derive(Clone, Copy)]
 pub struct IslandController {
     state: Signal<Snapshot>,
@@ -26,6 +43,8 @@ pub struct IslandController {
     audio_live_only: Signal<bool>,
     muted_live: Signal<bool>,
     feedback: Signal<Option<String>>,
+    shelf: Signal<Vec<ShelfItem>>,
+    next_shelf_id: Signal<u64>,
 }
 
 impl IslandController {
@@ -35,6 +54,34 @@ impl IslandController {
 
     pub fn has_conflict(&self) -> bool {
         self.conflict.get()
+    }
+
+    pub fn shelf_items(&self) -> Vec<ShelfItem> {
+        self.shelf.get()
+    }
+
+    /// Parks one or more local file URIs/paths onto the zero-copy Island Shelf.
+    pub fn stash_uris(&self, uris: &[String]) {
+        let paths: Vec<std::path::PathBuf> = uris.iter().filter_map(|u| uri_to_path(u)).collect();
+        if paths.is_empty() {
+            return;
+        }
+        let id = self.next_shelf_id.get_untracked().wrapping_add(1).max(1);
+        self.next_shelf_id.set(id);
+        self.shelf.update(|items| {
+            items.push(ShelfItem { id, paths });
+        });
+        self.keep_open();
+    }
+
+    pub fn remove_shelf_item(&self, id: u64) {
+        self.shelf
+            .update(|items| items.retain(|item| item.id != id));
+        self.keep_open();
+    }
+
+    pub fn clear_shelf(&self) {
+        self.shelf.set(Vec::new());
     }
 
     pub fn toggle(&self) {
@@ -437,6 +484,8 @@ pub fn install_island(
     let audio_live_only = signal(false);
     let muted_live = signal(false);
     let feedback = signal(None::<String>);
+    let shelf = signal(Vec::<ShelfItem>::new());
+    let next_shelf_id = signal(0_u64);
     let controller = IslandController {
         state,
         mode,
@@ -446,6 +495,8 @@ pub fn install_island(
         audio_live_only,
         muted_live,
         feedback,
+        shelf,
+        next_shelf_id,
     };
 
     // Re-register the global shortcut only when the configured binding changes.
@@ -481,23 +532,26 @@ pub fn install_island(
     });
     let current = Rc::new(RefCell::new(None::<desktop::WindowRef>));
     let current_eff = current.clone();
+    let has_shelf = computed(move || !shelf.with(Vec::is_empty));
     effect(move || {
         let cur_mode = mode.get();
         let bucket = peer_bucket.get();
+        let shelf_open = has_shelf.get();
         if let Some(old) = current_eff.borrow_mut().take() {
             old.close();
         }
         if cur_mode == IslandMode::Closed {
             return;
         }
+        let extra_h = if shelf_open { 54.0_f32 } else { 0.0_f32 };
         let (width, height) = match cur_mode {
             IslandMode::Closed => return,
             IslandMode::Compact => (284.0_f32, 48.0_f32),
             IslandMode::Expanded => match bucket {
-                0 => (368.0_f32, 126.0_f32),
-                1 => (432.0_f32, 152.0_f32),
-                2 => (520.0_f32, 154.0_f32),
-                _ => (612.0_f32, 154.0_f32),
+                0 => (412.0_f32, 138.0_f32 + extra_h),
+                1 => (488.0_f32, 152.0_f32 + extra_h),
+                2 => (568.0_f32, 154.0_f32 + extra_h),
+                _ => (648.0_f32, 154.0_f32 + extra_h),
             },
         };
         let position = desktop::displays()
@@ -631,7 +685,7 @@ pub(super) fn island_surface(
                     let s = state.get();
                     let t = crate::i18n::strings(crate::i18n::current(s.language));
                     if render_mode == IslandMode::Compact {
-                        compact_pill(&s, t, feedback.get())
+                        compact_pill(&s, t, feedback.get(), controller.shelf_items().len())
                     } else {
                         expanded_panel(
                             &s,
@@ -676,7 +730,12 @@ pub(super) fn island_surface(
         )
 }
 
-fn compact_pill(s: &Snapshot, t: &'static Strings, feedback_msg: Option<String>) -> View {
+fn compact_pill(
+    s: &Snapshot,
+    t: &'static Strings,
+    feedback_msg: Option<String>,
+    shelf_count: usize,
+) -> View {
     let base = view()
         .flex_1()
         .flex_row()
@@ -808,6 +867,40 @@ fn compact_pill(s: &Snapshot, t: &'static Strings, feedback_msg: Option<String>)
             );
     }
 
+    if shelf_count > 0 {
+        return base
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(crate::ui::glyph(
+                        crate::ui::SHELF,
+                        14.,
+                        theme::island_accent(),
+                    ))
+                    .child(
+                        text(t.island_shelf_title)
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::island_ink()),
+                    ),
+            )
+            .child(
+                view()
+                    .px(px(7.))
+                    .py(px(1.5))
+                    .rounded(px(999.))
+                    .bg(theme::island_drop_active())
+                    .child(
+                        text(format!("{shelf_count}"))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::island_accent()),
+                    ),
+            );
+    }
+
     base.child(
         view()
             .flex_row()
@@ -860,38 +953,52 @@ fn expanded_panel(
         .cloned()
         .collect();
 
+    let shelf_items = controller.shelf_items();
+    let shelf_zone = shelf_drop_slot(hovered_peer, t, controller);
+
     let hero = if peers.is_empty() {
         let go = open_devices;
         view()
+            .w_full()
             .flex_1()
             .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(px(10.))
-            .px(px(12.))
-            .py(px(8.))
-            .rounded(px(16.))
-            .bg(theme::island_slot_bg())
-            .border_1()
-            .border_color(theme::island_slot_border())
+            .gap(px(7.))
+            .child(shelf_zone)
             .child(
-                text(t.island_no_peers)
-                    .text_size(px(12.))
-                    .text_color(theme::island_muted()),
+                view()
+                    .flex_1()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .px(px(11.))
+                    .py(px(8.))
+                    .rounded(px(16.))
+                    .bg(theme::island_slot_bg())
+                    .border_1()
+                    .border_color(theme::island_slot_border())
+                    .child(
+                        text(t.island_no_peers)
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_size(px(11.5))
+                            .text_color(theme::island_muted()),
+                    )
+                    .child(island_chip(
+                        t.nav_devices,
+                        None,
+                        theme::island_slot_hover(),
+                        theme::island_ink(),
+                        move || {
+                            controller.close();
+                            go();
+                        },
+                    )),
             )
-            .child(island_chip(
-                t.nav_devices,
-                None,
-                theme::island_slot_hover(),
-                theme::island_ink(),
-                move || {
-                    controller.close();
-                    go();
-                },
-            ))
             .into_element()
     } else {
-        let mut slots = view().w_full().flex_row().gap(px(7.));
+        let mut slots = view().w_full().flex_row().gap(px(7.)).child(shelf_zone);
         for peer in &peers {
             slots = slots.child(peer_drop_slot(
                 s,
@@ -902,7 +1009,7 @@ fn expanded_panel(
                 controller,
             ));
         }
-        if peers.len() > 3 {
+        if peers.len() > 2 {
             scroll().flex_1().child(slots).into_element()
         } else {
             slots.flex_1().into_element()
@@ -913,15 +1020,207 @@ fn expanded_panel(
         .flex_1()
         .min_h(px(0.))
         .flex_col()
-        .gap(px(8.))
+        .gap(px(7.))
         .px(px(12.))
         .py(px(10.))
         .child(hero);
+
+    if !shelf_items.is_empty() && hovered_peer.get().is_none() {
+        root = root.child(shelf_strip(s, &shelf_items, t, dispatch, controller));
+    }
 
     if hovered_peer.get().is_none() {
         root = root.child(quick_control_bar(s, t, dispatch, controller));
     }
     root
+}
+
+const SHELF_HOVER_KEY: &str = "__rikka_shelf__";
+
+fn shelf_drop_slot(
+    hovered_peer: Signal<Option<String>>,
+    t: &'static Strings,
+    controller: IslandController,
+) -> View {
+    view()
+        .w(px(126.))
+        .flex_shrink_0()
+        .min_h(px(66.))
+        .overflow_hidden()
+        .child(dynamic(move || {
+            let active = hovered_peer.get().as_deref() == Some(SHELF_HOVER_KEY);
+            view()
+                .flex_1()
+                .min_w(px(0.))
+                .flex_col()
+                .justify_center()
+                .gap(px(4.))
+                .px(px(11.))
+                .py(px(8.))
+                .rounded(px(16.))
+                .border_1()
+                .bg(if active {
+                    theme::island_drop_active()
+                } else {
+                    theme::island_slot_bg()
+                })
+                .border_color(if active {
+                    theme::island_accent()
+                } else {
+                    theme::island_slot_border()
+                })
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(5.))
+                        .child(crate::ui::glyph(
+                            crate::ui::SHELF,
+                            13.,
+                            theme::island_accent(),
+                        ))
+                        .child(
+                            text(t.island_shelf_title)
+                                .truncate()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::island_ink()),
+                        ),
+                )
+                .child(
+                    text(if active {
+                        t.island_shelf_release
+                    } else {
+                        t.island_shelf_drop
+                    })
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(if active {
+                        theme::island_accent()
+                    } else {
+                        theme::island_muted()
+                    }),
+                )
+        }))
+        .on_file_drag_enter(move |_: &FileDragEvent| {
+            controller.keep_open();
+            hovered_peer.set(Some(SHELF_HOVER_KEY.to_owned()));
+        })
+        .on_file_drag_leave(move || {
+            if hovered_peer.get_untracked().as_deref() == Some(SHELF_HOVER_KEY) {
+                hovered_peer.set(None);
+            }
+        })
+        .on_file_drop(move |ev: &FileDropEvent| {
+            hovered_peer.set(None);
+            if !ev.uris.is_empty() {
+                controller.stash_uris(&ev.uris);
+            }
+        })
+}
+
+fn shelf_strip(
+    s: &Snapshot,
+    items: &[ShelfItem],
+    t: &'static Strings,
+    dispatch: &Dispatcher,
+    controller: IslandController,
+) -> View {
+    let file_peers: Vec<(String, String)> = s
+        .devices
+        .iter()
+        .filter(|d| {
+            d.trusted
+                && matches!(d.state, rikka_session::State::Connected)
+                && s.diagnostics.get(&d.id).is_some_and(|diag| diag.files)
+        })
+        .map(|d| (d.id.clone(), d.name.clone()))
+        .collect();
+
+    let mut row = view().w_full().flex_row().items_center().gap(px(6.));
+    for item in items {
+        let item_id = item.id;
+        let uris: Vec<String> = item
+            .paths
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        let mut trailing = view().flex_shrink_0().flex_row().items_center().gap(px(3.));
+
+        if !file_peers.is_empty() {
+            let peers_clone = file_peers.clone();
+            let send = dispatch.clone();
+            let send_uris = uris.clone();
+            let sent_feedback = t.island_shelf_sent;
+            trailing = trailing.child(crate::ui::ghost_button(
+                t.island_shelf_send,
+                view()
+                    .w(px(22.))
+                    .h(px(22.))
+                    .flex_row()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(999.))
+                    .bg(theme::island_slot_hover())
+                    .child(crate::ui::glyph(
+                        crate::ui::SEND,
+                        11.5,
+                        theme::island_accent(),
+                    )),
+                move || {
+                    if peers_clone.len() == 1 {
+                        send(Command::File(
+                            peers_clone[0].0.clone(),
+                            Act::Drop(send_uris.clone()),
+                        ));
+                        controller.flash_feedback(sent_feedback.to_owned());
+                    } else {
+                        let menu_items = peers_clone
+                            .iter()
+                            .map(|(pid, pname)| {
+                                let tx = send.clone();
+                                let peer_id = pid.clone();
+                                let payload = send_uris.clone();
+                                MenuItem::new(pname.clone()).on_select(move || {
+                                    tx(Command::File(peer_id.clone(), Act::Drop(payload.clone())));
+                                    controller.flash_feedback(sent_feedback.to_owned());
+                                })
+                            })
+                            .collect();
+                        crate::ui::open_popup_menu(menu_items);
+                    }
+                },
+            ));
+        }
+
+        trailing = trailing.child(crate::ui::ghost_button(
+            t.file_dismiss,
+            view()
+                .w(px(20.))
+                .h(px(20.))
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .rounded(px(999.))
+                .bg(theme::island_slot_hover())
+                .child(crate::ui::glyph(
+                    crate::ui::CLOSE,
+                    9.5,
+                    theme::island_muted(),
+                )),
+            move || controller.remove_shelf_item(item_id),
+        ));
+
+        row = row.child(draggable_file_card(
+            item.paths.clone(),
+            CardTone::Obsidian,
+            Some(trailing.into_element()),
+        ));
+    }
+    view()
+        .w_full()
+        .max_h(px(46.))
+        .child(scroll().w_full().child(row))
 }
 
 fn quick_control_bar(
@@ -1093,24 +1392,6 @@ fn island_chip(
             .text_color(fg),
     );
     crate::ui::ghost_button(label, inner, on_press)
-}
-
-fn island_drag_handle(t: &'static Strings, paths: Vec<std::path::PathBuf>) -> View {
-    view()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .py(px(5.))
-        .px(px(10.))
-        .rounded(px(999.))
-        .bg(theme::island_slot_hover())
-        .child(
-            text(format!("⠿  {}", t.file_drag))
-                .text_color(theme::island_accent())
-                .text_size(px(11.5))
-                .font_weight(FontWeight::MEDIUM),
-        )
-        .on_pan_start(move |_: &PanEvent| native_drag::start(paths.clone()))
 }
 
 fn online_peers(s: &Snapshot) -> Vec<&rikka_session::Device> {
@@ -1318,7 +1599,7 @@ fn peer_drop_slot(
                             .flex_row()
                             .items_center()
                             .gap(px(6.))
-                            .child(island_drag_handle(t, f.received)),
+                            .child(draggable_file_card(f.received, CardTone::Obsidian, None)),
                     );
                 } else {
                     let phase = if f.disk_full {
@@ -1542,6 +1823,8 @@ mod tests {
             audio_live_only: signal(false),
             muted_live: signal(false),
             feedback: signal(None),
+            shelf: signal(Vec::new()),
+            next_shelf_id: signal(0),
         }
     }
 
@@ -1741,5 +2024,46 @@ mod tests {
         let mut app = Headless::start(config).unwrap();
         app.wait_for("demo.mp4").unwrap();
         app.wait_for("40%").unwrap();
+    }
+
+    static SHELF_COMMANDS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
+
+    #[component]
+    fn ShelfIslandFixture() -> impl IntoElement {
+        let mut s = sample_multi_peer_snapshot();
+        // Leave a single connected peer so quick-send dispatches directly without menu.
+        s.devices.truncate(1);
+        let state = signal(s);
+        let ctrl = test_controller(state, IslandMode::Expanded);
+        ctrl.stash_uris(&["/tmp/deck.pdf".to_owned(), "/tmp/screenshot.png".to_owned()]);
+        app_window().id("island-shelf").content(move || {
+            island_surface(
+                state,
+                Arc::new(|c| SHELF_COMMANDS.lock().unwrap().push(c)),
+                IslandMode::Expanded,
+                ctrl.feedback,
+                || {},
+                ctrl,
+            )
+        })
+    }
+
+    #[test]
+    fn island_shelf_renders_file_card_stack_and_quick_sends_to_peer() {
+        SHELF_COMMANDS.lock().unwrap().clear();
+        let mut config = EngineConfig::new(windowed_root::<ShelfIslandFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("暂存架").unwrap();
+        app.wait_for("deck.pdf").unwrap();
+        app.wait_for("+1").unwrap();
+
+        app.press("发送到设备").unwrap();
+        let cmds = SHELF_COMMANDS.lock().unwrap();
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            Command::File(pid, Act::Drop(uris))
+                if pid == "peer-1" && uris.len() == 2 && uris[0] == "/tmp/deck.pdf"
+        )));
     }
 }
