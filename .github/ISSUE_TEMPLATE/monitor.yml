@@ -18,7 +18,7 @@ body:
       label: Connections and software
       description: List OS, Rikka version, cable, port and any dock or adapter for each computer. Is DDC/CI enabled?
     validations:
-      required: true
+      required: false
   - type: dropdown
     id: outcome
     attributes:
@@ -31,7 +31,7 @@ body:
         - USB followed the video input
         - None of the above
     validations:
-      required: true
+      required: false
   - type: textarea
     id: details
     attributes:
