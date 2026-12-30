@@ -559,8 +559,17 @@ fn maintain(
     verify: &mut Instant,
     tasks: &mut JoinSet<Event>,
 ) {
+    static LAST_STAGING_PRUNE: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+    const STAGING_PRUNE_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+    let now = Instant::now();
+    if let Ok(mut last) = LAST_STAGING_PRUNE.try_lock()
+        && last.is_none_or(|t| now.saturating_duration_since(t) >= STAGING_PRUNE_INTERVAL)
+    {
+        *last = Some(now);
+        tokio::task::spawn_blocking(files::prune_stale_staging_dirs);
+    }
     hub.retry_permissions();
-    hub.prune_stale_partials(Instant::now());
+    hub.prune_stale_partials(now);
     hub.retry_layouts(local, tasks);
     for (id, a) in &mut hub.live {
         if a.state != State::Connected {
