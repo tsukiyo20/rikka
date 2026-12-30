@@ -3,6 +3,7 @@ use super::devices::Dispatcher;
 use super::files::{CardTone, IslandController, draggable_file_card, shortcut_recorder_with};
 use crate::ui::{
     Kind, action, caption, choice_menu, group, line, page_header, page_shell, setting_row,
+    setting_row_tip,
 };
 use nsh_core::{element::desktop::MenuItem, prelude::*};
 use rikka_session::{Command, DEFAULT_ISLAND_SHORTCUT, Snapshot};
@@ -97,9 +98,10 @@ pub fn page(
                 ),
             ));
 
-        let live_card = group().child(setting_row(
+        let live_card = group().child(setting_row_tip(
             t.island_audio_live_title,
             t.island_audio_live_desc,
+            t.tip_island_audio_live,
             crate::ui::toggle_switch(
                 t.island_audio_live_title,
                 s.options.island_audio_live,
@@ -119,9 +121,10 @@ pub fn page(
         } else {
             view().into_element()
         };
-        shelf_card = shelf_card.child(setting_row(
+        shelf_card = shelf_card.child(setting_row_tip(
             t.island_shelf_title,
             t.island_shelf_desc,
+            t.tip_island_shelf,
             clear_action,
         ));
         if shelf_items.is_empty() {

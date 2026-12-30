@@ -1,6 +1,6 @@
 //! Shared styled controls, layout primitives, and navigation components.
 use super::{
-    icons::{CHEVRON_DOWN, glyph},
+    icons::{CHEVRON_DOWN, INFO, glyph},
     motion::{DURATION_FAST, DURATION_NORMAL},
 };
 use crate::theme;
@@ -75,11 +75,92 @@ pub fn heading(label: &'static str) -> impl IntoElement {
         .text_size(px(14.))
 }
 
+/// Subtle muted `ⓘ` icon that reveals an obsidian floating tip bubble on hover.
+pub fn info_tip(tip: &'static str) -> View {
+    let open = signal(false);
+    view()
+        .relative()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .on_mouse_enter(move |_: &nsh_core::MouseEvent| open.set(true))
+        .on_mouse_leave(move |_: &nsh_core::MouseEvent| open.set(false))
+        .child(
+            view()
+                .w(px(18.))
+                .h(px(18.))
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .rounded(px(999.))
+                .child(glyph(INFO, 13.5, theme::muted())),
+        )
+        .child(dynamic(move || {
+            if !open.get() {
+                return view();
+            }
+            view()
+                .absolute()
+                .top(px(22.))
+                .left(px(0.))
+                .w(px(244.))
+                .px(px(10.))
+                .py(px(8.))
+                .rounded(px(10.))
+                .bg(theme::island_bg())
+                .border_1()
+                .border_color(theme::island_border())
+                .shadow_lg()
+                .child(
+                    text(tip)
+                        .text_size(px(11.5))
+                        .text_color(theme::island_ink()),
+                )
+        }))
+}
+
 pub fn setting_row(
     title: &'static str,
     subtitle: impl Into<SharedString>,
     control: impl IntoElement,
 ) -> View {
+    setting_row_inner(title, subtitle, None, control)
+}
+
+pub fn setting_row_tip(
+    title: &'static str,
+    subtitle: impl Into<SharedString>,
+    tip: &'static str,
+    control: impl IntoElement,
+) -> View {
+    setting_row_inner(title, subtitle, Some(tip), control)
+}
+
+fn setting_row_inner(
+    title: &'static str,
+    subtitle: impl Into<SharedString>,
+    tip: Option<&'static str>,
+    control: impl IntoElement,
+) -> View {
+    let mut title_row = view().flex_row().items_center().gap(px(5.)).child(
+        text(title)
+            .text_size(px(13.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(theme::ink()),
+    );
+    if let Some(tip_text) = tip {
+        title_row = title_row.child(info_tip(tip_text));
+    }
+    let mut left = view()
+        .flex_1()
+        .min_w(px(140.))
+        .flex_col()
+        .gap(px(2.))
+        .child(title_row);
+    let sub: SharedString = subtitle.into();
+    if !sub.is_empty() {
+        left = left.child(caption(sub));
+    }
     view()
         .w_full()
         .min_h(px(48.))
@@ -88,20 +169,7 @@ pub fn setting_row(
         .items_center()
         .justify_between()
         .gap(px(16.))
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(140.))
-                .flex_col()
-                .gap(px(2.))
-                .child(
-                    text(title)
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme::ink()),
-                )
-                .child(caption(subtitle)),
-        )
+        .child(left)
         .child(control)
 }
 

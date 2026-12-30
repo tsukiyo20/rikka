@@ -67,6 +67,7 @@ pub fn page(
     let picker = presets::Picker::new();
     let panel_editor = panels::PanelEditor::new();
     let audio_expanded = signal(false);
+    let kvm_recording = signal(false);
     let details = signal(false);
 
     dynamic(move || {
@@ -174,7 +175,7 @@ pub fn page(
             let quick_bar = if trusted.is_empty() {
                 None
             } else {
-                panels::quick_bar(&s, t, dispatch.clone(), panel_editor)
+                panels::quick_bar(&s, t, dispatch.clone(), panel_editor, kvm_recording)
             };
             content = content.child(canvas.card(
                 &s,
