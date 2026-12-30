@@ -480,10 +480,8 @@ pub struct Strings {
     pub audio_mute_local_title: &'static str,
     pub audio_mute_local_desc: &'static str,
     pub audio_hub_title: &'static str,
-    pub audio_hub_off: &'static str,
-    pub audio_hub_off_hint: &'static str,
-    pub audio_hub_receiving_all: &'static str,
-    pub audio_hub_sending_to: &'static str,
+    pub audio_all_here: &'static str,
+    pub audio_reset_all: &'static str,
     pub sharing_kb_title: &'static str,
 
     // General page
@@ -680,6 +678,8 @@ mod tests {
                     t.kvm_auto_relay_desc,
                 ),
                 ("audio_hub_title", en.audio_hub_title, t.audio_hub_title),
+                ("audio_all_here", en.audio_all_here, t.audio_all_here),
+                ("audio_reset_all", en.audio_reset_all, t.audio_reset_all),
                 ("audio_send_title", en.audio_send_title, t.audio_send_title),
                 (
                     "audio_volume_title",

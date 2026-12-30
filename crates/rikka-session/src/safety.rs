@@ -29,6 +29,7 @@ impl Command {
                 | Self::SetSyncLock(false)
                 | Self::SetReceiveInput(_, false)
                 | Self::SetClipboard(_, false)
+                | Self::SetAudioRoute { target: None, .. }
                 | Self::SetAudioSink(None)
                 | Self::SetAudioReceive(_, false)
                 | Self::SetAudioAllowSend(_, false)
@@ -63,6 +64,7 @@ impl Command {
                     | Self::LockAllPeers
                     | Self::SetReceiveInput(..)
                     | Self::SetClipboard(..)
+                    | Self::SetAudioRoute { .. }
                     | Self::SetAudioSink(_)
                     | Self::SetAudioReceive(..)
                     | Self::SetAudioAllowSend(..)

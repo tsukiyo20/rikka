@@ -66,6 +66,7 @@ pub fn page(
     let canvas = canvas::CanvasState::new();
     let picker = presets::Picker::new();
     let panel_editor = panels::PanelEditor::new();
+    let audio_expanded = signal(false);
     let details = signal(false);
 
     dynamic(move || {
@@ -190,7 +191,7 @@ pub fn page(
                 if let Some(bar) = quick_bar {
                     content = content.child(bar);
                 }
-                if let Some(audio_card) = audio::card(&s, t, dispatch.clone()) {
+                if let Some(audio_card) = audio::card(&s, t, audio_expanded, dispatch.clone()) {
                     content = content.child(audio_card);
                 }
             }

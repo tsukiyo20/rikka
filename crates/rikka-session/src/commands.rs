@@ -56,6 +56,10 @@ pub enum Command {
     SetSpeed(Id, u16),
     SetGame(Id, bool),
     SetClipboard(Id, bool),
+    SetAudioRoute {
+        source: Id,
+        target: Option<Id>,
+    },
     SetAudioSink(Option<Id>),
     SetAudioReceive(Id, bool),
     SetAudioAllowSend(Id, bool),
@@ -460,6 +464,7 @@ impl Hub {
             | Command::SetKvmAutoRelay(_)
             | Command::SetKeyRemaps(_)
             | Command::SetClipboard(..)
+            | Command::SetAudioRoute { .. }
             | Command::SetAudioSink(_)
             | Command::SetAudioReceive(..)
             | Command::SetAudioAllowSend(..)
@@ -467,7 +472,7 @@ impl Hub {
             | Command::SetAudioMuted(..)
             | Command::SetAudioMode(_)
             | Command::SetAudioMuteLocal(_)) => {
-                if !self.update_options(cmd) {
+                if !self.update_options(cmd, &local.id) {
                     return;
                 }
             }

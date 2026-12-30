@@ -38,6 +38,8 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         audio_mode_rev: 0,
         audio_sink: None,
         audio_sink_rev: 0,
+        audio_routes: Default::default(),
+        audio_routes_rev: 0,
         relay: false,
         app_version: String::new(),
         neighbors: Default::default(),

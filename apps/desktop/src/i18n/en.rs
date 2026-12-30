@@ -475,10 +475,8 @@ pub(super) const STRINGS: Strings = Strings {
     audio_mute_local_title: "Mute local speakers while forwarding",
     audio_mute_local_desc: "Silence this computer's output when another device is listening to its audio.",
     audio_hub_title: "Audio output",
-    audio_hub_off: "Off",
-    audio_hub_off_hint: "Each computer plays on its own speakers",
-    audio_hub_receiving_all: "Playing sound from connected computers on this device",
-    audio_hub_sending_to: "Forwarding this computer's sound to",
+    audio_all_here: "Play all here",
+    audio_reset_all: "Reset all",
 
     gen_subtitle: "Appearance, language, startup & diagnostics",
     gen_section_appearance: "Appearance & Language",

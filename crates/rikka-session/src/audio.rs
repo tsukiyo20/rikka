@@ -28,6 +28,8 @@ pub(super) fn recover_from_crash_guard(guard_path: &Path, vault: &mut Vault) -> 
     );
     vault.options.audio_sink = None;
     vault.options.audio_sink_rev = vault.options.audio_sink_rev.saturating_add(1);
+    vault.options.audio_routes.clear();
+    vault.options.audio_routes_rev = vault.options.audio_routes_rev.saturating_add(1);
     vault.options.audio_receive.clear();
     for id in vault.trusted.keys() {
         vault.options.audio_block_send.insert(id.clone());
@@ -205,20 +207,22 @@ impl Hub {
         let mut send_conns = Vec::new();
         let mut all_targets_want_opus = true;
 
-        let active_sink = self.vault.options.audio_sink.as_deref();
-        let local_is_sink = active_sink == Some(local.id.as_str());
+        let local_target = self.vault.options.audio_routes.get(&local.id);
 
         for (id, a) in &self.live {
             if a.state != State::Connected || paused {
                 continue;
             }
-            // Single desk-wide Audio Output Hub: either this computer is the
-            // sink (receiving from every connected, permitted peer) OR a
-            // specific peer is the sink (we send to that peer only). Loopback
-            // is structurally impossible because at most one device is the sink.
-            let recv_active = local_is_sink && a.audio_allow && a.audio_supported;
-            let send_active = !local_is_sink
-                && active_sink == Some(id.as_str())
+            // Per-device 1-hop forest routing: each computer picks either its
+            // own local speakers (absent from `audio_routes`) or a single online
+            // target peer. A device forwarding elsewhere never simultaneously
+            // receives, making loopback structurally impossible while allowing
+            // multiple independent headphone groups (e.g. C -> A and D -> B).
+            let peer_targets_local = self.vault.options.audio_routes.get(id) == Some(&local.id);
+            let local_targets_peer = local_target == Some(id);
+            let recv_active =
+                local_target.is_none() && peer_targets_local && a.audio_allow && a.audio_supported;
+            let send_active = local_targets_peer
                 && !self.vault.options.audio_block_send.contains(id)
                 && local_supported;
 

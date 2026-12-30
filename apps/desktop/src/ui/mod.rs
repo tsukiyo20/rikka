@@ -11,7 +11,7 @@ pub use controls::{
     Kind, action, action_button, caption, choice_menu, compact_icon_button, ghost_button, group,
     header_menu_button, heading, icon_button, line, menu_picker, nav, nav_badged, nav_frosted_pill,
     open_popup_menu, page_header, page_shell, page_title, pill, pin_code, section_label, segmented,
-    segmented_named, segmented_owned, setting_row, text_input, toggle_switch, volume_slider,
+    segmented_owned, setting_row, text_input, toggle_switch, volume_slider,
 };
 pub use icons::{
     ARROW_RIGHT, BRAND, CHEVRON_DOWN, CHEVRON_UP, CLOSE, DEVICES, FILES, LAYOUT, MORE_HORIZONTAL,
