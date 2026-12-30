@@ -1,4 +1,5 @@
 mod edges;
+mod file_card;
 mod island;
 mod native_drag;
 use super::devices::Dispatcher;
@@ -8,6 +9,7 @@ use crate::{
     ui::{Kind, action, caption, group, page_shell},
 };
 pub use edges::install_edges;
+pub use file_card::{CardTone, draggable_file_card};
 pub use island::{IslandController, format_shortcut, install_island, shortcut_recorder_with};
 use nsh_core::{
     element::{desktop::MenuItem, reveal_path},
@@ -360,23 +362,6 @@ fn island_destination(s: &Snapshot, t: &'static Strings, dispatch: &Dispatcher) 
         .child(picker)
 }
 
-fn drag_handle(t: &'static Strings, paths: Vec<std::path::PathBuf>) -> View {
-    view()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .py(px(8.))
-        .px(px(10.))
-        .rounded(px(8.))
-        .bg(theme::quiet_bg())
-        .child(
-            text(format!("⠿  {}", t.file_drag))
-                .text_color(theme::accent())
-                .text_size(px(13.)),
-        )
-        .on_pan_start(move |_: &PanEvent| native_drag::start(paths.clone()))
-}
-
 fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> View {
     let ready = s.diagnostics.get(id).is_some_and(|d| d.files);
     let status = s.transfers.get(id);
@@ -458,7 +443,11 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
             );
         }
         if let Some(path) = f.received.first().cloned() {
-            transfer_card = transfer_card.child(drag_handle(t, f.received.clone()));
+            transfer_card = transfer_card.child(draggable_file_card(
+                f.received.clone(),
+                CardTone::Adaptive,
+                None,
+            ));
             let copy = send.clone();
             buttons = buttons
                 .child(action(t.file_reveal, Kind::Quiet, move || {

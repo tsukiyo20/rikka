@@ -1,7 +1,9 @@
 //! Dedicated Rikka Island settings page (shortcut, idle auto-hide, and Live Activities).
 use super::devices::Dispatcher;
-use super::files::{IslandController, shortcut_recorder_with};
-use crate::ui::{Kind, action, choice_menu, group, line, page_header, page_shell, setting_row};
+use super::files::{CardTone, IslandController, draggable_file_card, shortcut_recorder_with};
+use crate::ui::{
+    Kind, action, caption, choice_menu, group, line, page_header, page_shell, setting_row,
+};
 use nsh_core::{element::desktop::MenuItem, prelude::*};
 use rikka_session::{Command, DEFAULT_ISLAND_SHORTCUT, Snapshot};
 
@@ -105,12 +107,56 @@ pub fn page(
             ),
         ));
 
+        let mut shelf_card = group();
+        let shelf_items = island.map(|ctrl| ctrl.shelf_items()).unwrap_or_default();
+        let clear_action = if let Some(ctrl) = island
+            && !shelf_items.is_empty()
+        {
+            action(t.island_shelf_clear, Kind::Quiet, move || {
+                ctrl.clear_shelf()
+            })
+            .into_element()
+        } else {
+            view().into_element()
+        };
+        shelf_card = shelf_card.child(setting_row(
+            t.island_shelf_title,
+            t.island_shelf_desc,
+            clear_action,
+        ));
+        if shelf_items.is_empty() {
+            shelf_card = shelf_card.child(line()).child(
+                view()
+                    .px(px(16.))
+                    .py(px(12.))
+                    .child(caption(t.island_shelf_empty)),
+            );
+        } else {
+            let mut list = view().flex_col().gap(px(8.)).px(px(16.)).py(px(12.));
+            for item in shelf_items {
+                let item_id = item.id;
+                let remove_btn = island.map(|ctrl| {
+                    crate::ui::icon_button(t.file_dismiss, crate::ui::CLOSE, move || {
+                        ctrl.remove_shelf_item(item_id);
+                    })
+                    .into_element()
+                });
+                list = list.child(draggable_file_card(
+                    item.paths,
+                    CardTone::Adaptive,
+                    remove_btn,
+                ));
+            }
+            shelf_card = shelf_card.child(line()).child(list);
+        }
+
         view()
             .flex_col()
             .gap(px(16.))
             .child(page_header(crate::ui::ISLAND, t.island_title, ""))
             .child(behavior_card)
             .child(live_card)
+            .child(shelf_card)
     })))
 }
 
