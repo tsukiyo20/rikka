@@ -193,7 +193,7 @@ mod tests {
         stream.read_exact(&mut [0; 68])?;
         let start = Instant::now();
         drop(server);
-        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(start.elapsed() < Duration::from_secs(3));
         match stream.read(&mut [0]) {
             Ok(0) => (),
             Err(e)

@@ -282,7 +282,10 @@ impl Client {
                     .enable_all()
                     .build()?;
                 runtime.block_on(async {
-                    tokio::task::spawn_blocking(files::prune_stale_staging_dirs);
+                    tokio::task::spawn_blocking(|| {
+                        files::prune_stale_staging_dirs();
+                        media::prune_stale_artwork();
+                    });
                     let mut displays = None;
                     let mut probes = None;
                     if interrupted {
@@ -566,7 +569,10 @@ fn maintain(
         && last.is_none_or(|t| now.saturating_duration_since(t) >= STAGING_PRUNE_INTERVAL)
     {
         *last = Some(now);
-        tokio::task::spawn_blocking(files::prune_stale_staging_dirs);
+        tokio::task::spawn_blocking(|| {
+            files::prune_stale_staging_dirs();
+            media::prune_stale_artwork();
+        });
     }
     hub.retry_permissions();
     hub.prune_stale_partials(now);
