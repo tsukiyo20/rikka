@@ -1,12 +1,12 @@
 <div align="center">
-  <img src="apps/desktop/Rikka.svg" width="88" height="88" alt="Rikka 图标">
+  <img src="apps/desktop/Rikka.svg" width="88" height="88" alt="Rikka logo">
   <h1>Rikka</h1>
-  <p><strong>多台电脑，一个工作空间。</strong><br>
-  在 Mac 和 Windows 之间共享键鼠与剪贴板，跨机传输文件，切换显示器输入源，恢复窗口布局。<br>
-  免费开源 · 局域网加密直连 · 无需账号</p>
+  <p><strong>多台电脑，融为一体。</strong><br>
+  在 Mac 与 Windows 之间无缝共享键鼠、剪贴板、跨屏拖放文件、免驱动局域网音频转发、单屏多机显示器切换与灵动岛。<br>
+  开源免费 · 局域网端到端加密 (QUIC) · 纯 Rust 原生界面 · 无需账号与云端</p>
 
   <p>
-    <a href="https://github.com/tsukiyolab/rikka/releases/latest"><img src="https://img.shields.io/github/v/release/tsukiyolab/rikka?style=flat&logo=github&logoColor=white&labelColor=24292f&color=0969da" alt="最新版本"></a>
+    <a href="https://github.com/tsukiyolab/rikka/releases/latest"><img src="https://img.shields.io/github/v/release/tsukiyolab/rikka?style=flat&logo=github&logoColor=white&labelColor=24292f&color=0969da" alt="Latest release"></a>
     <a href="DEVELOPMENT.md"><img src="docs/media/badges/rust.svg" alt="Rust Edition 2024"></a>
     <a href="https://nsh.dev/"><img src="docs/media/badges/nsh.svg" alt="NSH Native UI"></a>
     <a href="#快速开始"><img src="docs/media/badges/macos.svg" alt="macOS"></a>
@@ -17,151 +17,106 @@
   <p>
     <a href="README.md">English</a> · <strong>简体中文</strong>
     &nbsp;|&nbsp;
-    <a href="https://rikka.tsukiyooo.com/zh-CN/">官网</a> ·
+    <a href="https://rikka.tsukiyooo.com/">官方网站</a> ·
     <strong><a href="https://rikka.tsukiyooo.com/download/Rikka.dmg">下载 Mac 版</a></strong> ·
     <strong><a href="https://rikka.tsukiyooo.com/download/Rikka.msi">下载 Windows 版</a></strong> ·
-    <a href="https://rikka.tsukiyooo.com/zh-CN/guide/">使用指南</a> ·
-    <a href="https://rikka.tsukiyooo.com/zh-CN/privacy/">隐私政策</a>
+    <a href="https://rikka.tsukiyooo.com/guide/">使用指南</a> ·
+    <a href="https://rikka.tsukiyooo.com/privacy/">隐私说明</a>
   </p>
 </div>
 
 <p align="center">
-  <a href="https://rikka.tsukiyooo.com/zh-CN/#demo">在浏览器里试一试</a>　·　
-  <a href="#首次安装与安全提示">首次安装提示</a>　·　<a href="https://github.com/tsukiyolab/rikka/releases/latest">GitHub 备用下载</a>
+  <a href="https://rikka.tsukiyooo.com/#demo">在线交互演示</a>　·　
+  <a href="#首次安装提示说明">首次打开帮助</a>　·　<a href="https://github.com/tsukiyolab/rikka/releases/latest">GitHub Releases 下载</a>
 </p>
 
-https://github.com/user-attachments/assets/9b0f909d-d40e-4d50-8a3c-badc99383b09
+https://github.com/user-attachments/assets/93f48941-886b-4676-b7a7-392930e31b1b
 
-**第一次使用？** 在两台电脑上打开 Rikka，在「设备」里核对配对码，再把鼠标移过「工作空间」中的蓝线。[跟着指南试一次](https://rikka.tsukiyooo.com/zh-CN/guide/#pair)
+> **首次使用？** 在两台电脑上打开 Rikka，在「设备」页核对 6 位配对码完成配对，然后把鼠标移过「工作区」中的蓝色接缝即可跨屏控制。[查看快速上手指南 →](https://rikka.tsukiyooo.com/guide/#pair)
 
-## 让桌上的电脑一起工作
+---
 
-每台电脑继续运行自己的应用。即使各用一块屏幕，也能共享键鼠、复制粘贴和传文件。只有切换实体显示器输入源时，才需要兼容的显示器。
+## 核心功能一览
 
-- **一套键鼠，随时换机。** 鼠标移过屏幕边缘，键盘跟着切换。Rikka 采用对等连接，任何一台电脑都能发起控制。把连接键鼠的电脑与其他电脑逐一配对，就可以在多块屏幕之间连续移动。
-- **文件跟着工作走。** 在 Mac 上截图，到 Windows 文档里粘贴。选好素材后，将整个文件夹拖到文件灵动岛，发给剪辑用的电脑。
-- **同一张桌子，几种用法。** 平时 Mac 和 PC 各用一块屏幕。剪辑时，在 Mac 上切换显示器输入源并应用「剪辑」工作空间，让两块屏幕都显示 Mac 的内容，预览和时间线窗口也回到保存的位置。
+| 模块 | 支持的能力 |
+| :--- | :--- |
+| **多机键鼠协同** | • 去中心化点对点共享键盘、鼠标与 MacBook 触控板手势，支持 **2 至 N 台** Mac / Windows 自由互联<br>• 自适应 **125–1000 Hz** 回报率（及实验性 **2000–8000 Hz**）、游戏模式、Ctrl↔Cmd 与自定义改键<br>• 支持快捷键一键跳机、全屏防误出、**一键锁定所有设备 / 自动同步锁屏**、**局域网唤醒 (WoL)** |
+| **灵动岛（Rikka Island）** | • 曜石黑液态胶囊 + 弹簧形变动效，悬停右上角随时强制收起，平时零视觉噪音<br>• **临时文件中转架（暂存架）**：零拷贝暂存本地文件，直接渲染真实图片缩略图与文件类型卡片，按住即可拖进微信/浏览器等任意应用，或一键发给其他电脑<br>• **实时活动胶囊**：大文件传输进度、音频有声自动上岛（静音 10 秒自动隐藏）、跨机 **正在播放歌名/视频标题与封面** + 远端播放/暂停，展开即享音频/切屏/锁屏/暂停快捷控制 |
+| **免驱动局域网音频转发** | • **无需安装任何虚拟声卡驱动**（macOS 原生 CoreAudio Process Tap + Windows WASAPI Loopback），直接把副机声音低延迟汇总到主力机耳机<br>• 双传输模式：纯 Rust **Opus（约 128 kbps）** 适合 Wi-Fi，**48 kHz 无损 PCM** 适合有线局域网<br>• 支持**每台设备独立路由**（单副耳机汇总或多副耳机各自监听），内置防爆音听力安全保护 |
+| **跨屏文件与剪贴板** | • **跨屏边缘直拖**：≤ 50 MB 文件自动提前就绪，拖过屏幕边缘可直接松手放进聊天框、浏览器或桌面；大文件按需传输<br>• **共享剪贴板**：跨机秒贴文字、截图与批量文件（单批支持多达 1,024 项 / 256 MiB）<br>• 支持直发设备与可选接收确认 |
+| **单屏多机与工作空间** | • **共享显示器切换**：一台显示器接了 2–4 台电脑时，在工作区关联各电脑接口并设置快捷键，一键同步切换显示器信号源与键鼠控制<br>• 支持无屏自动交接键鼠（普通无自带硬件切换器的显示器也能拥有无缝切换体验）<br>• 保存与恢复多套屏幕布局、窗口位置及自动触发规则 |
+| **原生性能、隐私与自动化** | • 纯 **Rust + [NSH](https://nsh.dev/)** 原生桌面界面（无 Electron/WebView），内置 **5 国语言**（简体中文 / 繁體中文 / English / 日本語 / 한국어）<br>• 局域网直连 **QUIC 端到端加密**，不经任何云端服务器，无需注册登录<br>• 可选开启本地 **`rikka` CLI**，轻松接入 Raycast、Stream Deck、快捷指令或 Shell 脚本 |
 
-<details>
-<summary>键鼠一直插在 PC 上，两块屏幕都切给 Mac 后还能用吗？</summary>
+---
 
-可以。先在 PC 的工作空间里将 Mac 设为所有屏幕都切走后的键鼠转发目标。两端要保持连接、开启键鼠共享，PC 仍需能检测到这些显示器，且 Rikka 中的屏幕归属要与实际输入源相符。
-
-显示器切源需要兼容 DDC/CI、绑定输入端口并在两端授权。如果显示器自带硬件 KVM，切换输入时也可能一起切走 USB 键鼠。[查看配置步骤](apps/desktop/README.md#forward-input-when-all-local-displays-show-other-computers)
-
-</details>
-
-## 你的桌面，你来排列
+## 可视化工作区与共享显示器
 
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace-dark.png">
-  <img width="680" src="docs/media/workspace.png" alt="Rikka 工作空间界面，Mac 与 Windows 并排排列，蓝色边缘代表鼠标可穿越的共享边界。">
+  <img width="680" src="docs/media/workspace.png" alt="Rikka 工作区界面：Mac 与 Windows 并排摆放，蓝色接缝代表鼠标可穿越边界">
 </picture>
 </p>
 
-在工作空间里拖动电脑，让对应的屏幕边缘相接。**蓝线就是鼠标可以穿过的位置。** 同一台电脑上的多块显示器作为一组移动，组内位置跟随系统显示设置。
+- **所见即所得排布桌面**：在「工作区」拖动各电脑屏幕对齐位置，**蓝色接缝**即为鼠标与文件的无缝穿越边。
+- **共享显示器一站式切换**：直接在「工作区」的「共享显示器切换」卡片里关联各台电脑的显示器接口并录制快捷键，一键完成画面切源 + 键鼠交接。
+- **桌面音频输出中枢**：在「工作区」一键开启声音转发、切换 Opus / 无损 PCM，或按设备独立调节音量与静音。
 
-### 保存和切换工作空间
+---
 
-从工作空间名称菜单保存「办公」「剪辑」等布局。还可以为每套布局记住本机已打开的窗口位置。笔记本重新连接、显示器恢复到指定排列，或某个应用切到前台时，场景自动化可以帮你应用预设。
+## 三种跨机传文件方式
 
-**单独应用布局不会切换显示器信号源。** 需要改变屏幕归属时，选择切换输入源并应用布局，确认变更后再执行。显示器切源、窗口位置恢复和场景自动化目前均为 Beta 功能。 [试试切换显示器输入源](https://rikka.tsukiyooo.com/zh-CN/#displays)
+[体验共享剪贴板](https://rikka.tsukiyooo.com/?demo=clipboard#demo) · [体验文件拖放](https://rikka.tsukiyooo.com/?demo=files#demo)
 
-### 文件怎么传？
+| 使用场景 | 推荐方式 | 体验说明 |
+| :--- | :--- | :--- |
+| 传截图、文字片段或小文件 | **共享剪贴板** | 这边复制、那边粘贴，文件按需传输 |
+| 直接拖进另一台电脑的微信/浏览器/文件夹 | **跨屏边缘直拖** | 按住文件拖过蓝色边界；≤ 50 MB 自动提前就绪，松手即达 |
+| 多窗口间中转常用文件，或定向发给任意设备 | **灵动岛与暂存架** | 按 `⌃⌥⇧F` / `Ctrl+Alt+Shift+F` 呼出，拖入暂存或直接松手发送给指定设备 |
 
-[体验复制粘贴](https://rikka.tsukiyooo.com/zh-CN/?demo=clipboard#demo) · [试试拖放文件](https://rikka.tsukiyooo.com/zh-CN/?demo=files#demo)
-
-| 你想做什么 | 用哪个功能 | 操作方式 |
-| --- | --- | --- |
-| 把截图、富文本或小文件放进正在编辑的内容 | 剪贴板同步 | 在一台电脑复制，去另一台粘贴。兼容版本按需读取文件内容 |
-| 把一整个项目交给另一台电脑 | 文件灵动岛 / 设备卡片 | 拖入文件或文件夹，选择接收设备，按提示确认 |
-| 直接放进对面的文件夹或应用 | 跨屏拖放 | 拖到共享边缘，按提示选择落点。连续拖放仍在实验阶段 |
-
-剪贴板文件每批最多 1,024 项、合计 256 MiB。更大的项目建议通过「文件传输」发送。
-
-剪贴板管理器也可能在你粘贴前请求文件。接收前确认适用于设备直发和边缘松手发送，剪贴板文件与连续拖放不会再次询问。[查看传输与权限说明](https://rikka.tsukiyooo.com/zh-CN/privacy/#files)
-
-<details>
-<summary>日常技巧 · 设备快捷键、触控板、全屏保护、同步锁屏和网络唤醒</summary>
-
-| 场景 | 在 Rikka 中怎么做 |
-| --- | --- |
-| 用 MacBook 控制 PC | 开启触控板手势转发，用双指缩放或多指轻扫 |
-| 用 Windows 键盘操作 Mac | 开启 Mac 键盘自动映射，让 Ctrl 对应 ⌘，或自定义改键 |
-| 全屏演示或游戏 | 开启全屏锁定，防止鼠标误入另一台电脑 |
-| 不想把鼠标移到边缘 | 设置设备切换快捷键，再按一次返回本机 |
-| 离开工位 | 从托盘选择「锁定全部设备」。想在本机锁屏时自动锁定其他电脑，可开启「自动同步锁屏」。在共享设置中可逐台关闭「允许远程锁屏」。未确认的设备请直接检查。 |
-| 另一台电脑休眠了 | 在「设备」里选择「唤醒」，需硬件和网络支持 Wake-on-LAN |
-
-</details>
-
-## 原生界面与输入性能
-
-- **Rust + [NSH](https://nsh.dev/)** 构建原生桌面界面，不依赖 WebView。支持简体中文、繁體中文、English、日本語和 한국어。
-- **默认发送上限为 500 Hz。** 穿过边缘时保留越过边界的移动距离。选择自动模式后，可在 125、250、500、1000 Hz 之间调整，遇到丢包或延迟升高时降档，网络稳定后逐步恢复。
-- **高回报率鼠标**可尝试实验性的 2000、4000、8000 Hz 档位。这些数字表示配置的发送上限，实际到达频率取决于设备、系统与网络。
-- **同时连着网线和 Wi-Fi？** 配对和重连时，Rikka 会比较可用路径的握手时间、往返延迟、丢包和近期稳定性，选择连接路径。
-
-查看 [传输策略模拟](tools/rikka-lab/README.md) 和 [局域网测试方法](tools/rikka-link/README.md)。模拟结果不能代表真实的端到端输入延迟。
-
-## 本地连接与隐私
-
-通过 mDNS 发现附近电脑，首次直接配对时核对 6 位数字。已与两台电脑配对的设备也可以引荐它们直接配对，免去再次核码。配对后使用加密 QUIC 直连。键鼠、剪贴板和文件直接在设备间传输，无需账号或云端中转。
-
-**新配对默认允许双向键鼠控制和剪贴板同步。** 只与信任的电脑配对。你可以在「协同」里逐台调整权限，也可以从托盘暂停键鼠，让文件继续传输。
-
-Windows 使用 DPAPI 保护本机身份密钥，macOS 使用独立的本地密钥文件。[了解数据处理与系统权限](https://rikka.tsukiyooo.com/zh-CN/privacy/)
+---
 
 ## 快速开始
 
 | 平台 | 安装方式 |
-| --- | --- |
-| macOS · Apple 芯片和 Intel | [下载通用版 DMG](https://rikka.tsukiyooo.com/download/Rikka.dmg)，将 Rikka 拖入「应用程序」 |
-| Windows x64 | [下载 MSI](https://rikka.tsukiyooo.com/download/Rikka.msi) 安装，或从 [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) 下载并完整解压便携版 ZIP。ARM64 尚未验证 |
+| :--- | :--- |
+| **macOS**（Apple Silicon &amp; Intel） | [下载通用 DMG](https://rikka.tsukiyooo.com/download/Rikka.dmg) 并拖入「应用程序」文件夹 |
+| **Windows x64** | [下载 MSI 安装包](https://rikka.tsukiyooo.com/download/Rikka.msi) 或从 [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) 获取便携版 ZIP |
 
-### 首次安装与安全提示
+### 首次安装提示说明
 
-请从 [Rikka 官网](https://rikka.tsukiyooo.com/zh-CN/) 或 [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) 下载。请核对版本和来源，也可对照 GitHub 对应版本 Assets 下的 SHA-256 校验安装包。仅在确认可信后继续。
+请务必从[官方网站](https://rikka.tsukiyooo.com/)或 [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) 下载，并可核对 Release 中的 SHA-256 校验值。
 
-**macOS** · 当前版本尚未通过 Apple 公证。将 Rikka 拖入「应用程序」并尝试打开。如果提示无法验证开发者，请前往「系统设置 → 隐私与安全性」，找到 Rikka，点击[仍要打开](https://support.apple.com/zh-cn/102445)。
+- **macOS**：目前尚未进行 Apple 公证。首次打开若提示无法验证开发者，请前往 **系统设置 → 隐私与安全性** 点击[仍要打开](https://support.apple.com/zh-cn/102445)，或在终端移除隔离标记：
+  ```sh
+  xattr -d com.apple.quarantine /Applications/Rikka.app
+  ```
+- **Windows**：安装包目前未做商业代码签名，遇到 SmartScreen 提示时请点击 **更多信息 → 仍要运行**；防火墙弹窗仅勾选信任的专用网络。
 
-如果仅因下载隔离而无法打开，也可以在「终端」运行以下命令，移除 Rikka 的隔离标记后再启动：
+### 3 步开始使用
 
-```sh
-xattr -d com.apple.quarantine /Applications/Rikka.app
-```
+1. **打开 Rikka**：确保电脑处于同一受信任局域网（macOS 首次按引导授予辅助功能权限）。
+2. **完成配对**：在 **设备 → 配对** 中核对 6 位验证码确认（若局域网屏蔽广播，可使用「通过 IP 连接」）。
+3. **跨屏畅用**：在 **工作区** 摆好屏幕位置，划过蓝色接缝即可开始使用；想抢先体验新功能可在 **通用 → 更新通道** 切换至 Beta。
 
-**Windows** · 当前安装包和便携版尚未进行代码签名。如果 [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/publish-first-app) 提示「Windows 已保护你的电脑」，请点击「更多信息」，核对文件名和来源后选择「仍要运行」。如果防火墙询问网络访问权限，请仅允许可信的专用网络。
-
-> 如果系统提示文件已损坏或检测到恶意软件，请停止安装，并从官方渠道重新下载。
-
-### 配对与跨屏
-
-1. **打开应用。** 将电脑连接到同一个可信局域网。只要通信协议兼容，不同版本的 Rikka 也能互连。允许访问本地网络，Mac 还需要「辅助功能」权限。
-2. **配对一次。** 在「设备」里点击「配对」，确认两边显示的 6 位数字完全一致，再分别确认。配对后自动重连。搜不到时可以尝试通过 IP 地址连接。
-3. **试一次跨屏。** 在「工作空间」里排好电脑，把鼠标移过蓝线，点击对面的输入框，打几个字，再滑回来。
-
-如需体验测试版，在各台电脑的「通用 → 更新通道」选择 Beta。[查看安装与排障指南](https://rikka.tsukiyooo.com/zh-CN/guide/)
-
-## 兼容性与反馈
-
-显示器切源和窗口恢复的效果会因系统、硬件、扩展坞和接线方式而异。[查看兼容性清单](https://rikka.tsukiyooo.com/zh-CN/compatibility/) · [分享显示器实测结果](https://github.com/tsukiyolab/rikka/issues/new?template=monitor.yml)
-
-如果在你的设备上遇到问题，欢迎[提交 Issue](https://github.com/tsukiyolab/rikka/issues/new?template=bug_report.yml)，附上两端的系统版本、Rikka 版本和复现步骤。涉及显示器时，也请注明型号和连接方式。欢迎通过 [Pull Request](CONTRIBUTING.md) 贡献修复、补充测试或完善文档。
+---
 
 ## 路线图
 
-- [ ] Linux 桌面端支持（Wayland 与 X11）
-- [ ] 跨屏连续文件拖拽从实验性功能转正
-- [ ] 持续优化 2000–8000 Hz 超高回报率在 Wi-Fi 与有线局域网下的表现
-- [x] 支持通过 IP 地址配对（适用于禁用 mDNS 但设备可以直连的网络）
-- [ ] 扩展更多工作空间自动化触发器与多设备拓扑预设
+- [x] 免驱动局域网音频转发（Opus &amp; 无损 PCM、多副耳机独立路由）
+- [x] 全新曜石黑灵动岛（暂存架、缩略图文件卡片、实时活动与跨机媒体封面）
+- [x] 单屏多机共享显示器切换（支持 2–4 台电脑与无屏自动交接键鼠）
+- [x] 本地命令行 CLI（`rikka`）自动化接口
+- [x] 支持通过 IP 直连配对
+- [ ] Linux 桌面端支持（Wayland &amp; X11）
+- [ ] 进一步优化 2000–8000 Hz 超高回报率在 Wi-Fi / 有线环境下的稳定性
 
-## 文档与社区
+---
 
-- **用户文档：** [首次连接与排障指南](docs/start.md) · [详细功能说明](apps/desktop/README.md) · [隐私与权限说明](docs/privacy.md) · [更新日志](CHANGELOG.md)
-- **安全反馈：** [安全漏洞报告流程](SECURITY.md)
-- **参与贡献：** [贡献指南](CONTRIBUTING.md) · [构建与代码架构](DEVELOPMENT.md) · [发布指南](apps/desktop/release/README.md)
+## 文档与反馈
 
-基于 Rust 与 [NSH](https://nsh.dev/) 构建，采用 [GPL-3.0-only](LICENSE) 许可证开源。
+- **用户文档**：[快速入门与排障](docs/start.md) · [详细功能说明](apps/desktop/README.md) · [隐私与权限说明](docs/privacy.md) · [更新日志](CHANGELOG.md)
+- **问题反馈**：[提交 Bug 反馈](https://github.com/tsukiyolab/rikka/issues/new?template=bug_report.yml) · [提出功能建议](https://github.com/tsukiyolab/rikka/issues/new?template=feature_request.yml) · [反馈显示器兼容性](https://github.com/tsukiyolab/rikka/issues/new?template=monitor.yml)
+- **安全与贡献**：[安全策略](SECURITY.md) · [贡献指南](CONTRIBUTING.md) · [构建与架构说明](DEVELOPMENT.md)
+
+基于 Rust 与 [NSH](https://nsh.dev/) 构建，采用 [GPL-3.0-only](LICENSE) 开源协议。

@@ -1,9 +1,9 @@
 <div align="center">
   <img src="apps/desktop/Rikka.svg" width="88" height="88" alt="Rikka logo">
   <h1>Rikka</h1>
-  <p><strong>Many computers. One workspace.</strong><br>
-  Share a keyboard, mouse and clipboard across Macs and Windows PCs. Move files, switch monitor inputs and restore window layouts.<br>
-  Free and open source · Encrypted LAN · No account required</p>
+  <p><strong>Many computers. One seamless desk.</strong><br>
+  Peer-to-peer keyboard, mouse, clipboard, file drag-and-drop, zero-driver LAN audio forwarding, shared monitor switching, and Rikka Island across macOS and Windows.<br>
+  Free &amp; open source · Encrypted LAN (QUIC) · 100% Rust Native UI · No account required</p>
 
   <p>
     <a href="https://github.com/tsukiyolab/rikka/releases/latest"><img src="https://img.shields.io/github/v/release/tsukiyolab/rikka?style=flat&logo=github&logoColor=white&labelColor=24292f&color=0969da" alt="Latest release"></a>
@@ -27,31 +27,29 @@
 
 <p align="center">
   <a href="https://rikka.tsukiyooo.com/#demo">Try the interactive demo</a>　·　
-  <a href="#installation-and-first-launch-warnings">First-launch help</a>　·　<a href="https://github.com/tsukiyolab/rikka/releases/latest">GitHub downloads</a>
+  <a href="#installation-and-first-launch-warnings">First-launch help</a>　·　<a href="https://github.com/tsukiyolab/rikka/releases/latest">GitHub Releases</a>
 </p>
 
 https://github.com/user-attachments/assets/93f48941-886b-4676-b7a7-392930e31b1b
 
-**First time?** Open Rikka on both computers, compare the pairing codes in Devices and move your pointer across the blue edge in Workspace. [Try your first crossing](https://rikka.tsukiyooo.com/guide/#pair)
+> **First time?** Open Rikka on both computers, confirm the 6-digit pairing code in **Devices**, and glide your cursor across the blue seam in **Workspace**. [Quick start guide →](https://rikka.tsukiyooo.com/guide/#pair)
 
-## Work across the computers on your desk
+---
 
-Each computer runs its own apps and can keep its own screen. You only need a compatible shared monitor if you want to switch its physical input.
+## Everything Rikka Does at a Glance
 
-- **Move your pointer to switch computers.** Your keyboard follows across the screen edge. Rikka’s peer-to-peer software KVM lets any computer take the lead. Pair each computer directly with the one your keyboard is plugged into.
-- **Move work between apps.** Take a screenshot on your Mac and paste it into a Windows document. When your footage is ready, drop the project folder on the File Drop Island to send it to your editing computer.
-- **Put both monitors to work.** Start with one screen each for your Mac and PC. When it’s time to edit, switch monitor inputs and apply your Editing workspace from the Mac. Both screens now show the Mac, with the preview and timeline back in their saved positions.
+| Pillar | Capabilities |
+| :--- | :--- |
+| **Input & Control** | • Peer-to-peer keyboard, mouse &amp; MacBook trackpad gesture forwarding across **2 to N** Macs and Windows PCs<br>• Adaptive **125–1000 Hz** polling (plus experimental **2000–8000 Hz**), Game Mode (relative pointer), Ctrl↔Cmd &amp; custom key remaps<br>• Jump computers by global shortcut, lock pointer in full-screen apps, **Sync Lock All**, and **Wake-on-LAN** |
+| **Rikka Island (Dynamic Island)** | • Floating obsidian capsule with organic spring morphing and zero permanent close-button clutter<br>• **Temporary File Shelf**: zero-copy stash for local files with real image thumbnails &amp; file-type cards — drag straight into any app or send to any online computer<br>• **Live Activities**: real-time file transfer progress, live audio forwarding indicator, remote **Now Playing** song/video title, artwork &amp; Play/Pause, plus one-click Audio / Screen / Lock / Pause quick controls |
+| **Zero-Driver LAN Audio** | • Stream system sound between Macs and PCs **without installing virtual audio drivers** (macOS CoreAudio Process Tap + Windows WASAPI Loopback)<br>• Dual codec modes: pure-Rust **Opus (~128 kbps)** for Wi-Fi and **Lossless 48 kHz PCM** for wired LAN<br>• Independent **per-device audio routing** for single-headphone or multi-headphone desks, with built-in hearing-safety soft limiter |
+| **Files &amp; Clipboard** | • **Cross-screen edge drag-and-drop**: files ≤ 50 MB stage ahead of time so you can drop straight into chat apps or browsers; larger files transfer on demand<br>• **Shared Clipboard**: instant text, screenshots, and file batches (up to 1,024 items / 256 MiB) fetched on paste<br>• Direct peer send &amp; receive confirmation controls |
+| **Shared Monitor &amp; Workspaces** | • **Single-Monitor Switching**: link 2–4 computers wired to one monitor, switch DDC/CI inputs and hand off mouse &amp; keyboard together via one shortcut<br>• Auto-forward input when no local display is visible (great for standard monitors without a built-in USB switch)<br>• Save &amp; restore display layouts, window positions, and automatic workspace rules |
+| **Native, Private &amp; Scriptable** | • Pure **Rust + [NSH](https://nsh.dev/)** native UI (no Electron/WebView), localized in **5 languages** (EN / 简体中文 / 繁體中文 / 日本語 / 한국어)<br>• Direct **encrypted QUIC** over your LAN — zero cloud relay, zero accounts, DPAPI / local key storage<br>• Opt-in **`rikka` CLI** for Raycast, Stream Deck, Apple Shortcuts, and shell automation |
 
-<details>
-<summary>Can I keep using the keyboard and mouse plugged into my PC when both screens show my Mac?</summary>
+---
 
-Yes. In Workspace on the PC, select your Mac under **Forward when no screen is visible**. Keep both computers connected with mouse and keyboard sharing enabled. The PC must still detect the displays, and their assignments in Rikka must match their actual inputs.
-
-Input switching requires compatible DDC/CI monitors, mapped ports and permission on both computers. A monitor with a built-in hardware KVM may also switch the USB devices. [See setup instructions](apps/desktop/README.md#forward-input-when-all-local-displays-show-other-computers)
-
-</details>
-
-## Arrange your desk
+## Visual Workspace &amp; Shared Monitor Switching
 
 <p align="center">
 <picture>
@@ -60,108 +58,73 @@ Input switching requires compatible DDC/CI monitors, mapped ports and permission
 </picture>
 </p>
 
-Drag the computers together in Workspace. **A blue seam marks where the pointer can cross.** Displays attached to the same computer move as a group. Use the operating system’s display settings to arrange them within that group.
+- **Arrange your desk visually:** Drag computers together in **Workspace**. The **blue seam** marks where your pointer and files cross seamlessly.
+- **One monitor, multiple computers:** Link each computer's input port right from the Workspace **Shared monitor switching** card, assign a shortcut, and switch both display signal and keyboard/mouse control in one keystroke.
+- **Desk Audio Hub:** Route any computer's system sound to your main headphones (or split across multiple headphones) right from Workspace — zero drivers, synced across every device.
 
-### Save and switch workspaces
+---
 
-Use the workspace name menu to save layouts for writing, editing or other tasks. Each can remember the positions of open windows on this computer. Set a rule to apply a preset when a laptop reconnects, a display arrangement returns or an app comes to the foreground.
+## Three Ways to Move Files
 
-**Applying a layout alone keeps the current monitor inputs.** To move a display to another computer, choose **Switch inputs and apply layout** and confirm the changes. Input switching, window restoration and scene automation are in beta. [Try switching monitor inputs](https://rikka.tsukiyooo.com/#displays)
-
-### Three ways to move files
-
-[Try copy and paste](https://rikka.tsukiyooo.com/?demo=clipboard#demo) · [Try dragging a file](https://rikka.tsukiyooo.com/?demo=files#demo)
+[Try copy &amp; paste](https://rikka.tsukiyooo.com/?demo=clipboard#demo) · [Try dragging a file](https://rikka.tsukiyooo.com/?demo=files#demo)
 
 | When you want to… | Use | How it works |
-| --- | --- | --- |
-| Insert a screenshot, formatted text or a small file | Shared clipboard | Copy here and paste there. Compatible versions fetch file contents on demand |
-| Hand off a project folder | File Drop Island or device card | Drop files or folders onto the destination and confirm if prompted |
-| Drop directly into a folder or app | Cross-screen drag and drop | Drag to the shared edge and follow the destination prompt. Continuous dragging is experimental |
+| :--- | :--- | :--- |
+| Paste a screenshot, snippet, or small file | **Shared Clipboard** | Copy on one computer and paste on another; file contents stream on demand |
+| Drop directly into a chat box, browser, or folder | **Cross-screen Edge Drag** | Drag past the blue screen edge; files ≤ 50 MB pre-stage automatically for direct drops |
+| Park files across windows or send to any device | **Rikka Island &amp; Shelf** | Press `⌃⌥⇧F` / `Ctrl+Alt+Shift+F` to stash files as thumbnail cards or drop directly onto a device |
 
-Clipboard file transfers support up to 1,024 items and 256 MiB per batch. Use **File transfer** for larger projects.
+---
 
-A clipboard manager can request files before you paste. The receive confirmation setting covers direct sends and releases at the screen edge. Clipboard files and continuous drags skip that prompt. [Check file sharing permissions](https://rikka.tsukiyooo.com/privacy/#files)
+## Performance &amp; Privacy
 
-<details>
-<summary>Shortcuts, trackpad gestures, full-screen protection, sync lock and Wake-on-LAN</summary>
+- **High-refresh input:** Adaptive 125–1000 Hz polling backs off smoothly under Wi-Fi congestion and ramps back up as links recover, with optional 2000–8000 Hz caps for high-polling mice.
+- **Smart multi-path selection:** Automatically prefers the lowest-latency, lowest-loss path when both Ethernet and Wi-Fi are connected.
+- **LAN-only encrypted trust mesh:** Discover peers over local mDNS (or **Connect by IP** on restricted networks), verify 6 digits once, and introduce trusted devices with one click. Explore [transport simulation](tools/rikka-lab/README.md) and [LAN benchmarks](tools/rikka-link/README.md).
 
-| When you want to… | Try this |
-| --- | --- |
-| Control a PC from your MacBook | Forward trackpad gestures to pinch or swipe on the other computer |
-| Use a Windows keyboard on a Mac | Map Ctrl to Command or customize individual keys |
-| Present or play in full screen | Lock the pointer to the current screen while an app is in full screen |
-| Switch without reaching the edge | Assign a shortcut to change computers and press it again to return |
-| Leave your desk | Choose **Lock All Devices** in the tray. Enable automatic sync on computers that should initiate locking. You can deny remote locking per paired computer in Sharing. Check any unconfirmed devices directly. |
-| Wake another computer | Choose Wake in Devices on supported Wake-on-LAN setups |
+---
 
-</details>
-
-## Native UI and input performance
-
-- **Rust and [NSH](https://nsh.dev/)** power a native desktop interface without a WebView. Choose English, Simplified Chinese, Traditional Chinese, Japanese or Korean.
-- **The default mouse sending cap is 500 Hz.** Movement past an edge carries over to the next screen. In Auto mode, Rikka switches between 125, 250, 500 and 1000 Hz, backing off when packets drop or latency rises and stepping back up as the connection recovers.
-- **High polling rates.** Experimental 2000, 4000 and 8000 Hz settings control the sending cap. Actual delivery depends on the mouse, operating system and network.
-- **Ethernet and Wi-Fi connected?** During pairing and reconnection, Rikka compares available paths using handshake time, round-trip time, loss and recent stability.
-
-Explore the [transport simulation](tools/rikka-lab/README.md) and [LAN benchmark instructions](tools/rikka-link/README.md). Simulated results do not measure end-to-end input latency.
-
-## Local connections and privacy
-
-Rikka discovers nearby computers over mDNS. Compare six digits for a direct pairing. A computer paired with two others can also introduce them without another code check. Paired computers exchange input, clipboard contents and files directly over encrypted QUIC. No account or cloud relay is required.
-
-**New pairings enable two-way input control and clipboard sharing by default.** Pair only with computers you trust. Adjust permissions per device in **Sharing**, or pause input from the tray while files keep moving.
-
-Windows protects local identity keys with DPAPI. macOS uses a separate local key file. [Read about data and permissions](https://rikka.tsukiyooo.com/privacy/)
-
-## Get started
+## Get Started
 
 | Platform | Installation |
-| --- | --- |
-| macOS · Apple silicon and Intel | [Get the universal DMG](https://rikka.tsukiyooo.com/download/Rikka.dmg) and drag Rikka into Applications |
-| Windows x64 | [Get the MSI](https://rikka.tsukiyooo.com/download/Rikka.msi) or extract the entire portable ZIP from [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest). ARM64 is untested |
+| :--- | :--- |
+| **macOS** (Apple silicon &amp; Intel) | [Download universal DMG](https://rikka.tsukiyooo.com/download/Rikka.dmg) and drag Rikka into Applications |
+| **Windows x64** | [Download MSI installer](https://rikka.tsukiyooo.com/download/Rikka.msi) or extract the portable ZIP from [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) |
 
-### Installation and first-launch warnings
+### Installation and First-Launch Warnings
 
-Download Rikka from the [official website](https://rikka.tsukiyooo.com/) or [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest). Check the source and version before proceeding. You can compare the installer’s SHA-256 with the digest under Assets on the matching GitHub release.
+Download Rikka only from the [official website](https://rikka.tsukiyooo.com/) or [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) and verify SHA-256 digests under release Assets if desired.
 
-**macOS** · Rikka is not yet notarized by Apple. Drag it into Applications and try opening it. If macOS cannot verify the developer, go to **System Settings → Privacy & Security**, find Rikka and select [Open Anyway](https://support.apple.com/en-us/102445).
+- **macOS:** Rikka is not yet Apple-notarized. After dragging to Applications, if macOS blocks the first launch, open **System Settings → Privacy &amp; Security** and click [Open Anyway](https://support.apple.com/en-us/102445), or clear the download quarantine flag in Terminal:
+  ```sh
+  xattr -d com.apple.quarantine /Applications/Rikka.app
+  ```
+- **Windows:** Builds are currently unsigned. On [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/publish-first-app), click **More info → Run anyway** after verifying the source. Allow Windows Firewall only on trusted private networks.
 
-If the download quarantine flag alone prevents launch, you can also remove that flag from Rikka in Terminal and reopen the app:
+### Quick 3-Step Setup
 
-```sh
-xattr -d com.apple.quarantine /Applications/Rikka.app
-```
+1. **Open Rikka** on computers on the same trusted LAN (on macOS, grant Accessibility when prompted).
+2. **Pair once** in **Devices → Pair** by confirming the 6-digit code (or use **Connect by IP** if mDNS is blocked).
+3. **Arrange screens** in **Workspace** and glide across the blue seam. To try upcoming features early, switch **General → Update channel → Beta**.
 
-**Windows** · The installer and portable build are unsigned. If [SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/publish-first-app) shows “Windows protected your PC”, select **More info**, check the filename and source, then choose **Run anyway**. If Windows Firewall prompts you, allow access only on trusted private networks.
-
-> If your system reports a damaged file or detects malware, stop the installation and download a fresh copy from an official source.
-
-### Pair and switch computers
-
-1. **Open Rikka.** Connect the computers to the same trusted local network. Different releases can connect if their protocols are compatible. Allow local network access and, on macOS, Accessibility.
-2. **Pair once.** Choose **Devices → Pair**. Confirm on both computers only if all six digits match. Paired devices reconnect automatically. If discovery fails, try **Connect by IP**.
-3. **Cross an edge.** Arrange the computers in **Workspace**. Move through the blue seam, click a text field, type a few words and move back.
-
-To try prereleases, choose **General → Update channel → Beta** on each computer. [Installation and troubleshooting guide](https://rikka.tsukiyooo.com/guide/)
-
-## Compatibility and feedback
-
-Monitor switching and window restoration depend on your OS, hardware, docks and cables. [Check compatibility](https://rikka.tsukiyooo.com/compatibility/) · [Share your monitor results](https://github.com/tsukiyolab/rikka/issues/new?template=monitor.yml)
-
-If something doesn’t work on your setup, please [open an issue](https://github.com/tsukiyolab/rikka/issues/new?template=bug_report.yml) with the OS and Rikka versions on both computers and steps to reproduce the problem. For display issues, include the monitor model and how it’s connected. We also welcome [pull requests](CONTRIBUTING.md) with fixes, tests or documentation improvements.
+---
 
 ## Roadmap
 
-- [ ] Linux desktop support (Wayland & X11)
-- [ ] Graduate continuous cross-screen file drag-and-drop from experimental to stable
-- [ ] Tune 2000–8000 Hz ultra-high polling rate delivery across Wi-Fi and wired LANs
-- [x] Pair by IP on directly reachable networks where mDNS is restricted
-- [ ] Expanded workspace automation triggers and multi-device topology presets
+- [x] Zero-driver LAN audio forwarding (Opus &amp; Lossless PCM, multi-headphone per-device routing)
+- [x] Rikka Island redesign with Temporary File Shelf, thumbnail cards, Live Activities &amp; remote Now Playing
+- [x] Single-monitor multi-host switching (2–4 computers) with automatic input handoff
+- [x] Opt-in local CLI (`rikka`) for automation tools
+- [x] Connect by IP for networks where mDNS is restricted
+- [ ] Linux desktop support (Wayland &amp; X11)
+- [ ] Tune 2000–8000 Hz ultra-high polling delivery across Wi-Fi and wired LANs
 
-## Documentation & community
+---
 
-- **Users:** [Quick start & troubleshooting](docs/start.md) · [Detailed feature guide](apps/desktop/README.md) · [Privacy & permissions](docs/privacy.md) · [Changelog](CHANGELOG.md)
-- **Security:** [Report a vulnerability](SECURITY.md)
-- **Contributors:** [Contributing guide](CONTRIBUTING.md) · [Build & architecture](DEVELOPMENT.md) · [Release guide](apps/desktop/release/README.md)
+## Documentation &amp; Community
+
+- **Users:** [Quick start &amp; troubleshooting](docs/start.md) · [Detailed feature guide](apps/desktop/README.md) · [Privacy &amp; permissions](docs/privacy.md) · [Changelog](CHANGELOG.md)
+- **Feedback:** [Report a bug](https://github.com/tsukiyolab/rikka/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/tsukiyolab/rikka/issues/new?template=feature_request.yml) · [Share monitor compatibility](https://github.com/tsukiyolab/rikka/issues/new?template=monitor.yml)
+- **Security &amp; Contributors:** [Security policy](SECURITY.md) · [Contributing guide](CONTRIBUTING.md) · [Build &amp; architecture](DEVELOPMENT.md)
 
 Built in Rust with [NSH](https://nsh.dev/). Licensed under [GPL-3.0-only](LICENSE).

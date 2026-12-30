@@ -29,7 +29,7 @@ pub fn page_shell(content: View) -> impl IntoElement {
                 .max_w(px(760.))
                 .px(px(22.))
                 .pt(px(6.))
-                .pb(px(24.))
+                .pb(px(56.))
                 .flex_col()
                 .gap(px(20.)),
         ),

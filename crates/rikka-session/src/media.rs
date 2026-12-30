@@ -67,11 +67,45 @@ fn cache_artwork(peer_id: &str, bytes: &[u8]) -> Option<PathBuf> {
         "jpg"
     };
     let hash = fnv1a_64(bytes);
-    let path = dir.join(format!("{safe_peer}-{hash:016x}.{ext}"));
+    let filename = format!("{safe_peer}-{hash:016x}.{ext}");
+    let path = dir.join(&filename);
+    let prefix = format!("{safe_peer}-");
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if let Some(s) = name.to_str()
+                && s.starts_with(&prefix)
+                && s != filename
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
     if !path.exists() && std::fs::write(&path, bytes).is_err() {
         return None;
     }
     Some(path)
+}
+
+/// Removes orphaned cached media artwork files older than 24 hours.
+pub(crate) fn prune_stale_artwork() {
+    let dir = std::env::temp_dir().join("rikka-media-art");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    let max_age = Duration::from_secs(24 * 60 * 60);
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        if now.duration_since(modified).is_ok_and(|age| age >= max_age) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 fn send(conn: quinn::Connection, msg: Message, tasks: &mut JoinSet<Event>) {
