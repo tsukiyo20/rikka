@@ -263,18 +263,24 @@ pub fn install(
     // NSH unregisters shortcuts with their reactive owner. Only rerun
     // registration when the set of usable bindings actually changes.
     let bindings = computed(move || {
-        let s = state.get();
-        s.shortcuts
-            .into_iter()
-            .filter(|(name, _)| s.scenes.contains_key(name))
-            .collect::<Vec<_>>()
+        state.with(|s| {
+            s.shortcuts
+                .iter()
+                .filter(|(name, _)| s.scenes.contains_key(*name))
+                .map(|(name, slot)| (name.clone(), *slot))
+                .collect::<Vec<_>>()
+        })
     });
     let conflicts = signal(Vec::<u8>::new());
+    let shortcut_gen = std::rc::Rc::new(std::cell::Cell::new(0_u64));
     let send = dispatch.clone();
     effect(move || {
+        let my_gen = shortcut_gen.get().wrapping_add(1);
+        shortcut_gen.set(my_gen);
         conflicts.set(Vec::new());
         for (name, slot) in bindings.get() {
             let send = send.clone();
+            let gen_ref = shortcut_gen.clone();
             let answer =
                 desktop::register_global_shortcut(&format!("ctrl+alt+shift+{slot}"), move || {
                     let s = state.get_untracked();
@@ -285,7 +291,7 @@ pub fn install(
                     }
                 });
             spawn(async move {
-                if !answer.await {
+                if !answer.await && gen_ref.get() == my_gen {
                     conflicts.update(|v| v.push(slot));
                 }
             });
@@ -296,13 +302,11 @@ pub fn install(
     // Rebuilding on unrelated snapshot updates (e.g. RTT metrics or transfer bytes)
     // dismisses open tray menus and invalidates menu item callbacks on macOS/Windows.
     let tray_key = computed(move || {
-        let s = state.get();
-        TrayKey::from_snapshot(
-            &s,
-            i18n::current(s.language),
-            conflicts.get(),
-            island.is_open(),
-        )
+        let conflicts_val = conflicts.get();
+        let island_open = island.is_open();
+        state.with(|s| {
+            TrayKey::from_snapshot(s, i18n::current(s.language), conflicts_val, island_open)
+        })
     });
 
     effect(move || {
