@@ -102,16 +102,18 @@ impl Snapshot {
                 || (self.os == "macos" && peer.os == "windows"))
     }
 
-    /// Return a clone with high-frequency link telemetry zeroed out so UI pages
-    /// that do not render live RTT/jitter do not tear down and recreate native
-    /// buttons on every 2-second telemetry tick (which drops in-flight clicks).
+    /// Return a clone with high-frequency link telemetry and live media/audio
+    /// activity zeroed out so UI pages that do not render live RTT/jitter or
+    /// Now Playing badges do not tear down and recreate native controls on
+    /// every 2-second telemetry tick or audio pulse.
     pub fn without_live_telemetry(&self) -> Self {
         let mut s = self.clone();
+        s.audio_sound_active = false;
+        s.now_playing = None;
         for d in &mut s.devices {
             d.rtt_ms = None;
             d.jitter_ms = 0;
             d.effective_hz = 0;
-            d.controlling = false;
         }
         for diag in s.diagnostics.values_mut() {
             diag.loss_permille = 0;

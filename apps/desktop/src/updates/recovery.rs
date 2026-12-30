@@ -119,13 +119,14 @@ pub(super) fn dismiss() {
     global::<Recovery>().set(Recovery::None);
 }
 pub(crate) fn banner(state: Signal<Snapshot>) -> impl IntoElement {
+    let banner_key = computed(move || state.with(|s| (i18n::current(s.language), s.beta_updates)));
     dynamic(move || {
         let status = global::<Recovery>().get();
         if status == Recovery::None || super::progress::busy().is_some() {
             return view();
         }
-        let s = state.get();
-        let t = i18n::strings(i18n::current(s.language));
+        let (lang, beta_updates) = banner_key.get();
+        let t = i18n::strings(lang);
         view()
             .flex_row()
             .items_center()
@@ -143,7 +144,7 @@ pub(crate) fn banner(state: Signal<Snapshot>) -> impl IntoElement {
             )
             .child(action(t.update_later, Kind::Quiet, dismiss))
             .child(action(t.update_retry, Kind::Primary, move || {
-                super::check(false, s.beta_updates, i18n::current(s.language))
+                super::check(false, beta_updates, lang)
             }))
     })
 }

@@ -11,11 +11,11 @@ use rikka_session::{Command, LanguagePref, ShareState, Snapshot, State, ThemeMod
 
 pub fn page(
     state: Signal<Snapshot>,
+    allowed: Signal<bool>,
     cli_error: Signal<bool>,
     dispatch: Dispatcher,
     guide: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
-    let allowed = super::setup::access_state(dispatch.clone());
     let login = super::setup::Login::new();
     let input_service = super::setup::InputServiceToggle::new();
     let diag_open = signal(false);
@@ -492,7 +492,7 @@ mod tests {
         let cli_error = signal(false);
         app_window()
             .id("main")
-            .content(move || page(state, cli_error, dispatch.clone(), || {}))
+            .content(move || page(state, signal(true), cli_error, dispatch.clone(), || {}))
     }
 
     #[test]

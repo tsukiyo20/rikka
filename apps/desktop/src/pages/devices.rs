@@ -352,14 +352,17 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     });
 
     let connect_dispatch = dispatch.clone();
+    let manual_key = computed(move || {
+        state.with(|s| (s.ready, i18n::current(s.language), s.options.all_paused))
+    });
+    let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
     let manual_connect_card = dynamic(move || {
-        let s = stable_state.get();
-        if !s.ready {
+        let (ready, lang, paused) = manual_key.get();
+        if !ready {
             return view();
         }
-        let t = i18n::strings(i18n::current(s.language));
+        let t = i18n::strings(lang);
         let send = connect_dispatch.clone();
-        let paused = s.options.all_paused;
         view()
             .w_full()
             .flex_col()
@@ -431,7 +434,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             let Some((target, dev_name)) = forget.get() else {
                 return view().into_element();
             };
-            let t = i18n::strings(i18n::current(state.get().language));
+            let t = i18n::strings(lang_key.get());
             let confirm_dispatch = dispatch.clone();
             crate::ui::modal(
                 t.dev_unpair,

@@ -619,15 +619,30 @@ pub fn App() -> impl IntoElement {
             });
             let banner = dispatch.clone();
             let retry_perm_dispatch = dispatch.clone();
+            let permissions_unsaved = computed(move || state.with(|s| s.permissions_unsaved));
+            let perm_retry_timer = std::rc::Rc::new(std::cell::RefCell::new(None::<Spawned<()>>));
             effect(move || {
-                let unsaved = state.with(|s| s.permissions_unsaved);
-                if unsaved {
+                if let Some(old) = perm_retry_timer.borrow_mut().take() {
+                    old.cancel();
+                }
+                if permissions_unsaved.get() {
                     let send = retry_perm_dispatch.clone();
-                    set_timeout(std::time::Duration::from_secs(5), move || {
+                    let handle = set_timeout(std::time::Duration::from_secs(5), move || {
                         if state.with_untracked(|s| s.permissions_unsaved) {
                             send(Command::RetryPermissions);
                         }
                     });
+                    perm_retry_timer.replace(Some(handle));
+                }
+            });
+            let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
+            let pill_y =
+                animated_value(active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 37.);
+            let pill_pos = signal(active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 37.);
+            let pill_token = signal(0_u64);
+            effect(move || {
+                if let Some(idx) = active_tab.get().top_index() {
+                    ui::spring_to(pill_y, pill_token, pill_pos, idx as f32 * 37.);
                 }
             });
             let content = dynamic(move || {
@@ -641,22 +656,12 @@ pub fn App() -> impl IntoElement {
                         .child(title_bar().h(px(38.)))
                         .child(pages::setup::guide(
                             state,
+                            access_ok,
                             dispatch,
                             move || active_tab.set(Tab::Devices),
                             || {},
                         ));
                 }
-                let pill_y = animated_value(
-                    active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 37.,
-                );
-                let pill_pos =
-                    signal(active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 37.);
-                let pill_token = signal(0_u64);
-                effect(move || {
-                    if let Some(idx) = active_tab.get().top_index() {
-                        ui::spring_to(pill_y, pill_token, pill_pos, idx as f32 * 37.);
-                    }
-                });
                 let sidebar = view()
                     .w(px(192.))
                     .flex_none()
@@ -772,9 +777,8 @@ pub fn App() -> impl IntoElement {
                     .child(title_bar().h(px(38.)).flex_none())
                     .child(dynamic(move || {
                         if recovery.get() {
-                            let s = state.get();
                             return pages::setup::recovery(
-                                i18n::strings(i18n::current(s.language)),
+                                i18n::strings(lang_key.get()),
                                 dispatch.clone(),
                             )
                             .into_element();
@@ -782,6 +786,7 @@ pub fn App() -> impl IntoElement {
                         match active_tab.get() {
                             Tab::Workspace if guide_open.get() => pages::setup::guide(
                                 state,
+                                access_ok,
                                 dispatch.clone(),
                                 move || {
                                     guide_open.set(false);
@@ -814,6 +819,7 @@ pub fn App() -> impl IntoElement {
                             .into_element(),
                             Tab::General => pages::general::page(
                                 state,
+                                access_ok,
                                 cli_error,
                                 dispatch.clone(),
                                 move || {
