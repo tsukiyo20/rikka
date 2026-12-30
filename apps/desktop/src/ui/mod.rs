@@ -14,9 +14,9 @@ pub use controls::{
     segmented_owned, setting_row, text_input, toggle_switch, volume_slider,
 };
 pub use icons::{
-    ARROW_RIGHT, BRAND, CHEVRON_DOWN, CHEVRON_UP, CLOSE, DEVICES, FILES, LAYOUT, MORE_HORIZONTAL,
-    RADIO, SHARING, SLIDERS, dot, glyph,
+    ARROW_RIGHT, BRAND, CHECK, CHEVRON_DOWN, CHEVRON_UP, CLOSE, DEVICES, FILES, LAYOUT, LOCK,
+    MONITOR_SWITCH, MORE_HORIZONTAL, PAUSE, PLAY, RADIO, SHARING, SLIDERS, VOLUME, dot, glyph,
 };
 #[allow(unused_imports)]
 pub use modal::{confirm_body, confirm_dialog, modal, modal_host};
-pub use motion::spring_to;
+pub use motion::{spring_bounce, spring_to};
