@@ -420,16 +420,27 @@ pub fn guide(
                 scan(Command::Scan);
                 pairing.set(true)
             }));
+            let network_notice = if s.network_denied {
+                #[cfg(target_os = "macos")]
+                let notice = view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(10.))
+                    .child(view().flex_1().child(caption(t.network_denied)))
+                    .child(action(t.settings, Kind::Quiet, open_network_settings));
+                #[cfg(not(target_os = "macos"))]
+                let notice = view().child(caption(t.network_denied));
+                notice
+            } else if s.lan_available == Some(false) {
+                view().child(caption(t.no_route))
+            } else {
+                view().child(caption(s.notice.map_or(t.troubleshoot, t.notice)))
+            };
             return header
-                .child(heading_step(1, t.connect))
+                .child(heading_step(1, t.setup_permissions))
                 .child(setup_group)
-                .child(caption(if s.network_denied {
-                    t.network_denied
-                } else if s.lan_available == Some(false) {
-                    t.no_route
-                } else {
-                    s.notice.map_or(t.troubleshoot, t.notice)
-                }))
+                .child(network_notice)
                 .child(footer);
         }
         let prefs = group()

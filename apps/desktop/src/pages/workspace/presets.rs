@@ -116,8 +116,12 @@ pub(crate) fn scene_items(
                 .get(name)
                 .map(|slot| format!("  {}", key_label(*slot)))
                 .unwrap_or_default();
-            MenuItem::new(format!("{name} · {} × DDC{shortcut}", scene.count()))
-                .on_select(move || send(Command::SwitchPreset(scene.clone())))
+            MenuItem::new(format!(
+                "{name} · {} {}{shortcut}",
+                scene.count(),
+                t.displays_unit
+            ))
+            .on_select(move || send(Command::SwitchPreset(scene.clone())))
         } else {
             MenuItem::new(name.clone()).disabled(true)
         };
