@@ -381,6 +381,7 @@ pub(super) const STRINGS: Strings = Strings {
     island_shelf_clear: "清空",
     island_shelf_send: "傳送到裝置",
     island_shelf_sent: "已傳送到裝置",
+    island_media_play_pause: "播放或暫停",
     send_input: "控制對方電腦",
     peer_blocked: "對方已關閉接收控制",
     send_hint: "允許本機游標移入對方螢幕",

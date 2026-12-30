@@ -397,6 +397,7 @@ pub(super) const STRINGS: Strings = Strings {
     island_shelf_clear: "모두 비우기",
     island_shelf_send: "기기로 보내기",
     island_shelf_sent: "기기로 전송함",
+    island_media_play_pause: "재생 / 일시 중지",
     send_input: "상대 컴퓨터 제어",
     peer_blocked: "상대가 원격 제어를 허용하지 않습니다.",
     send_hint: "내 포인터를 상대 화면으로 이동합니다.",

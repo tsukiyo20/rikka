@@ -8,6 +8,7 @@
 
 pub mod capture;
 pub mod jitter;
+pub mod media;
 pub mod mixer;
 pub mod playback;
 pub mod protocol;
@@ -19,6 +20,7 @@ mod windows;
 
 pub use capture::FramePacker;
 pub use jitter::JitterBuffer;
+pub use media::NowPlaying;
 pub use mixer::Mixer;
 pub use playback::AudioPlayer;
 pub use protocol::{

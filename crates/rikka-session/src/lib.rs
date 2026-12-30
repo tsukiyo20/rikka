@@ -14,6 +14,8 @@ mod network_policy;
 pub use identity::application_id;
 mod layout;
 mod lock;
+mod media;
+pub use media::PeerMedia;
 mod screen;
 pub use screen::LockResult;
 mod notice;
@@ -200,6 +202,7 @@ struct Hub {
     downloads: Option<std::path::PathBuf>,
     automation: automation::Engine,
     audio: audio::AudioHub,
+    media: media::MediaState,
     monitor_io: MonitorIo,
     windows: windows::Manager,
     scene: Option<scenes::Batch>,
@@ -243,6 +246,7 @@ impl Hub {
             protection: Default::default(),
             automation: Default::default(),
             audio: Default::default(),
+            media: Default::default(),
             receiving_epoch: StopHandle::receiving_epoch,
             input_ready: Default::default(),
             drag_ready: Default::default(),
@@ -435,11 +439,17 @@ impl Hub {
                 self.incidents.push(SessionIncident::Disconnected(reason));
                 self.live.remove(&id);
                 self.retry.remove(&id);
+                self.clear_peer_media(&id);
             }
             Event::Screen(id, n, msg) if self.live.get(&id).is_some_and(|a| a.generation == n) => {
                 layout::listen(tasks, self.live[&id].conn.clone(), id.clone(), n);
                 self.screen_message(id, msg, tasks);
             }
+            Event::Media(id, n, msg) if self.live.get(&id).is_some_and(|a| a.generation == n) => {
+                layout::listen(tasks, self.live[&id].conn.clone(), id.clone(), n);
+                self.on_peer_media(id, msg);
+            }
+            Event::LocalMedia(now) => self.on_local_media(now, tasks),
             Event::LockTimeout(k) => self.lock_timeout(k, tasks),
             Event::LockFailed(k) => self.lock_failed(k, tasks),
             Event::Layout(id, n, layout)
@@ -476,6 +486,8 @@ impl Hub {
 }
 enum Event {
     Screen(Id, u64, screen::Message),
+    Media(Id, u64, media::Message),
+    LocalMedia(Option<rikka_audio::NowPlaying>),
     LockTimeout(u64),
     LockFailed(u64),
     Backup(Result<Option<backup::Preferences>>),

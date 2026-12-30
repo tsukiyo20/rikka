@@ -383,6 +383,14 @@ pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id
                 let data = timeout(Duration::from_secs(2), rx.read_to_end(256)).await??;
                 return Ok(Event::Screen(id.clone(), n, serde_json::from_slice(&data)?));
             }
+            if first[0] == media::TAG {
+                let data = timeout(
+                    Duration::from_secs(3),
+                    rx.read_to_end(media::MAX_WIRE_BYTES),
+                )
+                .await??;
+                return Ok(Event::Media(id.clone(), n, serde_json::from_slice(&data)?));
+            }
             if matches!(
                 first[0],
                 files::OFFER

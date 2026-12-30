@@ -397,6 +397,7 @@ pub(super) const STRINGS: Strings = Strings {
     island_shelf_clear: "すべて消去",
     island_shelf_send: "端末へ送信",
     island_shelf_sent: "端末へ送信しました",
+    island_media_play_pause: "再生 / 一時停止",
     send_input: "相手の端末を操作",
     peer_blocked: "相手が操作の受け入れを無効にしています。",
     send_hint: "この端末から相手の画面に移動できます。",
