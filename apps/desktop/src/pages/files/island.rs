@@ -116,6 +116,9 @@ impl IslandController {
         self.feedback.set(None);
         if self.mode.get_untracked() == IslandMode::Compact {
             self.mode.set(IslandMode::Expanded);
+            // Restrained passive fallback: if the pointer is not hovering
+            // after 5s, collapse back to Compact (or close if idle).
+            self.arm_passive_collapse(std::time::Duration::from_secs(5), true);
         }
     }
 
@@ -156,8 +159,53 @@ impl IslandController {
         self.audio_live_only.set(false);
     }
 
+    /// Collapses a non-manually-opened Expanded Island back to Compact (when
+    /// live audio or transfers are active) or Closed (when idle) after `delay`.
+    fn arm_passive_collapse(&self, delay: std::time::Duration, skip_if_hovered: bool) {
+        let token = self.auto_token.get_untracked().wrapping_add(1);
+        self.auto_token.set(token);
+        let mode = self.mode;
+        let auto_token = self.auto_token;
+        let progress_only = self.progress_only;
+        let audio_live_only = self.audio_live_only;
+        let hovered_island = self.hovered_island;
+        let hovered_peer = self.hovered_peer;
+        let state = self.state;
+        set_timeout(delay, move || {
+            if auto_token.get_untracked() != token || mode.get_untracked() != IslandMode::Expanded {
+                return;
+            }
+            if skip_if_hovered
+                && (hovered_island.get_untracked() || hovered_peer.get_untracked().is_some())
+            {
+                return;
+            }
+            let (awaiting_confirm, active_transfer, audio_live) = state.with_untracked(|s| {
+                let incoming = s.transfers.values().any(|f| f.phase == Phase::Incoming);
+                let moving = s
+                    .transfers
+                    .values()
+                    .any(|f| matches!(f.phase, Phase::Sending | Phase::Receiving));
+                let audio = s.options.island_audio_live && s.audio_sound_active;
+                (incoming, moving, audio)
+            });
+            if awaiting_confirm {
+                return;
+            }
+            if active_transfer {
+                progress_only.set(true);
+                mode.set(IslandMode::Compact);
+            } else if audio_live {
+                audio_live_only.set(true);
+                mode.set(IslandMode::Compact);
+            } else {
+                mode.set(IslandMode::Closed);
+            }
+        });
+    }
+
     /// Arms the user-configured idle auto-hide timer (default 30s; 0 = never).
-    /// Active transfers, incoming confirmations, and live audio keep it open.
+    /// Collapses back to Compact if live audio/transfers are active, or closes.
     fn arm_idle_auto_hide(&self) {
         let secs = self
             .state
@@ -165,30 +213,12 @@ impl IslandController {
         if secs == 0 {
             return;
         }
-        let token = self.auto_token.get_untracked().wrapping_add(1);
-        self.auto_token.set(token);
-        let mode = self.mode;
-        let auto_token = self.auto_token;
-        let state = self.state;
-        set_timeout(std::time::Duration::from_secs(u64::from(secs)), move || {
-            if auto_token.get_untracked() != token || mode.get_untracked() != IslandMode::Expanded {
-                return;
-            }
-            let keep_alive = state.with_untracked(|s| {
-                s.transfers
-                    .values()
-                    .any(|f| matches!(f.phase, Phase::Incoming | Phase::Sending | Phase::Receiving))
-                    || (s.options.island_audio_live && s.audio_sound_active)
-            });
-            if !keep_alive {
-                mode.set(IslandMode::Closed);
-            }
-        });
+        self.arm_passive_collapse(std::time::Duration::from_secs(u64::from(secs)), true);
     }
 
-    /// Opens the island for a newly received file and automatically closes it
-    /// after 5 seconds unless the user hovers, clicks, or drops files on it.
-    pub fn open_auto_dismiss(&self, state: Signal<Snapshot>) {
+    /// Opens the island briefly (4s) for a newly received file, then collapses
+    /// back to Compact (if live activity continues) or closes automatically.
+    pub fn open_auto_dismiss(&self, _state: Signal<Snapshot>) {
         if self.mode.get_untracked() == IslandMode::Expanded
             && !self.progress_only.get_untracked()
             && !self.audio_live_only.get_untracked()
@@ -200,20 +230,7 @@ impl IslandController {
         self.muted_live.set(false);
         self.feedback.set(None);
         self.mode.set(IslandMode::Expanded);
-        let token = self.auto_token.get_untracked().wrapping_add(1);
-        self.auto_token.set(token);
-        let mode = self.mode;
-        let auto_token = self.auto_token;
-        set_timeout(std::time::Duration::from_secs(5), move || {
-            if auto_token.get_untracked() != token {
-                return;
-            }
-            let awaiting_confirm =
-                state.with_untracked(|s| s.transfers.values().any(|f| f.phase == Phase::Incoming));
-            if !awaiting_confirm {
-                mode.set(IslandMode::Closed);
-            }
-        });
+        self.arm_passive_collapse(std::time::Duration::from_secs(4), true);
     }
 
     /// Opens the island as a sleek Compact Live Activity pill for >2s transfers;
@@ -303,42 +320,11 @@ impl IslandController {
     }
 
     /// Gracefully collapses or dismisses the island shortly after the pointer leaves.
-    pub fn schedule_leave_dismiss(&self, state: Signal<Snapshot>) {
+    pub fn schedule_leave_dismiss(&self, _state: Signal<Snapshot>) {
         if self.mode.get_untracked() != IslandMode::Expanded {
             return;
         }
-        let token = self.auto_token.get_untracked().wrapping_add(1);
-        self.auto_token.set(token);
-        let mode = self.mode;
-        let auto_token = self.auto_token;
-        let progress_only = self.progress_only;
-        let audio_live_only = self.audio_live_only;
-        set_timeout(std::time::Duration::from_millis(950), move || {
-            if auto_token.get_untracked() != token {
-                return;
-            }
-            let (awaiting_confirm, active_transfer, audio_live) = state.with_untracked(|s| {
-                let incoming = s.transfers.values().any(|f| f.phase == Phase::Incoming);
-                let moving = s
-                    .transfers
-                    .values()
-                    .any(|f| matches!(f.phase, Phase::Sending | Phase::Receiving));
-                let audio = s.options.island_audio_live && s.audio_sound_active;
-                (incoming, moving, audio)
-            });
-            if awaiting_confirm {
-                return;
-            }
-            if active_transfer {
-                progress_only.set(true);
-                mode.set(IslandMode::Compact);
-            } else if audio_live {
-                audio_live_only.set(true);
-                mode.set(IslandMode::Compact);
-            } else {
-                mode.set(IslandMode::Closed);
-            }
-        });
+        self.arm_passive_collapse(std::time::Duration::from_millis(450), false);
     }
 }
 
@@ -732,36 +718,6 @@ pub(super) fn island_surface(
                             controller,
                         )
                     }
-                }))
-                .child(dynamic(move || {
-                    if !hovered_island.get() || hovered_peer.get().is_some() {
-                        return view();
-                    }
-                    let lang = state.with(|s| s.language);
-                    let t = crate::i18n::strings(crate::i18n::current(lang));
-                    view()
-                        .absolute()
-                        .top(px(6.))
-                        .right(px(6.))
-                        .child(crate::ui::ghost_button(
-                            t.island_hide_now,
-                            view()
-                                .w(px(20.))
-                                .h(px(20.))
-                                .flex_row()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(999.))
-                                .bg(theme::island_slot_hover())
-                                .border_1()
-                                .border_color(theme::island_border())
-                                .child(crate::ui::glyph(
-                                    crate::ui::CLOSE,
-                                    10.,
-                                    theme::island_muted(),
-                                )),
-                            move || controller.force_dismiss(),
-                        ))
                 })),
         )
 }
@@ -1375,28 +1331,11 @@ fn shelf_strip(
             ));
         }
 
-        trailing = trailing.child(crate::ui::ghost_button(
-            t.file_dismiss,
-            view()
-                .w(px(20.))
-                .h(px(20.))
-                .flex_row()
-                .items_center()
-                .justify_center()
-                .rounded(px(999.))
-                .bg(theme::island_slot_hover())
-                .child(crate::ui::glyph(
-                    crate::ui::CLOSE,
-                    9.5,
-                    theme::island_muted(),
-                )),
-            move || controller.remove_shelf_item(item_id),
-        ));
-
+        let _ = item_id;
         row = row.child(draggable_file_card(
             item.paths.clone(),
             CardTone::Obsidian,
-            Some(trailing.into_element()),
+            (!file_peers.is_empty()).then(|| trailing.into_element()),
         ));
     }
     view()
@@ -1627,7 +1566,7 @@ fn peer_drop_slot(
                     None
                 }
             });
-            let mut peer_header = view()
+            let peer_header = view()
                 .w_full()
                 .flex_row()
                 .items_center()
@@ -1651,26 +1590,7 @@ fn peer_drop_slot(
                                 .text_color(theme::island_ink()),
                         ),
                 );
-            if let Some(n) = dismiss_num {
-                let dismiss_send = send_act.clone();
-                let dismiss_pid = slot_id.clone();
-                peer_header = peer_header.child(
-                    view().flex_shrink_0().child(crate::ui::ghost_button(
-                        t.file_dismiss,
-                        view()
-                            .p(px(3.))
-                            .rounded(px(999.))
-                            .bg(theme::island_slot_hover())
-                            .child(crate::ui::glyph(
-                                crate::ui::CLOSE,
-                                10.,
-                                theme::island_muted(),
-                            )),
-                        move || dismiss_send(Command::File(dismiss_pid.clone(), Act::Cancel(n))),
-                    )),
-                );
-            }
-
+            let _ = dismiss_num;
             let mut content = view()
                 .flex_1()
                 .min_w(px(0.))

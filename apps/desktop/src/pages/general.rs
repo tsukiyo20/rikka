@@ -19,11 +19,14 @@ pub fn page(
     let login = super::setup::Login::new();
     let input_service = super::setup::InputServiceToggle::new();
     let diag_open = signal(false);
+    let beta_confirm = signal(false);
     let export_status = crate::diagnostics::export_state();
     let modal_dispatch = dispatch.clone();
+    let beta_dispatch = dispatch.clone();
     // Ignore 2-second RTT/jitter/loss telemetry ticks for the main General page
     // so buttons (Check for Updates, Export Logs, toggles) are never torn down mid-click.
     let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
+    let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
     view()
         .relative()
         .flex_1()
@@ -163,6 +166,7 @@ pub fn page(
                             lang,
                             s.beta_updates,
                             dispatch.clone(),
+                            move || beta_confirm.set(true),
                         )),
                 )
                 .child(
@@ -263,6 +267,33 @@ pub fn page(
             let t = i18n::strings(i18n::current(s.language));
             super::backup::confirm_modal(t, s.backup_status, modal_dispatch.clone())
                 .unwrap_or_else(|| view().into_element())
+        }))
+        .child(dynamic(move || {
+            if !beta_confirm.get() {
+                return view().into_element();
+            }
+            let t = i18n::strings(lang_key.get());
+            let (title, body, cancel, confirm) = t.beta_switch_confirm;
+            let confirm_dispatch = beta_dispatch.clone();
+            crate::ui::modal(
+                title,
+                view().child(caption(body)),
+                view()
+                    .child(crate::ui::action(
+                        cancel,
+                        crate::ui::Kind::Quiet,
+                        move || beta_confirm.set(false),
+                    ))
+                    .child(crate::ui::action(
+                        confirm,
+                        crate::ui::Kind::Delete,
+                        move || {
+                            beta_confirm.set(false);
+                            confirm_dispatch(Command::SetBetaUpdates(true));
+                        },
+                    )),
+                move || beta_confirm.set(false),
+            )
         }))
 }
 
