@@ -543,7 +543,9 @@ pub(super) const STRINGS: Strings = Strings {
     gen_devices_title: "Connected Devices",
     gen_perm_title: "Input Permission & Channel",
     gen_attention: "Action Needed",
-    gen_github_title: "Open Source",
-    gen_github_desc: "Enjoying Rikka? Support the project with a Star on GitHub.",
-    gen_github_open: "GitHub",
+    gen_github_title: "tsukiyolab/rikka",
+    gen_github_desc: "Enjoying Rikka? Support the open-source project with a Star on GitHub.",
+    gen_github_star_cta: "Star on GitHub",
+    gen_github_feedback: "Report issue / Feedback",
+    gen_website: "Official website",
 };

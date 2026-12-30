@@ -552,7 +552,9 @@ pub struct Strings {
     pub gen_attention: &'static str,
     pub gen_github_title: &'static str,
     pub gen_github_desc: &'static str,
-    pub gen_github_open: &'static str,
+    pub gen_github_star_cta: &'static str,
+    pub gen_github_feedback: &'static str,
+    pub gen_website: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {
