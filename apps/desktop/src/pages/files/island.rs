@@ -45,6 +45,8 @@ pub struct IslandController {
     feedback: Signal<Option<String>>,
     shelf: Signal<Vec<ShelfItem>>,
     next_shelf_id: Signal<u64>,
+    hovered_island: Signal<bool>,
+    hovered_peer: Signal<Option<String>>,
 }
 
 impl IslandController {
@@ -117,6 +119,8 @@ impl IslandController {
     pub fn close(&self) {
         self.keep_open();
         self.feedback.set(None);
+        self.hovered_island.set(false);
+        self.hovered_peer.set(None);
         self.mode.set(IslandMode::Closed);
     }
 
@@ -127,6 +131,8 @@ impl IslandController {
     pub fn force_dismiss(&self) {
         self.keep_open();
         self.feedback.set(None);
+        self.hovered_island.set(false);
+        self.hovered_peer.set(None);
         let has_live = self.state.with_untracked(|s| {
             (s.options.island_audio_live && s.audio_sound_active)
                 || s.transfers
@@ -486,6 +492,8 @@ pub fn install_island(
     let feedback = signal(None::<String>);
     let shelf = signal(Vec::<ShelfItem>::new());
     let next_shelf_id = signal(0_u64);
+    let hovered_island = signal(false);
+    let hovered_peer = signal(None::<String>);
     let controller = IslandController {
         state,
         mode,
@@ -497,6 +505,8 @@ pub fn install_island(
         feedback,
         shelf,
         next_shelf_id,
+        hovered_island,
+        hovered_peer,
     };
 
     // Re-register the global shortcut only when the configured binding changes.
@@ -532,6 +542,7 @@ pub fn install_island(
     });
     let current = Rc::new(RefCell::new(None::<desktop::WindowRef>));
     let current_eff = current.clone();
+    let window_gen = Rc::new(std::cell::Cell::new(0_u64));
     let has_shelf = computed(move || !shelf.with(Vec::is_empty));
     let has_media = computed(move || state.with(|s| s.now_playing.is_some()));
     effect(move || {
@@ -539,6 +550,10 @@ pub fn install_island(
         let bucket = peer_bucket.get();
         let shelf_open = has_shelf.get();
         let media_open = has_media.get();
+        // Bump generation BEFORE closing the previous window so its async
+        // `on_open_change(open = false)` callback never closes the new mode.
+        let my_gen = window_gen.get().wrapping_add(1);
+        window_gen.set(my_gen);
         if let Some(old) = current_eff.borrow_mut().take() {
             old.close();
         }
@@ -581,6 +596,7 @@ pub fn install_island(
         attrs.activate = Some(false);
         let send = dispatch.clone();
         let open_devs = open_devices.clone();
+        let gen_ref = window_gen.clone();
         let window = desktop::window()
             .id("rikka-island")
             .kind(WindowKind::Popup)
@@ -588,7 +604,7 @@ pub fn install_island(
             .default_position(position)
             .attributes(attrs)
             .on_open_change(move |ev| {
-                if !ev.open {
+                if !ev.open && gen_ref.get() == my_gen {
                     controller.close();
                 }
             })
@@ -621,20 +637,14 @@ pub(super) fn island_surface(
     controller: IslandController,
 ) -> impl IntoElement {
     let slide_y = animated_value(-10.0_f32);
-    let slide_pos = signal(-10.0_f32);
-    let slide_token = signal(0_u64);
-    let scale = animated_value(0.90_f32);
-    let scale_pos = signal(0.90_f32);
-    let scale_token = signal(0_u64);
-    let opacity = animated_value(0.0_f32);
-    let opacity_pos = signal(0.0_f32);
-    let opacity_token = signal(0_u64);
-    let hovered_peer: Signal<Option<String>> = signal(None);
-    let hovered_island = signal(false);
+    let scale = animated_value(0.92_f32);
+    let opacity = animated_value(0.85_f32);
+    let hovered_peer = controller.hovered_peer;
+    let hovered_island = controller.hovered_island;
 
-    crate::ui::spring_bounce(slide_y, slide_token, slide_pos, 0.0, 0.15);
-    crate::ui::spring_bounce(scale, scale_token, scale_pos, 1.0, 0.004);
-    crate::ui::spring_bounce(opacity, opacity_token, opacity_pos, 1.0, 0.01);
+    crate::ui::spring_bounce(slide_y, -10.0, 0.0, 0.15);
+    crate::ui::spring_bounce(scale, 0.92, 1.0, 0.004);
+    crate::ui::spring_bounce(opacity, 0.85, 1.0, 0.01);
 
     let radius = if render_mode == IslandMode::Compact {
         22.0
@@ -1974,6 +1984,8 @@ mod tests {
             feedback: signal(None),
             shelf: signal(Vec::new()),
             next_shelf_id: signal(0),
+            hovered_island: signal(false),
+            hovered_peer: signal(None),
         }
     }
 

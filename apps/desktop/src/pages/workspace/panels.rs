@@ -263,6 +263,7 @@ pub(super) fn quick_bar(
         right = right.child(action(config_label, Kind::Quiet, move || {
             editor.open(screen_id.clone());
         }));
+        let shared_tip_open = signal(false);
         let header = view()
             .w_full()
             .flex_row()
@@ -286,7 +287,10 @@ pub(super) fn quick_bar(
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::ink()),
                             )
-                            .child(crate::ui::info_tip(t.tip_shared_monitor)),
+                            .child(crate::ui::info_tip_button(
+                                t.shared_monitor_card_title,
+                                shared_tip_open,
+                            )),
                     )
                     .child(caption(sub)),
             )
@@ -297,7 +301,11 @@ pub(super) fn quick_bar(
             .py(px(10.))
             .flex_col()
             .gap(px(10.))
-            .child(header);
+            .child(header)
+            .child(crate::ui::info_tip_box(
+                shared_tip_open,
+                t.tip_shared_monitor,
+            ));
         let kvm_shortcut_send = dispatch.clone();
         card = card.child(line()).child(
             view()
@@ -331,38 +339,51 @@ pub(super) fn quick_bar(
         );
         if let Some(k) = kvm.filter(|k| k.single_display) {
             let relay_send = dispatch.clone();
+            let relay_tip_open = signal(false);
             card = card.child(line()).child(
                 view()
                     .w_full()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.))
+                    .flex_col()
                     .child(
                         view()
-                            .flex_1()
-                            .min_w(px(120.))
-                            .flex_col()
-                            .gap(px(2.))
+                            .w_full()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(12.))
                             .child(
                                 view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(5.))
+                                    .flex_1()
+                                    .min_w(px(120.))
+                                    .flex_col()
+                                    .gap(px(2.))
                                     .child(
-                                        text(t.kvm_auto_relay_title)
-                                            .text_size(px(12.5))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(theme::ink()),
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap(px(5.))
+                                            .child(
+                                                text(t.kvm_auto_relay_title)
+                                                    .text_size(px(12.5))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(theme::ink()),
+                                            )
+                                            .child(crate::ui::info_tip_button(
+                                                t.kvm_auto_relay_title,
+                                                relay_tip_open,
+                                            )),
                                     )
-                                    .child(crate::ui::info_tip(t.tip_kvm_auto_relay)),
+                                    .child(caption(t.kvm_auto_relay_desc)),
                             )
-                            .child(caption(t.kvm_auto_relay_desc)),
+                            .child(toggle_switch(
+                                t.kvm_auto_relay_title,
+                                k.auto_relay,
+                                move |v| relay_send(Command::SetKvmAutoRelay(v)),
+                            )),
                     )
-                    .child(toggle_switch(
-                        t.kvm_auto_relay_title,
-                        k.auto_relay,
-                        move |v| relay_send(Command::SetKvmAutoRelay(v)),
+                    .child(crate::ui::info_tip_box(
+                        relay_tip_open,
+                        t.tip_kvm_auto_relay,
                     )),
             );
         }
@@ -385,42 +406,55 @@ pub(super) fn quick_bar(
             continue;
         };
         let screen_id = screen.id.clone();
+        let setup_tip_open = signal(false);
         return Some(
             theme::sheet()
                 .w_full()
                 .px(px(14.))
                 .py(px(10.))
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(12.))
+                .flex_col()
                 .child(
                     view()
-                        .flex_1()
-                        .min_w(px(120.))
-                        .flex_col()
-                        .gap(px(2.))
+                        .w_full()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(12.))
                         .child(
                             view()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(5.))
+                                .flex_1()
+                                .min_w(px(120.))
+                                .flex_col()
+                                .gap(px(2.))
                                 .child(
-                                    text(format!(
-                                        "{} · {}",
-                                        t.shared_monitor_banner_setup, screen.name
-                                    ))
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(theme::ink()),
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(5.))
+                                        .child(
+                                            text(format!(
+                                                "{} · {}",
+                                                t.shared_monitor_banner_setup, screen.name
+                                            ))
+                                            .text_size(px(13.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(theme::ink()),
+                                        )
+                                        .child(crate::ui::info_tip_button(
+                                            t.shared_monitor_card_title,
+                                            setup_tip_open,
+                                        )),
                                 )
-                                .child(crate::ui::info_tip(t.tip_shared_monitor)),
+                                .child(caption(format!("{} ↔ {}", t.panel_here, peer.name))),
                         )
-                        .child(caption(format!("{} ↔ {}", t.panel_here, peer.name))),
+                        .child(action(t.shared_monitor_configure, Kind::Quiet, move || {
+                            editor.open(screen_id.clone());
+                        })),
                 )
-                .child(action(t.shared_monitor_configure, Kind::Quiet, move || {
-                    editor.open(screen_id.clone());
-                })),
+                .child(crate::ui::info_tip_box(
+                    setup_tip_open,
+                    t.tip_shared_monitor,
+                )),
         );
     }
 
@@ -438,39 +472,52 @@ pub(super) fn quick_bar(
             .or_else(|| s.local_displays.first())
     {
         let screen_id = primary.id.clone();
+        let fallback_tip_open = signal(false);
         return Some(
             theme::sheet()
                 .w_full()
                 .px(px(14.))
                 .py(px(10.))
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(12.))
+                .flex_col()
                 .child(
                     view()
-                        .flex_1()
-                        .min_w(px(120.))
-                        .flex_col()
-                        .gap(px(2.))
+                        .w_full()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(12.))
                         .child(
                             view()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(5.))
+                                .flex_1()
+                                .min_w(px(120.))
+                                .flex_col()
+                                .gap(px(2.))
                                 .child(
-                                    text(t.shared_monitor_card_title)
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(theme::ink()),
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(5.))
+                                        .child(
+                                            text(t.shared_monitor_card_title)
+                                                .text_size(px(13.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(theme::ink()),
+                                        )
+                                        .child(crate::ui::info_tip_button(
+                                            t.shared_monitor_card_title,
+                                            fallback_tip_open,
+                                        )),
                                 )
-                                .child(crate::ui::info_tip(t.tip_shared_monitor)),
+                                .child(caption(t.shared_monitor_card_desc)),
                         )
-                        .child(caption(t.shared_monitor_card_desc)),
+                        .child(action(t.shared_monitor_configure, Kind::Quiet, move || {
+                            editor.open(screen_id.clone());
+                        })),
                 )
-                .child(action(t.shared_monitor_configure, Kind::Quiet, move || {
-                    editor.open(screen_id.clone());
-                })),
+                .child(crate::ui::info_tip_box(
+                    fallback_tip_open,
+                    t.tip_shared_monitor,
+                )),
         );
     }
 

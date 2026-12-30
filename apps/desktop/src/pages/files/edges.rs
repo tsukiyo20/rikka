@@ -69,7 +69,15 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                     })
                     .map(|f| f.number);
                 let edge_enabled = info.direct_files || (s.options.edge_drag_drop && info.files);
-                ((edge_enabled && (info.drop_zone.is_some() || info.drop_preview))
+                let receiving_drag = s.transfers.get(&d.id).is_some_and(|f| {
+                    f.native_drop
+                        && matches!(
+                            f.phase,
+                            Phase::Receiving | Phase::Preparing | Phase::Verifying
+                        )
+                });
+                ((edge_enabled
+                    && (info.drop_zone.is_some() || info.drop_preview || receiving_drag))
                     || (info.direct_files && ready.is_some()))
                 .then(|| Target {
                     dest: match s.options.drop_destinations.get(&d.id).cloned() {

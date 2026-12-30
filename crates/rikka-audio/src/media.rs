@@ -85,25 +85,83 @@ mod win {
     use super::*;
     use windows::{
         Media::Control::{
+            GlobalSystemMediaTransportControlsSession,
             GlobalSystemMediaTransportControlsSessionManager,
             GlobalSystemMediaTransportControlsSessionPlaybackStatus,
         },
         Storage::Streams::{DataReader, IRandomAccessStreamReference},
+        Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
     };
 
-    pub(super) fn read_now_playing() -> Option<NowPlaying> {
-        let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
-            .ok()?
-            .join()
-            .ok()?;
-        let session = manager.GetCurrentSession().ok()?;
-        let playback = session.GetPlaybackInfo().ok()?;
-        if playback.PlaybackStatus().ok()?
-            != GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing
-        {
-            return None;
+    struct ComGuard(bool);
+
+    impl ComGuard {
+        fn init_mta() -> Self {
+            // SAFETY: `CoInitializeEx` with `None` and `COINIT_MULTITHREADED` is safe on a
+            // worker thread; we only pair it with `CoUninitialize` when `is_ok()` succeeds.
+            let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            Self(hr.is_ok())
         }
-        let props = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
+    }
+
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY: Matches the successful `CoInitializeEx` call on this thread.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    fn is_playing(session: &GlobalSystemMediaTransportControlsSession) -> bool {
+        session
+            .GetPlaybackInfo()
+            .and_then(|p| p.PlaybackStatus())
+            .is_ok_and(|s| s == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+    }
+
+    fn active_session(
+        manager: &GlobalSystemMediaTransportControlsSessionManager,
+    ) -> Option<GlobalSystemMediaTransportControlsSession> {
+        if let Ok(cur) = manager.GetCurrentSession()
+            && is_playing(&cur)
+        {
+            return Some(cur);
+        }
+        let sessions = manager.GetSessions().ok()?;
+        let count = sessions.Size().ok()?;
+        for i in 0..count {
+            if let Ok(s) = sessions.GetAt(i)
+                && is_playing(&s)
+            {
+                return Some(s);
+            }
+        }
+        None
+    }
+
+    pub(super) fn read_now_playing() -> Option<NowPlaying> {
+        let _com = ComGuard::init_mta();
+        let manager = match GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .and_then(|op| op.join())
+        {
+            Ok(m) => m,
+            Err(err) => {
+                tracing::debug!(error = %err, "Windows SMTC session manager unavailable");
+                return None;
+            }
+        };
+        let session = active_session(&manager)?;
+        let props = match session
+            .TryGetMediaPropertiesAsync()
+            .and_then(|op| op.join())
+        {
+            Ok(p) => p,
+            Err(err) => {
+                tracing::debug!(error = %err, "Windows SMTC media properties failed");
+                return None;
+            }
+        };
         let title = props.Title().ok()?.to_string();
         let artist = props
             .Artist()
@@ -139,13 +197,14 @@ mod win {
     }
 
     pub(super) fn toggle_play_pause() -> bool {
-        let Ok(op) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync() else {
+        let _com = ComGuard::init_mta();
+        let Ok(manager) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .and_then(|op| op.join())
+        else {
             return false;
         };
-        let Ok(manager) = op.join() else {
-            return false;
-        };
-        let Ok(session) = manager.GetCurrentSession() else {
+        let session = active_session(&manager).or_else(|| manager.GetCurrentSession().ok());
+        let Some(session) = session else {
             return false;
         };
         session

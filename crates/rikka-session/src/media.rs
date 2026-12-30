@@ -159,6 +159,12 @@ impl Hub {
         if self.media.local == sanitized {
             return;
         }
+        tracing::info!(
+            has_media = sanitized.is_some(),
+            has_artwork = sanitized.as_ref().is_some_and(|m| m.artwork.is_some()),
+            peers = self.audio.sending.len(),
+            "syncing local Now Playing metadata to audio peers"
+        );
         self.media.local = sanitized.clone();
         for id in &self.audio.sending {
             if let Some(a) = self.live.get(id).filter(|a| a.state == State::Connected) {
