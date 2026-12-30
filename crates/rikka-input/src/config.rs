@@ -436,10 +436,10 @@ impl StopHandle {
             })
             .and_then(|p| self.routes.try_read().ok()?.as_ref()?.drop_zone(p));
         if let Ok(mut zone) = self.drop_target.zone.try_lock() {
-            if let (Some(old), Some((x, y)), Some(_)) = (*zone, point, next)
-                && (old.x..old.right()).contains(&x)
-                && (old.y..old.bottom()).contains(&y)
-            {
+            // Keep the active edge drop target stationary once armed while the
+            // user approaches or moves along the same shared seam; recreating or
+            // resetting `crossing`/`hovered` on every pixel breaks OLE DragEnter.
+            if zone.is_some() && next.is_some() {
                 return;
             }
             if *zone != next {

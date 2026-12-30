@@ -344,6 +344,7 @@ mod mac {
                 helper,
             });
         });
+        let last_loc = std::cell::Cell::new(None::<(f64, f64)>);
         let callback = block2::RcBlock::new(move |timer: std::ptr::NonNull<NSTimer>| {
             // SAFETY: `NSTimer` passes a valid non-null reference to itself for
             // the duration of this main-thread callback.
@@ -352,8 +353,18 @@ mod mac {
                 timer.invalidate();
                 return;
             }
+            let loc = window.mouseLocationOutsideOfEventStream();
+            let moved = last_loc
+                .get()
+                .is_none_or(|(lx, ly)| (loc.x - lx).abs() > 0.25 || (loc.y - ly).abs() > 0.25);
             let event = match ticket.as_ref().map(DragTicket::state) {
-                Some(DragState::Held) => mouse(&window, NSEventType::LeftMouseDragged),
+                Some(DragState::Held) => {
+                    if !moved {
+                        return;
+                    }
+                    last_loc.set(Some((loc.x, loc.y)));
+                    mouse(&window, NSEventType::LeftMouseDragged)
+                }
                 Some(DragState::Released) => {
                     timer.invalidate();
                     mouse(&window, NSEventType::LeftMouseUp)
@@ -362,11 +373,15 @@ mod mac {
                     timer.invalidate();
                     let esc = NSString::from_str("\u{1b}");
                     NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
-                        NSEventType::KeyDown,window.mouseLocationOutsideOfEventStream(),NSEventModifierFlags::empty(),NSProcessInfo::processInfo().systemUptime(),window.windowNumber(),None,&esc,&esc,false,53)
+                        NSEventType::KeyDown,loc,NSEventModifierFlags::empty(),NSProcessInfo::processInfo().systemUptime(),window.windowNumber(),None,&esc,&esc,false,53)
                 }
                 None => {
                     // Local handoff drag: track the hardware mouse button directly.
                     if super::is_left_button_held() {
+                        if !moved {
+                            return;
+                        }
+                        last_loc.set(Some((loc.x, loc.y)));
                         mouse(&window, NSEventType::LeftMouseDragged)
                     } else {
                         timer.invalidate();
