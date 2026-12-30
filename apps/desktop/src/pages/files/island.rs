@@ -500,15 +500,19 @@ pub fn install_island(
 
     // Re-register the global shortcut only when the configured binding changes.
     let shortcut = computed(move || state.with(|s| s.options.island_shortcut.clone()));
+    let shortcut_gen = Rc::new(std::cell::Cell::new(0_u64));
     effect(move || {
         let binding = shortcut.get();
+        let my_gen = shortcut_gen.get().wrapping_add(1);
+        shortcut_gen.set(my_gen);
         conflict.set(false);
         if binding.is_empty() {
             return;
         }
+        let gen_ref = shortcut_gen.clone();
         let answer = desktop::register_global_shortcut(&binding, move || controller.toggle());
         spawn(async move {
-            if !answer.await {
+            if !answer.await && gen_ref.get() == my_gen {
                 conflict.set(true);
             }
         });
@@ -648,14 +652,44 @@ pub(super) fn island_surface(
     controller: IslandController,
 ) -> impl IntoElement {
     let slide_y = animated_value(-10.0_f32);
+    let swipe_x = animated_value(0.0_f32);
     let scale = animated_value(0.92_f32);
     let opacity = animated_value(0.85_f32);
     let hovered_peer = controller.hovered_peer;
     let hovered_island = controller.hovered_island;
 
+    // Ignore 2-second RTT/jitter/loss telemetry ticks so hovering or clicking
+    // inside the Island is never interrupted by background link metrics.
+    let island_state = computed(move || {
+        state.with(|orig| {
+            let mut s = orig.clone();
+            for d in &mut s.devices {
+                d.rtt_ms = None;
+                d.jitter_ms = 0;
+                d.effective_hz = 0;
+            }
+            for diag in s.diagnostics.values_mut() {
+                diag.loss_permille = 0;
+                diag.peak_inject_us = 0;
+            }
+            s
+        })
+    });
+
     crate::ui::spring_bounce(slide_y, -10.0, 0.0, 0.15);
     crate::ui::spring_bounce(scale, 0.92, 1.0, 0.004);
     crate::ui::spring_bounce(opacity, 0.85, 1.0, 0.01);
+
+    let swipe_start_x = Rc::new(std::cell::Cell::new(None::<f32>));
+    let swipe_last_dx = Rc::new(std::cell::Cell::new(0.0_f32));
+    let sw_move_x = swipe_start_x.clone();
+    let sw_move_dx = swipe_last_dx.clone();
+    let sw_up_x = swipe_start_x.clone();
+    let sw_up_dx = swipe_last_dx.clone();
+    let sw_leave_x = swipe_start_x.clone();
+    let sw_leave_dx = swipe_last_dx.clone();
+
+    let swipe_alpha = |dx: f32| (1.0 - (dx.abs() / 130.0).min(0.85)).clamp(0.15, 1.0);
 
     let _ = render_mode;
 
@@ -670,15 +704,80 @@ pub(super) fn island_surface(
                 controller.keep_open();
             }
         })
+        .on_mouse_move(move |ev: &nsh_core::MouseEvent| {
+            if ev.pressed_button == Some(nsh_core::MouseButton::Left) {
+                let start = match sw_move_x.get() {
+                    Some(s) => s,
+                    None => {
+                        sw_move_x.set(Some(ev.position.x.0));
+                        sw_move_dx.set(0.0);
+                        ev.position.x.0
+                    }
+                };
+                let dx = ev.position.x.0 - start;
+                if dx.abs() > 6.0 {
+                    sw_move_dx.set(dx);
+                    swipe_x.set(dx);
+                    opacity.set(swipe_alpha(dx));
+                }
+            } else if sw_move_x.take().is_some() {
+                let dx = sw_move_dx.replace(0.0);
+                if dx.abs() >= 60.0 {
+                    let target_x = if dx > 0.0 { 160.0 } else { -160.0 };
+                    crate::ui::spring_bounce(swipe_x, dx, target_x, 1.0);
+                    crate::ui::spring_bounce(opacity, swipe_alpha(dx), 0.0, 0.02);
+                    set_timeout(std::time::Duration::from_millis(130), move || {
+                        controller.force_dismiss();
+                    });
+                } else if dx.abs() > 6.0 {
+                    crate::ui::spring_bounce(swipe_x, dx, 0.0, 0.5);
+                    crate::ui::spring_bounce(opacity, swipe_alpha(dx), 1.0, 0.01);
+                }
+            }
+        })
         .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
             hovered_island.set(false);
+            let was_swiping = sw_leave_x.take().is_some();
+            let dx = sw_leave_dx.replace(0.0);
+            if was_swiping && dx.abs() >= 48.0 {
+                let target_x = if dx > 0.0 { 160.0 } else { -160.0 };
+                crate::ui::spring_bounce(swipe_x, dx, target_x, 1.0);
+                crate::ui::spring_bounce(opacity, swipe_alpha(dx), 0.0, 0.02);
+                set_timeout(std::time::Duration::from_millis(130), move || {
+                    controller.force_dismiss();
+                });
+                return;
+            }
+            if was_swiping && dx.abs() > 6.0 {
+                crate::ui::spring_bounce(swipe_x, dx, 0.0, 0.5);
+                crate::ui::spring_bounce(opacity, swipe_alpha(dx), 1.0, 0.01);
+            }
             if controller.mode.get_untracked() == IslandMode::Expanded
                 && hovered_peer.get_untracked().is_none()
             {
                 controller.schedule_leave_dismiss(state);
             }
         })
-        .on_mouse_up(move |_: &nsh_core::MouseEvent| {
+        .on_mouse_up(move |ev: &nsh_core::MouseEvent| {
+            let start = sw_up_x.take();
+            let dx = start
+                .map(|s| ev.position.x.0 - s)
+                .unwrap_or_else(|| sw_up_dx.get());
+            sw_up_dx.set(0.0);
+            if dx.abs() >= 60.0 {
+                let target_x = if dx > 0.0 { 160.0 } else { -160.0 };
+                crate::ui::spring_bounce(swipe_x, dx, target_x, 1.0);
+                crate::ui::spring_bounce(opacity, swipe_alpha(dx), 0.0, 0.02);
+                set_timeout(std::time::Duration::from_millis(130), move || {
+                    controller.force_dismiss();
+                });
+                return;
+            }
+            if dx.abs() > 6.0 {
+                crate::ui::spring_bounce(swipe_x, dx, 0.0, 0.5);
+                crate::ui::spring_bounce(opacity, swipe_alpha(dx), 1.0, 0.01);
+                return;
+            }
             if controller.mode.get_untracked() == IslandMode::Compact {
                 controller.expand();
             } else {
@@ -700,11 +799,12 @@ pub(super) fn island_surface(
                 .border_1()
                 .border_color(theme::island_border())
                 .shadow_md()
+                .bind_translate_x(&swipe_x)
                 .bind_translate_y(&slide_y)
                 .bind_scale(&scale)
                 .bind_opacity(&opacity)
                 .child(dynamic(move || {
-                    let s = state.get();
+                    let s = island_state.get();
                     let t = crate::i18n::strings(crate::i18n::current(s.language));
                     if controller.mode.get() == IslandMode::Compact {
                         compact_pill(&s, t, feedback.get(), controller.shelf_items().len())

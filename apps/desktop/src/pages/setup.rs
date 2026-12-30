@@ -327,16 +327,17 @@ fn heading_step(n: u8, title: &'static str) -> View {
 
 pub fn guide(
     state: Signal<Snapshot>,
+    allowed: Signal<bool>,
     send: Dispatcher,
     devices: impl Fn() + Copy + 'static,
     close: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
-    let allowed = access_state(send.clone());
     let login = Login::new();
     let input_service = InputServiceToggle::new();
     let pairing = signal(false);
+    let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
     page_shell(view().child(dynamic(move || {
-        let s = state.get();
+        let s = stable_state.get();
         let t = i18n::strings(i18n::current(s.language));
         let dismiss = send.clone();
         let first = first_run(&s);
@@ -598,8 +599,10 @@ mod tests {
             ..Default::default()
         });
         app_window().id("main").content(move || {
+            let allowed = signal(false);
             guide(
                 state,
+                allowed,
                 Arc::new(|c| ACTIONS.lock().unwrap().push(c)),
                 || {},
                 || {},
