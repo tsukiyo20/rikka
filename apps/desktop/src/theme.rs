@@ -218,6 +218,16 @@ pub fn island_danger_fg() -> AdaptiveColor {
     adaptive(0xff6961, 0xff6961)
 }
 
+/// Warm amber gold for the GitHub Star highlight badge.
+pub fn star_gold() -> AdaptiveColor {
+    adaptive(0xd97706, 0xffc107)
+}
+
+/// Subtle warm gold tint behind the GitHub Star badge.
+pub fn star_gold_tint() -> AdaptiveColor {
+    adaptive_alpha(0xf59e0b, 0.14, 0xffc107, 0.18)
+}
+
 pub struct CanvasPalette {
     pub start: AdaptiveColor,
     pub end: AdaptiveColor,

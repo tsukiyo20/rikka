@@ -47,9 +47,10 @@ pub fn page(
         let t = crate::i18n::strings(crate::i18n::current(s.language));
         let edge_drag_dispatch = dispatch.clone();
         let edge_drop_card = group()
-            .child(crate::ui::setting_row(
+            .child(crate::ui::setting_row_tip(
                 t.file_edge_drop_title,
                 t.file_edge_drop_desc,
+                t.tip_edge_drag_drop,
                 crate::ui::toggle_switch(
                     t.file_edge_drop_title,
                     s.options.edge_drag_drop,

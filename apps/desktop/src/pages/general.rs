@@ -91,6 +91,7 @@ pub fn page(
                     t.nav_general,
                     t.gen_subtitle,
                 ))
+                .child(community_hero_card(t))
                 .child(
                     view()
                         .flex_col()
@@ -162,14 +163,6 @@ pub fn page(
                             lang,
                             s.beta_updates,
                             dispatch.clone(),
-                        ))
-                        .child(line())
-                        .child(setting_row(
-                            t.gen_github_title,
-                            t.gen_github_desc,
-                            crate::ui::action(t.gen_github_open, crate::ui::Kind::Quiet, || {
-                                drop(open_url("https://github.com/tsukiyolab/rikka"));
-                            }),
                         )),
                 )
                 .child(
@@ -273,6 +266,166 @@ pub fn page(
         }))
 }
 
+fn community_hero_card(t: &'static i18n::Strings) -> View {
+    let repo_url = "https://github.com/tsukiyolab/rikka";
+    let issue_url = "https://github.com/tsukiyolab/rikka/issues/new/choose";
+    let site_url = "https://rikka.tsukiyooo.com/";
+
+    let header = view()
+        .w_full()
+        .py(px(14.))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(14.))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(160.))
+                .flex_row()
+                .items_center()
+                .gap(px(12.))
+                .child(
+                    view()
+                        .w(px(38.))
+                        .h(px(38.))
+                        .flex_shrink_0()
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(10.))
+                        .bg(crate::theme::island_bg())
+                        .border_1()
+                        .border_color(crate::theme::island_border())
+                        .child(crate::ui::glyph(
+                            crate::ui::GITHUB,
+                            20.,
+                            crate::theme::island_ink(),
+                        )),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(7.))
+                                .child(
+                                    text(t.gen_github_title)
+                                        .text_size(px(14.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(crate::theme::ink()),
+                                )
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(3.))
+                                        .px(px(7.))
+                                        .py(px(2.))
+                                        .rounded(px(999.))
+                                        .bg(crate::theme::star_gold_tint())
+                                        .child(crate::ui::glyph(
+                                            crate::ui::STAR,
+                                            10.5,
+                                            crate::theme::star_gold(),
+                                        ))
+                                        .child(
+                                            text("GitHub")
+                                                .text_size(px(10.5))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(crate::theme::star_gold()),
+                                        ),
+                                ),
+                        )
+                        .child(caption(t.gen_github_desc)),
+                ),
+        )
+        .child(crate::ui::ghost_button(
+            t.gen_github_star_cta,
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
+                .px(px(13.))
+                .py(px(7.))
+                .rounded(px(8.))
+                .bg(crate::theme::primary_bg())
+                .child(crate::ui::glyph(
+                    crate::ui::STAR,
+                    13.,
+                    crate::theme::primary_fg(),
+                ))
+                .child(
+                    text(t.gen_github_star_cta)
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(crate::theme::primary_fg()),
+                ),
+            move || drop(open_url(repo_url)),
+        ));
+
+    let links = view()
+        .w_full()
+        .py(px(9.))
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(px(8.))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(8.))
+                .child(crate::ui::ghost_button(
+                    t.gen_github_feedback,
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(5.))
+                        .px(px(10.))
+                        .py(px(5.))
+                        .rounded(px(7.))
+                        .bg(crate::theme::quiet_bg())
+                        .child(crate::ui::glyph(crate::ui::ISSUE, 13., crate::theme::ink()))
+                        .child(
+                            text(t.gen_github_feedback)
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(crate::theme::ink()),
+                        ),
+                    move || drop(open_url(issue_url)),
+                ))
+                .child(crate::ui::ghost_button(
+                    t.gen_website,
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(5.))
+                        .px(px(10.))
+                        .py(px(5.))
+                        .rounded(px(7.))
+                        .bg(crate::theme::quiet_bg())
+                        .child(crate::ui::glyph(crate::ui::GLOBE, 13., crate::theme::ink()))
+                        .child(
+                            text(t.gen_website)
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(crate::theme::ink()),
+                        ),
+                    move || drop(open_url(site_url)),
+                )),
+        )
+        .child(caption("rikka.tsukiyooo.com"));
+
+    group().child(header).child(line()).child(links)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,6 +472,10 @@ mod tests {
             config
         })
         .unwrap();
+        app.wait_for("tsukiyolab/rikka").unwrap();
+        app.wait_for("前往 Star").unwrap();
+        app.wait_for("问题反馈 / 提建议").unwrap();
+        app.wait_for("访问官网").unwrap();
         app.wait_for("外观模式").unwrap();
         app.press("高级与诊断").unwrap();
         app.wait_for("命令行与自动化").unwrap();

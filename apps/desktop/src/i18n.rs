@@ -403,6 +403,15 @@ pub struct Strings {
     pub island_shelf_send: &'static str,
     pub island_shelf_sent: &'static str,
     pub island_media_play_pause: &'static str,
+    pub shared_monitor_card_title: &'static str,
+    pub shared_monitor_card_desc: &'static str,
+    pub tip_shared_monitor: &'static str,
+    pub tip_kvm_auto_relay: &'static str,
+    pub tip_audio_hub: &'static str,
+    pub tip_island_audio_live: &'static str,
+    pub tip_island_shelf: &'static str,
+    pub tip_edge_drag_drop: &'static str,
+    pub tip_switch_shortcut: &'static str,
     pub send_input: &'static str,
     pub peer_blocked: &'static str,
     pub send_hint: &'static str,
@@ -543,7 +552,9 @@ pub struct Strings {
     pub gen_attention: &'static str,
     pub gen_github_title: &'static str,
     pub gen_github_desc: &'static str,
-    pub gen_github_open: &'static str,
+    pub gen_github_star_cta: &'static str,
+    pub gen_github_feedback: &'static str,
+    pub gen_website: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {

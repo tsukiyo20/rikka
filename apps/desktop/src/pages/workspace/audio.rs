@@ -114,7 +114,8 @@ pub(super) fn card(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme::ink())
                         .text_size(px(13.5)),
-                ),
+                )
+                .child(crate::ui::info_tip(t.tip_audio_hub)),
         )
         .child(header_right);
 

@@ -30,7 +30,6 @@ pub fn page(
     open_devices: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     let switch_recording = signal(false);
-    let kvm_recording = signal(false);
     let advanced_open = signal(false);
     let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
     page_shell(view().child(dynamic(move || {
@@ -264,9 +263,10 @@ pub fn page(
         };
 
         let switch_send = dispatch.clone();
-        let input = input.child(line()).child(setting_row(
+        let input = input.child(line()).child(crate::ui::setting_row_tip(
             t.switch_shortcut_title,
             t.switch_shortcut_desc,
+            t.tip_switch_shortcut,
             crate::pages::files::shortcut_recorder_with(
                 switch_recording,
                 s.options.switch_shortcut.clone(),
@@ -276,24 +276,6 @@ pub fn page(
                 move |combo| switch_send(Command::SetSwitchShortcut(combo)),
             ),
         ));
-        let has_shared_monitor = s.kvm.is_some() || !s.panels.is_empty();
-        let input = if has_shared_monitor {
-            let kvm_shortcut_send = dispatch.clone();
-            input.child(line()).child(setting_row(
-                t.kvm_shortcut_title,
-                t.kvm_shortcut_desc,
-                crate::pages::files::shortcut_recorder_with(
-                    kvm_recording,
-                    s.options.kvm_shortcut.clone(),
-                    s.os == "macos",
-                    t.kvm_shortcut_title,
-                    t,
-                    move |combo| kvm_shortcut_send(Command::SetKvmShortcut(combo)),
-                ),
-            ))
-        } else {
-            input
-        };
 
         let behavior = group()
             .child(setting_row(

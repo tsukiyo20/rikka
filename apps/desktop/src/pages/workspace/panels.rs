@@ -173,12 +173,13 @@ fn switch_button(
 }
 
 /// Compact quick-action bar shown on the main Workspace canvas view when a shared monitor
-/// is linked or automatically detected.
+/// is linked, automatically detected, or ready to be configured.
 pub(super) fn quick_bar(
     s: &Snapshot,
     t: &'static i18n::Strings,
     dispatch: Dispatcher,
     editor: PanelEditor,
+    kvm_recording: Signal<bool>,
 ) -> Option<View> {
     let busy = s.switch_status == SwitchStatus::Pending;
 
@@ -275,10 +276,17 @@ pub(super) fn quick_bar(
                     .flex_col()
                     .gap(px(2.))
                     .child(
-                        text(screen.name.clone())
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::ink()),
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(5.))
+                            .child(
+                                text(screen.name.clone())
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::ink()),
+                            )
+                            .child(crate::ui::info_tip(t.tip_shared_monitor)),
                     )
                     .child(caption(sub)),
             )
@@ -290,6 +298,37 @@ pub(super) fn quick_bar(
             .flex_col()
             .gap(px(10.))
             .child(header);
+        let kvm_shortcut_send = dispatch.clone();
+        card = card.child(line()).child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(120.))
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            text(t.kvm_shortcut_title)
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::ink()),
+                        )
+                        .child(caption(t.kvm_shortcut_desc)),
+                )
+                .child(crate::pages::files::shortcut_recorder_with(
+                    kvm_recording,
+                    s.options.kvm_shortcut.clone(),
+                    s.os == "macos",
+                    t.kvm_shortcut_title,
+                    t,
+                    move |combo| kvm_shortcut_send(Command::SetKvmShortcut(combo)),
+                )),
+        );
         if let Some(k) = kvm.filter(|k| k.single_display) {
             let relay_send = dispatch.clone();
             card = card.child(line()).child(
@@ -306,10 +345,17 @@ pub(super) fn quick_bar(
                             .flex_col()
                             .gap(px(2.))
                             .child(
-                                text(t.kvm_auto_relay_title)
-                                    .text_size(px(12.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme::ink()),
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .child(
+                                        text(t.kvm_auto_relay_title)
+                                            .text_size(px(12.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(theme::ink()),
+                                    )
+                                    .child(crate::ui::info_tip(t.tip_kvm_auto_relay)),
                             )
                             .child(caption(t.kvm_auto_relay_desc)),
                     )
@@ -355,15 +401,72 @@ pub(super) fn quick_bar(
                         .flex_col()
                         .gap(px(2.))
                         .child(
-                            text(format!(
-                                "{} · {}",
-                                t.shared_monitor_banner_setup, screen.name
-                            ))
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::ink()),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(5.))
+                                .child(
+                                    text(format!(
+                                        "{} · {}",
+                                        t.shared_monitor_banner_setup, screen.name
+                                    ))
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::ink()),
+                                )
+                                .child(crate::ui::info_tip(t.tip_shared_monitor)),
                         )
                         .child(caption(format!("{} ↔ {}", t.panel_here, peer.name))),
+                )
+                .child(action(t.shared_monitor_configure, Kind::Quiet, move || {
+                    editor.open(screen_id.clone());
+                })),
+        );
+    }
+
+    // Priority 3: always surface a compact one-click setup entry when peers are online
+    // and at least one local display is present, even when EDID auto-match did not fire.
+    let has_online_peer = s
+        .devices
+        .iter()
+        .any(|d| d.trusted && matches!(d.state, rikka_session::State::Connected));
+    if has_online_peer
+        && let Some(primary) = s
+            .local_displays
+            .iter()
+            .find(|d| d.primary)
+            .or_else(|| s.local_displays.first())
+    {
+        let screen_id = primary.id.clone();
+        return Some(
+            theme::sheet()
+                .w_full()
+                .px(px(14.))
+                .py(px(10.))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(120.))
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(5.))
+                                .child(
+                                    text(t.shared_monitor_card_title)
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme::ink()),
+                                )
+                                .child(crate::ui::info_tip(t.tip_shared_monitor)),
+                        )
+                        .child(caption(t.shared_monitor_card_desc)),
                 )
                 .child(action(t.shared_monitor_configure, Kind::Quiet, move || {
                     editor.open(screen_id.clone());
