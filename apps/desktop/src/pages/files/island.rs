@@ -3,7 +3,10 @@
 //! Live Activity and Expanded Interactive modes, and quick desk controls.
 use super::*;
 use nsh_core::{
-    desktop::window::{WindowAttributes, WindowKind, WindowPointerEvents, WindowPosition},
+    desktop::{
+        WindowFrame,
+        window::{WindowAttributes, WindowKind, WindowPointerEvents, WindowPosition},
+    },
     element::desktop,
     keyboard::{KeyCapture, KeyEvent},
 };
@@ -547,45 +550,64 @@ pub fn install_island(
     let has_media = computed(move || state.with(|s| s.now_playing.is_some()));
     effect(move || {
         let cur_mode = mode.get();
-        let bucket = peer_bucket.get();
-        let shelf_open = has_shelf.get();
-        let media_open = has_media.get();
-        // Bump generation BEFORE closing the previous window so its async
-        // `on_open_change(open = false)` callback never closes the new mode.
-        let my_gen = window_gen.get().wrapping_add(1);
-        window_gen.set(my_gen);
-        if let Some(old) = current_eff.borrow_mut().take() {
-            old.close();
-        }
         if cur_mode == IslandMode::Closed {
+            // Bump generation BEFORE closing so its async `on_open_change(false)`
+            // callback is ignored and never interferes with a subsequent open.
+            let my_gen = window_gen.get().wrapping_add(1);
+            window_gen.set(my_gen);
+            if let Some(old) = current_eff.borrow_mut().take() {
+                old.close();
+            }
             return;
         }
-        let extra_h = if shelf_open { 54.0_f32 } else { 0.0_f32 }
-            + if media_open { 48.0_f32 } else { 0.0_f32 };
+        // Only subscribe to expanded-layout signals while in Expanded mode:
+        // Compact pill has fixed dimensions and updates in-place via `dynamic`.
         let (width, height) = match cur_mode {
             IslandMode::Closed => return,
-            IslandMode::Compact => (296.0_f32, 48.0_f32),
-            IslandMode::Expanded => match bucket {
-                0 => (412.0_f32, 138.0_f32 + extra_h),
-                1 => (488.0_f32, 152.0_f32 + extra_h),
-                2 => (568.0_f32, 154.0_f32 + extra_h),
-                _ => (648.0_f32, 154.0_f32 + extra_h),
-            },
+            IslandMode::Compact => (310.0_f32, 62.0_f32),
+            IslandMode::Expanded => {
+                let bucket = peer_bucket.get();
+                let shelf_open = has_shelf.get();
+                let media_open = has_media.get();
+                let extra_h = if shelf_open { 54.0_f32 } else { 0.0_f32 }
+                    + if media_open { 48.0_f32 } else { 0.0_f32 };
+                match bucket {
+                    0 => (426.0_f32, 152.0_f32 + extra_h),
+                    1 => (502.0_f32, 166.0_f32 + extra_h),
+                    2 => (582.0_f32, 168.0_f32 + extra_h),
+                    _ => (662.0_f32, 168.0_f32 + extra_h),
+                }
+            }
         };
-        let position = desktop::displays()
+        let rect_origin = desktop::displays()
             .into_iter()
             .find(|d| d.primary)
             .or_else(|| desktop::displays().into_iter().next())
             .map(|d| {
                 let x = d.bounds.origin.x.0 + ((d.bounds.size.width.0 - width) * 0.5).max(8.0);
-                let top_inset = if cfg!(target_os = "macos") {
-                    38.0
-                } else {
-                    10.0
-                };
+                let top_inset = if cfg!(target_os = "macos") { 31.0 } else { 4.0 };
                 let y = d.bounds.origin.y.0 + top_inset;
-                WindowPosition::At(point(px(x), px(y)))
-            })
+                (x, y)
+            });
+
+        // Morph the existing popup window in-place whenever transitioning
+        // between Compact and Expanded or when Expanded content height changes.
+        // Only open a new OS window on Closed -> Open, and only close on Open -> Closed.
+        if let Some(existing) = current_eff.borrow().as_ref() {
+            existing.set_bounds(WindowFrame {
+                x: rect_origin.map(|(x, _)| px(x)),
+                y: rect_origin.map(|(_, y)| px(y)),
+                width: Some(px(width)),
+                height: Some(px(height)),
+                animated: Some(true),
+            });
+            return;
+        }
+
+        let my_gen = window_gen.get().wrapping_add(1);
+        window_gen.set(my_gen);
+        let position = rect_origin
+            .map(|(x, y)| WindowPosition::At(point(px(x), px(y))))
             .unwrap_or(WindowPosition::Center);
 
         let mut attrs = WindowAttributes::default();
@@ -593,18 +615,21 @@ pub fn install_island(
         attrs.close_on_escape = Some(true);
         attrs.close_on_blur = Some(false);
         attrs.transparent = Some(true);
+        attrs.shadow = Some(false);
         attrs.activate = Some(false);
         let send = dispatch.clone();
         let open_devs = open_devices.clone();
         let gen_ref = window_gen.clone();
+        let current_close = current_eff.clone();
         let window = desktop::window()
-            .id("rikka-island")
+            .id(format!("rikka-island-{my_gen}"))
             .kind(WindowKind::Popup)
             .default_size(nsh_core::prelude::size(px(width), px(height)))
             .default_position(position)
             .attributes(attrs)
             .on_open_change(move |ev| {
                 if !ev.open && gen_ref.get() == my_gen {
+                    current_close.borrow_mut().take();
                     controller.close();
                 }
             })
@@ -646,18 +671,14 @@ pub(super) fn island_surface(
     crate::ui::spring_bounce(scale, 0.92, 1.0, 0.004);
     crate::ui::spring_bounce(opacity, 0.85, 1.0, 0.01);
 
-    let radius = if render_mode == IslandMode::Compact {
-        22.0
-    } else {
-        26.0
-    };
+    let _ = render_mode;
 
     view()
         .flex_1()
-        .p(px(5.))
+        .p(px(12.))
         .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
             hovered_island.set(true);
-            if render_mode == IslandMode::Compact {
+            if controller.mode.get_untracked() == IslandMode::Compact {
                 controller.expand();
             } else {
                 controller.keep_open();
@@ -665,12 +686,14 @@ pub(super) fn island_surface(
         })
         .on_mouse_leave(move |_: &nsh_core::MouseEvent| {
             hovered_island.set(false);
-            if render_mode == IslandMode::Expanded && hovered_peer.get_untracked().is_none() {
+            if controller.mode.get_untracked() == IslandMode::Expanded
+                && hovered_peer.get_untracked().is_none()
+            {
                 controller.schedule_leave_dismiss(state);
             }
         })
         .on_mouse_up(move |_: &nsh_core::MouseEvent| {
-            if render_mode == IslandMode::Compact {
+            if controller.mode.get_untracked() == IslandMode::Compact {
                 controller.expand();
             } else {
                 controller.keep_open();
@@ -686,18 +709,18 @@ pub(super) fn island_surface(
                 .relative()
                 .flex_1()
                 .flex_col()
-                .rounded(px(radius))
+                .rounded(px(24.))
                 .bg(theme::island_bg())
                 .border_1()
                 .border_color(theme::island_border())
-                .shadow_lg()
+                .shadow_md()
                 .bind_translate_y(&slide_y)
                 .bind_scale(&scale)
                 .bind_opacity(&opacity)
                 .child(dynamic(move || {
                     let s = state.get();
                     let t = crate::i18n::strings(crate::i18n::current(s.language));
-                    if render_mode == IslandMode::Compact {
+                    if controller.mode.get() == IslandMode::Compact {
                         compact_pill(&s, t, feedback.get(), controller.shelf_items().len())
                     } else {
                         expanded_panel(
@@ -2112,24 +2135,31 @@ mod tests {
     #[test]
     fn multi_device_island_has_no_close_chrome_and_dispatches_quick_controls() {
         DISPATCHED.lock().unwrap().clear();
-        let mut config = EngineConfig::new(windowed_root::<MultiPeerIslandFixture>());
-        config.environment.os = nsh_core::platform::Os::MacOs;
-        let mut app = Headless::start(config).unwrap();
-        app.wait_for("Tsuki").unwrap();
-        app.wait_for("MacBook").unwrap();
-        app.wait_for("Workstation").unwrap();
+        let t = crate::i18n::strings(crate::i18n::Lang::ZhHans);
+        for (label, feedback) in [
+            (t.island_audio_here, t.island_audio_here),
+            (t.island_switch_screen, t.island_screen_switched),
+            (t.island_lock_all, t.island_locked_feedback),
+            (t.island_pause, t.island_paused_feedback),
+        ] {
+            let mut config = EngineConfig::new(windowed_root::<MultiPeerIslandFixture>());
+            config.environment.os = nsh_core::platform::Os::MacOs;
+            let mut app = Headless::start(config).unwrap();
+            app.wait_for("Tsuki").unwrap();
+            app.wait_for("MacBook").unwrap();
+            app.wait_for("Workstation").unwrap();
 
-        // Quick control bar exposes Audio, Screen switch, Lock, and Pause.
-        app.wait_for("音频到本机").unwrap();
-        app.wait_for("切屏").unwrap();
-        app.wait_for("锁屏").unwrap();
-        app.wait_for("暂停").unwrap();
+            // Quick control bar exposes Audio, Screen switch, Lock, and Pause.
+            app.wait_for("音频到本机").unwrap();
+            app.wait_for("切屏").unwrap();
+            app.wait_for("锁屏").unwrap();
+            app.wait_for("暂停").unwrap();
 
-        // Click each quick control and verify exact session commands.
-        app.press("音频到本机").unwrap();
-        app.press("切屏").unwrap();
-        app.press("锁屏").unwrap();
-        app.press("暂停").unwrap();
+            // Clicking a quick control dispatches its command and morphs the
+            // single Island window in-place into the compact confirmation pill.
+            app.press(label).unwrap();
+            app.wait_for(feedback).unwrap();
+        }
 
         let cmds = DISPATCHED.lock().unwrap();
         assert!(
@@ -2243,16 +2273,19 @@ mod tests {
         });
         let state = signal(s);
         let ctrl = test_controller(state, IslandMode::Expanded);
-        app_window().id("island-now-playing").content(move || {
-            island_surface(
-                state,
-                Arc::new(|c| MEDIA_COMMANDS.lock().unwrap().push(c)),
-                IslandMode::Expanded,
-                ctrl.feedback,
-                || {},
-                ctrl,
-            )
-        })
+        app_window()
+            .id("island-now-playing")
+            .default_size(nsh_core::prelude::size(px(662.), px(320.)))
+            .content(move || {
+                island_surface(
+                    state,
+                    Arc::new(|c| MEDIA_COMMANDS.lock().unwrap().push(c)),
+                    IslandMode::Expanded,
+                    ctrl.feedback,
+                    || {},
+                    ctrl,
+                )
+            })
     }
 
     #[test]
@@ -2263,6 +2296,7 @@ mod tests {
         let mut app = Headless::start(config).unwrap();
         app.wait_for("Midnight City").unwrap();
         app.wait_for("M83 · Tsuki").unwrap();
+        app.wait_for("播放或暂停").unwrap();
 
         app.press("播放或暂停").unwrap();
         let cmds = MEDIA_COMMANDS.lock().unwrap();
