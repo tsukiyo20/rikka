@@ -547,9 +547,6 @@ pub fn install_island(
     let has_media = computed(move || state.with(|s| s.now_playing.is_some()));
     effect(move || {
         let cur_mode = mode.get();
-        let bucket = peer_bucket.get();
-        let shelf_open = has_shelf.get();
-        let media_open = has_media.get();
         // Bump generation BEFORE closing the previous window so its async
         // `on_open_change(open = false)` callback never closes the new mode.
         let my_gen = window_gen.get().wrapping_add(1);
@@ -560,17 +557,25 @@ pub fn install_island(
         if cur_mode == IslandMode::Closed {
             return;
         }
-        let extra_h = if shelf_open { 54.0_f32 } else { 0.0_f32 }
-            + if media_open { 48.0_f32 } else { 0.0_f32 };
+        // Only subscribe to expanded-layout signals while in Expanded mode:
+        // Compact pill has fixed dimensions and updates in-place via `dynamic`
+        // without tearing down and recreating the OS popup window.
         let (width, height) = match cur_mode {
             IslandMode::Closed => return,
             IslandMode::Compact => (310.0_f32, 62.0_f32),
-            IslandMode::Expanded => match bucket {
-                0 => (426.0_f32, 152.0_f32 + extra_h),
-                1 => (502.0_f32, 166.0_f32 + extra_h),
-                2 => (582.0_f32, 168.0_f32 + extra_h),
-                _ => (662.0_f32, 168.0_f32 + extra_h),
-            },
+            IslandMode::Expanded => {
+                let bucket = peer_bucket.get();
+                let shelf_open = has_shelf.get();
+                let media_open = has_media.get();
+                let extra_h = if shelf_open { 54.0_f32 } else { 0.0_f32 }
+                    + if media_open { 48.0_f32 } else { 0.0_f32 };
+                match bucket {
+                    0 => (426.0_f32, 152.0_f32 + extra_h),
+                    1 => (502.0_f32, 166.0_f32 + extra_h),
+                    2 => (582.0_f32, 168.0_f32 + extra_h),
+                    _ => (662.0_f32, 168.0_f32 + extra_h),
+                }
+            }
         };
         let position = desktop::displays()
             .into_iter()
@@ -594,14 +599,20 @@ pub fn install_island(
         let send = dispatch.clone();
         let open_devs = open_devices.clone();
         let gen_ref = window_gen.clone();
+        let current_close = current_eff.clone();
+        // Use a unique generation-stamped window ID so `desktop::open_window`
+        // never collides with an asynchronously closing previous window in
+        // `LiveWindows` (which would return a dying `WindowRef` and panic on
+        // the next `.close()`).
         let window = desktop::window()
-            .id("rikka-island")
+            .id(format!("rikka-island-{my_gen}"))
             .kind(WindowKind::Popup)
             .default_size(nsh_core::prelude::size(px(width), px(height)))
             .default_position(position)
             .attributes(attrs)
             .on_open_change(move |ev| {
                 if !ev.open && gen_ref.get() == my_gen {
+                    current_close.borrow_mut().take();
                     controller.close();
                 }
             })
