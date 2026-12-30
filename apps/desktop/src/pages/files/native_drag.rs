@@ -685,7 +685,9 @@ mod win {
             if let Some(ticket) = ticket {
                 use windows::Win32::{
                     System::Threading::GetCurrentThreadId,
-                    UI::WindowsAndMessaging::{GetCursorPos, PostThreadMessageW, WM_LBUTTONUP},
+                    UI::WindowsAndMessaging::{
+                        GetCursorPos, PostThreadMessageW, WM_LBUTTONUP, WM_MOUSEMOVE,
+                    },
                 };
                 if !ticket.claim() {
                     return Ok(());
@@ -698,10 +700,22 @@ mod win {
                 // transition makes OLE query the source even at rest.
                 let (done, rx) = std::sync::mpsc::channel::<()>();
                 std::thread::spawn(move || {
+                    let mut nudged = false;
                     while matches!(
                         rx.recv_timeout(std::time::Duration::from_millis(8)),
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout)
                     ) {
+                        if !nudged {
+                            nudged = true;
+                            let mut p = POINT::default();
+                            let _ = GetCursorPos(&mut p);
+                            let _ = PostThreadMessageW(
+                                thread,
+                                WM_MOUSEMOVE,
+                                WPARAM(1),
+                                LPARAM(((p.y as u16 as isize) << 16) | p.x as u16 as isize),
+                            );
+                        }
                         if wake.state() != DragState::Held {
                             let mut p = POINT::default();
                             let _ = GetCursorPos(&mut p);
@@ -727,16 +741,30 @@ mod win {
             } else if super::is_left_button_held() {
                 use windows::Win32::{
                     System::Threading::GetCurrentThreadId,
-                    UI::WindowsAndMessaging::{GetCursorPos, PostThreadMessageW, WM_LBUTTONUP},
+                    UI::WindowsAndMessaging::{
+                        GetCursorPos, PostThreadMessageW, WM_LBUTTONUP, WM_MOUSEMOVE,
+                    },
                 };
                 let source: IDropSource = AsyncLeftButton.into();
                 let thread = GetCurrentThreadId();
                 let (done, rx) = std::sync::mpsc::channel::<()>();
                 std::thread::spawn(move || {
+                    let mut nudged = false;
                     while matches!(
                         rx.recv_timeout(std::time::Duration::from_millis(8)),
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout)
                     ) {
+                        if !nudged {
+                            nudged = true;
+                            let mut p = POINT::default();
+                            let _ = GetCursorPos(&mut p);
+                            let _ = PostThreadMessageW(
+                                thread,
+                                WM_MOUSEMOVE,
+                                WPARAM(1),
+                                LPARAM(((p.y as u16 as isize) << 16) | p.x as u16 as isize),
+                            );
+                        }
                         if !super::is_left_button_held() {
                             let mut p = POINT::default();
                             let _ = GetCursorPos(&mut p);

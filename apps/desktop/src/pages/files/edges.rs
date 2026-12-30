@@ -2,11 +2,17 @@
 //! can expose local URLs on enter. The remote HUD never accepts input.
 use super::*;
 use nsh_core::{
-    desktop::window::{WindowAttributes, WindowKind, WindowPointerEvents, WindowPosition},
+    desktop::{
+        WindowFrame,
+        window::{WindowAttributes, WindowKind, WindowPointerEvents, WindowPosition},
+    },
     element::desktop,
 };
 use rikka_core::topology::Rect;
-use std::cell::RefCell;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 #[derive(Clone, PartialEq)]
 struct TargetKey {
@@ -57,6 +63,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
     });
     let current = RefCell::new(None::<(TargetKey, desktop::WindowRef)>);
     let shown = std::cell::Cell::new(0);
+    let hud_follow_gen = Rc::new(Cell::new(0_u64));
     effect(move || {
         let next = state.with(|s| {
             s.devices.iter().find_map(|d| {
@@ -105,6 +112,8 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
         if current.borrow().as_ref().map(|v| &v.0) == next_key.as_ref() {
             return;
         }
+        let follow_gen = hud_follow_gen.get().wrapping_add(1);
+        hud_follow_gen.set(follow_gen);
         if let Some((_, old)) = current.borrow_mut().take() {
             old.close();
         }
@@ -185,7 +194,10 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
             attrs.pointer_events = Some(WindowPointerEvents::Auto);
             let hud_w = 300.0_f32;
             let hud_h = 84.0_f32;
-            let pos = cursor_hud_position(hud_w, hud_h).unwrap_or(WindowPosition::Center);
+            let pos = state
+                .with_untracked(|s| cursor_hud_point(hud_w, hud_h, &s.local_displays))
+                .map(|(x, y)| WindowPosition::At(point(px(x), px(y))))
+                .unwrap_or(WindowPosition::Center);
             window = window
                 .default_size(nsh_core::prelude::size(px(hud_w), px(hud_h)))
                 .default_position(pos);
@@ -405,6 +417,11 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                 set_timeout(std::time::Duration::from_millis(1600), move || {
                     toast.close()
                 });
+            } else if target.zone.is_none() {
+                // Follow the live cursor while cross-screen files are streaming
+                // so the progress pill snaps to the entry edge immediately after
+                // cursor handoff and tracks smoothly until native drag begins.
+                start_cursor_hud_follow(w.clone(), state, hud_follow_gen.clone(), follow_gen);
             }
             current.replace(Some((target.key(), w)));
         }
@@ -500,11 +517,49 @@ fn install_card(state: Signal<Snapshot>) {
     });
 }
 
-fn cursor_hud_position(hud_w: f32, hud_h: f32) -> Option<WindowPosition> {
+fn start_cursor_hud_follow(
+    window: desktop::WindowRef,
+    state: Signal<Snapshot>,
+    gen_cell: Rc<Cell<u64>>,
+    my_gen: u64,
+) {
+    fn tick(
+        window: desktop::WindowRef,
+        state: Signal<Snapshot>,
+        gen_cell: Rc<Cell<u64>>,
+        my_gen: u64,
+    ) {
+        if gen_cell.get() != my_gen {
+            return;
+        }
+        if let Some((x, y)) =
+            state.with_untracked(|s| cursor_hud_point(300.0, 84.0, &s.local_displays))
+        {
+            window.set_bounds(WindowFrame {
+                x: Some(px(x)),
+                y: Some(px(y)),
+                ..Default::default()
+            });
+        }
+        set_timeout(std::time::Duration::from_millis(32), move || {
+            tick(window, state, gen_cell, my_gen);
+        });
+    }
+    set_timeout(std::time::Duration::from_millis(24), move || {
+        tick(window, state, gen_cell, my_gen);
+    });
+}
+
+fn cursor_hud_point(
+    hud_w: f32,
+    hud_h: f32,
+    local_displays: &[rikka_session::DisplayInfo],
+) -> Option<(f32, f32)> {
+    let displays = desktop::displays();
     #[cfg(target_os = "macos")]
     let cursor = {
+        let _ = local_displays;
         let loc = objc2_app_kit::NSEvent::mouseLocation();
-        let displays = desktop::displays();
         let primary_h = displays
             .iter()
             .find(|d| d.bounds.origin.x.0.abs() < 1.0 && d.bounds.origin.y.0.abs() < 1.0)
@@ -520,13 +575,37 @@ fn cursor_hud_position(hud_w: f32, hud_h: f32) -> Option<WindowPosition> {
         let mut pt = POINT::default();
         // SAFETY: `GetCursorPos` writes the current screen cursor coordinates into `pt`.
         let ok = unsafe { GetCursorPos(&mut pt) }.is_ok();
-        ok.then_some((pt.x as f32, pt.y as f32))
+        ok.then(|| {
+            // Convert Windows physical desktop pixels into NSH logical DIP coordinates
+            // so HiDPI monitors (e.g. 4K at 150%/200%) position the HUD beside the cursor.
+            if let Some(screen) = local_displays.iter().find(|d| {
+                !d.hidden
+                    && pt.x >= d.x
+                    && pt.x < d.x + d.width
+                    && pt.y >= d.y
+                    && pt.y < d.y + d.height
+            }) && let Some(disp) = displays.iter().find(|d| format!("{:?}", d.id) == screen.id)
+                && screen.width > 0
+                && screen.height > 0
+            {
+                let sx = disp.bounds.size.width.0 / screen.width as f32;
+                let sy = disp.bounds.size.height.0 / screen.height as f32;
+                (
+                    disp.bounds.origin.x.0 + (pt.x - screen.x) as f32 * sx,
+                    disp.bounds.origin.y.0 + (pt.y - screen.y) as f32 * sy,
+                )
+            } else {
+                (pt.x as f32, pt.y as f32)
+            }
+        })
     };
     #[cfg(not(any(target_os = "macos", windows)))]
-    let cursor: Option<(f32, f32)> = None;
+    let cursor: Option<(f32, f32)> = {
+        let _ = local_displays;
+        None
+    };
 
     let (cx, cy) = cursor?;
-    let displays = desktop::displays();
     let display = displays
         .iter()
         .find(|d| {
@@ -538,13 +617,13 @@ fn cursor_hud_position(hud_w: f32, hud_h: f32) -> Option<WindowPosition> {
         })
         .or_else(|| displays.first())?;
     let b = display.bounds;
-    let x = (cx + 20.0).clamp(
+    let x = (cx + 22.0).clamp(
         b.origin.x.0 + 12.0,
         b.origin.x.0 + b.size.width.0 - hud_w - 12.0,
     );
-    let y = (cy + 20.0).clamp(
+    let y = (cy + 22.0).clamp(
         b.origin.y.0 + 12.0,
         b.origin.y.0 + b.size.height.0 - hud_h - 12.0,
     );
-    Some(WindowPosition::At(point(px(x), px(y))))
+    Some((x, y))
 }
