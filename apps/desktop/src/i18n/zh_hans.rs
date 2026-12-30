@@ -109,6 +109,12 @@ pub(super) const STRINGS: Strings = Strings {
     update_available: "发现新版本",
     #[cfg(feature = "release-updates")]
     update_channel: ("更新通道", "正式版", "Beta 也会接收正式版"),
+    beta_switch_confirm: (
+        "确认切换到 Beta 通道？",
+        "不推荐日常使用。Beta 版本主要用于作者单机实测，可能存在不稳定或未完成改动，无法保障基础质量。",
+        "保持正式版",
+        "仍然切换",
+    ),
     #[cfg(feature = "release-updates")]
     return_stable: (
         "返回正式版",
@@ -372,7 +378,6 @@ pub(super) const STRINGS: Strings = Strings {
     island_auto_hide_never: "从不",
     island_audio_live_title: "音频活跃时自动上岛",
     island_audio_live_desc: "正在跨机发送或接收声音时自动显示紧凑胶囊，静音 10 秒后自动收起。",
-    island_hide_now: "收起灵动岛",
     island_shelf_title: "暂存架",
     island_shelf_desc: "把常用文件拖到灵动岛暂存，切换窗口时随时拖出，或一键发给其他电脑。",
     island_shelf_drop: "拖入暂存",

@@ -141,6 +141,7 @@ pub struct Strings {
     pub update_available: &'static str,
     #[cfg(feature = "release-updates")]
     pub update_channel: (&'static str, &'static str, &'static str),
+    pub beta_switch_confirm: (&'static str, &'static str, &'static str, &'static str),
     #[cfg(feature = "release-updates")]
     pub return_stable: (&'static str, &'static str, &'static str, &'static str),
     #[cfg(feature = "release-updates")]
@@ -393,7 +394,6 @@ pub struct Strings {
     pub island_auto_hide_never: &'static str,
     pub island_audio_live_title: &'static str,
     pub island_audio_live_desc: &'static str,
-    pub island_hide_now: &'static str,
     pub island_shelf_title: &'static str,
     pub island_shelf_desc: &'static str,
     pub island_shelf_drop: &'static str,

@@ -34,6 +34,10 @@ https://github.com/user-attachments/assets/93f48941-886b-4676-b7a7-392930e31b1b
 
 > **First time?** Open Rikka on both computers, confirm the 6-digit pairing code in **Devices**, and glide your cursor across the blue seam in **Workspace**. [Quick start guide →](https://rikka.tsukiyooo.com/guide/#pair)
 
+> [!IMPORTANT]
+> **Please stick to Stable releases unless you have a specific reason to test.**
+> Do not download Beta builds or switch to the **Beta** update channel for daily use. The author uses Rikka on their own desk during development; running a second local test instance causes single-instance/system-hook state conflicts, so the author publishes Beta releases to self-update and test directly in a single-Rikka environment. As a result, **Beta builds do not guarantee baseline stability** and may contain unfinished or breaking changes.
+
 ---
 
 ## Everything Rikka Does at a Glance

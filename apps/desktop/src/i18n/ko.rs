@@ -125,6 +125,12 @@ pub(super) const STRINGS: Strings = Strings {
         "정식 버전",
         "Beta에는 정식 버전도 포함됩니다",
     ),
+    beta_switch_confirm: (
+        "Beta 채널로 전환할까요?",
+        "일상 사용에는 권장하지 않습니다. Beta 빌드는 개발자의 단일 인스턴스 실기기 테스트용으로 기본 안정성이 보장되지 않습니다.",
+        "정식 버전 유지",
+        "Beta로 전환",
+    ),
     #[cfg(feature = "release-updates")]
     return_stable: (
         "안정 버전으로 복귀",
@@ -388,7 +394,6 @@ pub(super) const STRINGS: Strings = Strings {
     island_auto_hide_never: "안 함",
     island_audio_live_title: "오디오 재생 시 아일랜드 표시",
     island_audio_live_desc: "오디오를 송수신할 때 컴팩트 알약으로 표시하고, 10초간 무음이면 자동으로 숨깁니다.",
-    island_hide_now: "아일랜드 숨기기",
     island_shelf_title: "임시 보관함",
     island_shelf_desc: "파일을 아일랜드에 잠시 올려두고 다른 앱으로 바로 끌어다 놓거나 다른 기기로 보낼 수 있습니다.",
     island_shelf_drop: "드롭하여 보관",
