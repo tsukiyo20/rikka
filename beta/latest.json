@@ -2,44 +2,44 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "e76873d425062def19bfe691412d4e5f67fc8049aefde891af8a2cdece7b679c",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.6/notes.ja.md"
+      "sha256": "6f1e11d04cc4209a281abe05ee39de4e216000ff2add9e3fdfb882ae972e72aa",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/notes.ja.md"
     },
     "ko": {
-      "sha256": "cac81f788a1ddc2112c8664553cc7a29c13ea044af960fe9a91677cdac4cb177",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.6/notes.ko.md"
+      "sha256": "71504db10888d7d12e4e74f6972b97f79169408cb81861b08911729b23f6006c",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "f204b5e1fe8f585c4355c227ba48bd84c66a1e4d23f8622cc59232877d47e77e",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.6/notes.zh-Hans.md"
+      "sha256": "5cac5e4a2ffc995e9f2ea289f3d39422be24a42595da0d256bcb1d8513998af6",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "dab0ea0ec3881cfe98bd14ae9a91b4675a02610e40ca284f8123b1261acbb373",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.6/notes.zh-Hant.md"
+      "sha256": "45e25dd7a16b5ad9a1419ddae36eb3ae38cd79a7bf49a584ce4ec67202a16412",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's New in 1.3.0-beta.6\n\n### Update Mirror & Localized Release Notes Fix\n- Restored Cloudflare R2 mirror URLs (`https://dl-rikka.tsukiyooo.com`) in both the embedded updater configuration and signed release manifests so app updates and localized release notes download directly from the mirror without falling back to GitHub.\n- Added a release tooling guard in `cargo xtask` so official builds can never be packaged or signed without `RIKKA_MIRROR_URL`.\n\n### Included from 1.3.0-beta.5\n- **Desk-Wide Audio Output Hub**: Unified `Audio output` selector in Workspace (`Off | This device | Peer A | Peer B`) with one-click bidirectional switching and zero loopback.\n- **Opt-In Local Rikka CLI**: Local IPC server and `rikka` CLI for scripting workspace presets, display switching, screen locking, file sending, and pause/resume.\n- **Zero-Duplication UI & 5-Locale Polish**: Deduplicated controls across Workspace, Sharing, and Tray, promoted per-device cards in Sharing, reordered Setup wizard permissions first, and removed hardware/protocol jargon across all 5 languages.\n",
+  "notes": "## What's New in 1.3.0-beta.7\n\n### Per-Device LAN Audio Routing (Multi-Headphone Desks)\n- Upgraded **Audio output** in **Workspace** so each online computer can independently choose where its sound plays (its own speakers/headphones or any other online computer).\n- Supports multi-headphone setups (for example, routing a gaming PC to a Mac while a work PC stays on its own headphones, or running two independent pairs simultaneously) while keeping 1-hop loop prevention built in.\n- Added quick **Play all here**, **Per device**, and **Reset all** controls so the card stays compact when idle.\n\n### Full-App Usability & Plain-Language Polish\n- Removed leftover `DDC` jargon in shared monitor setup, tray scene menus, and scene automation rules across all 5 languages.\n- Turned dead-end error and empty states into actionable controls (inline **Open Settings** on macOS permission/network prompts, **Pair Devices** in empty Sharing, and clearer shared-monitor permission guidance).\n- Promoted active device transfer cards to the top of **File transfer**, moved **Command Line & Automation** into collapsed **Advanced & Diagnostics** on **General**, and fixed the Step 1 heading in the **Setup guide**.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "b483cb35263d214a6cbf13f7862dfbed2aacd809a2343fa0d0ff39c83c4c237b",
-      "size": 18368269,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.6/Rikka-1.3.0-beta.6-macos-aarch64.tar.gz"
+      "sha256": "7a106e1fcdb96ede3fc262c586d05163ca86195f18db732928b71dfa12449437",
+      "size": 18316161,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/Rikka-1.3.0-beta.7-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "87f34de79e11cbf17d0b75af1ab92d479ff2b69a6c5e328dffc56e0632ae14e0",
-      "size": 19956380,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.6/Rikka-1.3.0-beta.6-macos-x86_64.tar.gz"
+      "sha256": "9435b983c655feb18791151f4825d5b02d74bdb3e406756e12f13b9833895044",
+      "size": 19905788,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/Rikka-1.3.0-beta.7-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "c35c3be22f9abcc263fc49b176f491e6e034931effe6a2b2c97980d0c3e70165",
-      "size": 36316440,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.6/Rikka-1.3.0-beta.6-windows-x86_64.zip"
+      "sha256": "496b6efebc3bc39b7296603ac68052aea4fc7fbee423c6b68bf23af9f92205f4",
+      "size": 36337679,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/Rikka-1.3.0-beta.7-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "5cc68e7cdc263c02be0dbe2660d0752950e7b8fbc576de8fab0238737b2e14d1",
-      "size": 41630208,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.6/Rikka-1.3.0-beta.6-windows-x86_64.msi"
+      "sha256": "f155a88923674be4a8b00643fd7d76e6b8c6f5063fe10820e6f4986f96cb15c9",
+      "size": 41682432,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/Rikka-1.3.0-beta.7-windows-x86_64.msi"
     }
   },
-  "version": "1.3.0-beta.6"
+  "version": "1.3.0-beta.7"
 }
