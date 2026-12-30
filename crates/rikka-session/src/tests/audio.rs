@@ -181,3 +181,30 @@ fn audio_crash_guard_cleans_up_on_normal_drop() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn per_device_audio_routes_support_independent_headphone_groups_and_prevent_loops() {
+    let mut opts = Options::default();
+    let (a, b, c, d): (Id, Id, Id, Id) = ("A".into(), "B".into(), "C".into(), "D".into());
+
+    // Scenario 2 & 3: C -> A and D -> B run simultaneously with zero interference.
+    opts.set_audio_route(c.clone(), Some(a.clone()));
+    opts.set_audio_route(d.clone(), Some(b.clone()));
+    assert_eq!(opts.audio_routes.get(&c), Some(&a));
+    assert_eq!(opts.audio_routes.get(&d), Some(&b));
+    assert!(!opts.audio_routes.contains_key(&a));
+    assert!(!opts.audio_routes.contains_key(&b));
+
+    // Reversing A -> C must automatically clear C -> A (no loopback).
+    opts.set_audio_route(a.clone(), Some(c.clone()));
+    assert_eq!(opts.audio_routes.get(&a), Some(&c));
+    assert!(!opts.audio_routes.contains_key(&c));
+    // Independent group D -> B stays intact!
+    assert_eq!(opts.audio_routes.get(&d), Some(&b));
+
+    // Attempting to make D forward into A (while A -> C) resets A to local so
+    // no 2-hop chain D -> A -> C can ever form.
+    opts.set_audio_route(d.clone(), Some(a.clone()));
+    assert_eq!(opts.audio_routes.get(&d), Some(&a));
+    assert!(!opts.audio_routes.contains_key(&a));
+}

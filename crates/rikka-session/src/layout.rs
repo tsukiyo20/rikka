@@ -62,6 +62,10 @@ pub(super) struct Layout {
     #[serde(default)]
     pub audio_sink_rev: u64,
     #[serde(default)]
+    pub audio_routes: BTreeMap<Id, Id>,
+    #[serde(default)]
+    pub audio_routes_rev: u64,
+    #[serde(default)]
     pub relay: bool,
     #[serde(default)]
     pub app_version: String,
@@ -493,9 +497,36 @@ impl Hub {
             self.vault.options.audio_mode_rev = layout.audio_mode_rev;
             persist_audio = true;
         }
-        if layout.audio_sink_rev > self.vault.options.audio_sink_rev {
+        if layout.audio_routes_rev > self.vault.options.audio_routes_rev {
+            self.vault.options.audio_routes = layout.audio_routes.clone();
+            self.vault.options.sanitize_audio_routes();
+            self.vault.options.audio_routes_rev = layout.audio_routes_rev;
+            self.vault.options.audio_sink = layout.audio_sink.clone();
+            self.vault.options.audio_sink_rev =
+                self.vault.options.audio_sink_rev.max(layout.audio_sink_rev);
+            persist_audio = true;
+        } else if layout.audio_routes_rev == 0
+            && layout.audio_sink_rev > self.vault.options.audio_sink_rev
+        {
             self.vault.options.audio_sink = layout.audio_sink.clone();
             self.vault.options.audio_sink_rev = layout.audio_sink_rev;
+            self.vault.options.audio_routes.clear();
+            if let Some(sink) = layout.audio_sink.as_ref() {
+                if local.id != *sink {
+                    self.vault
+                        .options
+                        .audio_routes
+                        .insert(local.id.clone(), sink.clone());
+                }
+                for peer_id in self.live.keys() {
+                    if peer_id != sink {
+                        self.vault
+                            .options
+                            .audio_routes
+                            .insert(peer_id.clone(), sink.clone());
+                    }
+                }
+            }
             persist_audio = true;
         }
         if persist_audio {

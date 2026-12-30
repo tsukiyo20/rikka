@@ -473,10 +473,8 @@ pub(super) const STRINGS: Strings = Strings {
     audio_mute_local_title: "전송 중 로컬 스피커 자동 음소거",
     audio_mute_local_desc: "다른 기기가 이 기기의 소리를 수신하는 동안 로컬 출력을 자동으로 음소거합니다.",
     audio_hub_title: "오디오 출력",
-    audio_hub_off: "끄기",
-    audio_hub_off_hint: "각 기기가 자체 스피커로 독립 재생",
-    audio_hub_receiving_all: "연결된 기기의 소리를 이 기기로 모아 재생 중",
-    audio_hub_sending_to: "이 기기의 소리를 다음 기기로 전송 중:",
+    audio_all_here: "모두 이 기기에서 재생",
+    audio_reset_all: "모두 초기화",
 
     gen_subtitle: "외관, 언어, 시작 설정 및 링크 진단",
     gen_section_appearance: "외관 및 언어",

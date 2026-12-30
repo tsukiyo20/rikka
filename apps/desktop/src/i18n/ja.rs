@@ -473,10 +473,8 @@ pub(super) const STRINGS: Strings = Strings {
     audio_mute_local_title: "転送中は本機スピーカーを自動ミュート",
     audio_mute_local_desc: "他のデバイスが本機の音声を受信している間、本機の出力を自動でミュートします。",
     audio_hub_title: "オーディオ出力",
-    audio_hub_off: "オフ",
-    audio_hub_off_hint: "各デバイスがそれぞれのスピーカーで再生",
-    audio_hub_receiving_all: "接続中の端末の音声をこのデバイスに集約中",
-    audio_hub_sending_to: "このデバイスの音声を転送中：",
+    audio_all_here: "すべて本機で再生",
+    audio_reset_all: "すべて戻す",
 
     gen_subtitle: "外観・言語・起動設定とリンク診断",
     gen_section_appearance: "外観と言語",

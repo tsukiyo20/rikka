@@ -72,7 +72,29 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
             Command::SetIslandShortcut(shortcut) => s.options.island_shortcut = shortcut,
             Command::SetKvmShortcut(shortcut) => s.options.kvm_shortcut = shortcut,
             Command::SetKvmAutoRelay(on) => s.options.kvm_auto_relay = on,
+            Command::SetAudioRoute { source, target } => {
+                s.options.set_audio_route(source, target);
+                s.options.audio_sink = None;
+                s.options.audio_sink_rev = s.options.audio_sink_rev.saturating_add(1);
+            }
             Command::SetAudioSink(target) => {
+                s.options.audio_routes.clear();
+                if let Some(sink) = target.as_ref() {
+                    if s.local_id != *sink {
+                        s.options
+                            .audio_routes
+                            .insert(s.local_id.clone(), sink.clone());
+                    }
+                    for d in &s.devices {
+                        if d.trusted
+                            && matches!(d.state, rikka_session::State::Connected)
+                            && d.id != *sink
+                        {
+                            s.options.audio_routes.insert(d.id.clone(), sink.clone());
+                        }
+                    }
+                }
+                s.options.audio_routes_rev = s.options.audio_routes_rev.saturating_add(1);
                 s.options.audio_sink = target;
                 s.options.audio_sink_rev = s.options.audio_sink_rev.saturating_add(1);
             }

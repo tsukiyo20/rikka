@@ -59,7 +59,9 @@ impl Hub {
                 extended_keys: true,
                 extended_mouse: true,
                 extended_gestures: true,
-                audio_want: s.options.audio_sink.as_deref() == Some(local.id.as_str()) && d.trusted,
+                audio_want: s.options.audio_routes.get(id).map(String::as_str)
+                    == Some(local.id.as_str())
+                    && d.trusted,
                 audio_allow: !s.options.audio_block_send.contains(id) && d.trusted,
                 audio_supported: self.audio.capture_supported(),
                 audio_opus: true,
@@ -67,6 +69,8 @@ impl Hub {
                 audio_mode_rev: s.options.audio_mode_rev,
                 audio_sink: s.options.audio_sink.clone(),
                 audio_sink_rev: s.options.audio_sink_rev,
+                audio_routes: s.options.audio_routes.clone(),
+                audio_routes_rev: s.options.audio_routes_rev,
                 relay,
                 app_version: local.app_version.clone(),
                 neighbors: s

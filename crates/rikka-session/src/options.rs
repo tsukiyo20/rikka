@@ -85,6 +85,16 @@ pub struct Options {
     /// can switch or turn off the active audio output hub in one click.
     #[serde(default)]
     pub audio_sink_rev: u64,
+    /// Per-device LAN audio routing map (`source_device_id -> target_device_id`).
+    /// Absent source devices play on their own local speakers/headphones.
+    /// Invariant: max 1-hop forest (no device is simultaneously a source and a target),
+    /// making loopback structurally impossible while supporting multiple independent
+    /// headphone receivers (e.g. `C -> A` and `D -> B` simultaneously).
+    #[serde(default)]
+    pub audio_routes: BTreeMap<Id, Id>,
+    /// Lamport revision counter for `audio_routes`, synced across connected peers.
+    #[serde(default)]
+    pub audio_routes_rev: u64,
     /// Trusted peers explicitly blocked from receiving this computer's system
     /// audio. Empty by default so paired devices can listen in one click.
     #[serde(default)]
@@ -152,6 +162,8 @@ impl Default for Options {
             audio_receive: BTreeSet::new(),
             audio_sink: None,
             audio_sink_rev: 0,
+            audio_routes: BTreeMap::new(),
+            audio_routes_rev: 0,
             audio_block_send: BTreeSet::new(),
             audio_volume: BTreeMap::new(),
             audio_muted: BTreeSet::new(),
@@ -168,8 +180,35 @@ impl Default for Options {
     }
 }
 
+impl Options {
+    /// Update a single device's audio output target while preserving the max
+    /// 1-hop forest invariant (no device can simultaneously send and receive).
+    pub fn set_audio_route(&mut self, source: Id, target: Option<Id>) {
+        match target {
+            Some(dst) if dst != source => {
+                // Target becomes a local receiver; any prior forwarding from `dst` stops.
+                self.audio_routes.remove(&dst);
+                // Source stops receiving from anyone so audio is never chained 2+ hops.
+                self.audio_routes.retain(|_, v| v != &source);
+                self.audio_routes.insert(source, dst);
+            }
+            _ => {
+                self.audio_routes.remove(&source);
+            }
+        }
+        self.audio_routes_rev = self.audio_routes_rev.saturating_add(1);
+    }
+
+    /// Enforce the 1-hop forest invariant on an externally synced route map.
+    pub fn sanitize_audio_routes(&mut self) {
+        self.audio_routes.retain(|src, dst| src != dst);
+        let targets: BTreeSet<Id> = self.audio_routes.values().cloned().collect();
+        self.audio_routes.retain(|src, _| !targets.contains(src));
+    }
+}
+
 impl Hub {
-    pub(super) fn update_options(&mut self, cmd: Command) -> bool {
+    pub(super) fn update_options(&mut self, cmd: Command, local_id: &str) -> bool {
         let revoke = cmd.restricts();
         let mut next = self.vault.clone();
         match cmd {
@@ -296,7 +335,33 @@ impl Hub {
             Command::SetClipboard(id, false) => {
                 next.options.clipboard.remove(&id);
             }
+            Command::SetAudioRoute { source, target } => {
+                next.options.set_audio_route(source, target);
+                next.options.audio_sink = None;
+                next.options.audio_sink_rev = next.options.audio_sink_rev.saturating_add(1);
+            }
             Command::SetAudioSink(target) => {
+                next.options.audio_routes.clear();
+                if let Some(sink) = target.as_ref() {
+                    if local_id != sink.as_str() {
+                        next.options
+                            .audio_routes
+                            .insert(local_id.to_owned(), sink.clone());
+                    }
+                    for peer_id in self
+                        .live
+                        .iter()
+                        .filter(|(_, a)| a.state == State::Connected)
+                        .map(|(id, _)| id)
+                    {
+                        if peer_id != sink {
+                            next.options
+                                .audio_routes
+                                .insert(peer_id.clone(), sink.clone());
+                        }
+                    }
+                }
+                next.options.audio_routes_rev = next.options.audio_routes_rev.saturating_add(1);
                 next.options.audio_sink = target;
                 next.options.audio_sink_rev = next.options.audio_sink_rev.saturating_add(1);
             }

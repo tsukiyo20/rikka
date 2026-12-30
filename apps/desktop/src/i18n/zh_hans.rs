@@ -457,10 +457,8 @@ pub(super) const STRINGS: Strings = Strings {
     audio_mute_local_title: "转发时自动静音本机扬声器",
     audio_mute_local_desc: "当其他设备正在收听本机声音时，自动静音本机输出避免两边同时发声。",
     audio_hub_title: "音频输出",
-    audio_hub_off: "关闭",
-    audio_hub_off_hint: "各台电脑分别从本机扬声器播放",
-    audio_hub_receiving_all: "所有在线电脑的声音正汇聚到本机播放",
-    audio_hub_sending_to: "本机声音正转发到以下设备播放：",
+    audio_all_here: "全部汇到本机",
+    audio_reset_all: "全部恢复本机",
 
     gen_subtitle: "外观、语言、启动项与局域网诊断",
     gen_section_appearance: "外观与语言",
