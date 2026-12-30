@@ -564,12 +564,12 @@ pub fn install_island(
             + if media_open { 48.0_f32 } else { 0.0_f32 };
         let (width, height) = match cur_mode {
             IslandMode::Closed => return,
-            IslandMode::Compact => (296.0_f32, 48.0_f32),
+            IslandMode::Compact => (310.0_f32, 62.0_f32),
             IslandMode::Expanded => match bucket {
-                0 => (412.0_f32, 138.0_f32 + extra_h),
-                1 => (488.0_f32, 152.0_f32 + extra_h),
-                2 => (568.0_f32, 154.0_f32 + extra_h),
-                _ => (648.0_f32, 154.0_f32 + extra_h),
+                0 => (426.0_f32, 152.0_f32 + extra_h),
+                1 => (502.0_f32, 166.0_f32 + extra_h),
+                2 => (582.0_f32, 168.0_f32 + extra_h),
+                _ => (662.0_f32, 168.0_f32 + extra_h),
             },
         };
         let position = desktop::displays()
@@ -578,11 +578,7 @@ pub fn install_island(
             .or_else(|| desktop::displays().into_iter().next())
             .map(|d| {
                 let x = d.bounds.origin.x.0 + ((d.bounds.size.width.0 - width) * 0.5).max(8.0);
-                let top_inset = if cfg!(target_os = "macos") {
-                    38.0
-                } else {
-                    10.0
-                };
+                let top_inset = if cfg!(target_os = "macos") { 31.0 } else { 4.0 };
                 let y = d.bounds.origin.y.0 + top_inset;
                 WindowPosition::At(point(px(x), px(y)))
             })
@@ -593,6 +589,7 @@ pub fn install_island(
         attrs.close_on_escape = Some(true);
         attrs.close_on_blur = Some(false);
         attrs.transparent = Some(true);
+        attrs.shadow = Some(false);
         attrs.activate = Some(false);
         let send = dispatch.clone();
         let open_devs = open_devices.clone();
@@ -654,7 +651,7 @@ pub(super) fn island_surface(
 
     view()
         .flex_1()
-        .p(px(5.))
+        .p(px(12.))
         .on_mouse_enter(move |_: &nsh_core::MouseEvent| {
             hovered_island.set(true);
             if render_mode == IslandMode::Compact {
@@ -690,7 +687,7 @@ pub(super) fn island_surface(
                 .bg(theme::island_bg())
                 .border_1()
                 .border_color(theme::island_border())
-                .shadow_lg()
+                .shadow_md()
                 .bind_translate_y(&slide_y)
                 .bind_scale(&scale)
                 .bind_opacity(&opacity)

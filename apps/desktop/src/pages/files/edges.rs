@@ -115,6 +115,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
         attrs.close_on_blur = Some(false);
         attrs.activate = Some(false);
         attrs.transparent = Some(true);
+        attrs.shadow = Some(false);
         let mut window = desktop::window().kind(WindowKind::Popup);
         let (language, screen) = state.with(|s| {
             let screen = target.zone.and_then(|z| {
@@ -457,6 +458,7 @@ fn install_card(state: Signal<Snapshot>) {
         attrs.close_on_blur = Some(false);
         attrs.activate = Some(false);
         attrs.transparent = Some(true);
+        attrs.shadow = Some(false);
         let window = desktop::window()
             .kind(WindowKind::Popup)
             .default_size(nsh_core::prelude::size(px(320.), px(96.)))
