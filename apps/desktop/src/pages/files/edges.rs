@@ -177,7 +177,11 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                 .default_size(nsh_core::prelude::size(px(w_px), px(h_px)))
                 .default_position(WindowPosition::At(point(px(x), px(y))));
         } else {
-            attrs.pointer_events = Some(WindowPointerEvents::None);
+            // Keep default `Auto` pointer events because NSH `run_app` does not
+            // grant `capabilities.windows.overlay` (which would reject
+            // `WindowPointerEvents::None` and refuse to open the HUD). The pill
+            // is positioned 24px away from the cursor with `activate = false`.
+            attrs.pointer_events = Some(WindowPointerEvents::Auto);
             let hud_w = 300.0_f32;
             let hud_h = 84.0_f32;
             let pos = cursor_hud_position(hud_w, hud_h).unwrap_or(WindowPosition::Center);
