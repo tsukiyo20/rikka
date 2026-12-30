@@ -2,44 +2,44 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "6f1e11d04cc4209a281abe05ee39de4e216000ff2add9e3fdfb882ae972e72aa",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/notes.ja.md"
+      "sha256": "44c985be402f807dc7b2601b82814619615280c52ae72dd88765b2067f61cc5b",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/notes.ja.md"
     },
     "ko": {
-      "sha256": "71504db10888d7d12e4e74f6972b97f79169408cb81861b08911729b23f6006c",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/notes.ko.md"
+      "sha256": "b0acee3a2d8f29efdcff98baeb9c6ff61b6e537fc76212d4364aa7c47a6eaf9e",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "5cac5e4a2ffc995e9f2ea289f3d39422be24a42595da0d256bcb1d8513998af6",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/notes.zh-Hans.md"
+      "sha256": "fca184bea7fd9edfba371b1933a0a73d5a21a5701850358c8286ad4c8c11a88d",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "45e25dd7a16b5ad9a1419ddae36eb3ae38cd79a7bf49a584ce4ec67202a16412",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/notes.zh-Hant.md"
+      "sha256": "0613d96d3500736dbe826ca67354d0f5d9e3515a7497f1154db27d5c0396427c",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's New in 1.3.0-beta.7\n\n### Per-Device LAN Audio Routing (Multi-Headphone Desks)\n- Upgraded **Audio output** in **Workspace** so each online computer can independently choose where its sound plays (its own speakers/headphones or any other online computer).\n- Supports multi-headphone setups (for example, routing a gaming PC to a Mac while a work PC stays on its own headphones, or running two independent pairs simultaneously) while keeping 1-hop loop prevention built in.\n- Added quick **Play all here**, **Per device**, and **Reset all** controls so the card stays compact when idle.\n\n### Full-App Usability & Plain-Language Polish\n- Removed leftover `DDC` jargon in shared monitor setup, tray scene menus, and scene automation rules across all 5 languages.\n- Turned dead-end error and empty states into actionable controls (inline **Open Settings** on macOS permission/network prompts, **Pair Devices** in empty Sharing, and clearer shared-monitor permission guidance).\n- Promoted active device transfer cards to the top of **File transfer**, moved **Command Line & Automation** into collapsed **Advanced & Diagnostics** on **General**, and fixed the Step 1 heading in the **Setup guide**.\n",
+  "notes": "## What's New in 1.3.0-beta.8\n\n### Redesigned Rikka Island & Temporary File Shelf\n- **Obsidian Dynamic Island UI**: Renamed from File Drop Island to **Rikka Island** with a dedicated sidebar tab, Apple-style obsidian capsule aesthetics, organic spring morphing, and hover-reveal dismiss (no permanent close button clutter).\n- **Temporary File Shelf**: Park local files on Rikka Island with zero disk copying, rendered as draggable real image thumbnails & file-type cards — drag straight into any app or forward to another online computer in one click.\n- **Live Activities & Remote Now Playing**: Active file transfers and live LAN audio surface automatically as compact pills (auto-hiding after 10s of silence). Windows playback syncs song/video titles, artwork, and Play/Pause controls to Rikka Island with graceful fallback.\n- **Quick Controls & Idle Auto-Hide**: Built-in Audio, Shared Monitor, Lock All, and Pause/Resume quick actions, plus configurable inactivity auto-hide (default 30s).\n\n### Smoother Cross-Screen Drag & Shared Monitor Hub\n- **Direct Chat & Browser Drops**: Files up to 50 MB now stage ahead of time for instant Win ↔ Mac drops straight into chat apps and browsers, with macOS drag thumbnails and a cursor-near progress HUD.\n- **Unified Shared Monitor Card**: Always discoverable on Workspace with embedded shortcut recording and auto-follow input controls.\n- **Helpful Hover Tips & Open Source Card**: Added unobtrusive `ⓘ` tooltips for key controls and a top-of-General GitHub Star, feedback, and website card.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "7a106e1fcdb96ede3fc262c586d05163ca86195f18db732928b71dfa12449437",
-      "size": 18316161,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/Rikka-1.3.0-beta.7-macos-aarch64.tar.gz"
+      "sha256": "1c2c2532e4ccd5b8e6c14228e2dd78bddedab943248c5b81ec5805fd687c10e2",
+      "size": 18440114,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/Rikka-1.3.0-beta.8-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "9435b983c655feb18791151f4825d5b02d74bdb3e406756e12f13b9833895044",
-      "size": 19905788,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/Rikka-1.3.0-beta.7-macos-x86_64.tar.gz"
+      "sha256": "1f96429c6990164fa77f2c31fab014313333b54643ead6e02c9039e656b76cdc",
+      "size": 20036656,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/Rikka-1.3.0-beta.8-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "496b6efebc3bc39b7296603ac68052aea4fc7fbee423c6b68bf23af9f92205f4",
-      "size": 36337679,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/Rikka-1.3.0-beta.7-windows-x86_64.zip"
+      "sha256": "04febd73ceb31094f01cadacc406ff9db3d887727acdad4e0faba2bd1852c64e",
+      "size": 36565439,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/Rikka-1.3.0-beta.8-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "f155a88923674be4a8b00643fd7d76e6b8c6f5063fe10820e6f4986f96cb15c9",
-      "size": 41682432,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.7/Rikka-1.3.0-beta.7-windows-x86_64.msi"
+      "sha256": "aba3f174c947847cdcef76d43582cfcd3f33aaea85daa406c3163a002275a4a0",
+      "size": 41922560,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/Rikka-1.3.0-beta.8-windows-x86_64.msi"
     }
   },
-  "version": "1.3.0-beta.7"
+  "version": "1.3.0-beta.8"
 }
