@@ -148,6 +148,7 @@ pub(crate) fn version_row(
     lang: crate::i18n::Lang,
     beta: bool,
     dispatch: crate::pages::devices::Dispatcher,
+    request_beta_confirm: impl Fn() + Copy + 'static,
 ) -> nsh_core::prelude::View {
     use crate::ui::*;
     let t = crate::i18n::strings(lang);
@@ -200,7 +201,11 @@ pub(crate) fn version_row(
                     title,
                     hint,
                     segmented(&[(stable, false), ("Beta", true)], beta, move |enabled| {
-                        dispatch(rikka_session::Command::SetBetaUpdates(enabled))
+                        if enabled && !beta {
+                            request_beta_confirm();
+                        } else if !enabled && beta {
+                            dispatch(rikka_session::Command::SetBetaUpdates(false));
+                        }
                     }),
                 ))
                 .child(line())
@@ -208,7 +213,7 @@ pub(crate) fn version_row(
         }
         return version;
     }
-    let _ = (t.updates, beta, dispatch);
+    let _ = (t.updates, beta, dispatch, request_beta_confirm);
     version_setting(env!("CARGO_PKG_VERSION"), pill(std::env::consts::ARCH))
 }
 

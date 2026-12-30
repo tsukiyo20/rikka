@@ -125,6 +125,12 @@ pub(super) const STRINGS: Strings = Strings {
     update_available: "新しいバージョンがあります",
     #[cfg(feature = "release-updates")]
     update_channel: ("更新チャンネル", "安定版", "Beta には安定版も含まれます"),
+    beta_switch_confirm: (
+        "Beta チャンネルに切り替えますか？",
+        "日常利用には推奨されません。Beta 版は作者の実機テスト用であり、基本的な安定性は保証されません。",
+        "安定版のまま",
+        "Beta に切替",
+    ),
     #[cfg(feature = "release-updates")]
     return_stable: (
         "安定版に戻す",
@@ -388,7 +394,6 @@ pub(super) const STRINGS: Strings = Strings {
     island_auto_hide_never: "しない",
     island_audio_live_title: "音声再生中にアイランド表示",
     island_audio_live_desc: "音声の送受信中にコンパクト表示し、無音が 10 秒続くと自動で隠れます。",
-    island_hide_now: "アイランドを閉じる",
     island_shelf_title: "シェルフ",
     island_shelf_desc: "ファイルをアイランドに一時保管し、別のアプリへドラッグしたり他の端末へ送信できます。",
     island_shelf_drop: "ドロップして保管",

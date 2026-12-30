@@ -127,6 +127,12 @@ pub(super) const STRINGS: Strings = Strings {
     update_available: "A new version of Rikka is available",
     #[cfg(feature = "release-updates")]
     update_channel: ("Update channel", "Stable", "Beta includes stable releases"),
+    beta_switch_confirm: (
+        "Switch to Beta channel?",
+        "Not recommended for daily use. Beta builds are used by the author for single-instance live testing and do not guarantee baseline stability.",
+        "Stay on Stable",
+        "Switch to Beta",
+    ),
     #[cfg(feature = "release-updates")]
     return_stable: (
         "Return to Stable",
@@ -390,7 +396,6 @@ pub(super) const STRINGS: Strings = Strings {
     island_auto_hide_never: "Never",
     island_audio_live_title: "Show live audio activity",
     island_audio_live_desc: "Appear as a compact pill while sending or receiving sound, then hide after 10s of silence.",
-    island_hide_now: "Hide island",
     island_shelf_title: "Shelf",
     island_shelf_desc: "Drop files onto Rikka Island to park them temporarily, then drag them into any app or send them to another device.",
     island_shelf_drop: "Drop to stash",
