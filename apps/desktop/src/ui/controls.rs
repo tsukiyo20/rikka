@@ -75,17 +75,17 @@ pub fn heading(label: &'static str) -> impl IntoElement {
         .text_size(px(14.))
 }
 
-/// Subtle muted `ⓘ` icon that reveals an obsidian floating tip bubble on hover.
-pub fn info_tip(tip: &'static str) -> View {
-    let open = signal(false);
-    view()
-        .relative()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .on_mouse_enter(move |_: &nsh_core::MouseEvent| open.set(true))
-        .on_mouse_leave(move |_: &nsh_core::MouseEvent| open.set(false))
-        .child(
+/// Subtle muted `ⓘ` toggle button that expands an inline tip box without
+/// ever overlapping neighboring cards or text.
+pub fn info_tip_button(label: &'static str, open: Signal<bool>) -> impl IntoElement {
+    button()
+        .accessibility_label(format!("{label} info"))
+        .on_press(move || open.update(|v| *v = !*v))
+        .rounded(px(999.))
+        .cursor(Cursor::Pointer)
+        .focus(focus_ring)
+        .child(dynamic(move || {
+            let active = open.get();
             view()
                 .w(px(18.))
                 .h(px(18.))
@@ -93,30 +93,40 @@ pub fn info_tip(tip: &'static str) -> View {
                 .items_center()
                 .justify_center()
                 .rounded(px(999.))
-                .child(glyph(INFO, 13.5, theme::muted())),
-        )
-        .child(dynamic(move || {
-            if !open.get() {
-                return view();
-            }
-            view()
-                .absolute()
-                .top(px(22.))
-                .left(px(0.))
-                .w(px(244.))
-                .px(px(10.))
-                .py(px(8.))
-                .rounded(px(10.))
-                .bg(theme::island_bg())
-                .border_1()
-                .border_color(theme::island_border())
-                .shadow_lg()
-                .child(
-                    text(tip)
-                        .text_size(px(11.5))
-                        .text_color(theme::island_ink()),
-                )
+                .bg(if active {
+                    theme::accent_tint()
+                } else {
+                    theme::sidebar_bg()
+                })
+                .child(glyph(
+                    INFO,
+                    13.5,
+                    if active {
+                        theme::accent()
+                    } else {
+                        theme::muted()
+                    },
+                ))
         }))
+}
+
+/// Inline collapsible explanation box paired with `info_tip_button`.
+pub fn info_tip_box(open: Signal<bool>, tip: &'static str) -> impl IntoElement {
+    dynamic(move || {
+        if !open.get() {
+            return view();
+        }
+        view()
+            .w_full()
+            .mt(px(4.))
+            .px(px(11.))
+            .py(px(8.))
+            .rounded(px(9.))
+            .bg(theme::pin_bg())
+            .border_1()
+            .border_color(theme::card_border())
+            .child(text(tip).text_size(px(11.5)).text_color(theme::ink()))
+    })
 }
 
 pub fn setting_row(
@@ -142,14 +152,15 @@ fn setting_row_inner(
     tip: Option<&'static str>,
     control: impl IntoElement,
 ) -> View {
+    let tip_open = signal(false);
     let mut title_row = view().flex_row().items_center().gap(px(5.)).child(
         text(title)
             .text_size(px(13.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(theme::ink()),
     );
-    if let Some(tip_text) = tip {
-        title_row = title_row.child(info_tip(tip_text));
+    if tip.is_some() {
+        title_row = title_row.child(info_tip_button(title, tip_open));
     }
     let mut left = view()
         .flex_1()
@@ -161,7 +172,7 @@ fn setting_row_inner(
     if !sub.is_empty() {
         left = left.child(caption(sub));
     }
-    view()
+    let top_row = view()
         .w_full()
         .min_h(px(48.))
         .py(px(10.))
@@ -170,7 +181,15 @@ fn setting_row_inner(
         .justify_between()
         .gap(px(16.))
         .child(left)
-        .child(control)
+        .child(control);
+    let Some(tip_text) = tip else {
+        return top_row;
+    };
+    view()
+        .w_full()
+        .flex_col()
+        .child(top_row)
+        .child(view().pb(px(4.)).child(info_tip_box(tip_open, tip_text)))
 }
 
 pub fn toggle_switch(

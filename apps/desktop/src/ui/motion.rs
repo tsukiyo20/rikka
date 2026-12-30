@@ -13,23 +13,37 @@ pub fn spring_to(val: AnimatedValue, token: Signal<u64>, current: Signal<f32>, t
 
 /// Organic slightly-underdamped spring (zeta = 0.80) for Dynamic Island morphing
 /// (`scale`, `translate_y`, `opacity`) with subtle Apple-style physical bounce.
-pub fn spring_bounce(
-    val: AnimatedValue,
-    token: Signal<u64>,
-    current: Signal<f32>,
-    target: f32,
-    epsilon: f32,
-) {
-    spring_with(
-        val,
-        token,
-        current,
-        target,
-        26.0,
-        0.80,
-        epsilon,
-        epsilon * 4.0,
-    );
+/// Avoids window-scoped signals so closing an overlay window mid-animation
+/// never panics on a disposed signal owner.
+pub fn spring_bounce(val: AnimatedValue, start: f32, target: f32, epsilon: f32) {
+    if nsh_core::element::reduce_motion() {
+        val.set(target);
+        return;
+    }
+    val.set(start);
+    spawn(async move {
+        let mut pos = start;
+        let mut vel = 0.0_f32;
+        let mut last = std::time::Instant::now();
+        let omega = 26.0_f32;
+        let zeta = 0.80_f32;
+        let vel_eps = epsilon * 4.0;
+        for _ in 0..180 {
+            next_frame().await;
+            let now = std::time::Instant::now();
+            let dt = (now - last).as_secs_f32().clamp(0.001, 0.033);
+            last = now;
+            let disp = pos - target;
+            let acc = -omega * omega * disp - 2.0 * zeta * omega * vel;
+            vel += acc * dt;
+            pos += vel * dt;
+            if (pos - target).abs() < epsilon && vel.abs() < vel_eps {
+                val.set(target);
+                break;
+            }
+            val.set(pos);
+        }
+    });
 }
 
 #[allow(clippy::too_many_arguments)]

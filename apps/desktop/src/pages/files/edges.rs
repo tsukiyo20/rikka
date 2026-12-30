@@ -69,7 +69,15 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                     })
                     .map(|f| f.number);
                 let edge_enabled = info.direct_files || (s.options.edge_drag_drop && info.files);
-                ((edge_enabled && (info.drop_zone.is_some() || info.drop_preview))
+                let receiving_drag = s.transfers.get(&d.id).is_some_and(|f| {
+                    f.native_drop
+                        && matches!(
+                            f.phase,
+                            Phase::Receiving | Phase::Preparing | Phase::Verifying
+                        )
+                });
+                ((edge_enabled
+                    && (info.drop_zone.is_some() || info.drop_preview || receiving_drag))
                     || (info.direct_files && ready.is_some()))
                 .then(|| Target {
                     dest: match s.options.drop_destinations.get(&d.id).cloned() {
@@ -169,7 +177,11 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                 .default_size(nsh_core::prelude::size(px(w_px), px(h_px)))
                 .default_position(WindowPosition::At(point(px(x), px(y))));
         } else {
-            attrs.pointer_events = Some(WindowPointerEvents::None);
+            // Keep default `Auto` pointer events because NSH `run_app` does not
+            // grant `capabilities.windows.overlay` (which would reject
+            // `WindowPointerEvents::None` and refuse to open the HUD). The pill
+            // is positioned 24px away from the cursor with `activate = false`.
+            attrs.pointer_events = Some(WindowPointerEvents::Auto);
             let hud_w = 300.0_f32;
             let hud_h = 84.0_f32;
             let pos = cursor_hud_position(hud_w, hud_h).unwrap_or(WindowPosition::Center);

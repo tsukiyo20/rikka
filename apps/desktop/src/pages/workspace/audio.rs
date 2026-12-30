@@ -97,6 +97,7 @@ pub(super) fn card(
             }));
     }
 
+    let audio_tip_open = signal(false);
     let header = view()
         .w_full()
         .flex_row()
@@ -115,9 +116,18 @@ pub(super) fn card(
                         .text_color(theme::ink())
                         .text_size(px(13.5)),
                 )
-                .child(crate::ui::info_tip(t.tip_audio_hub)),
+                .child(crate::ui::info_tip_button(
+                    t.audio_hub_title,
+                    audio_tip_open,
+                )),
         )
         .child(header_right);
+
+    let header = view()
+        .w_full()
+        .flex_col()
+        .child(header)
+        .child(crate::ui::info_tip_box(audio_tip_open, t.tip_audio_hub));
 
     let mut card = theme::sheet()
         .w_full()

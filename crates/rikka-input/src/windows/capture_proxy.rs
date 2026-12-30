@@ -22,9 +22,12 @@ use std::{
     time::Duration,
 };
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE},
+    Foundation::{
+        CloseHandle, ERROR_PIPE_BUSY, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE,
+        INVALID_HANDLE_VALUE,
+    },
     Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, OPEN_EXISTING, ReadFile, WriteFile},
-    System::IO::CancelIoEx,
+    System::{IO::CancelIoEx, Pipes::WaitNamedPipeW},
 };
 
 const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(200);
@@ -187,23 +190,33 @@ fn wide(s: &str) -> Vec<u16> {
 
 fn open_pipe(name: &str, access: u32) -> Option<HANDLE> {
     let w = wide(name);
-    // SAFETY: `w` is NUL-terminated UTF-16.
-    let h = unsafe {
-        CreateFileW(
-            w.as_ptr(),
-            access,
-            0,
-            null_mut(),
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            null_mut(),
-        )
-    };
-    if h.is_null() || h == INVALID_HANDLE_VALUE {
-        None
-    } else {
-        Some(h)
+    for _ in 0..8 {
+        // SAFETY: `w` is NUL-terminated UTF-16.
+        let h = unsafe {
+            CreateFileW(
+                w.as_ptr(),
+                access,
+                0,
+                null_mut(),
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                null_mut(),
+            )
+        };
+        if !h.is_null() && h != INVALID_HANDLE_VALUE {
+            return Some(h);
+        }
+        // SAFETY: `GetLastError` is a stateless thread-local Win32 error query.
+        let err = unsafe { GetLastError() };
+        if err == ERROR_PIPE_BUSY {
+            // SAFETY: `w` is NUL-terminated UTF-16; waits up to 250 ms for the
+            // server pipe instance to finish disconnecting and accept again.
+            let _ = unsafe { WaitNamedPipeW(w.as_ptr(), 250) };
+            continue;
+        }
+        break;
     }
+    None
 }
 
 fn start_connection() -> Option<Arc<Connection>> {
