@@ -27,7 +27,7 @@ body:
         1. Open Rikka on Computer A and Computer B
         2. ...
     validations:
-      required: true
+      required: false
 
   - type: input
     id: versions
@@ -36,7 +36,7 @@ body:
       description: Include the app version, OS version, architecture, and installation type (DMG / MSI / Portable ZIP / cargo).
       placeholder: "A: Rikka 1.0.8, Windows 11 x64 (MSI) | B: Rikka 1.0.8, macOS 15 arm64 (DMG)"
     validations:
-      required: true
+      required: false
 
   - type: dropdown
     id: network
@@ -49,7 +49,7 @@ body:
         - VPN / Virtual adapter active
         - Other
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: logs
@@ -66,4 +66,4 @@ body:
       label: Privacy check
       options:
         - label: I have removed personal data, pairing codes, private keys, and never attached a database or identity file.
-          required: true
+          required: false

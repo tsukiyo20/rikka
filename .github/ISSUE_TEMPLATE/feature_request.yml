@@ -23,7 +23,7 @@ body:
       label: Proposed solution
       description: Describe how you would expect this feature to behave.
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: alternatives

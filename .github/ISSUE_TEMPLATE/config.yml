@@ -1,4 +1,4 @@
-blank_issues_enabled: false
+blank_issues_enabled: true
 contact_links:
   - name: Security Vulnerability (Private Report)
     url: https://github.com/tsukiyolab/rikka/security/advisories/new
