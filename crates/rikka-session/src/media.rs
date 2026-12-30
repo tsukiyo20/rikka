@@ -30,6 +30,7 @@ pub(super) enum Message {
 #[derive(Default)]
 pub(super) struct MediaState {
     local: Option<NowPlaying>,
+    local_cached: Option<CachedPeerMedia>,
     poll_in_flight: bool,
     peers: BTreeMap<Id, CachedPeerMedia>,
 }
@@ -133,6 +134,7 @@ impl Hub {
     /// machine is actively forwarding audio to at least one peer.
     pub(super) fn poll_local_media(&mut self, tasks: &mut JoinSet<Event>) {
         if self.audio.sending.is_empty() {
+            self.media.local_cached = None;
             if self.media.local.take().is_some() {
                 for a in self.live.values().filter(|a| a.state == State::Connected) {
                     send(a.conn.clone(), Message::Update(None), tasks);
@@ -166,6 +168,14 @@ impl Hub {
             "syncing local Now Playing metadata to audio peers"
         );
         self.media.local = sanitized.clone();
+        self.media.local_cached = sanitized.as_ref().map(|clean| CachedPeerMedia {
+            title: clean.title.clone(),
+            artist: clean.artist.clone(),
+            artwork_path: clean
+                .artwork
+                .as_deref()
+                .and_then(|bytes| cache_artwork("local", bytes)),
+        });
         for id in &self.audio.sending {
             if let Some(a) = self.live.get(id).filter(|a| a.state == State::Connected) {
                 send(a.conn.clone(), Message::Update(sanitized.clone()), tasks);
@@ -205,6 +215,10 @@ impl Hub {
     }
 
     pub(super) fn toggle_peer_media_play_pause(&mut self, id: &str, tasks: &mut JoinSet<Event>) {
+        if id == "local" {
+            tokio::task::spawn_blocking(rikka_audio::media::toggle_local_play_pause);
+            return;
+        }
         if let Some(a) = self.live.get(id).filter(|a| a.state == State::Connected) {
             send(a.conn.clone(), Message::TogglePlayPause, tasks);
         }
@@ -214,7 +228,8 @@ impl Hub {
         self.media.peers.remove(id);
     }
 
-    /// Returns the most relevant active peer media metadata for an audio-receiving peer.
+    /// Returns the most relevant active media metadata for either an
+    /// audio-receiving peer or this machine while actively sending audio.
     pub(super) fn active_now_playing(&self) -> Option<PeerMedia> {
         for id in &self.audio.receiving {
             if let Some(cached) = self.media.peers.get(id) {
@@ -232,6 +247,29 @@ impl Hub {
                     artwork_path: cached.artwork_path.clone(),
                 });
             }
+        }
+        if !self.audio.sending.is_empty()
+            && let Some(cached) = &self.media.local_cached
+        {
+            let target_name = self
+                .audio
+                .sending
+                .iter()
+                .next()
+                .and_then(|id| {
+                    self.live
+                        .get(id)
+                        .map(|a| a.name.clone())
+                        .or_else(|| self.vault.trusted.get(id).map(|t| t.name.clone()))
+                })
+                .unwrap_or_default();
+            return Some(PeerMedia {
+                peer_id: "local".into(),
+                peer_name: target_name,
+                title: cached.title.clone(),
+                artist: cached.artist.clone(),
+                artwork_path: cached.artwork_path.clone(),
+            });
         }
         None
     }
