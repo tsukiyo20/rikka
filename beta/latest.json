@@ -2,44 +2,44 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "44c985be402f807dc7b2601b82814619615280c52ae72dd88765b2067f61cc5b",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/notes.ja.md"
+      "sha256": "95e552e2540835673c93764bbefadec7bee0dab61895c3a66304b4f19ffe987f",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/notes.ja.md"
     },
     "ko": {
-      "sha256": "b0acee3a2d8f29efdcff98baeb9c6ff61b6e537fc76212d4364aa7c47a6eaf9e",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/notes.ko.md"
+      "sha256": "7536d5a1b6b6f35e127addb14ce78fa94f35d378d70c27b0009f60494774c64a",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "fca184bea7fd9edfba371b1933a0a73d5a21a5701850358c8286ad4c8c11a88d",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/notes.zh-Hans.md"
+      "sha256": "c597ca1a59e4fdd8ff4630556e6399c5dd59113b17b94014c8e52b52264d61cb",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "0613d96d3500736dbe826ca67354d0f5d9e3515a7497f1154db27d5c0396427c",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/notes.zh-Hant.md"
+      "sha256": "66a79d8d8d2b3751c892f6dfffce273693e52cba195b191b7ff84418809c5cd4",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's New in 1.3.0-beta.8\n\n### Redesigned Rikka Island & Temporary File Shelf\n- **Obsidian Dynamic Island UI**: Renamed from File Drop Island to **Rikka Island** with a dedicated sidebar tab, Apple-style obsidian capsule aesthetics, organic spring morphing, and hover-reveal dismiss (no permanent close button clutter).\n- **Temporary File Shelf**: Park local files on Rikka Island with zero disk copying, rendered as draggable real image thumbnails & file-type cards — drag straight into any app or forward to another online computer in one click.\n- **Live Activities & Remote Now Playing**: Active file transfers and live LAN audio surface automatically as compact pills (auto-hiding after 10s of silence). Windows playback syncs song/video titles, artwork, and Play/Pause controls to Rikka Island with graceful fallback.\n- **Quick Controls & Idle Auto-Hide**: Built-in Audio, Shared Monitor, Lock All, and Pause/Resume quick actions, plus configurable inactivity auto-hide (default 30s).\n\n### Smoother Cross-Screen Drag & Shared Monitor Hub\n- **Direct Chat & Browser Drops**: Files up to 50 MB now stage ahead of time for instant Win ↔ Mac drops straight into chat apps and browsers, with macOS drag thumbnails and a cursor-near progress HUD.\n- **Unified Shared Monitor Card**: Always discoverable on Workspace with embedded shortcut recording and auto-follow input controls.\n- **Helpful Hover Tips & Open Source Card**: Added unobtrusive `ⓘ` tooltips for key controls and a top-of-General GitHub Star, feedback, and website card.\n",
+  "notes": "## What's New in 1.3.0-beta.9\n\n### Real-Device Polish & Reliability Fixes\n- **Rikka Island Hover Stability**: Fixed an issue where hovering a compact live audio pill immediately closed the Island on expand and eliminated disposed-signal panics during window transitions.\n- **Both-Sides Now Playing Metadata**: Windows SMTC now initializes COM MTA and scans all active playing sessions reliably, and both the audio-sending and audio-receiving computers display song/video titles, artwork, and Play/Pause controls on Rikka Island.\n- **Immediate Cursor Drag Progress HUD**: Fixed a capability restriction and trigger gap so the cursor-near progress pill now appears immediately on both macOS and Windows while cross-screen files are streaming before native drag handoff.\n- **Overlap-Free Inline Info Tips**: Converted `ⓘ` help popups into clean inline collapsible tip boxes so they never overlap neighboring cards or subtitles.\n- **Windows Admin Window Crossing After Reconnect**: Fixed a two-pipe `ERROR_PIPE_BUSY` reconnect race in the Windows SYSTEM capture proxy so elevated Admin windows remain seamlessly crossable after network reconnects.\n- **Safer Tray Menu Layout**: Moved **Open Rikka** to the top of the tray menu and isolated **Quit Rikka** behind a bottom separator to prevent accidental quits.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "1c2c2532e4ccd5b8e6c14228e2dd78bddedab943248c5b81ec5805fd687c10e2",
-      "size": 18440114,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/Rikka-1.3.0-beta.8-macos-aarch64.tar.gz"
+      "sha256": "1bce8b0e3fa2498a2a25115c785899ef2cc72732d97b3c31290526b0638245d5",
+      "size": 18447129,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/Rikka-1.3.0-beta.9-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "1f96429c6990164fa77f2c31fab014313333b54643ead6e02c9039e656b76cdc",
-      "size": 20036656,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/Rikka-1.3.0-beta.8-macos-x86_64.tar.gz"
+      "sha256": "83283f35a92cb6eb7abb47fe4c9395d533e9b14479a81219904e28388dd39e2a",
+      "size": 20046541,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/Rikka-1.3.0-beta.9-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "04febd73ceb31094f01cadacc406ff9db3d887727acdad4e0faba2bd1852c64e",
-      "size": 36565439,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/Rikka-1.3.0-beta.8-windows-x86_64.zip"
+      "sha256": "2cd35eebd07c85b83d3d135f741f228b402752802f8a8d9ce24c4491e98f1f1f",
+      "size": 36569540,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/Rikka-1.3.0-beta.9-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "aba3f174c947847cdcef76d43582cfcd3f33aaea85daa406c3163a002275a4a0",
-      "size": 41922560,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.8/Rikka-1.3.0-beta.8-windows-x86_64.msi"
+      "sha256": "e0fcd7191c051fc642d0cc95c66f3221fdd8b6df59bc598c7a10056a93e95233",
+      "size": 41920512,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.9/Rikka-1.3.0-beta.9-windows-x86_64.msi"
     }
   },
-  "version": "1.3.0-beta.8"
+  "version": "1.3.0-beta.9"
 }
