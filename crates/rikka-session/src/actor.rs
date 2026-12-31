@@ -585,16 +585,30 @@ fn maintain(
     hub.prune_stale_partials(now);
     hub.retry_layouts(local, tasks);
     hub.poll_local_media(tasks);
+    let sample_ts = telemetry::now_unix_secs();
+    let mut flush_rows = Vec::new();
     for (id, a) in &mut hub.live {
         if a.state != State::Connected {
             continue;
         }
         let path = a.conn.stats().path;
-        a.quality.sample(
-            path.sent_packets,
-            path.lost_packets,
-            path.rtt.as_millis() as u32,
-        );
+        let rtt_ms = path.rtt.as_millis() as u32;
+        a.quality
+            .sample(path.sent_packets, path.lost_packets, rtt_ms);
+        let effective_hz = a.quality.rate(hub.vault.share_config.hz);
+        if let Some(finished) = hub.telemetry.record(
+            id,
+            telemetry::LinkSample {
+                ts: sample_ts,
+                rtt_ms,
+                max_rtt_ms: rtt_ms,
+                jitter_ms: a.quality.jitter,
+                loss_permille: a.quality.loss_permille,
+                effective_hz,
+            },
+        ) {
+            flush_rows.push(finished);
+        }
         if local.id < *id {
             let ip = wire::normalize_ip(a.conn.remote_address().ip());
             let h = hub.history.entry(id.clone()).or_default();
@@ -612,13 +626,22 @@ fn maintain(
                 .stop
                 .inject_us
                 .swap(0, std::sync::atomic::Ordering::Relaxed);
-            session.stop.rate.store(
-                a.quality.rate(hub.vault.share_config.hz),
-                std::sync::atomic::Ordering::Relaxed,
-            );
+            session
+                .stop
+                .rate
+                .store(effective_hz, std::sync::atomic::Ordering::Relaxed);
         }
     }
     let now = Instant::now();
+    let retention_days = hub.vault.options.telemetry_retention_days;
+    let should_prune = retention_days > 0 && hub.telemetry.should_prune(now);
+    if retention_days > 0 && (!flush_rows.is_empty() || should_prune) {
+        tokio::task::spawn_blocking(move || {
+            if let Err(err) = telemetry::persist_batch(flush_rows, retention_days, should_prune) {
+                tracing::debug!(error = %err, "telemetry batch write failed");
+            }
+        });
+    }
     if now >= *verify {
         for p in hub.found.values() {
             discovery.verify(&p.service);

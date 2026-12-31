@@ -19,6 +19,7 @@ fn device_row(
     can_wake: bool,
     t: &'static i18n::Strings,
     forget: Signal<Option<(String, String)>>,
+    chart_peer: Signal<Option<(String, String)>>,
     dispatch: Dispatcher,
 ) -> View {
     let id = d.id;
@@ -133,6 +134,13 @@ fn device_row(
                 wake_dispatch(Command::WakePeer(wake_id.clone()))
             }));
         }
+        let chart_id = id.clone();
+        let chart_name = name.clone();
+        row = row.child(crate::ui::icon_button(
+            t.net_chart_title,
+            crate::ui::ACTIVITY,
+            move || chart_peer.set(Some((chart_id.clone(), chart_name.clone()))),
+        ));
         let trigger_id = id;
         let trigger_name = name;
         row = row.child(crate::ui::icon_button(
@@ -157,6 +165,7 @@ fn device_lists(
     s: super::selectors::Devices,
     t: &'static i18n::Strings,
     forget: Signal<Option<(String, String)>>,
+    chart_peer: Signal<Option<(String, String)>>,
     dispatch: Dispatcher,
 ) -> View {
     let mut content = view().w_full().flex_col().gap(px(18.));
@@ -258,6 +267,7 @@ fn device_lists(
                 can_wake,
                 t,
                 forget,
+                chart_peer,
                 dispatch.clone(),
             ));
         } else {
@@ -271,6 +281,7 @@ fn device_lists(
                 false,
                 t,
                 forget,
+                chart_peer,
                 dispatch.clone(),
             ));
         }
@@ -322,6 +333,7 @@ fn device_lists(
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     let forget: Signal<Option<(String, String)>> = signal(None);
+    let chart_peer: Signal<Option<(String, String)>> = signal(None);
     let manual_ip = signal(String::new());
     let manual_open = signal(false);
     let list_dispatch = dispatch.clone();
@@ -426,10 +438,27 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                 .child(dynamic(move || {
                     let s = stable_state.get();
                     let t = i18n::strings(i18n::current(s.language));
-                    device_lists(s, t, forget, list_dispatch.clone())
+                    device_lists(s, t, forget, chart_peer, list_dispatch.clone())
                 }))
                 .child(manual_connect_card),
         ))
+        .child(dynamic({
+            let chart_dispatch = dispatch.clone();
+            move || {
+                let Some((target, dev_name)) = chart_peer.get() else {
+                    return view().into_element();
+                };
+                let t = i18n::strings(lang_key.get());
+                super::net_chart::modal(
+                    state,
+                    target,
+                    dev_name,
+                    t,
+                    chart_dispatch.clone(),
+                    move || chart_peer.set(None),
+                )
+            }
+        }))
         .child(dynamic(move || {
             let Some((target, dev_name)) = forget.get() else {
                 return view().into_element();

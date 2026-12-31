@@ -161,43 +161,29 @@ pub fn page(
                         .child(if !diag_open.get() {
                             view()
                         } else {
-                            let details = dynamic(move || {
-                                state.with(|s| {
-                                    let mut rows = view().flex_col().gap(px(5.)).py(px(12.));
-                                    for d in &s.devices {
-                                        if let (Some(rtt), Some(diag)) =
-                                            (d.rtt_ms, s.diagnostics.get(&d.id))
-                                        {
-                                            rows = rows.child(caption(format!(
-                                                "{} · {} · RTT {} ms · ±{} ms · {} {:.1}%",
-                                                d.name,
-                                                diag.path,
-                                                rtt,
-                                                d.jitter_ms,
-                                                t.loss,
-                                                diag.loss_permille as f32 / 10.
-                                            )));
-                                        }
-                                    }
-                                    if online_count == 0 {
-                                        rows = rows.child(caption(if s.network_denied {
-                                            t.network_denied
-                                        } else if s.lan_available == Some(false) {
-                                            t.no_route
-                                        } else {
-                                            t.troubleshoot
-                                        }));
-                                    }
-                                    if let ShareState::Unavailable(msg) = &s.share_state {
-                                        rows = rows.child(caption(t.input_issue(msg)));
-                                    }
-                                    if let Some(notice) = s.notice {
-                                        rows = rows.child(caption((t.notice)(notice)));
-                                    }
-                                    rows
-                                })
-                            });
-                            group()
+                            let status_note = if online_count == 0
+                                || matches!(s.share_state, ShareState::Unavailable(_))
+                                || s.notice.is_some()
+                            {
+                                let mut rows = view().flex_col().gap(px(5.)).py(px(12.));
+                                if online_count == 0 {
+                                    rows = rows.child(caption(if !discovering {
+                                        t.no_route
+                                    } else {
+                                        t.troubleshoot
+                                    }));
+                                }
+                                if let ShareState::Unavailable(msg) = &s.share_state {
+                                    rows = rows.child(caption(t.input_issue(msg)));
+                                }
+                                if let Some(notice) = s.notice {
+                                    rows = rows.child(caption((t.notice)(notice)));
+                                }
+                                Some(rows)
+                            } else {
+                                None
+                            };
+                            let mut card = group()
                                 .child(setting_row(
                                     t.cli_title,
                                     if s.notice == Some(rikka_session::SessionNotice::CliNotSaved) {
@@ -242,10 +228,11 @@ pub fn page(
                                         ShareState::Unavailable(_) => t.gen_attention,
                                     },
                                     dot(!matches!(s.share_state, ShareState::Unavailable(_))),
-                                ))
-                                .child(line())
-                                .child(details)
-                                .child(line())
+                                ));
+                            if let Some(note) = status_note {
+                                card = card.child(line()).child(note);
+                            }
+                            card.child(line())
                                 .child(setting_row(
                                     t.diag_verbose,
                                     t.diag_verbose_hint,

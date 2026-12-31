@@ -4,6 +4,7 @@ pub mod devices;
 pub mod files;
 pub mod general;
 pub mod island;
+mod net_chart;
 mod selectors;
 pub mod setup;
 pub mod sharing;

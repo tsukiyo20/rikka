@@ -15,6 +15,10 @@ fn default_island_auto_hide_secs() -> u32 {
     30
 }
 
+fn default_telemetry_retention_days() -> u16 {
+    7
+}
+
 /// Last-known reachable LAN addresses and pinned TLS certificate for a paired
 /// peer, enabling direct QUIC reconnects when mDNS is silent (e.g. sleep).
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -61,6 +65,9 @@ pub struct Options {
     /// Whether active LAN audio sending/receiving automatically surfaces a compact Live Activity pill.
     #[serde(default = "default_true")]
     pub island_audio_live: bool,
+    /// Days to retain persisted per-device link quality history (`0` = live-only, `1`, `7`, `30`).
+    #[serde(default = "default_telemetry_retention_days")]
+    pub telemetry_retention_days: u16,
     /// Optional global shortcut to switch pointer/keyboard focus to the next computer.
     pub switch_shortcut: String,
     /// Optional per-peer global shortcuts to jump pointer/keyboard focus directly to a specific computer.
@@ -173,6 +180,7 @@ impl Default for Options {
             island_shortcut: default_island_shortcut(),
             island_auto_hide_secs: default_island_auto_hide_secs(),
             island_audio_live: true,
+            telemetry_retention_days: default_telemetry_retention_days(),
             switch_shortcut: String::new(),
             peer_shortcuts: BTreeMap::new(),
             kvm_shortcut: String::new(),
@@ -364,6 +372,15 @@ impl Hub {
             }
             Command::SetIslandAudioLive(v) => {
                 next.options.island_audio_live = v;
+            }
+            Command::SetTelemetryRetentionDays(days) => {
+                let clamped = match days {
+                    0 => 0,
+                    1 => 1,
+                    2..=7 => 7,
+                    _ => 30,
+                };
+                next.options.telemetry_retention_days = clamped;
             }
             Command::SetSwitchShortcut(raw) => {
                 let cleaned = raw.trim().to_ascii_lowercase();
