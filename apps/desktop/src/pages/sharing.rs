@@ -37,7 +37,7 @@ pub fn page(
     let switch_recording = signal(false);
     let peer_recording: Signal<Option<String>> = signal(None);
     let advanced_open = signal(false);
-    let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
+    let stable_state = computed(move || state.with(super::selectors::sharing));
     page_shell(view().child(dynamic(move || {
         let s = stable_state.get();
         let lang = i18n::current(s.language);
@@ -50,7 +50,7 @@ pub fn page(
             .filter_map(|d| s.diagnostics.get(&d.id))
             .collect();
         let peer_keyboard_off = s.keyboard
-            && !s.options.all_paused
+            && !s.all_paused
             && !connected_diags.is_empty()
             && connected_diags.iter().any(|d| !d.peer_keyboard);
 
@@ -81,18 +81,18 @@ pub fn page(
             let clip = dispatch.clone();
             let peer_id = peer.id.clone();
             let clip_id = peer.id.clone();
-            let enabled = s.options.clipboard.contains(&peer.id);
+            let enabled = s.clipboard.contains(&peer.id);
             let diag = s.diagnostics.get(&peer.id);
             let hint = exchange_hint(
                 t,
-                s.options.all_paused,
+                s.all_paused,
                 enabled,
                 diag.map(|d| d.clipboard),
                 t.clip_hint,
                 t.clip_wait,
                 t.clip_on,
             );
-            let game_enabled = s.options.game.contains(&peer.id);
+            let game_enabled = s.game.contains(&peer.id);
             let game_hint = if diag.is_some_and(|d| d.playing) {
                 t.playing
             } else if diag.is_some_and(|d| d.game_ready) {
@@ -103,8 +103,8 @@ pub fn page(
                 t.game_hint
             };
             let online = matches!(peer.state, rikka_session::State::Connected);
-            let current_speed = s.options.speed.get(&peer.id).copied().unwrap_or(100);
-            let audio_send_on = !s.options.audio_block_send.contains(&peer.id);
+            let current_speed = s.speed.get(&peer.id).copied().unwrap_or(100);
+            let audio_send_on = !s.audio_block_send.contains(&peer.id);
             let audio_send_hint = if !s.audio_capture_supported {
                 t.audio_local_unsupported
             } else if diag.is_some_and(|d| d.audio_sending) {
@@ -118,12 +118,7 @@ pub fn page(
             let audio_send_id = peer.id.clone();
             let peer_shortcut_dispatch = dispatch.clone();
             let peer_shortcut_id = peer.id.clone();
-            let peer_shortcut_current = s
-                .options
-                .peer_shortcuts
-                .get(&peer.id)
-                .cloned()
-                .unwrap_or_default();
+            let peer_shortcut_current = s.peer_shortcuts.get(&peer.id).cloned().unwrap_or_default();
 
             let peer_group = group()
                 .child(setting_row(
@@ -133,11 +128,9 @@ pub fn page(
                     } else {
                         t.send_hint
                     },
-                    toggle_switch(
-                        t.send_input,
-                        !s.options.block_send.contains(&peer.id),
-                        move |v| send(Command::SetSendInput(send_id.clone(), v)),
-                    ),
+                    toggle_switch(t.send_input, !s.block_send.contains(&peer.id), move |v| {
+                        send(Command::SetSendInput(send_id.clone(), v))
+                    }),
                 ))
                 .child(line())
                 .child(setting_row(
@@ -145,7 +138,7 @@ pub fn page(
                     t.receive_hint,
                     toggle_switch(
                         t.receive_input,
-                        !s.options.block_receive.contains(&peer.id),
+                        !s.block_receive.contains(&peer.id),
                         move |v| receive(Command::SetReceiveInput(receive_id.clone(), v)),
                     ),
                 ))
@@ -153,11 +146,9 @@ pub fn page(
                 .child(setting_row(
                     t.remote_lock,
                     t.remote_lock_hint,
-                    toggle_switch(
-                        t.remote_lock,
-                        !s.options.block_lock.contains(&peer.id),
-                        move |v| lock(Command::SetRemoteLock(lock_id.clone(), v)),
-                    ),
+                    toggle_switch(t.remote_lock, !s.block_lock.contains(&peer.id), move |v| {
+                        lock(Command::SetRemoteLock(lock_id.clone(), v))
+                    }),
                 ))
                 .child(line())
                 .child(setting_row(
@@ -171,7 +162,7 @@ pub fn page(
                 .child(setting_row(
                     t.game,
                     game_hint,
-                    toggle_switch(t.game, s.options.game.contains(&peer.id), move |v| {
+                    toggle_switch(t.game, s.game.contains(&peer.id), move |v| {
                         game(Command::SetGame(game_id.clone(), v))
                     }),
                 ))
@@ -263,7 +254,7 @@ pub fn page(
             );
         }
         let pause = dispatch.clone();
-        let paused = s.options.all_paused;
+        let paused = s.all_paused;
         let label = if paused { t.resume_all } else { t.pause_all };
         let pause_card = group().child(setting_row(
             if paused { t.paused_all } else { t.nav_sharing },
@@ -284,7 +275,7 @@ pub fn page(
                 key_dispatch(Command::SetKeyboard(v))
             }),
         ));
-        let input = if s.devices.iter().any(|d| s.can_map_mac(d)) {
+        let input = if s.can_map_mac {
             let map = dispatch.clone();
             input.child(line()).child(setting_row(
                 t.mac_shortcuts_title,
@@ -304,7 +295,7 @@ pub fn page(
             t.tip_switch_shortcut,
             crate::pages::files::shortcut_recorder_with(
                 switch_recording,
-                s.options.switch_shortcut.clone(),
+                s.switch_shortcut.clone(),
                 s.os == "macos",
                 t.switch_shortcut_title,
                 t,
@@ -317,7 +308,7 @@ pub fn page(
             .child(setting_row(
                 t.corners,
                 t.corners_hint,
-                toggle_switch(t.corners, s.options.corners, move |v| {
+                toggle_switch(t.corners, s.corners, move |v| {
                     corners(Command::SetCorners(v))
                 }),
             ))
@@ -334,7 +325,7 @@ pub fn page(
                         ("350 ms", 350),
                         ("500 ms", 500),
                     ],
-                    s.options.edge_delay_ms,
+                    s.edge_delay_ms,
                     move |ms| edge_delay_dispatch(Command::SetEdgeDelayMs(ms)),
                 ),
             ))
@@ -357,7 +348,7 @@ pub fn page(
                         ),
                         (if is_mac { "⌘ Command" } else { "Win" }, EdgeModifier::Meta),
                     ],
-                    s.options.edge_modifier,
+                    s.edge_modifier,
                     move |m| edge_mod_dispatch(Command::SetEdgeModifier(m)),
                 ),
             ))
@@ -365,13 +356,12 @@ pub fn page(
             .child(setting_row(
                 t.fullscreen,
                 t.fullscreen_hint,
-                toggle_switch(t.fullscreen, s.options.fullscreen, move |v| {
+                toggle_switch(t.fullscreen, s.fullscreen, move |v| {
                     fullscreen(Command::SetFullscreen(v))
                 }),
             ));
-        if s.options.fullscreen {
+        if s.fullscreen {
             let existing_keys: Vec<String> = s
-                .options
                 .fullscreen_ignored_apps
                 .iter()
                 .map(|a| a.key().to_owned())
@@ -407,7 +397,7 @@ pub fn page(
                     });
                 }),
             ));
-            for app in &s.options.fullscreen_ignored_apps {
+            for app in &s.fullscreen_ignored_apps {
                 let remove_fs = dispatch.clone();
                 let key = app.key().to_owned();
                 behavior = behavior.child(line()).child(
@@ -435,7 +425,7 @@ pub fn page(
             .child(setting_row(
                 t.sync_lock_title,
                 t.sync_lock_desc,
-                toggle_switch(t.sync_lock_title, s.options.sync_lock, move |v| {
+                toggle_switch(t.sync_lock_title, s.sync_lock, move |v| {
                     sync_lock(Command::SetSyncLock(v))
                 }),
             ))
@@ -443,7 +433,7 @@ pub fn page(
             .child(setting_row(
                 t.gestures_title,
                 t.gestures_desc,
-                toggle_switch(t.gestures_title, s.options.forward_gestures, move |v| {
+                toggle_switch(t.gestures_title, s.forward_gestures, move |v| {
                     gestures(Command::SetForwardGestures(v))
                 }),
             ))
@@ -451,11 +441,9 @@ pub fn page(
             .child(setting_row(
                 t.audio_mute_local_title,
                 t.audio_mute_local_desc,
-                toggle_switch(
-                    t.audio_mute_local_title,
-                    s.options.audio_mute_local,
-                    move |v| mute_local_dispatch(Command::SetAudioMuteLocal(v)),
-                ),
+                toggle_switch(t.audio_mute_local_title, s.audio_mute_local, move |v| {
+                    mute_local_dispatch(Command::SetAudioMuteLocal(v))
+                }),
             ));
 
         let advanced_section = view()
@@ -533,7 +521,7 @@ pub fn page(
                     )
                     .child(remap_panel(
                         t,
-                        &s.options.key_remaps,
+                        &s.key_remaps,
                         s.os == "macos",
                         dispatch.clone(),
                     ))
@@ -555,7 +543,7 @@ pub fn page(
                     .child(behavior)
                     .child(clip_exclusions_card(
                         t,
-                        &s.options.clipboard_excluded_apps,
+                        &s.clipboard_excluded_apps,
                         dispatch.clone(),
                     )),
             )

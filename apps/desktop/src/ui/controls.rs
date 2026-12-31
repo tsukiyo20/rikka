@@ -178,6 +178,7 @@ pub fn toggle_switch(
         .flex_row()
         .items_center()
         .justify_start()
+        .style_when(checked, |s| s.justify_end())
         .transition_colors()
         .duration(DURATION_NORMAL)
         .focus_visible(focus_ring)
@@ -186,7 +187,6 @@ pub fn toggle_switch(
         } else {
             theme::switch_off()
         })
-        .child(view().w(px(if checked { 18. } else { 0. })))
         .child(
             view()
                 .w(px(20.))

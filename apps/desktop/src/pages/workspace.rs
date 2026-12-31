@@ -62,7 +62,7 @@ pub fn page(
     open_devices: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     // Link telemetry ticks must not tear down native buttons or pan recognizers.
-    let state = computed(move || state.with(Snapshot::without_live_telemetry));
+    let state = computed(move || state.with(super::selectors::workspace));
     let canvas = canvas::CanvasState::new();
     let picker = presets::Picker::new();
     let panel_editor = panels::PanelEditor::new();

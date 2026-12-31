@@ -6,13 +6,15 @@ use crate::{
     },
 };
 use nsh_core::prelude::*;
-use rikka_session::{Command, Device, Snapshot, State};
+#[cfg(test)]
+use rikka_session::Device;
+use rikka_session::{Command, Snapshot, State};
 use std::sync::Arc;
 
 pub type Dispatcher = Arc<dyn Fn(Command) + Send + Sync>;
 
 fn device_row(
-    d: Device,
+    d: super::selectors::Peer,
     paused: bool,
     can_wake: bool,
     t: &'static i18n::Strings,
@@ -152,7 +154,7 @@ fn device_row(
 }
 
 fn device_lists(
-    s: Snapshot,
+    s: super::selectors::Devices,
     t: &'static i18n::Strings,
     forget: Signal<Option<(String, String)>>,
     dispatch: Dispatcher,
@@ -182,7 +184,7 @@ fn device_lists(
     }
     // Offer to connect every pair of online trusted computers that this one has
     // not yet introduced to each other. N computers need N-1 pairings, not N(N-1)/2.
-    let online: Vec<&Device> = s
+    let online: Vec<&super::selectors::Peer> = s
         .devices
         .iter()
         .filter(|d| d.trusted && d.state == State::Connected)
@@ -192,7 +194,6 @@ fn device_lists(
     for (i, a) in online.iter().enumerate() {
         for b in &online[i + 1..] {
             let done = s
-                .options
                 .introductions
                 .get(&a.id)
                 .is_some_and(|set| set.contains(&b.id));
@@ -249,12 +250,11 @@ fn device_lists(
                 paired = paired.child(line())
             }
             known += 1;
-            let can_wake = matches!(d.state, State::Offline)
-                && !s.options.all_paused
-                && s.options.wake_macs.contains_key(&d.id);
+            let can_wake =
+                matches!(d.state, State::Offline) && !s.all_paused && s.wake_macs.contains(&d.id);
             paired = paired.child(device_row(
                 d,
-                s.options.all_paused,
+                s.all_paused,
                 can_wake,
                 t,
                 forget,
@@ -267,7 +267,7 @@ fn device_lists(
             found += 1;
             nearby = nearby.child(device_row(
                 d,
-                s.options.all_paused,
+                s.all_paused,
                 false,
                 t,
                 forget,
@@ -334,11 +334,11 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         }
     });
 
-    let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
+    let stable_state = computed(move || state.with(super::selectors::devices));
+    let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
     let header_dispatch = dispatch.clone();
     let header = dynamic(move || {
-        let s = stable_state.get();
-        let t = i18n::strings(i18n::current(s.language));
+        let t = i18n::strings(lang_key.get());
         let rescan = header_dispatch.clone();
         view()
             .w_full()
@@ -355,7 +355,7 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     let manual_key = computed(move || {
         state.with(|s| (s.ready, i18n::current(s.language), s.options.all_paused))
     });
-    let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
+
     let manual_connect_card = dynamic(move || {
         let (ready, lang, paused) = manual_key.get();
         if !ready {
