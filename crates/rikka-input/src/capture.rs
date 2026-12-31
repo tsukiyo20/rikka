@@ -59,6 +59,13 @@ pub(crate) struct Capture {
     pub(crate) rest: Option<Instant>,
 }
 
+// Keep the sampling phase across late callbacks. Restarting from `now`
+// repeatedly skips a sample when the device polls at the requested rate.
+// Discard excess lateness so a stall cannot trigger a catch-up burst.
+fn motion_deadline(due: Instant, now: Instant, period: Duration) -> Instant {
+    (due + period).max(now + (period - period / 4))
+}
+
 impl Capture {
     // The hook is event driven. Preserve fast polling for active deadlines
     // and as a fallback if the OS wake source could not be installed.
@@ -309,7 +316,7 @@ impl Capture {
         }
         if self.dirty && now >= self.next {
             self.send_motion()?;
-            self.next = now + self.control.period(self.hz);
+            self.next = motion_deadline(self.next, now, self.control.period(self.hz));
         }
         Ok(())
     }
@@ -469,5 +476,53 @@ impl Drop for Capture {
         self.restore_on_shutdown();
         #[cfg(not(target_os = "macos"))]
         self.restore();
+    }
+}
+
+#[cfg(test)]
+mod pacing_tests {
+    use super::*;
+
+    #[test]
+    fn matched_polling_preserves_phase_with_jitter() {
+        for micros in [2000, 125] {
+            let period = Duration::from_micros(micros);
+            let start = Instant::now();
+            let mut due = start;
+            for i in 0..8000 {
+                let tick = start + period * i;
+                let now = if i % 2 == 0 { tick + period / 5 } else { tick };
+                assert!(now >= due);
+                due = motion_deadline(due, now, period);
+                assert_eq!(due, tick + period);
+            }
+        }
+    }
+
+    #[test]
+    fn high_rate_input_respects_cap_even_after_stalls() {
+        for micros in [2000, 125] {
+            let period = Duration::from_micros(micros);
+            let start = Instant::now();
+            let mut due = start;
+            for gap in [0, 1, 90, 1_000_000] {
+                let now = due + Duration::from_micros(gap);
+                let next = motion_deadline(due, now, period);
+                assert!(next >= due + period);
+                assert!(next >= now + period - period / 4);
+                assert!(next <= now + period);
+                due = next;
+            }
+            let mut count = 0;
+            let origin = due;
+            for i in 0..16000 {
+                let now = origin + period * i / 16;
+                if now >= due {
+                    count += 1;
+                    due = motion_deadline(due, now, period);
+                }
+            }
+            assert_eq!(count, 1000);
+        }
     }
 }
