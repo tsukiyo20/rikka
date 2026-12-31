@@ -294,6 +294,7 @@ pub(super) const STRINGS: Strings = Strings {
     other_device: "別の端末",
     detected: "検出",
     current_input: "現在の入力",
+    switch_input: "入力を切替",
     displays_unit: "画面",
     allow_ddc: "双方からの入力切替を許可",
     switch_ddc: "入力切替先",

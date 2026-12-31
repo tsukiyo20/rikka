@@ -343,6 +343,7 @@ pub fn App() -> impl IntoElement {
         };
         display_dispatch(Command::ReportLocalDisplays(displays));
         monitors::refresh();
+        monitors::profiles::refresh_async();
     });
 
     if let Some(mut client) = CLIENT.get().cloned() {

@@ -296,6 +296,7 @@ pub(super) const STRINGS: Strings = Strings {
     other_device: "Another device",
     detected: "Detected",
     current_input: "Current input",
+    switch_input: "Switch input",
     displays_unit: "displays",
     allow_ddc: "Allow both computers to switch inputs",
     switch_ddc: "Switch input to",

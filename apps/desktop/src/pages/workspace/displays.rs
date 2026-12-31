@@ -9,7 +9,8 @@ use crate::{
 use nsh_core::prelude::*;
 use rikka_session::{Command, InputStatus, Snapshot, State};
 
-use super::panels::{PanelEditor, input_label, trigger};
+use super::panels::{PanelEditor, input_label_for_display, trigger};
+use nsh_core::element::desktop::MenuItem;
 pub(super) fn section(
     s: &Snapshot,
     t: &'static i18n::Strings,
@@ -73,7 +74,10 @@ pub(super) fn section(
             _ => t.ws_routed.into(),
         };
         if matches!(disp.probe.input, InputStatus::Source(1..=255)) {
-            sub.push_str(&format!(" · {}", input_label(disp.probe.input, t)));
+            sub.push_str(&format!(
+                " · {}",
+                input_label_for_display(disp, disp.probe.input, t)
+            ));
         }
         if let Some((dev, link)) = panel
             && dev.state == State::Connected
@@ -83,10 +87,37 @@ pub(super) fn section(
             sub.push_str(&format!(
                 " · {} {}",
                 os_label(&dev.os),
-                input_label(remote.probe.input, t)
+                input_label_for_display(remote, remote.probe.input, t)
             ));
         }
         let mut controls = view().flex_row().gap(px(6.)).items_center();
+        if let InputStatus::Source(current_port @ 1..=255) = disp.probe.input {
+            let screen_id = disp.id.clone();
+            let inputs = crate::monitors::profiles::known_inputs_for(
+                disp.probe.vendor.as_deref(),
+                disp.probe.model.as_deref().or(Some(disp.name.as_str())),
+            );
+            controls = controls.child(action(t.switch_input, Kind::Quiet, move || {
+                let items: Vec<MenuItem> = inputs
+                    .iter()
+                    .map(|(code, label)| {
+                        let code = *code;
+                        let screen_id = screen_id.clone();
+                        MenuItem::new(label.clone())
+                            .checked(code == current_port)
+                            .disabled(code == current_port)
+                            .on_select(move || {
+                                crate::monitors::switch_input_async(
+                                    screen_id.clone(),
+                                    current_port,
+                                    code,
+                                );
+                            })
+                    })
+                    .collect();
+                crate::ui::open_popup_menu(items);
+            }));
+        }
         if let Some(btn) = trigger(s, disp, t, editor) {
             controls = controls.child(btn);
         }

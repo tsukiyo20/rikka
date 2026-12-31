@@ -278,6 +278,7 @@ pub(super) const STRINGS: Strings = Strings {
     other_device: "其他设备",
     detected: "检测到",
     current_input: "当前输入",
+    switch_input: "切换输入源",
     displays_unit: "块屏",
     allow_ddc: "允许双方切换此显示器输入源",
     switch_ddc: "切换输入源至",

@@ -1,0 +1,64 @@
+name: Sync monitor catalog to R2
+on:
+  push:
+    branches: [main]
+    paths:
+      - data/monitors.json
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rikka-monitors
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate data/monitors.json
+        run: |
+          python3 -c '
+          import json, sys
+          data = json.load(open("data/monitors.json", encoding="utf-8"))
+          assert data.get("schema_version") == 1, "unsupported schema_version"
+          monitors = data.get("monitors")
+          assert isinstance(monitors, list) and len(monitors) > 0, "empty monitors list"
+          seen = set()
+          for i, m in enumerate(monitors):
+              v = m["vendor"].strip()
+              assert len(v) == 3 and v.isalpha() and v.isupper(), f"bad vendor at {i}: {v}"
+              p = m["product"].strip()
+              assert 1 <= len(p) <= 64, f"bad product at {i}"
+              key = (v, p.upper())
+              assert key not in seen, f"duplicate monitor {key}"
+              seen.add(key)
+              inputs = m["inputs"]
+              assert isinstance(inputs, dict) and len(inputs) > 0, f"empty inputs at {i}"
+              for code, label in inputs.items():
+                  n = int(code)
+                  assert 1 <= n <= 255, f"port out of range at {i}: {n}"
+                  assert isinstance(label, str) and 1 <= len(label.strip()) <= 32
+          print(f"Validated {len(monitors)} monitor profiles.")
+          '
+      - name: Upload data/monitors.json to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: rikka-app-releases
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ACCOUNT_ID:-}" ]; then
+            echo "R2_ACCOUNT_ID secret not set; skipping R2 sync."
+            exit 0
+          fi
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          aws s3 cp data/monitors.json "s3://${R2_BUCKET}/monitors.json" \
+            --endpoint-url "$endpoint" \
+            --content-type "application/json; charset=utf-8" \
+            --cache-control "no-cache, max-age=300"
