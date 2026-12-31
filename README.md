@@ -74,8 +74,8 @@ https://github.com/user-attachments/assets/93f48941-886b-4676-b7a7-392930e31b1b
 
 | Platform | Installation |
 | :--- | :--- |
-| **macOS** (Apple silicon &amp; Intel) | [Download universal DMG](https://rikka.tsukiyooo.com/download/Rikka.dmg) and drag Rikka into Applications |
-| **Windows x64** | [Download MSI installer](https://rikka.tsukiyooo.com/download/Rikka.msi) or extract the portable ZIP from [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) |
+| **macOS** (Apple silicon &amp; Intel) | [Download universal DMG](https://rikka.tsukiyooo.com/download/Rikka.dmg) or install via Homebrew:<br>`brew tap tsukiyolab/rikka https://github.com/tsukiyolab/rikka && brew install --cask --no-quarantine rikka` |
+| **Windows** (x64 &amp; ARM64) | [Download MSI installer](https://rikka.tsukiyooo.com/download/Rikka.msi), grab a portable ZIP from [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest), or install via Scoop:<br>`scoop bucket add rikka https://github.com/tsukiyolab/rikka && scoop install rikka/rikka` |
 
 > [!IMPORTANT]
 > **Please stick to Stable releases unless you have a specific reason to test.**

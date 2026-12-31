@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: tsukiyolab.Rikka
+PackageVersion: 1.3.0
+PackageLocale: en-US
+Publisher: tsukiyolab
+PublisherUrl: https://github.com/tsukiyolab
+PublisherSupportUrl: https://github.com/tsukiyolab/rikka/issues
+PackageName: Rikka
+PackageUrl: https://rikka.tsukiyooo.com/
+License: MIT
+LicenseUrl: https://github.com/tsukiyolab/rikka/blob/main/LICENSE
+ShortDescription: Share keyboard, mouse, clipboard, files, and zero-driver LAN audio across Macs and Windows PCs.
+Description: >-
+  Rikka is a native Rust desktop application for sharing keyboard, mouse,
+  shared clipboard, cross-screen file drag-and-drop, Rikka Island, monitor
+  input switching, and zero-driver LAN audio across multiple Macs and Windows
+  PCs over encrypted local QUIC connections.
+Tags:
+  - kvm
+  - mouse-sharing
+  - keyboard-sharing
+  - clipboard
+  - file-transfer
+  - audio-sharing
+  - rust
+ReleaseNotesUrl: https://github.com/tsukiyolab/rikka/releases/tag/v1.3.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
