@@ -7,6 +7,7 @@ Thank you for your interest in contributing to Rikka. Whether you are reporting 
 - **Report bugs & edge cases:** Check [Troubleshooting](docs/start.md#troubleshooting) first, then open an issue using the Bug Report template. For security issues, follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 - **Suggest improvements:** Open a Feature Request issue describing the workflow problem you are trying to solve before starting large changes.
 - **Improve translations:** Rikka ships with 5 built-in UI locales in [`apps/desktop/src/i18n/`](apps/desktop/src/i18n). Community translations of the top-level README (for example `README.ja.md` or `README.ko.md`) are also welcome.
+- **Add monitor input profiles (`data/monitors.json`):** Many monitors map physical ports (especially USB-C) to non-standard DDC/CI VCP `0x60` codes. Add your verified monitor entry to [`data/monitors.json`](data/monitors.json) with its 3-letter EDID vendor code, product name, and verified input mapping, then open a PR. Once merged into `main`, GitHub Actions validates and publishes `monitors.json` to Rikka's CDN so existing installations pick up the new monitor automatically—no app release required.
 - **Submit code & tests:** Fix bugs, improve platform backends (macOS / Windows), or help with items on the [Roadmap](README.md#roadmap).
 
 ## Development Setup

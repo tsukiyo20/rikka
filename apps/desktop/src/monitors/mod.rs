@@ -6,8 +6,10 @@ use std::sync::{
     mpsc::{SyncSender, sync_channel},
 };
 
+pub mod external;
 #[cfg(target_os = "macos")]
 mod mac;
+pub mod profiles;
 #[cfg(windows)]
 mod windows;
 
@@ -196,6 +198,14 @@ impl Change<'_> {
             && status == InputStatus::Source(self.expected)
     }
 }
+pub fn switch_input_async(screen: String, expected: u16, target: u16) {
+    std::thread::spawn(move || {
+        if ddc(&screen, expected, target) {
+            refresh();
+        }
+    });
+}
+
 pub fn ddc(screen: &str, expected: u16, target: u16) -> bool {
     // A peer may have just finished another panel and triggered a refresh.
     // Wait briefly on this worker, never queue a delayed hardware change.

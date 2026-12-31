@@ -298,6 +298,10 @@ pub struct Strings {
     pub other_device: &'static str,
     pub detected: &'static str,
     pub current_input: &'static str,
+    pub switch_input: &'static str,
+    pub ext_devices_title: &'static str,
+    pub ext_tag_port: &'static str,
+    pub ext_clear_tag: &'static str,
     pub displays_unit: &'static str,
 
     pub allow_ddc: &'static str,

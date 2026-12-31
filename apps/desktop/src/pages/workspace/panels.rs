@@ -50,6 +50,23 @@ pub(super) fn input_label(status: InputStatus, t: &i18n::Strings) -> String {
     }
 }
 
+pub(super) fn input_label_for_display(
+    disp: &DisplayInfo,
+    status: InputStatus,
+    t: &i18n::Strings,
+) -> String {
+    if let InputStatus::Source(code) = status
+        && let Some(custom) = crate::monitors::profiles::input_label_for(
+            disp.probe.vendor.as_deref(),
+            disp.probe.model.as_deref().or(Some(disp.name.as_str())),
+            code,
+        )
+    {
+        return custom;
+    }
+    input_label(status, t)
+}
+
 struct LinkedPanel<'a> {
     peer: &'a Device,
     plan: &'a PanelPlan,
