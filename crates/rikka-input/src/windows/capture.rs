@@ -6,6 +6,19 @@ thread_local! {
     static LAST_LOCAL_HOOK_MOVE: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
+fn edge_modifier_held_win(modifier: crate::EdgeModifier) -> bool {
+    // SAFETY: `GetAsyncKeyState` is a stateless Win32 query safe inside WH_MOUSE_LL.
+    unsafe {
+        match modifier {
+            crate::EdgeModifier::None => true,
+            crate::EdgeModifier::Ctrl => GetAsyncKeyState(0x11) < 0,
+            crate::EdgeModifier::Alt => GetAsyncKeyState(0x12) < 0,
+            crate::EdgeModifier::Shift => GetAsyncKeyState(0x10) < 0,
+            crate::EdgeModifier::Meta => GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0,
+        }
+    }
+}
+
 impl WinCapture {
     pub(crate) fn idle_cursor(&mut self, parked: bool) {
         if parked {
@@ -34,6 +47,7 @@ impl WinCapture {
             && self.control.fullscreen.load(Ordering::Relaxed)
             && self.control.locked.load(Ordering::Relaxed);
         let Some(((x, y), back)) = routes.enter(p, delta).filter(|_| !locked) else {
+            self.edge_dwell = None;
             if routes.guard
                 && routes.blocked(p)
                 && !self.control.focus.any_peer_enters(&self.control, p, delta)
@@ -48,6 +62,21 @@ impl WinCapture {
             }
             return Ok(false);
         };
+        if !self.dragging {
+            let modifier =
+                crate::EdgeModifier::from_u8(self.control.edge_modifier.load(Ordering::Relaxed));
+            let delay_ms = self.control.edge_delay_ms.load(Ordering::Relaxed);
+            let held = edge_modifier_held_win(modifier);
+            if !crate::capture::evaluate_edge_gate(
+                &mut self.edge_dwell,
+                Instant::now(),
+                delay_ms,
+                modifier != crate::EdgeModifier::None,
+                held,
+            ) {
+                return Ok(false);
+            }
+        }
         let Some(lease) = self.control.focus.acquire_for(&self.control) else {
             return Ok(false);
         };

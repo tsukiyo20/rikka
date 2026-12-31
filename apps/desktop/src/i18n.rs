@@ -572,6 +572,16 @@ pub struct Strings {
     pub clip_exclude_desc: &'static str,
     pub clip_exclude_add: &'static str,
     pub clip_exclude_remove: &'static str,
+    pub edge_delay_title: &'static str,
+    pub edge_delay_desc: &'static str,
+    pub edge_delay_instant: &'static str,
+    pub edge_mod_title: &'static str,
+    pub edge_mod_desc: &'static str,
+    pub edge_mod_none: &'static str,
+    pub fullscreen_allow_title: &'static str,
+    pub fullscreen_allow_desc: &'static str,
+    pub fullscreen_allow_add: &'static str,
+    pub fullscreen_allow_remove: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {

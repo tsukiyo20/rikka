@@ -21,7 +21,7 @@ pub mod windows;
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;
 
-pub use config::{Edge, INJECTED_TAG, ShareConfig, StopHandle};
+pub use config::{Edge, EdgeModifier, INJECTED_TAG, ShareConfig, StopHandle};
 pub use keys::{KeyRemap, RemapKey, SwitchChord};
 pub use protocol::{DOWN, ENTER, EXIT, Frame, Gate, LEN, MOVE, REST, Screen, UP, WHEEL};
 pub use session::{ShareEvent, run_bidirectional};

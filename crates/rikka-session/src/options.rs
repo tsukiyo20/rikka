@@ -73,7 +73,16 @@ pub struct Options {
     pub automation_paused: bool,
     #[serde(default = "default_true")]
     pub corners: bool,
+    /// Minimum dwell time at a crossing edge in milliseconds (`0` = instant).
+    #[serde(default)]
+    pub edge_delay_ms: u16,
+    /// Optional modifier key that must be held to cross a screen edge.
+    #[serde(default)]
+    pub edge_modifier: EdgeModifier,
     pub fullscreen: bool,
+    /// Fullscreen applications allowed to cross screen edges even when fullscreen lock is enabled.
+    #[serde(default)]
+    pub fullscreen_ignored_apps: Vec<AppIdentity>,
     pub cursor_locked: bool,
     pub block_lock: BTreeSet<Id>,
     /// Automatically broadcast local OS lock events.
@@ -168,7 +177,10 @@ impl Default for Options {
             rules: Vec::new(),
             automation_paused: false,
             corners: true,
+            edge_delay_ms: 0,
+            edge_modifier: EdgeModifier::None,
             fullscreen: false,
+            fullscreen_ignored_apps: Vec::new(),
             cursor_locked: false,
             sync_lock: false,
             block_lock: Default::default(),
@@ -235,7 +247,30 @@ impl Hub {
         match cmd {
             Command::SetupDone(v) => next.options.setup_done = v,
             Command::SetCorners(v) => next.options.corners = v,
+            Command::SetEdgeDelayMs(ms) => next.options.edge_delay_ms = ms.min(2000),
+            Command::SetEdgeModifier(m) => next.options.edge_modifier = m,
             Command::SetFullscreen(v) => next.options.fullscreen = v,
+            Command::AddFullscreenIgnoredApp(app) => {
+                if next.options.fullscreen_ignored_apps.len() >= 64
+                    || next
+                        .options
+                        .fullscreen_ignored_apps
+                        .iter()
+                        .any(|existing| existing.key() == app.key())
+                {
+                    return false;
+                }
+                next.options.fullscreen_ignored_apps.push(app);
+            }
+            Command::RemoveFullscreenIgnoredApp(key) => {
+                let before = next.options.fullscreen_ignored_apps.len();
+                next.options
+                    .fullscreen_ignored_apps
+                    .retain(|app| app.key() != key);
+                if next.options.fullscreen_ignored_apps.len() == before {
+                    return false;
+                }
+            }
             Command::SetCursorLock(v) => next.options.cursor_locked = v,
             Command::SetRemoteLock(id, allow) if next.trusted.contains_key(&id) => {
                 if allow {

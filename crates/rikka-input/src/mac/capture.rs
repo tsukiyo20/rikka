@@ -25,12 +25,22 @@ fn is_physical_reclaim_event(event_type: u32, dx: i32, dy: i32, source_pid: i32)
     source_pid == 0 && (event_type != 5 || dx != 0 || dy != 0)
 }
 
+fn edge_modifier_held_mac(modifier: crate::EdgeModifier, flags: u64) -> bool {
+    match modifier {
+        crate::EdgeModifier::None => true,
+        crate::EdgeModifier::Shift => flags & (1 << 17) != 0,
+        crate::EdgeModifier::Ctrl => flags & (1 << 18) != 0,
+        crate::EdgeModifier::Alt => flags & (1 << 19) != 0,
+        crate::EdgeModifier::Meta => flags & (1 << 20) != 0,
+    }
+}
+
 impl Capture {
     pub(crate) fn idle_cursor(&mut self, parked: bool) {
         self.cursor
             .update(parked, self.remote, Instant::now(), &self.control);
     }
-    fn enter(&mut self, p: (i32, i32), delta: (i32, i32)) -> Result<bool> {
+    fn enter(&mut self, p: (i32, i32), delta: (i32, i32), flags: u64) -> Result<bool> {
         if !self.control.can_send() {
             return Ok(false);
         }
@@ -44,6 +54,7 @@ impl Capture {
             && self.control.fullscreen.load(Ordering::Relaxed)
             && self.control.locked.load(Ordering::Relaxed);
         let Some(((x, y), back)) = routes.enter(p, delta).filter(|_| !locked) else {
+            self.edge_dwell = None;
             if routes.guard
                 && routes.blocked(p)
                 && !self.control.focus.any_peer_enters(&self.control, p, delta)
@@ -54,6 +65,21 @@ impl Capture {
             }
             return Ok(false);
         };
+        if !self.dragging {
+            let modifier =
+                crate::EdgeModifier::from_u8(self.control.edge_modifier.load(Ordering::Relaxed));
+            let delay_ms = self.control.edge_delay_ms.load(Ordering::Relaxed);
+            let held = edge_modifier_held_mac(modifier, flags);
+            if !crate::capture::evaluate_edge_gate(
+                &mut self.edge_dwell,
+                Instant::now(),
+                delay_ms,
+                modifier != crate::EdgeModifier::None,
+                held,
+            ) {
+                return Ok(false);
+            }
+        }
         let Some(lease) = self.control.focus.acquire_for(&self.control) else {
             return Ok(false);
         };
@@ -338,20 +364,20 @@ impl Capture {
         if !self.remote {
             if matches!(t, 6 | 7 | 27) {
                 // SAFETY: `e` is a valid non-null CGEventRef borrowed for this callback.
-                let p = unsafe { CGEventGetLocation(e) };
+                let (p, flags) = unsafe { (CGEventGetLocation(e), CGEventGetFlags(e)) };
                 let at = (p.x.round() as i32, p.y.round() as i32);
                 if t == 6 && self.drag_at(at) {
                     self.dragging = true;
-                    let captured = self.enter(at, (dx, dy))?;
+                    let captured = self.enter(at, (dx, dy), flags)?;
                     self.dragging = self.remote;
                     return Ok(captured);
                 }
-                return self.enter(at, (0, 0));
+                return self.enter(at, (0, 0), flags);
             }
             if t == E::MouseMoved as u32 {
                 // SAFETY: `e` is a valid non-null CGEventRef borrowed for this callback.
-                let p = unsafe { CGEventGetLocation(e) };
-                return self.enter((p.x.round() as i32, p.y.round() as i32), (dx, dy));
+                let (p, flags) = unsafe { (CGEventGetLocation(e), CGEventGetFlags(e)) };
+                return self.enter((p.x.round() as i32, p.y.round() as i32), (dx, dy), flags);
             }
             return Ok(false);
         }

@@ -142,6 +142,7 @@ pub(super) struct Engine {
     sampling: bool,
     pub auto_cursor_lock: bool,
     pub auto_game_mode: bool,
+    pub fullscreen_bypass: bool,
     pub status: AutomationStatus,
 }
 impl Engine {
@@ -151,6 +152,7 @@ impl Engine {
         self.baseline = true;
         self.auto_cursor_lock = false;
         self.auto_game_mode = false;
+        self.fullscreen_bypass = false;
         self.status = AutomationStatus::Idle;
     }
     pub fn manual(&mut self) {
@@ -324,24 +326,37 @@ impl Hub {
             self.automation.status = AutomationStatus::Invalid
         }
     }
-    pub(super) fn watching(&self) -> bool {
+    fn rules_watching(&self) -> bool {
         !self.vault.options.all_paused
             && !self.vault.options.automation_paused
             && self.vault.options.rules.iter().any(|r| r.enabled)
     }
+    fn fullscreen_whitelist_watching(&self) -> bool {
+        !self.vault.options.all_paused
+            && self.vault.options.fullscreen
+            && !self.vault.options.fullscreen_ignored_apps.is_empty()
+    }
+    pub(super) fn watching(&self) -> bool {
+        self.rules_watching() || self.fullscreen_whitelist_watching()
+    }
     pub(super) fn poll_rules(&mut self, tasks: &mut JoinSet<Event>) {
         if self.automation.sampling || !self.watching() {
+            if !self.fullscreen_whitelist_watching() {
+                self.automation.fullscreen_bypass = false;
+            }
             return;
         }
         self.automation.sampling = true;
         let revision = self.automation.revision;
         let started = Instant::now();
-        let needs_app = self
-            .vault
-            .options
-            .rules
-            .iter()
-            .any(|r| r.enabled && matches!(r.trigger, Trigger::Foreground(_)));
+        let needs_app = self.fullscreen_whitelist_watching()
+            || (self.rules_watching()
+                && self
+                    .vault
+                    .options
+                    .rules
+                    .iter()
+                    .any(|r| r.enabled && matches!(r.trigger, Trigger::Foreground(_))));
         tasks.spawn(async move {
             let app = if needs_app {
                 tokio::task::spawn_blocking(windows::foreground)
@@ -369,6 +384,19 @@ impl Hub {
         {
             return false;
         }
+        let next_bypass = self.fullscreen_whitelist_watching()
+            && app.as_deref().is_some_and(|key| {
+                self.vault
+                    .options
+                    .fullscreen_ignored_apps
+                    .iter()
+                    .any(|a| a.key() == key)
+            });
+        let bypass_changed = self.automation.fullscreen_bypass != next_bypass;
+        self.automation.fullscreen_bypass = next_bypass;
+        if !self.rules_watching() {
+            return bypass_changed;
+        }
         let now = Instant::now();
         let peers = self
             .live
@@ -389,7 +417,7 @@ impl Hub {
             self.apply_rule(rule, now, local, tasks);
             true
         } else {
-            mode_changed
+            mode_changed || bypass_changed
         }
     }
     pub(super) fn apply_rule(

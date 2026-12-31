@@ -7,7 +7,9 @@ use nsh_core::{
     element::{blocking, desktop::MenuItem},
     prelude::*,
 };
-use rikka_session::{AppIdentity, Command, Edge, KeyRemap, RemapKey, ShareConfig, Snapshot};
+use rikka_session::{
+    AppIdentity, Command, Edge, EdgeModifier, KeyRemap, RemapKey, ShareConfig, Snapshot,
+};
 
 pub(super) fn exchange_hint<'a>(
     t: &'a i18n::Strings,
@@ -56,6 +58,8 @@ pub fn page(
         let hz_dispatch = dispatch.clone();
 
         let corners = dispatch.clone();
+        let edge_delay_dispatch = dispatch.clone();
+        let edge_mod_dispatch = dispatch.clone();
         let fullscreen = dispatch.clone();
         let sync_lock = dispatch.clone();
         let gestures = dispatch.clone();
@@ -280,7 +284,8 @@ pub fn page(
             ),
         ));
 
-        let behavior = group()
+        let is_mac = s.os == "macos";
+        let mut behavior = group()
             .child(setting_row(
                 t.corners,
                 t.corners_hint,
@@ -290,12 +295,114 @@ pub fn page(
             ))
             .child(line())
             .child(setting_row(
+                t.edge_delay_title,
+                t.edge_delay_desc,
+                crate::ui::choice_menu(
+                    t.edge_delay_title,
+                    [
+                        (t.edge_delay_instant, 0u16),
+                        ("100 ms", 100),
+                        ("200 ms", 200),
+                        ("350 ms", 350),
+                        ("500 ms", 500),
+                    ],
+                    s.options.edge_delay_ms,
+                    move |ms| edge_delay_dispatch(Command::SetEdgeDelayMs(ms)),
+                ),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.edge_mod_title,
+                t.edge_mod_desc,
+                crate::ui::choice_menu(
+                    t.edge_mod_title,
+                    [
+                        (t.edge_mod_none, EdgeModifier::None),
+                        (
+                            if is_mac { "⌃ Control" } else { "Ctrl" },
+                            EdgeModifier::Ctrl,
+                        ),
+                        (if is_mac { "⌥ Option" } else { "Alt" }, EdgeModifier::Alt),
+                        (
+                            if is_mac { "⇧ Shift" } else { "Shift" },
+                            EdgeModifier::Shift,
+                        ),
+                        (if is_mac { "⌘ Command" } else { "Win" }, EdgeModifier::Meta),
+                    ],
+                    s.options.edge_modifier,
+                    move |m| edge_mod_dispatch(Command::SetEdgeModifier(m)),
+                ),
+            ))
+            .child(line())
+            .child(setting_row(
                 t.fullscreen,
                 t.fullscreen_hint,
                 toggle_switch(t.fullscreen, s.options.fullscreen, move |v| {
                     fullscreen(Command::SetFullscreen(v))
                 }),
-            ))
+            ));
+        if s.options.fullscreen {
+            let existing_keys: Vec<String> = s
+                .options
+                .fullscreen_ignored_apps
+                .iter()
+                .map(|a| a.key().to_owned())
+                .collect();
+            let add_fs = dispatch.clone();
+            behavior = behavior.child(line()).child(setting_row(
+                t.fullscreen_allow_title,
+                t.fullscreen_allow_desc,
+                crate::ui::action(t.fullscreen_allow_add, crate::ui::Kind::Quiet, move || {
+                    let send = add_fs.clone();
+                    let existing = existing_keys.clone();
+                    spawn(async move {
+                        let apps = blocking(rikka_session::running_apps)
+                            .await
+                            .unwrap_or_default();
+                        let mut choices = Vec::new();
+                        for app in apps {
+                            let taken = existing.iter().any(|k| k == app.key());
+                            let label = app.label.clone();
+                            let send = send.clone();
+                            choices.push(
+                                MenuItem::new(label)
+                                    .on_select(move || {
+                                        send(Command::AddFullscreenIgnoredApp(app.clone()));
+                                    })
+                                    .disabled(taken),
+                            );
+                        }
+                        if choices.is_empty() {
+                            choices.push(MenuItem::new(t.auto_none).disabled(true));
+                        }
+                        crate::ui::open_popup_menu(choices);
+                    });
+                }),
+            ));
+            for app in &s.options.fullscreen_ignored_apps {
+                let remove_fs = dispatch.clone();
+                let key = app.key().to_owned();
+                behavior = behavior.child(line()).child(
+                    view()
+                        .py(px(10.))
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(12.))
+                        .child(
+                            text(app.label.clone())
+                                .size(px(13.))
+                                .text_color(crate::theme::ink()),
+                        )
+                        .child(crate::ui::action(
+                            t.fullscreen_allow_remove,
+                            crate::ui::Kind::Quiet,
+                            move || remove_fs(Command::RemoveFullscreenIgnoredApp(key.clone())),
+                        )),
+                );
+            }
+        }
+        let behavior = behavior
             .child(line())
             .child(setting_row(
                 t.sync_lock_title,

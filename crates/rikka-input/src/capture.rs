@@ -58,6 +58,42 @@ pub(crate) struct Capture {
     pub(crate) dirty: bool,
     trace: crate::handoff::SenderMotion,
     pub(crate) rest: Option<Instant>,
+    pub(crate) edge_dwell: Option<(Instant, Instant)>,
+}
+
+/// Pure dwell/modifier gate evaluated at an exposed remote crossing seam.
+pub(crate) fn evaluate_edge_gate(
+    dwell: &mut Option<(Instant, Instant)>,
+    now: Instant,
+    delay_ms: u16,
+    modifier_required: bool,
+    modifier_held: bool,
+) -> bool {
+    if modifier_required && !modifier_held {
+        *dwell = None;
+        return false;
+    }
+    if delay_ms == 0 {
+        *dwell = None;
+        return true;
+    }
+    const RESET_GAP: Duration = Duration::from_millis(350);
+    let required = Duration::from_millis(u64::from(delay_ms));
+    match *dwell {
+        Some((first, last)) if now.saturating_duration_since(last) <= RESET_GAP => {
+            if now.saturating_duration_since(first) >= required {
+                *dwell = None;
+                true
+            } else {
+                *dwell = Some((first, now));
+                false
+            }
+        }
+        _ => {
+            *dwell = Some((now, now));
+            false
+        }
+    }
 }
 
 // Keep the sampling phase across late callbacks. Restarting from `now`
@@ -139,6 +175,7 @@ impl Capture {
             dirty: false,
             trace: Default::default(),
             rest: None,
+            edge_dwell: None,
         }
     }
 
@@ -546,5 +583,50 @@ mod pacing_tests {
             }
             assert_eq!(count, 1000);
         }
+    }
+
+    #[test]
+    fn edge_gate_enforces_dwell_delay_and_modifier() {
+        let t0 = Instant::now();
+        let mut dwell = None;
+        // Modifier required but not held blocks immediately.
+        assert!(!evaluate_edge_gate(&mut dwell, t0, 0, true, false));
+        assert!(dwell.is_none());
+        assert!(evaluate_edge_gate(&mut dwell, t0, 0, true, true));
+
+        // 200 ms dwell delay requires sustained edge contact.
+        assert!(!evaluate_edge_gate(&mut dwell, t0, 200, false, true));
+        assert!(!evaluate_edge_gate(
+            &mut dwell,
+            t0 + Duration::from_millis(120),
+            200,
+            false,
+            true
+        ));
+        assert!(evaluate_edge_gate(
+            &mut dwell,
+            t0 + Duration::from_millis(210),
+            200,
+            false,
+            true
+        ));
+        assert!(dwell.is_none());
+
+        // Long gap (>350 ms) resets the dwell timer.
+        assert!(!evaluate_edge_gate(&mut dwell, t0, 200, false, true));
+        assert!(!evaluate_edge_gate(
+            &mut dwell,
+            t0 + Duration::from_millis(500),
+            200,
+            false,
+            true
+        ));
+        assert!(evaluate_edge_gate(
+            &mut dwell,
+            t0 + Duration::from_millis(710),
+            200,
+            false,
+            true
+        ));
     }
 }
