@@ -125,14 +125,43 @@ impl MonitorCatalog {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_ascii_uppercase);
-        self.monitors.iter().find(|p| {
-            let vendor_ok = vendor_upper
+        let vendor_matches = |p: &&MonitorProfile| {
+            vendor_upper
                 .as_deref()
-                .is_none_or(|v| v == p.vendor.as_str());
-            let prod_upper = p.product.to_ascii_uppercase();
-            vendor_ok && (model_upper == prod_upper || model_upper.ends_with(&prod_upper))
-        })
+                .is_none_or(|v| v == p.vendor.as_str())
+        };
+        if let Some(exact) = self
+            .monitors
+            .iter()
+            .filter(vendor_matches)
+            .find(|p| model_upper == p.product.to_ascii_uppercase())
+        {
+            return Some(exact);
+        }
+        self.monitors
+            .iter()
+            .filter(vendor_matches)
+            .find(|p| product_matches_token(&model_upper, &p.product.to_ascii_uppercase()))
     }
+}
+
+fn product_matches_token(model_upper: &str, prod_upper: &str) -> bool {
+    if prod_upper.is_empty() {
+        return false;
+    }
+    let bytes = model_upper.as_bytes();
+    let mut offset = 0;
+    while let Some(pos) = model_upper[offset..].find(prod_upper) {
+        let start = offset + pos;
+        let end = start + prod_upper.len();
+        let left_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+        let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return true;
+        }
+        offset = start + 1;
+    }
+    false
 }
 
 fn cache_path() -> Option<PathBuf> {
@@ -262,6 +291,32 @@ mod tests {
             .expect("MSI MAG 274URFW profile must exist");
         assert_eq!(msi.inputs.get(&18).map(String::as_str), Some("HDMI 2"));
         assert_eq!(msi.inputs.get(&27).map(String::as_str), Some("USB-C"));
+
+        // Verify popular preset profiles and vendor/suffix token matching.
+        let dell = cat
+            .find(Some("DEL"), Some("DELL U2723QE"))
+            .expect("Dell U2723QE should match prefixed EDID model");
+        assert_eq!(dell.inputs.get(&27).map(String::as_str), Some("USB-C"));
+
+        let s2722qc = cat
+            .find(Some("DEL"), Some("DELL S2722QC"))
+            .expect("Dell S2722QC profile must exist");
+        assert!(!s2722qc.inputs.contains_key(&15));
+        assert_eq!(s2722qc.inputs.get(&27).map(String::as_str), Some("USB-C"));
+
+        let oled = cat
+            .find(Some("MSI"), Some("MSI MPG 321URX QD-OLED"))
+            .expect("MSI MPG 321URX should match when EDID includes panel suffix");
+        assert_eq!(oled.product, "MPG 321URX");
+
+        let lg = cat
+            .find(Some("GSM"), Some("LG HDR 4K"))
+            .expect("LG HDR 4K profile must exist");
+        assert!(lg.inactive_ddc_blocked);
+
+        // Token boundary must not falsely match a different model number.
+        assert!(cat.find(Some("GBT"), Some("M28U2")).is_none());
+        assert!(cat.monitors.len() >= 25);
     }
 
     #[test]
