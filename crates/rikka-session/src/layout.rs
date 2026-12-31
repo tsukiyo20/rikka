@@ -340,11 +340,19 @@ impl Snapshot {
                 })
                 .collect()
         };
+        let physical_mm = |list: &[DisplayInfo]| {
+            list.iter()
+                .filter(|v| !v.hidden)
+                .map(DisplayInfo::oriented_mm)
+                .collect()
+        };
         Some(Routes {
             corners: self.options.corners,
             speed: self.options.speed.get(&d.id).copied().unwrap_or(100),
             local_scale: scales(&self.local_displays, &self.os),
             remote_scale: scales(&d.displays, &d.os),
+            local_mm: physical_mm(&self.local_displays),
+            remote_mm: physical_mm(&d.displays),
             excluded: self
                 .local_displays
                 .iter()

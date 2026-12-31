@@ -216,6 +216,11 @@ pub struct Routes {
     pub speed: u16,
     pub local_scale: Vec<f64>,
     pub remote_scale: Vec<f64>,
+    /// Oriented EDID physical dimensions `(width_mm, height_mm)` per visible display.
+    /// When both sides of a crossing seam report valid physical dimensions, seam
+    /// mapping aligns by real-world millimeters instead of DPI ratios alone.
+    pub local_mm: Vec<Option<(u16, u16)>>,
+    pub remote_mm: Vec<Option<(u16, u16)>>,
     pub excluded: Vec<Rect>,
     // With multiple hooks, never let a different peer swallow a seam crossing.
     pub guard: bool,
@@ -227,6 +232,39 @@ pub struct Routes {
 }
 fn scale_at(scales: &[f64], index: usize) -> f64 {
     scales.get(index).copied().unwrap_or(1.).clamp(1., 4.)
+}
+
+fn mm_at(dims: &[Option<(u16, u16)>], index: usize) -> Option<(u16, u16)> {
+    dims.get(index).copied().flatten()
+}
+
+/// Returns the `(local_rate, remote_rate)` coordinate density pair along the
+/// seam's perpendicular axis. When both displays have valid EDID physical
+/// dimensions (`50..=5000` mm), uses exact coordinate-units-per-millimeter
+/// (`len / mm`) so pointers cross at matching physical heights/widths. Falls
+/// back to DPI coordinate scales `(local_scale, remote_scale)` otherwise.
+fn seam_axis_rates(
+    side: Side,
+    l: Rect,
+    r: Rect,
+    local_scale: f64,
+    remote_scale: f64,
+    local_mm: Option<(u16, u16)>,
+    remote_mm: Option<(u16, u16)>,
+) -> (f64, f64) {
+    if let (Some((lw_mm, lh_mm)), Some((rw_mm, rh_mm))) = (local_mm, remote_mm) {
+        let (l_len, r_len, l_mm, r_mm) = match side {
+            Side::Left | Side::Right => (l.height, r.height, lh_mm, rh_mm),
+            Side::Top | Side::Bottom => (l.width, r.width, lw_mm, rw_mm),
+        };
+        if (50..=5000).contains(&l_mm) && (50..=5000).contains(&r_mm) && l_len > 0 && r_len > 0 {
+            return (
+                f64::from(l_len) / f64::from(l_mm),
+                f64::from(r_len) / f64::from(r_mm),
+            );
+        }
+    }
+    (local_scale, remote_scale)
 }
 
 /// Project a remote display's perpendicular span into local coordinate space
@@ -374,8 +412,9 @@ impl Routes {
                 continue;
             }
             let ls = scale_at(&self.local_scale, li);
+            let l_mm = mm_at(&self.local_mm, li);
             for (ri, &r) in self.remote.iter().enumerate() {
-                let Some(entry) = self.entry_on(ls, l, ri, r, p, (dx, dy)) else {
+                let Some(entry) = self.entry_on(ls, l_mm, l, ri, r, p, (dx, dy)) else {
                     continue;
                 };
                 // Preserve motion past the seam when the OS still drives the
@@ -409,9 +448,11 @@ impl Routes {
         let gain = (f64::from(speed) / 100.) * remote_scale / local_scale;
         (f64::from(over) * gain).round() as i32
     }
+    #[allow(clippy::too_many_arguments)]
     fn entry_on(
         &self,
         local_scale: f64,
+        local_mm: Option<(u16, u16)>,
         l: Rect,
         ri: usize,
         r: Rect,
@@ -420,6 +461,8 @@ impl Routes {
     ) -> Option<(i32, i32)> {
         let s = shared_seam(l, move_by(r, self.offset), 0)?;
         let rs = scale_at(&self.remote_scale, ri);
+        let r_mm = mm_at(&self.remote_mm, ri);
+        let (axis_ls, axis_rs) = seam_axis_rates(s.side, l, r, local_scale, rs, local_mm, r_mm);
         let (r_scaled_start, r_scaled_len, eff_start, eff_end) = match s.side {
             Side::Left | Side::Right => {
                 let (rs_start, rs_len) = scaled_remote_span(
@@ -427,8 +470,8 @@ impl Routes {
                     l.height,
                     r.y + self.offset.1,
                     r.height,
-                    local_scale,
-                    rs,
+                    axis_ls,
+                    axis_rs,
                 );
                 (
                     rs_start,
@@ -438,8 +481,14 @@ impl Routes {
                 )
             }
             Side::Top | Side::Bottom => {
-                let (rs_start, rs_len) =
-                    scaled_remote_span(l.x, l.width, r.x + self.offset.0, r.width, local_scale, rs);
+                let (rs_start, rs_len) = scaled_remote_span(
+                    l.x,
+                    l.width,
+                    r.x + self.offset.0,
+                    r.width,
+                    axis_ls,
+                    axis_rs,
+                );
                 (
                     rs_start,
                     rs_len,
@@ -473,8 +522,8 @@ impl Routes {
             r.width,
             r_scaled_start,
             self.offset.0,
-            local_scale,
-            rs,
+            axis_ls,
+            axis_rs,
         );
         let y = map_to_remote(
             p.1,
@@ -482,8 +531,8 @@ impl Routes {
             r.height,
             r_scaled_start,
             self.offset.1,
-            local_scale,
-            rs,
+            axis_ls,
+            axis_rs,
         );
         let entry = match s.side {
             Side::Left if p.0 <= l.x && dx < 0 => {
@@ -514,6 +563,7 @@ impl Routes {
             .enumerate()
             .find(|(_, r)| contains(**r, p))?;
         let src_scale = scale_at(&self.remote_scale, src_ri);
+        let src_mm = mm_at(&self.remote_mm, src_ri);
         let end = clamp(
             r,
             (p.0.saturating_add(delta.0), p.1.saturating_add(delta.1)),
@@ -521,7 +571,15 @@ impl Routes {
         let at = (end.0 + self.offset.0, end.1 + self.offset.1);
         let outward = (delta.0 - (end.0 - p.0), delta.1 - (end.1 - p.1));
         to.remote.iter().enumerate().find_map(|(ri, &tile)| {
-            to.entry_on(src_scale, move_by(r, self.offset), ri, tile, at, outward)
+            to.entry_on(
+                src_scale,
+                src_mm,
+                move_by(r, self.offset),
+                ri,
+                tile,
+                at,
+                outward,
+            )
         })
     }
     pub(crate) fn step(&self, p: (i32, i32), delta: (i32, i32), held: bool) -> Step {
@@ -540,11 +598,14 @@ impl Routes {
         let end = clamp(r, next);
         if !held {
             let rs = scale_at(&self.remote_scale, ri);
+            let r_mm = mm_at(&self.remote_mm, ri);
             for (li, &l) in self.local.iter().enumerate() {
                 let Some(s) = shared_seam(l, move_by(r, self.offset), 0) else {
                     continue;
                 };
                 let ls = scale_at(&self.local_scale, li);
+                let l_mm = mm_at(&self.local_mm, li);
+                let (axis_ls, axis_rs) = seam_axis_rates(s.side, l, r, ls, rs, l_mm, r_mm);
                 let (r_scaled_start, r_scaled_len, eff_start, eff_end) = match s.side {
                     Side::Left | Side::Right => {
                         let (rs_start, rs_len) = scaled_remote_span(
@@ -552,8 +613,8 @@ impl Routes {
                             l.height,
                             r.y + self.offset.1,
                             r.height,
-                            ls,
-                            rs,
+                            axis_ls,
+                            axis_rs,
                         );
                         (
                             rs_start,
@@ -563,8 +624,14 @@ impl Routes {
                         )
                     }
                     Side::Top | Side::Bottom => {
-                        let (rs_start, rs_len) =
-                            scaled_remote_span(l.x, l.width, r.x + self.offset.0, r.width, ls, rs);
+                        let (rs_start, rs_len) = scaled_remote_span(
+                            l.x,
+                            l.width,
+                            r.x + self.offset.0,
+                            r.width,
+                            axis_ls,
+                            axis_rs,
+                        );
                         (
                             rs_start,
                             rs_len,
@@ -574,8 +641,10 @@ impl Routes {
                     }
                 };
                 let _ = r_scaled_len;
-                let at_x = map_to_local(end.0, r.x, r_scaled_start, self.offset.0, ls, rs);
-                let at_y = map_to_local(end.1, r.y, r_scaled_start, self.offset.1, ls, rs);
+                let at_x =
+                    map_to_local(end.0, r.x, r_scaled_start, self.offset.0, axis_ls, axis_rs);
+                let at_y =
+                    map_to_local(end.1, r.y, r_scaled_start, self.offset.1, axis_ls, axis_rs);
                 let v_local = match s.side {
                     Side::Left | Side::Right => at_y,
                     _ => at_x,
@@ -807,6 +876,7 @@ impl Routes {
                 .copied()
                 .unwrap_or(1.)
                 .clamp(1., 4.);
+            let l_mm = mm_at(&self.local_mm, index);
             let strip = ((36. * scale) as i32).min(l.width).min(l.height);
             let span = ((240. * scale) as i32).min(l.width).min(l.height);
             for (ri, &r) in self.remote.iter().enumerate() {
@@ -832,7 +902,7 @@ impl Routes {
                     ),
                 };
                 if gap > (160. * scale) as i32
-                    || self.entry_on(scale, l, ri, r, edge, delta).is_none()
+                    || self.entry_on(scale, l_mm, l, ri, r, edge, delta).is_none()
                 {
                     continue;
                 }
@@ -966,4 +1036,76 @@ fn multi_monitor_local_crossing_does_not_hijack_to_remote() {
     // Crossing the exposed upper seam above L2 at y = 200 enters the remote display.
     let (entry, _) = r.enter((1930, 200), (20, 0)).expect("exposed seam crosses");
     assert_eq!(entry, (2 + 11, 200));
+}
+
+#[test]
+fn edid_physical_mm_aligns_mismatched_screen_sizes_round_trip() {
+    // 14" MacBook Pro (1512x982 logical, 302x196 mm) on the left, bottom-aligned with
+    // a 32" 4K Windows monitor (3840x2160 @ 200%, 708x398 mm) on the right.
+    // Bottom-aligned raw offset: y = 982 - 2160 = -1178.
+    let mac_to_win = Routes {
+        local: vec![Rect::new(0, 0, 1512, 982)],
+        local_scale: vec![1.0],
+        local_mm: vec![Some((302, 196))],
+        remote: vec![Rect::new(0, 0, 3840, 2160)],
+        remote_scale: vec![2.0],
+        remote_mm: vec![Some((708, 398))],
+        offset: (1512, 982 - 2160),
+        ..Default::default()
+    };
+
+    // Crossing at the very top of the 14" laptop (196 mm above bottom) should land
+    // ~196 mm above the bottom of the 32" monitor: 2160 * (1 - 196/398) ≈ 1096 px.
+    let (top_entry, _) = mac_to_win.enter((1511, 0), (2, 0)).expect("top crosses");
+    assert!((top_entry.1 - 1096).abs() <= 2, "got y={}", top_entry.1);
+
+    // Crossing at the bottom of the 14" laptop lands at the bottom of the 32" monitor.
+    let (bot_entry, _) = mac_to_win
+        .enter((1511, 981), (2, 0))
+        .expect("bottom crosses");
+    assert!((bot_entry.1 - 2159).abs() <= 2, "got y={}", bot_entry.1);
+
+    // Round-trip back from the 32" monitor at y = top_entry.1 returns to y ≈ 0 on MacBook.
+    match mac_to_win.step((1, top_entry.1), (-4, 0), false) {
+        Step::Return { back, .. } => assert!(back.1 <= 2, "got back.y={}", back.1),
+        other => panic!("expected Return, got {other:?}"),
+    }
+
+    // Upper half of the 32" monitor (y = 200, well above the 14" laptop's physical top)
+    // does NOT falsely return onto the laptop.
+    assert!(matches!(
+        mac_to_win.step((1, 200), (-4, 0), false),
+        Step::Move(_)
+    ));
+}
+
+#[test]
+fn edid_physical_mm_aligns_top_bottom_width_and_falls_back_when_missing() {
+    // Top-bottom stacked: 27" 4K Mac (1920x1080 logical, 598x336 mm) above
+    // a 32" 4K Win (3840x2160 @ 200%, 708x398 mm), left-aligned at offset (0, 1080).
+    let stacked = Routes {
+        local: vec![Rect::new(0, 0, 1920, 1080)],
+        local_scale: vec![1.0],
+        local_mm: vec![Some((598, 336))],
+        remote: vec![Rect::new(0, 0, 3840, 2160)],
+        remote_scale: vec![2.0],
+        remote_mm: vec![Some((708, 398))],
+        offset: (0, 1080),
+        ..Default::default()
+    };
+    // Crossing at the right edge of the 27" monitor (598 mm from left) lands at
+    // 598 / 708 * 3840 ≈ 3243 px on the 32" monitor (NOT 3839 px!).
+    let (entry, _) = stacked.enter((1919, 1079), (0, 2)).expect("bottom crosses");
+    assert!((entry.0 - 3242).abs() <= 3, "got x={}", entry.0);
+
+    // Invalid/missing EDID falls back cleanly to DPI scaling (1919 * 2 = 3838).
+    let fallback = Routes {
+        local_mm: vec![Some((0, 0))],
+        remote_mm: vec![None],
+        ..stacked
+    };
+    let (fb_entry, _) = fallback
+        .enter((1919, 1079), (0, 2))
+        .expect("fallback crosses");
+    assert_eq!(fb_entry.0, 3838);
 }
