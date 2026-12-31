@@ -8,8 +8,8 @@
 //!   fall back to its audio-forwarding indicator.
 use serde::{Deserialize, Serialize};
 
-/// Maximum artwork payload synced over LAN (64 KiB) to keep control frames tiny.
-pub const MAX_ARTWORK_BYTES: usize = 64 * 1024;
+/// Maximum artwork payload synced over LAN (256 KiB) for crisp album covers.
+pub const MAX_ARTWORK_BYTES: usize = 256 * 1024;
 /// Maximum title/artist string length (UTF-8 chars) accepted from OS metadata.
 pub const MAX_META_CHARS: usize = 160;
 

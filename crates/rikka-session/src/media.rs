@@ -9,9 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub(super) const TAG: u8 = 0xf9;
-// 64 KiB artwork serialized as a serde_json byte array takes up to ~256 KiB;
-// 512 KiB comfortably covers max sanitized artwork + title/artist metadata.
-pub(super) const MAX_WIRE_BYTES: usize = 512 * 1024;
+// 256 KiB artwork serialized as a serde_json byte array takes up to ~1 MiB.
+pub(super) const MAX_WIRE_BYTES: usize = 1024 * 1024;
 const WRITE_TTL: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
