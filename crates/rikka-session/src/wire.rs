@@ -115,10 +115,61 @@ pub fn parse_connect_target(raw: &str) -> Option<(String, u16)> {
     Some((s.to_owned(), DEFAULT_PORT))
 }
 
-fn is_cgnat_or_vpn(ip: std::net::Ipv4Addr) -> bool {
+pub(super) fn is_cgnat_or_vpn(ip: std::net::Ipv4Addr) -> bool {
     let o = ip.octets();
     // RFC 6598 Shared Address Space (100.64.0.0/10), used by Tailscale and many mesh VPNs.
     o[0] == 100 && (o[1] & 0xC0) == 64
+}
+
+pub(super) fn is_routable_lan_v6(ip: std::net::Ipv6Addr) -> bool {
+    if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
+        return false;
+    }
+    let seg0 = ip.segments()[0];
+    // Skip link-local fe80::/10 (requires OS interface scope ID) and IPv4-mapped addresses.
+    let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+    !is_link_local && ip.to_ipv4_mapped().is_none()
+}
+
+pub(super) fn normalize_ip(ip: std::net::IpAddr) -> std::net::IpAddr {
+    match ip {
+        std::net::IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .map_or(std::net::IpAddr::V6(v6), std::net::IpAddr::V4),
+        v4 => v4,
+    }
+}
+
+pub(super) fn normalize_addr(addr: SocketAddr) -> SocketAddr {
+    SocketAddr::new(normalize_ip(addr.ip()), addr.port())
+}
+
+fn bind_dual_stack_udp(port: u16) -> std::io::Result<std::net::UdpSocket> {
+    let sock = socket2::Socket::new(
+        socket2::Domain::IPV6,
+        socket2::Type::DGRAM,
+        Some(socket2::Protocol::UDP),
+    )?;
+    sock.set_only_v6(false)?;
+    sock.set_nonblocking(true)?;
+    let addr: SocketAddr = (std::net::Ipv6Addr::UNSPECIFIED, port).into();
+    sock.bind(&addr.into())?;
+    Ok(sock.into())
+}
+
+fn bind_endpoint(cfg: quinn::ServerConfig, port: u16) -> Result<Endpoint> {
+    if let Ok(sock) = bind_dual_stack_udp(port)
+        && let Some(rt) = quinn::default_runtime()
+        && let Ok(ep) = Endpoint::new(
+            quinn::EndpointConfig::default(),
+            Some(cfg.clone()),
+            sock,
+            rt,
+        )
+    {
+        return Ok(ep);
+    }
+    Ok(Endpoint::server(cfg, ([0, 0, 0, 0], port).into())?)
 }
 pub struct Local {
     pub id: Id,
@@ -140,7 +191,7 @@ pub struct Peer {
     pub cert: Vec<u8>,
 }
 pub struct Link {
-    pub source: Option<std::net::Ipv4Addr>,
+    pub source: Option<std::net::IpAddr>,
     pub id: Id,
     pub name: String,
     pub conn: Connection,
@@ -184,10 +235,9 @@ impl Local {
         let mut cfg = quinn::ServerConfig::with_single_cert(vec![der.clone()], tls.into())?;
         cfg.transport_config(transport());
         let ep = if cfg!(test) {
-            Endpoint::server(cfg, ([0, 0, 0, 0], 0).into())?
+            bind_endpoint(cfg, 0)?
         } else {
-            Endpoint::server(cfg.clone(), ([0, 0, 0, 0], DEFAULT_PORT).into())
-                .or_else(|_| Endpoint::server(cfg, ([0, 0, 0, 0], 0).into()))?
+            bind_endpoint(cfg.clone(), DEFAULT_PORT).or_else(|_| bind_endpoint(cfg, 0))?
         };
         Ok(Self {
             ep,
@@ -358,7 +408,19 @@ impl Peer {
             .filter(|ip| ip.is_private() || ip.is_link_local() || is_cgnat_or_vpn(*ip))
             .map(|ip| SocketAddr::from((ip, info.port)))
             .collect();
+        let mut v6_addrs: Vec<_> = info
+            .get_addresses()
+            .iter()
+            .filter_map(|ip| match ip.to_ip_addr() {
+                std::net::IpAddr::V6(v6) if is_routable_lan_v6(v6) => {
+                    Some(SocketAddr::from((v6, info.port)))
+                }
+                _ => None,
+            })
+            .collect();
         addrs.sort();
+        v6_addrs.sort();
+        addrs.extend(v6_addrs);
         addrs.truncate(8);
         if protocol_version == PROTOCOL_VERSION && (addrs.is_empty() || cert.is_empty()) {
             return None;
@@ -425,6 +487,34 @@ mod tests {
         assert!(is_cgnat_or_vpn(std::net::Ipv4Addr::new(100, 127, 255, 254)));
         assert!(!is_cgnat_or_vpn(std::net::Ipv4Addr::new(100, 128, 0, 1)));
         assert!(!is_cgnat_or_vpn(std::net::Ipv4Addr::new(8, 8, 8, 8)));
+
+        assert!(is_routable_lan_v6("fd7a:115c:a1e0::1".parse().unwrap()));
+        assert!(!is_routable_lan_v6("fe80::1".parse().unwrap()));
+        assert!(!is_routable_lan_v6("::1".parse().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn dial_direct_supports_ipv6_loopback_on_dual_stack_endpoint() -> Result<()> {
+        let rng = ring::rand::SystemRandom::new();
+        let a_pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| "gen a")?;
+        let b_pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| "gen b")?;
+        let a_key = Ed25519KeyPair::from_pkcs8(a_pkcs8.as_ref()).map_err(|_| "key a")?;
+        let b_key = Ed25519KeyPair::from_pkcs8(b_pkcs8.as_ref()).map_err(|_| "key b")?;
+        let a = Local::new("Alpha".into(), a_key)?;
+        let b = Local::new("Beta".into(), b_key)?;
+        if !b.ep.local_addr()?.is_ipv6() {
+            return Ok(());
+        }
+        let addr = SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, b.ep.local_addr()?.port()));
+        let accept = async {
+            let incoming = b.ep.accept().await.ok_or("closed")?;
+            b.identify(incoming.await?, None).await
+        };
+        let (dialed, accepted) = tokio::try_join!(a.dial_direct(addr, None, true), accept)?;
+        assert_eq!(dialed.id, b.id);
+        assert_eq!(accepted.id, a.id);
+        assert_eq!(dialed.code, accepted.code);
+        Ok(())
     }
 
     #[tokio::test]

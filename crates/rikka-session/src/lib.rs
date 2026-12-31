@@ -158,7 +158,7 @@ struct Active {
     direct: files::Direct,
     files: bool,
     ddc: switching::Channel,
-    source: Option<std::net::Ipv4Addr>,
+    source: Option<std::net::IpAddr>,
     game: bool,
     auto_game: bool,
     clip: clipboard::Channel,

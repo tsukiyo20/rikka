@@ -316,17 +316,27 @@ impl Hub {
                 let local = local.clone();
                 tasks.spawn(async move {
                     let link = match timeout(Duration::from_secs(9), async {
-                        let mut addrs = tokio::net::lookup_host((host.as_str(), port))
-                            .await
-                            .map_err(|err| format!("DNS lookup failed: {err}"))?;
-                        // Prefer IPv4 since the QUIC socket binds 0.0.0.0.
-                        let target = addrs
-                            .find(|a| a.is_ipv4())
-                            .ok_or_else(|| "no IPv4 address resolved".to_owned())?;
-                        local
-                            .dial_direct(target, None, true)
-                            .await
-                            .map_err(|err| format!("QUIC direct dial failed: {err}"))
+                        let mut targets: Vec<std::net::SocketAddr> =
+                            tokio::net::lookup_host((host.as_str(), port))
+                                .await
+                                .map_err(|err| format!("DNS lookup failed: {err}"))?
+                                .collect();
+                        // Prefer IPv4 first on dual-stack hosts, falling back seamlessly to IPv6.
+                        targets.sort_by_key(|a| !a.is_ipv4());
+                        targets.truncate(4);
+                        if targets.is_empty() {
+                            return Err("no address resolved".to_owned());
+                        }
+                        let mut last_err = String::new();
+                        for target in targets {
+                            match local.dial_direct(target, None, true).await {
+                                Ok(link) => return Ok(link),
+                                Err(err) => {
+                                    last_err = format!("QUIC direct dial to {target} failed: {err}")
+                                }
+                            }
+                        }
+                        Err(last_err)
                     })
                     .await
                     {

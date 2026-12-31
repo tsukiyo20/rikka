@@ -167,8 +167,9 @@ impl Hub {
     /// reconnects do not have to wait for mDNS discovery (or work over VPN/IP).
     pub(super) fn remember_endpoint(&mut self, id: &Id, remote_addr: std::net::SocketAddr) {
         let mut addrs: Vec<String> = Vec::new();
-        if matches!(remote_addr, std::net::SocketAddr::V4(_)) {
-            addrs.push(remote_addr.to_string());
+        let normalized = wire::normalize_addr(remote_addr);
+        if !normalized.ip().is_loopback() && !normalized.ip().is_unspecified() {
+            addrs.push(normalized.to_string());
         }
         if let Some(found) = self.found.get(id) {
             for addr in &found.addrs {

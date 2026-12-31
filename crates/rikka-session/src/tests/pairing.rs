@@ -193,8 +193,11 @@ async fn unreachable_first_path_does_not_delay_authenticated_pairing() -> Result
     })
     .await??;
     assert_eq!(client.code, server.code);
-    assert_eq!(client.conn.remote_address(), good);
-    assert_eq!(client.source, Some(std::net::Ipv4Addr::LOCALHOST));
+    assert_eq!(wire::normalize_addr(client.conn.remote_address()), good);
+    assert_eq!(
+        client.source,
+        Some(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))
+    );
     Ok(())
 }
 

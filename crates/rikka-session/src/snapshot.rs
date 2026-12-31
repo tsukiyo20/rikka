@@ -426,10 +426,13 @@ impl Hub {
                             playing: self.shares.get(id).is_some_and(|s| {
                                 s.stop.in_game.load(std::sync::atomic::Ordering::Acquire)
                             }),
-                            path: a.source.map_or_else(
-                                || a.conn.remote_address().ip().to_string(),
-                                |ip| format!("{} → {}", ip, a.conn.remote_address().ip()),
-                            ),
+                            path: {
+                                let remote = wire::normalize_ip(a.conn.remote_address().ip());
+                                a.source.map_or_else(
+                                    || remote.to_string(),
+                                    |ip| format!("{ip} → {remote}"),
+                                )
+                            },
                             loss_permille: a.quality.loss_permille,
                             peak_inject_us: a.quality.peak,
                             clipboard: a.clip.ready(),
