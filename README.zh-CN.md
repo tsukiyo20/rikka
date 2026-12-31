@@ -46,12 +46,7 @@ Rikka 免费开源，无需注册。电脑通过局域网直接连接，键鼠�
 
 日常使用推荐正式版。可在 [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) 获取 Windows 便携版和 SHA-256 校验值。仅在确认安装包来源可信后继续。
 
-**macOS（Apple 芯片和 Intel）**　打开 DMG，将 Rikka 拖入「应用程序」。也可以通过 Homebrew 安装。
-
-```sh
-brew tap tsukiyolab/rikka https://github.com/tsukiyolab/rikka
-brew install --cask rikka
-```
+**macOS（Apple 芯片和 Intel）**　打开 DMG，将 Rikka 拖入「应用程序」。
 
 Rikka 尚未通过 Apple 公证。若首次打开被拦截，可前往「系统设置 → 隐私与安全性」选择「仍要打开」，或仅移除 Rikka 的下载隔离标记。
 

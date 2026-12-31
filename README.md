@@ -46,12 +46,7 @@ Rikka is free and open source. Your computers connect directly over your local n
 
 Choose the stable release for everyday use. [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) also offers a portable Windows ZIP and SHA-256 checksums. Only proceed if you trust the download source.
 
-**macOS (Apple silicon and Intel)** — Open the DMG and drag Rikka into Applications, or install with Homebrew.
-
-```sh
-brew tap tsukiyolab/rikka https://github.com/tsukiyolab/rikka
-brew install --cask rikka
-```
+**macOS (Apple silicon and Intel)** — Open the DMG and drag Rikka into Applications.
 
 Rikka is not yet notarized by Apple. If macOS blocks the first launch, choose **System Settings → Privacy & Security → Open Anyway**, or remove the quarantine flag for Rikka alone.
 
