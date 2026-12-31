@@ -376,49 +376,78 @@ impl Snapshot {
 pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id, n: u64) {
     tasks.spawn(async move {
         let read = async {
-            let mut rx = conn.accept_uni().await?;
-            let mut first = [0];
-            timeout(Duration::from_secs(5), rx.read_exact(&mut first)).await??;
-            if first[0] == screen::TAG {
-                let data = timeout(Duration::from_secs(2), rx.read_to_end(256)).await??;
-                return Ok(Event::Screen(id.clone(), n, serde_json::from_slice(&data)?));
-            }
-            if first[0] == media::TAG {
-                let data = timeout(
-                    Duration::from_secs(3),
-                    rx.read_to_end(media::MAX_WIRE_BYTES),
-                )
-                .await??;
-                return Ok(Event::Media(id.clone(), n, serde_json::from_slice(&data)?));
-            }
-            if matches!(
-                first[0],
-                files::OFFER
-                    | files::REPLY
-                    | files::COPY
-                    | files::DROP
-                    | files::DRAG
-                    | files::LAZY
-                    | files::CLIP_LAZY
-                    | files::CLIP_REPLY
-            ) {
-                let mut token = [0; 8];
-                timeout(Duration::from_secs(5), rx.read_exact(&mut token)).await??;
-                return Ok(Event::File(
-                    id.clone(),
-                    n,
+            loop {
+                let mut rx = conn.accept_uni().await?;
+                let mut first = [0];
+                timeout(Duration::from_secs(5), rx.read_exact(&mut first)).await??;
+                if first[0] == screen::TAG {
+                    let data = timeout(Duration::from_secs(2), rx.read_to_end(256)).await??;
+                    return Ok(Event::Screen(id.clone(), n, serde_json::from_slice(&data)?));
+                }
+                if first[0] == media::TAG {
+                    // Optional Now Playing metadata must never tear down the QUIC session
+                    // if a newer peer sends a larger payload or unknown schema.
+                    match timeout(
+                        Duration::from_secs(3),
+                        rx.read_to_end(media::MAX_WIRE_BYTES),
+                    )
+                    .await
+                    {
+                        Ok(Ok(data)) => match serde_json::from_slice(&data) {
+                            Ok(msg) => return Ok(Event::Media(id.clone(), n, msg)),
+                            Err(err) => {
+                                tracing::warn!(
+                                    peer = %id,
+                                    error = %err,
+                                    bytes = data.len(),
+                                    "ignoring invalid media metadata message"
+                                );
+                                continue;
+                            }
+                        },
+                        Ok(Err(err)) => {
+                            tracing::warn!(
+                                peer = %id,
+                                error = %err,
+                                "ignoring unreadable or oversized media metadata stream"
+                            );
+                            continue;
+                        }
+                        Err(_) => {
+                            tracing::warn!(peer = %id, "media metadata stream timed out");
+                            continue;
+                        }
+                    }
+                }
+                if matches!(
                     first[0],
-                    u64::from_be_bytes(token),
-                    rx,
-                ));
+                    files::OFFER
+                        | files::REPLY
+                        | files::COPY
+                        | files::DROP
+                        | files::DRAG
+                        | files::LAZY
+                        | files::CLIP_LAZY
+                        | files::CLIP_REPLY
+                ) {
+                    let mut token = [0; 8];
+                    timeout(Duration::from_secs(5), rx.read_exact(&mut token)).await??;
+                    return Ok(Event::File(
+                        id.clone(),
+                        n,
+                        first[0],
+                        u64::from_be_bytes(token),
+                        rx,
+                    ));
+                }
+                let mut bytes = first.to_vec();
+                bytes.extend(timeout(Duration::from_secs(5), rx.read_to_end(65535)).await??);
+                let layout: Layout = serde_json::from_slice(&bytes)?;
+                if !layout.valid() {
+                    return Err("invalid display layout".into());
+                }
+                return Ok::<_, Error>(Event::Layout(id.clone(), n, Box::new(layout)));
             }
-            let mut bytes = first.to_vec();
-            bytes.extend(timeout(Duration::from_secs(5), rx.read_to_end(65535)).await??);
-            let layout: Layout = serde_json::from_slice(&bytes)?;
-            if !layout.valid() {
-                return Err("invalid display layout".into());
-            }
-            Ok::<_, Error>(Event::Layout(id.clone(), n, Box::new(layout)))
         };
         match read.await {
             Ok(event) => event,
