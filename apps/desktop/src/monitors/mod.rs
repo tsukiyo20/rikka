@@ -6,6 +6,7 @@ use std::sync::{
     mpsc::{SyncSender, sync_channel},
 };
 
+pub mod external;
 #[cfg(target_os = "macos")]
 mod mac;
 pub mod profiles;

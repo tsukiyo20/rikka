@@ -67,6 +67,7 @@ pub fn page(
     let picker = presets::Picker::new();
     let panel_editor = panels::PanelEditor::new();
     let audio_expanded = signal(false);
+    let ext_rev = signal(0u64);
     let kvm_recording = signal(false);
     let details = signal(false);
 
@@ -141,6 +142,11 @@ pub fn page(
                 return view();
             }
             audio::card(&s, t, audio_expanded, audio_dispatch.clone()).unwrap_or_else(view)
+        }))
+        .child(dynamic(move || {
+            let s = state.get();
+            let t = i18n::strings(i18n::current(s.language));
+            displays::external_bar(&s, t, ext_rev).unwrap_or_else(view)
         }))
         .child(dynamic(move || {
             let s = state.get();
@@ -309,6 +315,7 @@ pub fn page(
                     t,
                     details_dispatch.clone(),
                     panel_editor,
+                    ext_rev,
                 ));
             }
             body = body.child(
