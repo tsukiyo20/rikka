@@ -2,44 +2,44 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "41797286a5621e6d9d531c9bfb1692bec818f453d7d03882a6f9d612abf5af8e",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/notes.ja.md"
+      "sha256": "2567f47c69973cd5db7d3409b186f47054ff6dbe2aefbe940c1c676bbfdb00c8",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/notes.ja.md"
     },
     "ko": {
-      "sha256": "b15bcbe44dc2d11f981803d575873c7e6a49c569c76ee2f6c9964fc966cf7ddb",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/notes.ko.md"
+      "sha256": "b599f62fcc560249c3ec18c9d70ba8c6bb2ae80850b91ed14c725145697567b5",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "6c4480d542855bf1a73c59929cbc69ded6c7db8c3d89acc944c651fd33a41edc",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/notes.zh-Hans.md"
+      "sha256": "2ad3a1cae28e77b38a9192a50fd1e7025a0b811da2f490c95d1b73a02df43472",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "3f136f40c48e55d41d9378f3801e464180805ed94d9389f22d7e5ae4354f61f1",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/notes.zh-Hant.md"
+      "sha256": "974eceefe826481802a69fa007306cd4d46c5671e38ad5ce05543852e790c34e",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's New in 1.3.0-beta.10\n\n### Rikka Island Redesign & Gesture Polish\n- **Single-Window In-Place Morphing**: Rikka Island now morphs smoothly in-place between Compact and Expanded modes using native animated window bounds instead of tearing down and recreating the OS popup window — eliminating the Windows disposed-signal crash that hid the audio Island.\n- **Zero `×` Chrome + Swipe-to-Dismiss**: Removed all `×` close buttons from the Island window, Shelf cards, and peer file slots. Press and swipe Rikka Island left or right to slide it away cleanly.\n- **Restrained Passive Expand Timing**: Passively opened Expanded Islands now gracefully collapse back to the Compact Live Activity pill (or close when idle) after a short interval.\n- **Crisp macOS Transparent Capsule**: Disabled macOS native window shadows on all transparent popup overlays to eliminate jagged dark border halos.\n\n### UI, Cross-Screen Drag & Beta Channel Safeguards\n- **True Top-Layer Hover Info Tips**: Restored instant hover `ⓘ` tooltips using NSH's native top-layer overlay so tips never overlap sibling cards or require clicking.\n- **Immediate Mac→Win Cross-Screen Drag Feedback**: Fixed Windows HiDPI coordinate scaling for the cursor-tracking transfer HUD and added an immediate `WM_MOUSEMOVE` wake for Windows `SHDoDragDrop` so native file icons attach on frame 1.\n- **Full-App NSH Reactivity & Leak Hardening**: Split Workspace scroll/modals/cards into fine-grained reactive regions, eliminated timer storms and permission-listener leaks, and stopped 2-second RTT telemetry from rebuilding modals, text inputs, or the Island.\n- **Beta Channel Confirmation Modal**: Switching from Stable to Beta now always prompts for confirmation with a clear notice that Beta builds are for live testing and not recommended for daily use.\n",
+  "notes": "## What's New in 1.3.0-beta.11\n\n### Rikka Island & Cross-Screen Polish\n- **Master \"Enable Rikka Island\" Toggle**: Added a dedicated master switch at the top of **Rikka Island** settings (enabled by default). Turning it off immediately closes Rikka Island and suppresses all automatic and shortcut triggers without affecting background file transfers or audio forwarding. Clarified the separate **Show or hide now** preview action across all 5 languages.\n- **Mac→Win Cross-Screen Drag HUD**: Fixed the receiving drag progress HUD closing 3 ms after crossing from Mac to Windows (previously gated on `native_drop`, which is only set on completion). The cursor-following progress pill now stays visible throughout the entire transfer until Windows native drag takes over.\n- **Cross-Machine Now Playing Artwork & Title Sync**: Raised the LAN media metadata wire limit to **1 MiB** (and album artwork cap to **256 KiB**) with a title-preserving fallback so album covers and song titles sync reliably from Windows to macOS.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "66e20a21309ee89c206d70e2b8bbeeb74632d27b5b354c489b40b09463e5704c",
-      "size": 18539997,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/Rikka-1.3.0-beta.10-macos-aarch64.tar.gz"
+      "sha256": "2437d8dc7a1b08ca3fdd07e639f92ee6b43626a448bcf67ff599f3d62504c5a2",
+      "size": 18550842,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/Rikka-1.3.0-beta.11-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "a681eda9bdc252d92a0f932947f2018d1a3108fd322b812e6d3f22f2044c79ed",
-      "size": 20147762,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/Rikka-1.3.0-beta.10-macos-x86_64.tar.gz"
+      "sha256": "6a95e4e02c8a27673dd3c53d4830a40d646b90effb34a66387ba86055155f431",
+      "size": 20146893,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/Rikka-1.3.0-beta.11-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "79c3d9b3f99498c7b97dafda438c6342e886a8dea494a227e1f631b7c74996fd",
-      "size": 36630884,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/Rikka-1.3.0-beta.10-windows-x86_64.zip"
+      "sha256": "b06ac5f34e996fd781dd79bccda5f50e0c3921af2861e91ebba1f88ecc063f73",
+      "size": 36643074,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/Rikka-1.3.0-beta.11-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "8adc515be71cf73ce93e505531daf381bcbdbdfb7cd4b5c5401751b79f807183",
-      "size": 41966592,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.10/Rikka-1.3.0-beta.10-windows-x86_64.msi"
+      "sha256": "9879811061f46f0bc9e129ec01c6bc5f8985f2d45c0e5c11c654384286009bed",
+      "size": 42019840,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/Rikka-1.3.0-beta.11-windows-x86_64.msi"
     }
   },
-  "version": "1.3.0-beta.10"
+  "version": "1.3.0-beta.11"
 }
