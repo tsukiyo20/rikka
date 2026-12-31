@@ -249,6 +249,7 @@ async fn multi_panel_scene_preflight_rollback_and_retry() -> Result<()> {
         trigger: Trigger::Connected(bid.clone()),
         hardware: true,
         enabled: true,
+        action: RuleAction::Preset,
     };
     let after_manual = Instant::now() + Duration::from_secs(15);
     a.hub

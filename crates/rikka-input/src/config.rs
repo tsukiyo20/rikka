@@ -103,6 +103,7 @@ pub struct StopHandle {
     pub on_audio_datagram: Option<AudioDatagramSink>,
     pub keyboard: Arc<AtomicBool>,
     pub game: Arc<AtomicBool>,
+    pub auto_game: Arc<AtomicBool>,
     pub in_game: Arc<AtomicBool>,
     pub handoff: bool,
     pub extended_keys: bool,

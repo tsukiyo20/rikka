@@ -281,6 +281,7 @@ impl Hub {
                 ddc: Default::default(),
                 source: link.source,
                 game: false,
+                auto_game: false,
                 clip: Default::default(),
                 quality: Quality::default(),
                 announce: None,

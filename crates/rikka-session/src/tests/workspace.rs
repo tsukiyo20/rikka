@@ -162,6 +162,7 @@ async fn automation_restores_windows_and_respects_manual_override() -> Result<()
         trigger: Trigger::Desktop(Desktop::capture(&a.hub.local_displays)),
         hardware: false,
         enabled: true,
+        action: RuleAction::Preset,
     };
     let now = Instant::now();
     a.hub.apply_rule(rule.clone(), now, &a.local, &mut a.tasks);

@@ -80,6 +80,9 @@ pub(super) struct Layout {
     #[serde(default)]
     // Absent on old builds. Only send the new stream type after negotiation.
     pub remote_lock: Option<bool>,
+    #[serde(default)]
+    /// True when the peer's foreground app matches a local Game Mode automation rule.
+    pub auto_game: bool,
     pub enabled: bool,
 }
 
@@ -508,6 +511,7 @@ impl Hub {
         a.direct.preview = layout.drag;
         a.files = layout.files;
         a.game = layout.game && layout.keyboard;
+        a.auto_game = layout.auto_game && a.game;
         a.clip.remote = layout.clipboard;
         a.keyboard = layout.keyboard;
         a.blocks_input = layout.blocks_input;

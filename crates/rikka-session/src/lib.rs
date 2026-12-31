@@ -82,7 +82,9 @@ pub fn windows_input_helper_available() -> bool {
     false
 }
 
-pub use automation::{AppIdentity, AutomationEdit, AutomationStatus, Desktop, Rule, Trigger};
+pub use automation::{
+    AppIdentity, AutomationEdit, AutomationStatus, Desktop, Rule, RuleAction, Trigger,
+};
 pub use commands::Command;
 pub use files::{
     DragState, DragTicket, DropDestination, FileAction, FilePhase, FilePromise, Transfer,
@@ -158,6 +160,7 @@ struct Active {
     ddc: switching::Channel,
     source: Option<std::net::Ipv4Addr>,
     game: bool,
+    auto_game: bool,
     clip: clipboard::Channel,
     quality: Quality,
     announce: Option<(mpsc::Sender<Layout>, Layout)>,
