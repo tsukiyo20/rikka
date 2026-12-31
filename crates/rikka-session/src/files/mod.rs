@@ -20,6 +20,7 @@ mod direct;
 mod drag;
 mod lazy;
 mod lazy_clip;
+mod qos;
 pub use lazy::FilePromise;
 pub(super) const LAZY: u8 = 0xf6;
 pub use drag::{DragState, DragTicket};
@@ -29,13 +30,6 @@ pub(super) use direct::{Direct, Staged};
 pub(super) const COPY: u8 = 0xf3;
 pub(super) const DROP: u8 = 0xf4;
 const AUTO_LIMIT: u64 = 256 * 1024 * 1024;
-const BYTES_PER_SECOND: u64 = 64 * 1024 * 1024;
-async fn pace(bytes: usize) {
-    tokio::time::sleep(Duration::from_secs_f64(
-        bytes as f64 / BYTES_PER_SECOND as f64,
-    ))
-    .await;
-}
 const CHUNK: usize = 64 * 1024;
 const MANIFEST: usize = 4 * 1024 * 1024;
 const WAIT: Duration = Duration::from_secs(120);

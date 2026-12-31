@@ -90,6 +90,7 @@ impl Work {
         let mut buf = vec![0; CHUNK];
         let mut file = tokio::fs::File::from_std(batch.data);
         file.seek(std::io::SeekFrom::Start(skip)).await?;
+        let mut pacer = super::qos::AdaptivePacer::new(&self.conn);
         let mut left = self.status.borrow().total - skip;
         while left > 0 {
             let n = left.min(CHUNK as u64) as usize;
@@ -97,8 +98,8 @@ impl Work {
             timeout(IDLE, tx.write_all(&buf[..n])).await??;
             self.status.send_modify(|s| s.done += n as u64);
             left -= n as u64;
-            // Pace even on an uncongested LAN, at most 8 MiB/s per peer.
-            pace(n).await;
+            // Adaptive AIMD pacing yields airtime to mouse/keyboard/audio on congestion.
+            pacer.pace(n, &self.conn).await;
         }
         if let Some((_, mut release)) = gesture {
             let mut ready = [0];

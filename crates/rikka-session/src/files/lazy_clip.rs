@@ -151,6 +151,7 @@ async fn send_lazy_clip(
     let mut file = tokio::fs::File::from_std(batch.data);
     file.seek(std::io::SeekFrom::Start(0)).await?;
     let mut buf = vec![0u8; CHUNK];
+    let mut pacer = super::qos::AdaptivePacer::new(&conn);
     let mut left = info.total;
     while left > 0 {
         if halt.load(Ordering::Acquire) {
@@ -160,7 +161,7 @@ async fn send_lazy_clip(
         file.read_exact(&mut buf[..n]).await?;
         timeout(IDLE, tx.write_all(&buf[..n])).await??;
         left -= n as u64;
-        pace(n).await;
+        pacer.pace(n, &conn).await;
     }
     tx.finish()?;
     let mut done = [0u8; 1];
