@@ -2,44 +2,48 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "2567f47c69973cd5db7d3409b186f47054ff6dbe2aefbe940c1c676bbfdb00c8",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/notes.ja.md"
+      "sha256": "76a0ab5e9f716068ed3b7742ba87326c0265d01433486b5b91f55a445c12856d",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0/notes.ja.md"
     },
     "ko": {
-      "sha256": "b599f62fcc560249c3ec18c9d70ba8c6bb2ae80850b91ed14c725145697567b5",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/notes.ko.md"
+      "sha256": "804149a7c491eabeba5d6174279625b8a40f585f2c6a5232462f08d16a7dea4a",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "2ad3a1cae28e77b38a9192a50fd1e7025a0b811da2f490c95d1b73a02df43472",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/notes.zh-Hans.md"
+      "sha256": "819126ca19b41d549ae9edf841caad3a641d6527b30664ba04fda9ef4070e610",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "974eceefe826481802a69fa007306cd4d46c5671e38ad5ce05543852e790c34e",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/notes.zh-Hant.md"
+      "sha256": "bd7f34d86b41fff93712f715d0dc8bdd9f3f3839d8be260097324494ae984bd6",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's New in 1.3.0-beta.11\n\n### Rikka Island & Cross-Screen Polish\n- **Master \"Enable Rikka Island\" Toggle**: Added a dedicated master switch at the top of **Rikka Island** settings (enabled by default). Turning it off immediately closes Rikka Island and suppresses all automatic and shortcut triggers without affecting background file transfers or audio forwarding. Clarified the separate **Show or hide now** preview action across all 5 languages.\n- **Mac→Win Cross-Screen Drag HUD**: Fixed the receiving drag progress HUD closing 3 ms after crossing from Mac to Windows (previously gated on `native_drop`, which is only set on completion). The cursor-following progress pill now stays visible throughout the entire transfer until Windows native drag takes over.\n- **Cross-Machine Now Playing Artwork & Title Sync**: Raised the LAN media metadata wire limit to **1 MiB** (and album artwork cap to **256 KiB**) with a title-preserving fallback so album covers and song titles sync reliably from Windows to macOS.\n",
+  "notes": "## Rikka 1.3.0\n\nRikka 1.3.0 is a major release introducing zero-driver LAN audio sharing, a completely redesigned Rikka Island, smoother cross-screen file drag-and-drop with adaptive QoS, multi-host single-monitor switching, an opt-in local CLI, and a full-app usability & reliability overhaul.\n\n### Highlights\n\n- **Zero-Driver LAN Audio Sharing & Multi-Headphone Routing**: Stream system audio between macOS and Windows over your local network with no virtual drivers required. Supports synced **Low Latency (Opus)** and **Lossless PCM** modes, per-device routing for multi-headphone desks, smooth volume control, automatic sender mute, anti-loopback protection, and a built-in hearing-safety limiter.\n- **Redesigned Rikka Island**: Upgraded to an obsidian capsule with smooth in-place morphing and horizontal swipe-to-dismiss—no permanent close buttons cluttering the screen.\n  - **Now Playing Sync**: Displays live song/video title, artist, album artwork, and play/pause controls when LAN audio is active, hiding automatically after 10 seconds of silence.\n  - **Temporary File Shelf**: Drop files onto Rikka Island to park them as thumbnail cards while switching apps, then drag them out or send them to another computer in one click.\n  - **Master Toggle & Settings**: Dedicated Island settings tab with configurable auto-hide timing and a master switch to disable automatic Island popups completely.\n- **Smoother Cross-Screen File Drag & Adaptive QoS**: Improved Mac ↔ Windows edge handoffs with drag thumbnails, a cursor-near transfer HUD, direct drops into chat windows, and automatic temp cleanup. An adaptive QoS pacer and lower-priority media artwork streams keep mouse and keyboard responsiveness crisp even during heavy transfers.\n- **Multi-Host Single-Monitor Switching**: Unified **Shared Monitor** controls right on the Workspace page with one-click switching, customizable shortcuts, automatic window layout restoration after monitor hot-plugs, and emergency focus recovery.\n- **Opt-In Local CLI (`rikka`)**: Automate workspace presets, monitor switching, screen locking, file sending, and pause/resume from scripts or launchers.\n\n### Usability & Reliability\n\n- **Cleaner Interface & Plain-Language Copy**: Removed duplicate controls across pages, reordered first-run setup so permissions come first, added native top-layer hover info tips, added a confirmation prompt when switching to the Beta channel, and refreshed all 5 languages.\n- **Hardened Native Stability**: Added macOS Objective-C exception isolation across native bridges, startup crash-loop guards for high-risk native subsystems, non-fatal handling for cross-version media streams, and fixed NSH UI reactivity and window-shadow edge cases.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "2437d8dc7a1b08ca3fdd07e639f92ee6b43626a448bcf67ff599f3d62504c5a2",
-      "size": 18550842,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/Rikka-1.3.0-beta.11-macos-aarch64.tar.gz"
+      "sha256": "bd496e8d6cdb6dafead2e54963e5025e32d2602359d90f26d9900ae3ac774277",
+      "size": 18550650,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0/Rikka-1.3.0-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "6a95e4e02c8a27673dd3c53d4830a40d646b90effb34a66387ba86055155f431",
-      "size": 20146893,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/Rikka-1.3.0-beta.11-macos-x86_64.tar.gz"
+      "sha256": "b1de92aa922d00eb45cb358b49fd587baea0e235aa46a70c4a92621c59e51c3c",
+      "size": 20146719,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0/Rikka-1.3.0-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "b06ac5f34e996fd781dd79bccda5f50e0c3921af2861e91ebba1f88ecc063f73",
-      "size": 36643074,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/Rikka-1.3.0-beta.11-windows-x86_64.zip"
+      "sha256": "5b3161bb0b7b07ccd645e89d6b66c8c85b13f212f9ab1ea7d3737c24d29a5c10",
+      "size": 36645730,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0/Rikka-1.3.0-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "9879811061f46f0bc9e129ec01c6bc5f8985f2d45c0e5c11c654384286009bed",
-      "size": 42019840,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0-beta.11/Rikka-1.3.0-beta.11-windows-x86_64.msi"
+      "sha256": "c767c1ed02f9282379c3fa6e117f81b6c270e2f7626d75db8116f3bdc3f73d36",
+      "size": 41999360,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.3.0/Rikka-1.3.0-windows-x86_64.msi"
     }
   },
-  "version": "1.3.0-beta.11"
+  "returnToStable": {
+    "protocol": 1,
+    "schema": 2
+  },
+  "version": "1.3.0"
 }
