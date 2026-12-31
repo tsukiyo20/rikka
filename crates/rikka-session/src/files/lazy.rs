@@ -188,6 +188,7 @@ impl Work {
         self.phase(FilePhase::Sending);
         let mut hash = Context::new(&SHA256);
         let mut buf = vec![0; CHUNK];
+        let mut pacer = super::qos::AdaptivePacer::new(&self.conn);
         let mut left = source.size;
         while left > 0 {
             let n = left.min(CHUNK as u64) as usize;
@@ -196,7 +197,7 @@ impl Work {
             timeout(IDLE, tx.write_all(&buf[..n])).await??;
             left -= n as u64;
             self.status.send_modify(|s| s.done += n as u64);
-            pace(n).await;
+            pacer.pace(n, &self.conn).await;
         }
         if !unchanged(file.metadata().await?) {
             return Err("source changed during read".into());

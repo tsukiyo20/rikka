@@ -132,6 +132,8 @@ fn send(conn: quinn::Connection, msg: Message, tasks: &mut JoinSet<Event>) {
                 }
             }
             let mut stream = conn.open_uni().await?;
+            // Keep album artwork sync below keyboard/control/clipboard streams (0 / -10).
+            let _ = stream.set_priority(-15);
             stream.write_all(&bytes).await?;
             stream.finish()?;
             Ok::<_, Error>(())
