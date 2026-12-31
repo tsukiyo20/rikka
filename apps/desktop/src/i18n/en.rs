@@ -529,6 +529,7 @@ pub(super) const STRINGS: Strings = Strings {
     audio_reset_all: "Reset all",
 
     gen_subtitle: "Appearance, language, startup & diagnostics",
+    gen_section_updates: "Software Updates",
     gen_section_appearance: "Appearance & Language",
     gen_theme_title: "Appearance",
     gen_theme_desc: "Match system light/dark mode or choose manually",

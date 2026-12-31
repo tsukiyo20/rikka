@@ -511,6 +511,7 @@ pub(super) const STRINGS: Strings = Strings {
     audio_reset_all: "全部恢復本機",
 
     gen_subtitle: "外觀、語言、啟動項目與區域網路診斷",
+    gen_section_updates: "軟體更新",
     gen_section_appearance: "外觀與語言",
     gen_theme_title: "外觀模式",
     gen_theme_desc: "自動跟隨系統淺色／深色外觀，或手動指定",

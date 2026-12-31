@@ -527,6 +527,7 @@ pub(super) const STRINGS: Strings = Strings {
     audio_reset_all: "すべて戻す",
 
     gen_subtitle: "外観・言語・起動設定とリンク診断",
+    gen_section_updates: "ソフトウェアアップデート",
     gen_section_appearance: "外観と言語",
     gen_theme_title: "外観モード",
     gen_theme_desc: "システムのライト／ダーク設定に追従または手動選択",

@@ -99,6 +99,18 @@ pub fn page(
                     view()
                         .flex_col()
                         .gap(px(8.))
+                        .child(section_label(t.gen_section_updates))
+                        .child(group().child(crate::updates::version_row(
+                            lang,
+                            s.beta_updates,
+                            dispatch.clone(),
+                            move || beta_confirm.set(true),
+                        ))),
+                )
+                .child(
+                    view()
+                        .flex_col()
+                        .gap(px(8.))
                         .child(section_label(t.gen_section_appearance))
                         .child(
                             group()
@@ -160,13 +172,6 @@ pub fn page(
                             t.guide,
                             t.intro,
                             crate::ui::action(t.guide, crate::ui::Kind::Quiet, guide),
-                        ))
-                        .child(line())
-                        .child(crate::updates::version_row(
-                            lang,
-                            s.beta_updates,
-                            dispatch.clone(),
-                            move || beta_confirm.set(true),
                         )),
                 )
                 .child(
