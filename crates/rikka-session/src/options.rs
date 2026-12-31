@@ -63,6 +63,9 @@ pub struct Options {
     pub island_audio_live: bool,
     /// Optional global shortcut to switch pointer/keyboard focus to the next computer.
     pub switch_shortcut: String,
+    /// Optional per-peer global shortcuts to jump pointer/keyboard focus directly to a specific computer.
+    #[serde(default)]
+    pub peer_shortcuts: BTreeMap<Id, String>,
     /// Optional global shortcut to cycle the shared monitor (Single-Monitor KVM).
     pub kvm_shortcut: String,
     /// Automatically keep input relay aligned with the shared monitor's active host.
@@ -171,6 +174,7 @@ impl Default for Options {
             island_auto_hide_secs: default_island_auto_hide_secs(),
             island_audio_live: true,
             switch_shortcut: String::new(),
+            peer_shortcuts: BTreeMap::new(),
             kvm_shortcut: String::new(),
             kvm_auto_relay: false,
             key_remaps: Vec::new(),
@@ -371,6 +375,21 @@ impl Hub {
                     return false;
                 }
                 next.options.switch_shortcut = cleaned;
+            }
+            Command::SetPeerShortcut(id, raw) if next.trusted.contains_key(&id) => {
+                let cleaned = raw.trim().to_ascii_lowercase();
+                if cleaned.len() > 48
+                    || cleaned
+                        .chars()
+                        .any(|c| !c.is_ascii() || c.is_ascii_control())
+                {
+                    return false;
+                }
+                if cleaned.is_empty() {
+                    next.options.peer_shortcuts.remove(&id);
+                } else {
+                    next.options.peer_shortcuts.insert(id, cleaned);
+                }
             }
             Command::SetKvmShortcut(raw) => {
                 let cleaned = raw.trim().to_ascii_lowercase();

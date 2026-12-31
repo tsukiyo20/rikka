@@ -498,6 +498,23 @@ impl WinCapture {
                     self.restore();
                     return true;
                 }
+                if down
+                    && let Some(target) = self.control.peer_chords.read().ok().and_then(|g| {
+                        g.iter()
+                            .find(|(_, c)| self.captured.matches_switch(scan, true, *c))
+                            .map(|(target, _)| target.clone())
+                    })
+                {
+                    for held in self.captured.drain_pressed() {
+                        let _ = self.ordered(KEY_UP, held);
+                    }
+                    let _ = self.ordered(EXIT, 0);
+                    self.restore();
+                    if let Some(peer_id) = target {
+                        self.control.trigger_peer_switch(peer_id);
+                    }
+                    return true;
+                }
                 if let Some(scan) = self.captured.windows_key(
                     scan,
                     down,

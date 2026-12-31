@@ -35,6 +35,7 @@ pub fn page(
     open_devices: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     let switch_recording = signal(false);
+    let peer_recording: Signal<Option<String>> = signal(None);
     let advanced_open = signal(false);
     let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
     page_shell(view().child(dynamic(move || {
@@ -115,6 +116,14 @@ pub fn page(
             };
             let audio_send_dispatch = dispatch.clone();
             let audio_send_id = peer.id.clone();
+            let peer_shortcut_dispatch = dispatch.clone();
+            let peer_shortcut_id = peer.id.clone();
+            let peer_shortcut_current = s
+                .options
+                .peer_shortcuts
+                .get(&peer.id)
+                .cloned()
+                .unwrap_or_default();
 
             let peer_group = group()
                 .child(setting_row(
@@ -194,6 +203,25 @@ pub fn page(
                     toggle_switch(t.audio_send_title, audio_send_on, move |v| {
                         audio_send_dispatch(Command::SetAudioAllowSend(audio_send_id.clone(), v))
                     }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.peer_shortcut_title,
+                    t.peer_shortcut_desc,
+                    crate::pages::files::shortcut_recorder_slot(
+                        peer_recording,
+                        peer.id.clone(),
+                        peer_shortcut_current,
+                        s.os == "macos",
+                        t.peer_shortcut_title,
+                        t,
+                        move |combo| {
+                            peer_shortcut_dispatch(Command::SetPeerShortcut(
+                                peer_shortcut_id.clone(),
+                                combo,
+                            ))
+                        },
+                    ),
                 ));
             peers = peers.child(
                 view()

@@ -84,7 +84,9 @@ pub enum Command {
     SetIslandAutoHideSecs(u32),
     SetIslandAudioLive(bool),
     SetSwitchShortcut(String),
+    SetPeerShortcut(Id, String),
     SwitchNextPeer,
+    SwitchToPeer(Id),
     SetKvmShortcut(String),
     SetKvmAutoRelay(bool),
     CycleKvm(Option<Id>),
@@ -234,6 +236,34 @@ impl Hub {
                 let target = eligible[next_idx].clone();
                 self.last_switched = Some(target.clone());
                 if let Some(session) = self.shares.get(&target) {
+                    session.stop.trigger_enter();
+                }
+                return;
+            }
+            Command::SwitchToPeer(target) => {
+                let already_on_target = self
+                    .shares
+                    .get(&target)
+                    .is_some_and(|s| s.stop.engaged.load(std::sync::atomic::Ordering::Acquire));
+                if already_on_target {
+                    self.focus.release_all();
+                    return;
+                }
+                if self
+                    .shares
+                    .values()
+                    .any(|s| s.stop.engaged.load(std::sync::atomic::Ordering::Acquire))
+                {
+                    self.focus.release_all();
+                }
+                if let Some(session) = self.shares.get(&target)
+                    && session.stop.can_send()
+                    && session
+                        .stop
+                        .ready
+                        .load(std::sync::atomic::Ordering::Acquire)
+                {
+                    self.last_switched = Some(target);
                     session.stop.trigger_enter();
                 }
                 return;
@@ -487,6 +517,7 @@ impl Hub {
             | Command::SetIslandAutoHideSecs(_)
             | Command::SetIslandAudioLive(_)
             | Command::SetSwitchShortcut(_)
+            | Command::SetPeerShortcut(..)
             | Command::SetKvmShortcut(_)
             | Command::SetKvmAutoRelay(_)
             | Command::SetKeyRemaps(_)

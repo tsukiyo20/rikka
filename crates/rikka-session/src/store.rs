@@ -497,6 +497,9 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     // The retired per-device switch must never leave a hidden eager send grant.
     options.direct_files = None;
     options.clipboard.retain(|id| trusted.contains_key(id));
+    options
+        .peer_shortcuts
+        .retain(|id, _| trusted.contains_key(id));
     options.ddc_grants.retain(|id, _| trusted.contains_key(id));
     options.ddc_blocked.retain(|id, _| trusted.contains_key(id));
     options

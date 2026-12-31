@@ -578,4 +578,6 @@ pub(super) const STRINGS: Strings = Strings {
     fullscreen_allow_desc: "フルスクリーン表示中でも画面端を移動できるアプリ（ブラウザやエディタなど）。",
     fullscreen_allow_add: "アプリを追加",
     fullscreen_allow_remove: "削除",
+    peer_shortcut_title: "直接切替ショートカット",
+    peer_shortcut_desc: "このパソコンへ直接フォーカスを移動します（再押下で戻ります）。",
 };

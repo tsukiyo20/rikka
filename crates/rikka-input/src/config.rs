@@ -107,6 +107,8 @@ pub type AudioDatagramSink = Arc<dyn Fn(&[u8]) + Send + Sync>;
 
 /// Cooperative cancellation handle shared between sync capture threads and
 /// async transport tasks so stopping input sharing never drops the QUIC link.
+pub type PeerSwitchChord = (Option<String>, crate::SwitchChord);
+
 #[derive(Clone, Default)]
 pub struct StopHandle {
     pub drop_target: Arc<DropTarget>,
@@ -135,6 +137,9 @@ pub struct StopHandle {
     pub mac_shortcuts: Arc<AtomicBool>,
     pub key_remaps: Arc<std::sync::RwLock<Vec<crate::KeyRemap>>>,
     pub switch_chord: Arc<std::sync::RwLock<Option<crate::SwitchChord>>>,
+    /// Per-peer direct switch chords: `None` exits back to local, `Some(peer_id)` switches to that peer.
+    pub peer_chords: Arc<std::sync::RwLock<Vec<PeerSwitchChord>>>,
+    pub peer_switch_trigger: Option<Arc<dyn Fn(String) + Send + Sync>>,
     pub kvm_chord: Arc<std::sync::RwLock<Option<crate::SwitchChord>>>,
     pub kvm_trigger: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Non-blocking sink for audio datagrams (`0xA1` magic) sharing the QUIC connection.
@@ -178,6 +183,13 @@ impl StopHandle {
     pub(crate) fn trigger_kvm(&self) {
         if let Some(cb) = &self.kvm_trigger {
             cb();
+        }
+    }
+    /// Invoke the registered direct peer switch callback when a peer-specific
+    /// hotkey is intercepted during remote keyboard capture.
+    pub(crate) fn trigger_peer_switch(&self, peer_id: String) {
+        if let Some(cb) = &self.peer_switch_trigger {
+            cb(peer_id);
         }
     }
     pub(crate) fn reply(&self) -> Result<tokio::sync::mpsc::Sender<crate::Frame>> {

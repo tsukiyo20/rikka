@@ -562,4 +562,6 @@ pub(super) const STRINGS: Strings = Strings {
     fullscreen_allow_desc: "这些应用全屏时仍允许指针正常跨屏（如浏览器、代码编辑器）。",
     fullscreen_allow_add: "添加应用",
     fullscreen_allow_remove: "移除",
+    peer_shortcut_title: "直达此电脑快捷键",
+    peer_shortcut_desc: "按下快捷键直接把键鼠焦点切到这台电脑（再次按下返回本机）。",
 };

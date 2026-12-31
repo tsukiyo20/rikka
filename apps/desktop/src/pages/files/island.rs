@@ -2039,6 +2039,86 @@ pub fn shortcut_recorder_with(
         ))
 }
 
+/// Key-combo recorder backed by a shared slot signal (`Option<String>`) so
+/// dynamic lists (such as per-device cards) never allocate new signals per row.
+pub fn shortcut_recorder_slot(
+    recording_slot: Signal<Option<String>>,
+    slot_id: String,
+    current: String,
+    mac: bool,
+    a11y_label: &'static str,
+    t: &'static Strings,
+    on_change: impl Fn(String) + Clone + 'static,
+) -> impl IntoElement {
+    let label = if current.is_empty() {
+        t.island_shortcut_none.to_owned()
+    } else {
+        format_shortcut(&current, mac)
+    };
+    let send = on_change;
+    let cap_id = slot_id.clone();
+    let key_id = slot_id.clone();
+    let dyn_id = slot_id.clone();
+    let btn_id = slot_id;
+    view()
+        .capture_keys(move || {
+            if recording_slot.get().as_deref() == Some(cap_id.as_str()) {
+                KeyCapture::All
+            } else {
+                KeyCapture::None
+            }
+        })
+        .on_key_down(move |ev: &KeyEvent| {
+            if recording_slot.get().as_deref() != Some(key_id.as_str()) {
+                return;
+            }
+            match ev.key.as_str() {
+                "Escape" => recording_slot.set(None),
+                "Backspace" | "Delete" => {
+                    recording_slot.set(None);
+                    send(String::new());
+                }
+                _ => {
+                    if let Some(combo) = capture_key_event(ev) {
+                        recording_slot.set(None);
+                        send(combo);
+                    }
+                }
+            }
+        })
+        .child(crate::ui::ghost_button(
+            a11y_label,
+            dynamic(move || {
+                if recording_slot.get().as_deref() == Some(dyn_id.as_str()) {
+                    view()
+                        .px(px(10.))
+                        .py(px(5.))
+                        .rounded(px(7.))
+                        .bg(theme::accent_tint())
+                        .border_1()
+                        .border_color(theme::accent())
+                        .child(
+                            text(t.island_shortcut_record)
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::accent()),
+                        )
+                } else {
+                    crate::ui::pill(label.clone())
+                }
+            }),
+            move || {
+                recording_slot.update(|slot| {
+                    if slot.as_deref() == Some(btn_id.as_str()) {
+                        *slot = None;
+                    } else {
+                        *slot = Some(btn_id.clone());
+                    }
+                });
+            },
+        ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

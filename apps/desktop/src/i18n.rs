@@ -582,6 +582,8 @@ pub struct Strings {
     pub fullscreen_allow_desc: &'static str,
     pub fullscreen_allow_add: &'static str,
     pub fullscreen_allow_remove: &'static str,
+    pub peer_shortcut_title: &'static str,
+    pub peer_shortcut_desc: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {

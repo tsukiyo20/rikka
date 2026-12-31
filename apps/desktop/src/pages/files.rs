@@ -10,7 +10,10 @@ use crate::{
 };
 pub use edges::install_edges;
 pub use file_card::{CardTone, draggable_file_card};
-pub use island::{IslandController, format_shortcut, install_island, shortcut_recorder_with};
+pub use island::{
+    IslandController, format_shortcut, install_island, shortcut_recorder_slot,
+    shortcut_recorder_with,
+};
 use nsh_core::{
     element::{desktop::MenuItem, reveal_path},
     file_dialog::FileDialog,

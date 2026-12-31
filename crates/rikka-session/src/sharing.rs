@@ -183,6 +183,7 @@ impl Hub {
                 stop.drop_changed = self.drop_changed.clone();
                 stop.input_ready = self.input_ready.clone();
                 stop.kvm_trigger = self.kvm_trigger.clone();
+                stop.peer_switch_trigger = self.peer_switch_trigger.clone();
                 stop.on_audio_datagram = Some(self.audio.sink_for(id.clone()));
                 permissions(&stop);
                 stop.focus = self.focus.clone();
@@ -257,6 +258,25 @@ impl Hub {
                 && *chord != parsed_switch
             {
                 *chord = parsed_switch;
+            }
+            let parsed_peers: Vec<(Option<String>, rikka_input::SwitchChord)> = s
+                .options
+                .peer_shortcuts
+                .iter()
+                .filter_map(|(peer_id, raw)| {
+                    let chord = rikka_input::SwitchChord::parse(raw)?;
+                    let target = if peer_id == id {
+                        None
+                    } else {
+                        Some(peer_id.clone())
+                    };
+                    Some((target, chord))
+                })
+                .collect();
+            if let Ok(mut chords) = session.stop.peer_chords.write()
+                && *chords != parsed_peers
+            {
+                *chords = parsed_peers;
             }
             let parsed_kvm = rikka_input::SwitchChord::parse(&s.options.kvm_shortcut);
             if let Ok(mut chord) = session.stop.kvm_chord.write()

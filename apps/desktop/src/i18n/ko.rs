@@ -578,4 +578,6 @@ pub(super) const STRINGS: Strings = Strings {
     fullscreen_allow_desc: "전체 화면 상태에서도 가장자리 이동을 허용할 앱(브라우저, 편집기 등).",
     fullscreen_allow_add: "앱 추가",
     fullscreen_allow_remove: "제거",
+    peer_shortcut_title: "직접 전환 단축키",
+    peer_shortcut_desc: "이 컴퓨터로 포커스를 바로 전환합니다(다시 누르면 복귀).",
 };

@@ -580,4 +580,6 @@ pub(super) const STRINGS: Strings = Strings {
     fullscreen_allow_desc: "Allow crossing edges while these apps are fullscreen (such as browsers or editors).",
     fullscreen_allow_add: "Add app",
     fullscreen_allow_remove: "Remove",
+    peer_shortcut_title: "Direct switch shortcut",
+    peer_shortcut_desc: "Jump pointer and keyboard focus directly to this computer (press again to return).",
 };

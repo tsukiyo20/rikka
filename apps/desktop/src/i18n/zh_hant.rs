@@ -562,4 +562,6 @@ pub(super) const STRINGS: Strings = Strings {
     fullscreen_allow_desc: "這些應用全螢幕時仍允許指標正常跨屏（例如瀏覽器、編輯器）。",
     fullscreen_allow_add: "新增應用",
     fullscreen_allow_remove: "移除",
+    peer_shortcut_title: "直達此電腦快速鍵",
+    peer_shortcut_desc: "按下快速鍵直接把鍵鼠焦點切到這台電腦（再次按下返回本機）。",
 };
