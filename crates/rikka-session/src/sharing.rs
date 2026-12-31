@@ -16,6 +16,7 @@ impl Hub {
             self.automation.scene_finished(self.switch_status);
         }
         let s = self.snapshot(local);
+        clipboard::set_excluded_apps(&s.options.clipboard_excluded_apps);
         self.windows.check(
             &s.local_displays,
             &s.presets,

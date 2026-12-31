@@ -3,8 +3,11 @@ use crate::{
     pages::devices::Dispatcher,
     ui::{group, line, page_shell, section_label, segmented, setting_row, toggle_switch},
 };
-use nsh_core::prelude::*;
-use rikka_session::{Command, Edge, KeyRemap, RemapKey, ShareConfig, Snapshot};
+use nsh_core::{
+    element::{blocking, desktop::MenuItem},
+    prelude::*,
+};
+use rikka_session::{AppIdentity, Command, Edge, KeyRemap, RemapKey, ShareConfig, Snapshot};
 
 pub(super) fn exchange_hint<'a>(
     t: &'a i18n::Strings,
@@ -414,10 +417,77 @@ pub fn page(
                     .gap(px(8.))
                     .child(section_label(t.sharing_section_input))
                     .child(input)
-                    .child(behavior),
+                    .child(behavior)
+                    .child(clip_exclusions_card(
+                        t,
+                        &s.options.clipboard_excluded_apps,
+                        dispatch.clone(),
+                    )),
             )
             .child(advanced_section)
     })))
+}
+
+fn clip_exclusions_card(
+    t: &'static i18n::Strings,
+    excluded: &[AppIdentity],
+    dispatch: Dispatcher,
+) -> View {
+    let existing_keys: Vec<String> = excluded.iter().map(|a| a.key().to_owned()).collect();
+    let add_dispatch = dispatch.clone();
+    let mut card = group().child(setting_row(
+        t.clip_exclude_title,
+        t.clip_exclude_desc,
+        crate::ui::action(t.clip_exclude_add, crate::ui::Kind::Quiet, move || {
+            let send = add_dispatch.clone();
+            let existing = existing_keys.clone();
+            spawn(async move {
+                let apps = blocking(rikka_session::running_apps)
+                    .await
+                    .unwrap_or_default();
+                let mut choices = Vec::new();
+                for app in apps {
+                    let taken = existing.iter().any(|k| k == app.key());
+                    let label = app.label.clone();
+                    let send = send.clone();
+                    choices.push(
+                        MenuItem::new(label)
+                            .on_select(move || {
+                                send(Command::AddClipboardExcludedApp(app.clone()));
+                            })
+                            .disabled(taken),
+                    );
+                }
+                if choices.is_empty() {
+                    choices.push(MenuItem::new(t.auto_none).disabled(true));
+                }
+                crate::ui::open_popup_menu(choices);
+            });
+        }),
+    ));
+    for app in excluded {
+        let remove_dispatch = dispatch.clone();
+        let key = app.key().to_owned();
+        card = card.child(line()).child(
+            view()
+                .py(px(10.))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(
+                    text(app.label.clone())
+                        .size(px(13.))
+                        .text_color(crate::theme::ink()),
+                )
+                .child(crate::ui::action(
+                    t.clip_exclude_remove,
+                    crate::ui::Kind::Quiet,
+                    move || remove_dispatch(Command::RemoveClipboardExcludedApp(key.clone())),
+                )),
+        );
+    }
+    card
 }
 
 fn remap_key_label(key: RemapKey, mac: bool) -> &'static str {

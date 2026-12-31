@@ -56,6 +56,8 @@ pub enum Command {
     SetSpeed(Id, u16),
     SetGame(Id, bool),
     SetClipboard(Id, bool),
+    AddClipboardExcludedApp(AppIdentity),
+    RemoveClipboardExcludedApp(String),
     SetAudioRoute {
         source: Id,
         target: Option<Id>,
@@ -471,6 +473,8 @@ impl Hub {
             | Command::SetKvmAutoRelay(_)
             | Command::SetKeyRemaps(_)
             | Command::SetClipboard(..)
+            | Command::AddClipboardExcludedApp(_)
+            | Command::RemoveClipboardExcludedApp(_)
             | Command::SetAudioRoute { .. }
             | Command::SetAudioSink(_)
             | Command::SetAudioReceive(..)

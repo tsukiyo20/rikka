@@ -87,6 +87,9 @@ pub struct Options {
     pub block_send: BTreeSet<Id>,
     pub block_receive: BTreeSet<Id>,
     pub clipboard: BTreeSet<Id>,
+    /// Local applications whose clipboard copies are never exported to peers.
+    #[serde(default)]
+    pub clipboard_excluded_apps: Vec<AppIdentity>,
     /// Peers whose system audio this computer wants to receive and play locally.
     #[serde(default)]
     pub audio_receive: BTreeSet<Id>,
@@ -176,6 +179,7 @@ impl Default for Options {
             block_send: BTreeSet::new(),
             block_receive: BTreeSet::new(),
             clipboard: BTreeSet::new(),
+            clipboard_excluded_apps: Vec::new(),
             audio_receive: BTreeSet::new(),
             audio_sink: None,
             audio_sink_rev: 0,
@@ -360,6 +364,27 @@ impl Hub {
             }
             Command::SetClipboard(id, false) => {
                 next.options.clipboard.remove(&id);
+            }
+            Command::AddClipboardExcludedApp(app) => {
+                if next.options.clipboard_excluded_apps.len() >= 64
+                    || next
+                        .options
+                        .clipboard_excluded_apps
+                        .iter()
+                        .any(|existing| existing.key() == app.key())
+                {
+                    return false;
+                }
+                next.options.clipboard_excluded_apps.push(app);
+            }
+            Command::RemoveClipboardExcludedApp(key) => {
+                let before = next.options.clipboard_excluded_apps.len();
+                next.options
+                    .clipboard_excluded_apps
+                    .retain(|app| app.key() != key);
+                if next.options.clipboard_excluded_apps.len() == before {
+                    return false;
+                }
             }
             Command::SetAudioRoute { source, target } => {
                 next.options.set_audio_route(source, target);
