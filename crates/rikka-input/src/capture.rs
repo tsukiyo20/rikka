@@ -52,6 +52,7 @@ pub(crate) struct Capture {
     pub(crate) epoch: u64,
     pub(crate) source: Source,
     pub(crate) relative: Relative,
+    auto_game_active: bool,
     pub(crate) hz: u32,
     pub(crate) next: Instant,
     pub(crate) dirty: bool,
@@ -132,6 +133,7 @@ impl Capture {
             epoch: 0,
             source: Source::default(),
             relative: Default::default(),
+            auto_game_active: false,
             hz,
             next: Instant::now(),
             dirty: false,
@@ -284,6 +286,24 @@ impl Capture {
             && (!self.control.game.load(Ordering::Acquire) || !self.key_active())
         {
             self.set_game(false)?;
+            self.auto_game_active = false;
+        } else if self.remote
+            && self.control.game.load(Ordering::Acquire)
+            && self.key_active()
+            && self.held == 0
+        {
+            let want = self.control.auto_game.load(Ordering::Acquire);
+            if want && !self.auto_game_active {
+                self.auto_game_active = true;
+                if !self.relative.active() {
+                    self.set_game(true)?;
+                }
+            } else if !want && self.auto_game_active {
+                self.auto_game_active = false;
+                if self.relative.active() {
+                    self.set_game(false)?;
+                }
+            }
         }
         if self.remote
             && (!self.control.can_send()
@@ -349,6 +369,7 @@ impl Capture {
 
     pub(crate) fn begin(&mut self, (x, y): (i32, i32)) -> Result<bool> {
         self.next = Instant::now();
+        self.auto_game_active = false;
         // Keep epochs distinct across pause/resume on a reused datagram channel.
         static EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         self.epoch = EPOCH.fetch_add(1, Ordering::Relaxed);
@@ -457,6 +478,7 @@ impl Capture {
         self.dirty = false;
         self.rest = None;
         self.held = 0;
+        self.auto_game_active = false;
         if let Some((conn, out, control)) = self.home.take() {
             self.conn = conn;
             self.out = out;

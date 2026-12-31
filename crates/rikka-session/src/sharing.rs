@@ -91,6 +91,7 @@ impl Hub {
                 introduced: s.options.introductions.get(id).cloned().unwrap_or_default(),
                 lock_epoch: a.screen.legacy_out,
                 remote_lock: Some(!s.options.block_lock.contains(id)),
+                auto_game: self.automation.auto_game_mode,
                 enabled: s.share_enabled
                     && !d.hidden
                     && a.recovery.waiting.is_none()
@@ -165,7 +166,10 @@ impl Hub {
                     edge_drop_ready && !a.blocks_input && !s.options.block_send.contains(id),
                 );
                 stop.block_send.store(
-                    a.blocks_input || s.options.cursor_locked || s.options.block_send.contains(id),
+                    a.blocks_input
+                        || s.options.cursor_locked
+                        || self.automation.auto_cursor_lock
+                        || s.options.block_send.contains(id),
                     Release,
                 );
                 stop.block_receive
@@ -251,6 +255,10 @@ impl Hub {
             }
             session.stop.game.store(
                 s.keyboard && a.game && s.options.game.contains(id),
+                std::sync::atomic::Ordering::Release,
+            );
+            session.stop.auto_game.store(
+                s.keyboard && a.game && a.auto_game && s.options.game.contains(id),
                 std::sync::atomic::Ordering::Release,
             );
             session.stop.keyboard.store(

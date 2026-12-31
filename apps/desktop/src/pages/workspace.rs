@@ -299,10 +299,8 @@ pub fn page(
                         .child(action(t.ws_done, Kind::Primary, move || details.set(false))),
                 )
                 .child(messages)
-                .child(canvas::toolbar(&s, t, details_dispatch.clone()));
-            if !s.presets.is_empty() {
-                body = body.child(super::automation::card(&s, t, details_dispatch.clone()));
-            }
+                .child(canvas::toolbar(&s, t, details_dispatch.clone()))
+                .child(super::automation::card(&s, t, details_dispatch.clone()));
             if !s.local_displays.is_empty() {
                 body = body.child(displays::section(
                     &s,

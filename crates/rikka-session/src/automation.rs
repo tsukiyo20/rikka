@@ -88,17 +88,31 @@ impl Trigger {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RuleAction {
+    /// Apply the named workspace preset (and optional display switching).
+    #[default]
+    Preset,
+    /// Keep the pointer locked on this computer while the foreground app is active.
+    LockCursor,
+    /// Lock pointer locally and request Game Mode (relative input) while the foreground app is active.
+    GameMode,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rule {
     pub preset: String,
     pub trigger: Trigger,
     pub hardware: bool,
     pub enabled: bool,
+    #[serde(default)]
+    pub action: RuleAction,
 }
 
 #[derive(Clone, Debug)]
 pub enum AutomationEdit {
     Add(String, Trigger),
+    AddAction(RuleAction, Trigger),
     Retarget(Rule, String),
     Enable(Rule, bool),
     Hardware(Rule, bool),
@@ -123,6 +137,8 @@ pub(super) struct Engine {
     cooldown: Option<Instant>,
     revision: u64,
     sampling: bool,
+    pub auto_cursor_lock: bool,
+    pub auto_game_mode: bool,
     pub status: AutomationStatus,
 }
 impl Engine {
@@ -130,6 +146,8 @@ impl Engine {
         self.active.clear();
         self.revision += 1;
         self.baseline = true;
+        self.auto_cursor_lock = false;
+        self.auto_game_mode = false;
         self.status = AutomationStatus::Idle;
     }
     pub fn manual(&mut self) {
@@ -161,6 +179,10 @@ impl Engine {
     ) -> Option<Rule> {
         let mut winner = None;
         for (i, rule) in rules.iter().enumerate() {
+            if rule.action != RuleAction::Preset {
+                self.active.remove(&i);
+                continue;
+            }
             let token = match &rule.trigger {
                 Trigger::Foreground(a) => (Some(a.key.as_str()) == app).then_some(0),
                 Trigger::Connected(id) => peers.get(id).copied(),
@@ -187,6 +209,36 @@ impl Engine {
         }
         self.baseline = false;
         winner
+    }
+
+    /// Reconciles live foreground-scoped input modes (`LockCursor` and `GameMode`).
+    /// Returns `true` when either effective flag changed.
+    fn sync_foreground_modes(&mut self, rules: &[Rule], app: Option<&str>) -> bool {
+        let mut want_lock = false;
+        let mut want_game = false;
+        if let Some(front) = app {
+            for rule in rules {
+                if !rule.enabled {
+                    continue;
+                }
+                if let Trigger::Foreground(identity) = &rule.trigger
+                    && identity.key == front
+                {
+                    match rule.action {
+                        RuleAction::Preset => {}
+                        RuleAction::LockCursor => want_lock = true,
+                        RuleAction::GameMode => {
+                            want_lock = true;
+                            want_game = true;
+                        }
+                    }
+                }
+            }
+        }
+        let changed = self.auto_cursor_lock != want_lock || self.auto_game_mode != want_game;
+        self.auto_cursor_lock = want_lock;
+        self.auto_game_mode = want_game;
+        changed
     }
 }
 impl Hub {
@@ -217,6 +269,23 @@ impl Hub {
                         trigger,
                         hardware: false,
                         enabled: true,
+                        action: RuleAction::Preset,
+                    })
+                }
+                valid
+            }
+            AutomationEdit::AddAction(action, trigger) => {
+                let valid = rules.len() < 64
+                    && matches!(action, RuleAction::LockCursor | RuleAction::GameMode)
+                    && !rules.iter().any(|r| r.trigger.same(&trigger))
+                    && matches!(&trigger, Trigger::Foreground(app) if !app.label.is_empty() && app.key.len() == 64);
+                if valid {
+                    rules.push(Rule {
+                        preset: String::new(),
+                        trigger,
+                        hardware: false,
+                        enabled: true,
+                        action,
                     })
                 }
                 valid
@@ -304,6 +373,9 @@ impl Hub {
             .filter(|(_, a)| a.state == State::Connected)
             .map(|(id, a)| (id.clone(), a.generation))
             .collect();
+        let mode_changed = self
+            .automation
+            .sync_foreground_modes(&self.vault.options.rules, app.as_deref());
         if let Some(rule) = self.automation.sample(
             now,
             &self.vault.options.rules,
@@ -314,7 +386,7 @@ impl Hub {
             self.apply_rule(rule, now, local, tasks);
             true
         } else {
-            false
+            mode_changed
         }
     }
     pub(super) fn apply_rule(
@@ -378,7 +450,42 @@ mod tests {
             trigger,
             enabled: true,
             hardware: false,
+            action: RuleAction::Preset,
         }
+    }
+
+    #[test]
+    fn foreground_game_and_lock_rules_toggle_live_and_release_on_blur() {
+        let mut e = Engine::default();
+        let game_key = "b".repeat(64);
+        let lock_key = "c".repeat(64);
+        let rules = [
+            Rule {
+                preset: String::new(),
+                trigger: Trigger::Foreground(
+                    AppIdentity::new("Shooter", game_key.clone()).unwrap(),
+                ),
+                hardware: false,
+                enabled: true,
+                action: RuleAction::GameMode,
+            },
+            Rule {
+                preset: String::new(),
+                trigger: Trigger::Foreground(AppIdentity::new("CAD", lock_key.clone()).unwrap()),
+                hardware: false,
+                enabled: true,
+                action: RuleAction::LockCursor,
+            },
+        ];
+        assert!(e.sync_foreground_modes(&rules, Some(&game_key)));
+        assert!(e.auto_cursor_lock && e.auto_game_mode);
+        assert!(!e.sync_foreground_modes(&rules, Some(&game_key)));
+
+        assert!(e.sync_foreground_modes(&rules, Some(&lock_key)));
+        assert!(e.auto_cursor_lock && !e.auto_game_mode);
+
+        assert!(e.sync_foreground_modes(&rules, None));
+        assert!(!e.auto_cursor_lock && !e.auto_game_mode);
     }
     fn foreground() -> Trigger {
         Trigger::Foreground(AppIdentity::new("Editor", "a".repeat(64)).unwrap())

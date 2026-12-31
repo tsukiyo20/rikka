@@ -9,7 +9,7 @@ use nsh_core::{
     prelude::*,
 };
 use rikka_session::{
-    AutomationEdit as Edit, AutomationStatus, Command, Desktop, Rule, Snapshot, Trigger,
+    AutomationEdit as Edit, AutomationStatus, Command, Desktop, Rule, RuleAction, Snapshot, Trigger,
 };
 
 pub fn message(s: &Snapshot, t: &Strings) -> Option<String> {
@@ -38,9 +38,58 @@ pub fn pause(s: &Snapshot, t: &Strings, send: &Dispatcher) -> MenuItem {
     )
 }
 
+fn app_picker_item(
+    label: String,
+    rules: Vec<Rule>,
+    t: &'static Strings,
+    send: Dispatcher,
+    build: impl Fn(Trigger) -> Edit + Send + Sync + 'static,
+) -> MenuItem {
+    let build = std::sync::Arc::new(build);
+    MenuItem::new(label).on_select(move || {
+        let send = send.clone();
+        let rules = rules.clone();
+        let build = build.clone();
+        spawn(async move {
+            let apps = blocking(rikka_session::running_apps)
+                .await
+                .unwrap_or_default();
+            let mut choices = vec![];
+            for app in apps {
+                let label = app.label.clone();
+                let trigger = Trigger::Foreground(app);
+                let taken = rules.iter().any(|r| r.trigger.same(&trigger));
+                choices.push(item(label, build(trigger), &send).disabled(taken));
+            }
+            if choices.is_empty() {
+                choices.push(MenuItem::new(t.auto_none).disabled(true));
+            }
+            crate::ui::open_popup_menu(choices);
+        });
+    })
+}
+
 fn add_menu(s: &Snapshot, t: &'static Strings, send: &Dispatcher) -> Vec<MenuItem> {
     let used = |trigger: &Trigger| s.options.rules.iter().any(|r| r.trigger.same(trigger));
-    let mut menu = vec![];
+    let mut menu = vec![
+        app_picker_item(
+            format!("{}…", t.auto_game_mode),
+            s.options.rules.clone(),
+            t,
+            send.clone(),
+            |trigger| Edit::AddAction(RuleAction::GameMode, trigger),
+        ),
+        app_picker_item(
+            format!("{}…", t.auto_lock_cursor),
+            s.options.rules.clone(),
+            t,
+            send.clone(),
+            |trigger| Edit::AddAction(RuleAction::LockCursor, trigger),
+        ),
+    ];
+    if !s.presets.is_empty() {
+        menu.push(MenuItem::separator());
+    }
     for preset in &s.presets {
         let add = |label: &str, trigger: Trigger| {
             let taken = used(&trigger);
@@ -53,34 +102,14 @@ fn add_menu(s: &Snapshot, t: &'static Strings, send: &Dispatcher) -> Vec<MenuIte
             .filter(|d| d.trusted)
             .map(|d| add(&d.name, Trigger::Connected(d.id.clone())))
             .collect::<Vec<_>>();
-        let apps = {
-            let send = send.clone();
-            let name = preset.clone();
-            let rules = s.options.rules.clone();
-            MenuItem::new(format!("{}…", t.auto_app)).on_select(move || {
-                let send = send.clone();
-                let name = name.clone();
-                let rules = rules.clone();
-                spawn(async move {
-                    let apps = blocking(rikka_session::running_apps)
-                        .await
-                        .unwrap_or_default();
-                    let mut choices = vec![];
-                    for app in apps {
-                        let label = app.label.clone();
-                        let trigger = Trigger::Foreground(app);
-                        let taken = rules.iter().any(|r| r.trigger.same(&trigger));
-                        choices.push(
-                            item(label, Edit::Add(name.clone(), trigger), &send).disabled(taken),
-                        );
-                    }
-                    if choices.is_empty() {
-                        choices.push(MenuItem::new(t.auto_none).disabled(true));
-                    }
-                    crate::ui::open_popup_menu(choices);
-                });
-            })
-        };
+        let name = preset.clone();
+        let apps = app_picker_item(
+            format!("{}…", t.auto_app),
+            s.options.rules.clone(),
+            t,
+            send.clone(),
+            move |trigger| Edit::Add(name.clone(), trigger),
+        );
         let mut triggers = vec![apps];
         if !devices.is_empty() {
             triggers.push(MenuItem::submenu(t.auto_connected, devices))
@@ -106,29 +135,38 @@ fn rule_row(s: &Snapshot, t: &'static Strings, rule: &Rule, send: Dispatcher) ->
         ),
         Trigger::Desktop(d) => format!("{} · {}", t.auto_desktop, d.description()),
     };
-    let subtitle = if rule.hardware {
+    let subtitle = if rule.action == RuleAction::Preset && rule.hardware {
         format!("{description} · {}", t.auto_switch_short)
     } else {
         description
     };
-    let menu = vec![
-        MenuItem::submenu(
-            t.auto_target_layout,
-            s.presets.iter().map(|n| {
-                item(n.clone(), Edit::Retarget(rule.clone(), n.clone()), &send)
-                    .checked(n == &rule.preset)
-                    .disabled(n == &rule.preset)
-            }),
-        ),
-        item(
-            t.auto_ddc,
-            Edit::Hardware(rule.clone(), !rule.hardware),
-            &send,
-        )
-        .checked(rule.hardware),
-        MenuItem::separator(),
-        item(t.auto_remove, Edit::Remove(rule.clone()), &send),
-    ];
+    let title = match rule.action {
+        RuleAction::Preset => rule.preset.clone(),
+        RuleAction::LockCursor => t.auto_lock_cursor_title.to_owned(),
+        RuleAction::GameMode => t.auto_game_mode_title.to_owned(),
+    };
+    let menu = if rule.action == RuleAction::Preset {
+        vec![
+            MenuItem::submenu(
+                t.auto_target_layout,
+                s.presets.iter().map(|n| {
+                    item(n.clone(), Edit::Retarget(rule.clone(), n.clone()), &send)
+                        .checked(n == &rule.preset)
+                        .disabled(n == &rule.preset)
+                }),
+            ),
+            item(
+                t.auto_ddc,
+                Edit::Hardware(rule.clone(), !rule.hardware),
+                &send,
+            )
+            .checked(rule.hardware),
+            MenuItem::separator(),
+            item(t.auto_remove, Edit::Remove(rule.clone()), &send),
+        ]
+    } else {
+        vec![item(t.auto_remove, Edit::Remove(rule.clone()), &send)]
+    };
     let rule = rule.clone();
     view()
         .w_full()
@@ -143,7 +181,7 @@ fn rule_row(s: &Snapshot, t: &'static Strings, rule: &Rule, send: Dispatcher) ->
                 .flex_col()
                 .gap(px(2.))
                 .child(
-                    text(rule.preset.clone())
+                    text(title)
                         .truncate()
                         .font_weight(FontWeight::MEDIUM)
                         .text_size(px(13.5))
