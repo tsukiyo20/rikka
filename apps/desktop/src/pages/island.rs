@@ -14,7 +14,7 @@ pub fn page(
     island: Option<IslandController>,
 ) -> impl IntoElement {
     let recording = signal(false);
-    let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
+    let stable_state = computed(move || state.with(super::selectors::island));
     page_shell(view().child(dynamic(move || {
         let s = stable_state.get();
         let t = crate::i18n::strings(crate::i18n::current(s.language));
@@ -29,7 +29,7 @@ pub fn page(
         let menu_send = dispatch.clone();
         let hide_send = dispatch.clone();
         let audio_live_send = dispatch.clone();
-        let island_enabled = s.options.island_enabled;
+        let island_enabled = s.island_enabled;
 
         let toggle_ctrl = island.filter(|_| island_enabled).map(|ctrl| {
             let open = ctrl.is_open();
@@ -68,8 +68,8 @@ pub fn page(
                         .gap(px(6.))
                         .child(shortcut_recorder_with(
                             recording,
-                            s.options.island_shortcut.clone(),
-                            s.os == "macos",
+                            s.island_shortcut.clone(),
+                            s.mac,
                             t.island_shortcut_label,
                             t,
                             move |v| shortcut_send(Command::SetIslandShortcut(v)),
@@ -105,7 +105,7 @@ pub fn page(
                             (t.island_auto_hide_60s, 60_u32),
                             (t.island_auto_hide_never, 0_u32),
                         ],
-                        s.options.island_auto_hide_secs,
+                        s.island_auto_hide_secs,
                         move |secs| hide_send(Command::SetIslandAutoHideSecs(secs)),
                     ),
                 ));
@@ -118,7 +118,7 @@ pub fn page(
                 t.tip_island_audio_live,
                 crate::ui::toggle_switch(
                     t.island_audio_live_title,
-                    s.options.island_audio_live,
+                    s.island_audio_live,
                     move |on| audio_live_send(Command::SetIslandAudioLive(on)),
                 ),
             ))

@@ -7,7 +7,7 @@ use crate::{
     },
 };
 use nsh_core::prelude::*;
-use rikka_session::{Command, LanguagePref, ShareState, Snapshot, State, ThemeMode};
+use rikka_session::{Command, LanguagePref, ShareState, Snapshot, ThemeMode};
 
 pub fn page(
     state: Signal<Snapshot>,
@@ -25,7 +25,7 @@ pub fn page(
     let beta_dispatch = dispatch.clone();
     // Ignore 2-second RTT/jitter/loss telemetry ticks for the main General page
     // so buttons (Check for Updates, Export Logs, toggles) are never torn down mid-click.
-    let stable_state = computed(move || state.with(Snapshot::without_live_telemetry));
+    let stable_state = computed(move || state.with(super::selectors::general));
     let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
     view()
         .relative()
@@ -39,47 +39,9 @@ pub fn page(
             let verbose_dispatch = dispatch.clone();
             let lang_dispatch = dispatch.clone();
 
-            let trusted_count = s.devices.iter().filter(|d| d.trusted).count();
-            let online_count = s
-                .devices
-                .iter()
-                .filter(|d| matches!(d.state, State::Connected))
-                .count();
-            let discovering =
-                s.discovery_running && !s.network_denied && s.lan_available != Some(false);
-            let details = dynamic(move || {
-                let s = state.get();
-                let mut rows = view().flex_col().gap(px(5.)).py(px(12.));
-                for d in &s.devices {
-                    if let (Some(rtt), Some(diag)) = (d.rtt_ms, s.diagnostics.get(&d.id)) {
-                        rows = rows.child(caption(format!(
-                            "{} · {} · RTT {} ms · ±{} ms · {} {:.1}%",
-                            d.name,
-                            diag.path,
-                            rtt,
-                            d.jitter_ms,
-                            t.loss,
-                            diag.loss_permille as f32 / 10.
-                        )));
-                    }
-                }
-                if online_count == 0 {
-                    rows = rows.child(caption(if s.network_denied {
-                        t.network_denied
-                    } else if s.lan_available == Some(false) {
-                        t.no_route
-                    } else {
-                        t.troubleshoot
-                    }));
-                }
-                if let ShareState::Unavailable(msg) = &s.share_state {
-                    rows = rows.child(caption(t.input_issue(msg)));
-                }
-                if let Some(notice) = s.notice {
-                    rows = rows.child(caption((t.notice)(notice)));
-                }
-                rows
-            });
+            let trusted_count = s.trusted;
+            let online_count = s.online;
+            let discovering = s.discovering;
             let local_name = if s.name.is_empty() {
                 "Rikka".to_owned()
             } else {
@@ -199,6 +161,42 @@ pub fn page(
                         .child(if !diag_open.get() {
                             view()
                         } else {
+                            let details = dynamic(move || {
+                                state.with(|s| {
+                                    let mut rows = view().flex_col().gap(px(5.)).py(px(12.));
+                                    for d in &s.devices {
+                                        if let (Some(rtt), Some(diag)) =
+                                            (d.rtt_ms, s.diagnostics.get(&d.id))
+                                        {
+                                            rows = rows.child(caption(format!(
+                                                "{} · {} · RTT {} ms · ±{} ms · {} {:.1}%",
+                                                d.name,
+                                                diag.path,
+                                                rtt,
+                                                d.jitter_ms,
+                                                t.loss,
+                                                diag.loss_permille as f32 / 10.
+                                            )));
+                                        }
+                                    }
+                                    if online_count == 0 {
+                                        rows = rows.child(caption(if s.network_denied {
+                                            t.network_denied
+                                        } else if s.lan_available == Some(false) {
+                                            t.no_route
+                                        } else {
+                                            t.troubleshoot
+                                        }));
+                                    }
+                                    if let ShareState::Unavailable(msg) = &s.share_state {
+                                        rows = rows.child(caption(t.input_issue(msg)));
+                                    }
+                                    if let Some(notice) = s.notice {
+                                        rows = rows.child(caption((t.notice)(notice)));
+                                    }
+                                    rows
+                                })
+                            });
                             group()
                                 .child(setting_row(
                                     t.cli_title,
@@ -231,14 +229,7 @@ pub fn page(
                                 .child(line())
                                 .child(setting_row(
                                     t.gen_devices_title,
-                                    format!(
-                                        "{} · {}",
-                                        t.found_count,
-                                        s.devices
-                                            .iter()
-                                            .filter(|d| d.state != rikka_session::State::Offline)
-                                            .count()
-                                    ),
+                                    format!("{} · {}", t.found_count, s.found),
                                     pill(format!("{online_count} / {trusted_count}")),
                                 ))
                                 .child(line())
