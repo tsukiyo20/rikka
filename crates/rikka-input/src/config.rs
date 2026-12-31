@@ -17,6 +17,40 @@ pub const MIN_HZ: u32 = 125;
 pub const MAX_HZ: u32 = 8000;
 pub const DEFAULT_HZ: u32 = 500;
 
+/// Optional modifier key that must be held to cross a screen edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeModifier {
+    #[default]
+    None,
+    Ctrl,
+    Alt,
+    Shift,
+    Meta,
+}
+
+impl EdgeModifier {
+    pub const fn to_u8(self) -> u8 {
+        match self {
+            Self::None => 0,
+            Self::Ctrl => 1,
+            Self::Alt => 2,
+            Self::Shift => 3,
+            Self::Meta => 4,
+        }
+    }
+
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Ctrl,
+            2 => Self::Alt,
+            3 => Self::Shift,
+            4 => Self::Meta,
+            _ => Self::None,
+        }
+    }
+}
+
 /// Which local screen edge leads to the remote computer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Edge {
@@ -87,6 +121,10 @@ pub struct StopHandle {
     pub rate: Arc<std::sync::atomic::AtomicU32>,
     pub(crate) fullscreen: Arc<AtomicBool>,
     pub(crate) fullscreen_changed: Arc<Notify>,
+    /// Minimum dwell time at a crossing edge in milliseconds (`0` = instant).
+    pub edge_delay_ms: Arc<std::sync::atomic::AtomicU16>,
+    /// Encoded [`EdgeModifier`] that must be held to cross (`0` = none).
+    pub edge_modifier: Arc<std::sync::atomic::AtomicU8>,
     #[cfg(target_os = "macos")]
     pub(crate) exit_trace: Arc<std::sync::Mutex<Option<crate::mac::cursor::Exit>>>,
     pub(crate) wake: Arc<crate::wake::Wake>,

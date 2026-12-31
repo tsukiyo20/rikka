@@ -224,7 +224,17 @@ impl Hub {
                 }
             });
             permissions(&session.stop);
-            session.stop.set_fullscreen(s.options.fullscreen);
+            session
+                .stop
+                .set_fullscreen(s.options.fullscreen && !self.automation.fullscreen_bypass);
+            session.stop.edge_delay_ms.store(
+                s.options.edge_delay_ms,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            session.stop.edge_modifier.store(
+                s.options.edge_modifier.to_u8(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
             session
                 .stop
                 .peer_drag

@@ -39,7 +39,11 @@ pub enum Command {
     BindPreset(String, u8),
     DeletePreset(String),
     SetCorners(bool),
+    SetEdgeDelayMs(u16),
+    SetEdgeModifier(EdgeModifier),
     SetFullscreen(bool),
+    AddFullscreenIgnoredApp(AppIdentity),
+    RemoveFullscreenIgnoredApp(String),
     SetCursorLock(bool),
     SetSyncLock(bool),
     SetRemoteLock(Id, bool),
@@ -459,7 +463,11 @@ impl Hub {
             }
             cmd @ (Command::SetupDone(_)
             | Command::SetCorners(_)
+            | Command::SetEdgeDelayMs(_)
+            | Command::SetEdgeModifier(_)
             | Command::SetFullscreen(_)
+            | Command::AddFullscreenIgnoredApp(_)
+            | Command::RemoveFullscreenIgnoredApp(_)
             | Command::SetCursorLock(_)
             | Command::SetRemoteLock(..)
             | Command::SetSyncLock(_)
