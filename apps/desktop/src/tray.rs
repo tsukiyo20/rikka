@@ -148,6 +148,7 @@ struct TrayKey {
     window_message: Option<String>,
     switch_message: Option<String>,
     conflicts: Vec<u8>,
+    island_enabled: bool,
     island_open: bool,
     island_shortcut: String,
 }
@@ -243,6 +244,7 @@ impl TrayKey {
             window_message: window_message(s, t),
             switch_message: switch_message(s, t),
             conflicts,
+            island_enabled: s.options.island_enabled,
             island_open,
             island_shortcut: s.options.island_shortcut.clone(),
         }
@@ -369,7 +371,7 @@ pub fn install(
         }
         let dynamic_pos = menu.len();
         menu.push(MenuItem::separator());
-        {
+        if key.island_enabled {
             let base = if key.island_open {
                 t.island_hide
             } else {

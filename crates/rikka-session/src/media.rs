@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub(super) const TAG: u8 = 0xf9;
-pub(super) const MAX_WIRE_BYTES: usize = 96 * 1024;
+// 256 KiB artwork serialized as a serde_json byte array takes up to ~1 MiB.
+pub(super) const MAX_WIRE_BYTES: usize = 1024 * 1024;
 const WRITE_TTL: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,7 +116,20 @@ fn send(conn: quinn::Connection, msg: Message, tasks: &mut JoinSet<Event>) {
             let mut bytes = vec![TAG];
             bytes.extend(serde_json::to_vec(&msg)?);
             if bytes.len() > MAX_WIRE_BYTES {
-                return Ok::<_, Error>(());
+                // Fallback: strip artwork rather than silently dropping title/artist.
+                if let Message::Update(Some(mut np)) = msg {
+                    np.artwork = None;
+                    bytes.truncate(1);
+                    bytes.extend(serde_json::to_vec(&Message::Update(Some(np)))?);
+                }
+                if bytes.len() > MAX_WIRE_BYTES {
+                    tracing::warn!(
+                        bytes = bytes.len(),
+                        limit = MAX_WIRE_BYTES,
+                        "media metadata exceeded wire limit even without artwork"
+                    );
+                    return Ok::<_, Error>(());
+                }
             }
             let mut stream = conn.open_uni().await?;
             stream.write_all(&bytes).await?;
@@ -123,7 +137,7 @@ fn send(conn: quinn::Connection, msg: Message, tasks: &mut JoinSet<Event>) {
             Ok::<_, Error>(())
         };
         if !matches!(timeout(WRITE_TTL, write).await, Ok(Ok(()))) {
-            tracing::debug!("media metadata write failed");
+            tracing::warn!("media metadata write failed");
         }
         Event::SceneWake
     });
