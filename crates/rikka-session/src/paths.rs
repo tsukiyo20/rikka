@@ -1,38 +1,40 @@
 //! Race pinned TLS handshakes, then identify exactly one connection. A live
 //! input session never migrates just because a different address looks faster.
-use super::{Duration, Instant, Result};
+use super::{Duration, Instant, Result, wire};
 use quinn::{ClientConfig, Connection, Endpoint};
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use tokio::{task::JoinSet, time::timeout_at};
 
 #[derive(Clone, Copy, Default, Debug)]
 pub(super) struct History {
-    pub last: Option<(Option<Ipv4Addr>, Ipv4Addr)>,
+    pub last: Option<(Option<IpAddr>, IpAddr)>,
     pub penalty: u32,
     pub sampled: Option<Instant>,
 }
 pub(super) fn lan_available() -> Option<bool> {
-    Some(if_addrs::get_if_addrs().ok()?.iter().any(
-        |i| matches!(i.ip(),std::net::IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_unspecified()),
-    ))
+    Some(if_addrs::get_if_addrs().ok()?.iter().any(|i| match i.ip() {
+        IpAddr::V4(ip) => !ip.is_loopback() && !ip.is_unspecified(),
+        IpAddr::V6(ip) => wire::is_routable_lan_v6(ip),
+    }))
 }
 fn candidates(
     addrs: &[SocketAddr],
     local: &[(Ipv4Addr, Ipv4Addr)],
-) -> Vec<(SocketAddr, Option<Ipv4Addr>)> {
+) -> Vec<(SocketAddr, Option<IpAddr>)> {
     let mut paths = Vec::new();
     let mut extra = Vec::new();
     for &addr in addrs.iter().take(8) {
-        let SocketAddr::V4(v4) = addr else { continue };
         paths.push((addr, None));
+        let SocketAddr::V4(v4) = addr else { continue };
         let direct = local.iter().filter(|(ip, mask)| {
             *ip != *v4.ip()
                 && !mask.is_unspecified()
                 && (ip.to_bits() ^ v4.ip().to_bits()) & mask.to_bits() == 0
         });
         for &(ip, _) in direct {
-            if !extra.contains(&(addr, Some(ip))) {
-                extra.push((addr, Some(ip)))
+            let candidate = (addr, Some(IpAddr::V4(ip)));
+            if !extra.contains(&candidate) {
+                extra.push(candidate)
             }
         }
     }
@@ -45,24 +47,22 @@ fn candidates(
 
 // Quinn exposes the destination IP only on the accepting side. A connected
 // UDP socket queries the OS route without sending another probe packet.
-fn default_source(addr: SocketAddr) -> Option<Ipv4Addr> {
-    let sock = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+fn default_source(addr: SocketAddr) -> Option<IpAddr> {
+    let bind: SocketAddr = match addr {
+        SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
+        SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
+    };
+    let sock = std::net::UdpSocket::bind(bind).ok()?;
     sock.connect(addr).ok()?;
-    match sock.local_addr().ok()? {
-        SocketAddr::V4(a) => Some(*a.ip()),
-        _ => None,
-    }
+    Some(wire::normalize_ip(sock.local_addr().ok()?.ip()))
 }
-pub(super) fn source(conn: &Connection) -> Option<Ipv4Addr> {
-    match conn.local_ip()? {
-        std::net::IpAddr::V4(ip) => Some(ip),
-        _ => None,
-    }
+pub(super) fn source(conn: &Connection) -> Option<IpAddr> {
+    conn.local_ip().map(wire::normalize_ip)
 }
 fn rank(
     history: History,
-    local: Option<Ipv4Addr>,
-    remote: Ipv4Addr,
+    local: Option<IpAddr>,
+    remote: IpAddr,
     rtt: Duration,
     elapsed: Duration,
     lost: u64,
@@ -83,14 +83,16 @@ pub(super) async fn race(
     cfg: ClientConfig,
     addrs: &[SocketAddr],
     history: History,
-) -> Result<(Connection, Option<Ipv4Addr>)> {
+) -> Result<(Connection, Option<IpAddr>)> {
     let targets = addrs.to_vec();
     let routes = tokio::task::spawn_blocking(move || {
         let local = if_addrs::get_if_addrs()
             .unwrap_or_default()
             .into_iter()
             .filter_map(|i| match i.addr {
-                if_addrs::IfAddr::V4(v) if v.ip.is_private() || v.ip.is_link_local() => {
+                if_addrs::IfAddr::V4(v)
+                    if v.ip.is_private() || v.ip.is_link_local() || wire::is_cgnat_or_vpn(v.ip) =>
+                {
                     Some((v.ip, v.netmask))
                 }
                 _ => None,
@@ -129,16 +131,14 @@ pub(super) async fn race(
                 .ok()?
                 .await
                 .ok()?;
-            let std::net::IpAddr::V4(ip) = remote.ip() else {
-                return None;
-            };
+            let ip = wire::normalize_ip(remote.ip());
             let p = conn.stats().path;
             let score = rank(history, local, ip, p.rtt, start.elapsed(), p.lost_packets);
             Some((score, conn, local))
         });
     }
     let mut deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-    let mut best: Option<(u64, Connection, Option<Ipv4Addr>)> = None;
+    let mut best: Option<(u64, Connection, Option<IpAddr>)> = None;
     while let Ok(Some(result)) = timeout_at(deadline, jobs.join_next()).await {
         let Ok(Some(candidate)) = result else {
             continue;
@@ -168,12 +168,23 @@ mod tests {
         let dest = SocketAddr::from(([10, 0, 0, 5], 7777));
         assert_eq!(
             candidates(&[dest], &[(a, mask), (b, mask)]),
-            vec![(dest, None), (dest, Some(b))]
+            vec![(dest, None), (dest, Some(IpAddr::V4(b)))]
         );
     }
     #[test]
+    fn ipv6_and_tailscale_cgnat_candidates_are_preserved() {
+        let lan = (Ipv4Addr::new(192, 168, 1, 2), Ipv4Addr::new(255, 255, 255, 0));
+        let ts = (Ipv4Addr::new(100, 64, 0, 2), Ipv4Addr::new(255, 192, 0, 0));
+        let ts_dest = SocketAddr::from(([100, 100, 1, 9], 24810));
+        let v6_dest: SocketAddr = "[fd7a:115c:a1e0::1]:24810".parse().unwrap();
+        let out = candidates(&[ts_dest, v6_dest], &[lan, ts]);
+        assert!(out.contains(&(ts_dest, None)));
+        assert!(out.contains(&(ts_dest, Some(IpAddr::V4(ts.0)))));
+        assert!(out.contains(&(v6_dest, None)));
+    }
+    #[test]
     fn recent_path_has_hysteresis_but_loss_overrides_it() {
-        let remote = Ipv4Addr::LOCALHOST;
+        let remote = IpAddr::V4(Ipv4Addr::LOCALHOST);
         let mut h = History {
             last: Some((None, remote)),
             sampled: Some(Instant::now()),

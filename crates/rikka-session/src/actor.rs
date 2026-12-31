@@ -588,9 +588,8 @@ fn maintain(
             path.lost_packets,
             path.rtt.as_millis() as u32,
         );
-        if local.id < *id
-            && let std::net::IpAddr::V4(ip) = a.conn.remote_address().ip()
-        {
+        if local.id < *id {
+            let ip = wire::normalize_ip(a.conn.remote_address().ip());
             let h = hub.history.entry(id.clone()).or_default();
             let key = (a.source, ip);
             if h.last != Some(key) {
