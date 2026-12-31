@@ -198,7 +198,7 @@ pub(crate) fn audio_guard_path() -> Option<PathBuf> {
     directory().ok().map(|dir| dir.join("audio-init.guard"))
 }
 
-fn directory() -> Result<PathBuf> {
+pub(crate) fn directory() -> Result<PathBuf> {
     let root = dirs::data_local_dir().ok_or("no application data directory")?;
     let id = crate::application_id();
     let current = root.join(id);

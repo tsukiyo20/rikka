@@ -83,6 +83,8 @@ pub enum Command {
     SetIslandShortcut(String),
     SetIslandAutoHideSecs(u32),
     SetIslandAudioLive(bool),
+    SetTelemetryRetentionDays(u16),
+    ClearTelemetryHistory(Option<Id>),
     SetSwitchShortcut(String),
     SetPeerShortcut(Id, String),
     SwitchNextPeer,
@@ -535,6 +537,26 @@ impl Hub {
                 if !self.update_options(cmd, &local.id) {
                     return;
                 }
+            }
+            Command::SetTelemetryRetentionDays(days) => {
+                if !self.update_options(Command::SetTelemetryRetentionDays(days), &local.id) {
+                    return;
+                }
+                let retention = self.vault.options.telemetry_retention_days;
+                tokio::task::spawn_blocking(move || {
+                    if let Err(err) = telemetry::prune_or_clear_db(retention, None) {
+                        tracing::warn!(error = %err, "failed to prune telemetry db");
+                    }
+                });
+            }
+            Command::ClearTelemetryHistory(peer_id) => {
+                self.telemetry.clear_peer(peer_id.as_deref());
+                tokio::task::spawn_blocking(move || {
+                    if let Err(err) = telemetry::prune_or_clear_db(0, peer_id) {
+                        tracing::warn!(error = %err, "failed to clear telemetry db");
+                    }
+                });
+                return;
             }
             Command::SetMacShortcuts(enabled) => {
                 let mut next = self.vault.clone();

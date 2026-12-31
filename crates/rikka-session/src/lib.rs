@@ -31,6 +31,7 @@ mod recovery;
 mod safety;
 mod scenes;
 mod sharing;
+mod telemetry;
 pub use recovery::{Disconnect, SessionIncident};
 pub use rikka_input::InputFailure;
 pub use rikka_input::{physical_left_button_down, set_verbose_diagnostics, verbose_diagnostics};
@@ -111,6 +112,7 @@ pub use store::{
 };
 use store::{TrustedDevice, Vault};
 pub use switching::{MonitorIo, SwitchStatus};
+pub use telemetry::{LinkSample, TelemetryRange, live_link_samples, query_link_history};
 use tokio::{
     sync::{mpsc, oneshot, watch},
     task::JoinSet,
@@ -220,6 +222,7 @@ struct Hub {
     live: BTreeMap<Id, Active>,
     dialing: BTreeMap<Id, u64>,
     history: BTreeMap<Id, paths::History>,
+    telemetry: telemetry::Collector,
     retry: BTreeMap<Id, Instant>,
     /// True on startup or after an explicit Scan so offline trusted peers with
     /// a cached MAC receive at most one Wake-on-LAN magic packet (never re-waking
@@ -273,6 +276,7 @@ impl Hub {
             live: BTreeMap::new(),
             dialing: BTreeMap::new(),
             history: BTreeMap::new(),
+            telemetry: telemetry::Collector::default(),
             retry: BTreeMap::new(),
             wol_armed: true,
             notice: None,
