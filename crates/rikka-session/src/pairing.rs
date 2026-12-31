@@ -108,6 +108,7 @@ impl Hub {
             next.options.direct_files = None;
         }
         next.options.clipboard.remove(id);
+        next.options.peer_shortcuts.remove(id);
         next.options.ddc_grants.remove(id);
         next.options.ddc_blocked.remove(id);
         next.options.confirm_files.remove(id);

@@ -238,6 +238,22 @@ pub fn App() -> impl IntoElement {
         });
     }
     {
+        let peer_switch_dispatch = dispatch.clone();
+        let peer_shortcuts = computed(move || state.with(|s| s.options.peer_shortcuts.clone()));
+        effect(move || {
+            let map = peer_shortcuts.get();
+            for (peer_id, binding) in map {
+                if binding.is_empty() {
+                    continue;
+                }
+                let send = peer_switch_dispatch.clone();
+                drop(desktop::register_global_shortcut(&binding, move || {
+                    send(Command::SwitchToPeer(peer_id.clone()))
+                }));
+            }
+        });
+    }
+    {
         let kvm_dispatch = dispatch.clone();
         let kvm_shortcut = computed(move || state.with(|s| s.options.kvm_shortcut.clone()));
         effect(move || {

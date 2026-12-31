@@ -239,6 +239,7 @@ impl Client {
         let (tx, rx_commands) = mpsc::channel(32);
         let (control, priority) = mpsc::unbounded_channel();
         let kvm_control = control.clone();
+        let peer_switch_control = control.clone();
         let mut commands = Inbox {
             normal: rx_commands,
             priority,
@@ -248,6 +249,9 @@ impl Client {
             audio_crash_tripped: false,
             kvm_trigger: Some(Arc::new(move || {
                 let _ = kvm_control.send(Command::CycleKvm(None));
+            })),
+            peer_switch_trigger: Some(Arc::new(move |id: String| {
+                let _ = peer_switch_control.send(Command::SwitchToPeer(id));
             })),
         };
         let (updates, rx) = watch::channel(Snapshot::default());
@@ -371,6 +375,7 @@ pub(super) struct Inbox {
     audio_guard_path: Option<std::path::PathBuf>,
     audio_crash_tripped: bool,
     kvm_trigger: Option<Arc<dyn Fn() + Send + Sync>>,
+    peer_switch_trigger: Option<Arc<dyn Fn(String) + Send + Sync>>,
 }
 #[cfg(test)]
 impl Inbox {
@@ -392,6 +397,7 @@ impl From<mpsc::Receiver<Command>> for Inbox {
             audio_guard_path: None,
             audio_crash_tripped: false,
             kvm_trigger: None,
+            peer_switch_trigger: None,
         }
     }
 }
@@ -420,6 +426,7 @@ pub(super) async fn run_actor(
         commands.audio_crash_tripped,
     );
     hub.kvm_trigger = commands.kvm_trigger.take();
+    hub.peer_switch_trigger = commands.peer_switch_trigger.take();
     hub.monitor_io = monitor_io;
     let mut discovery = Discovery::start(&local, &mut hub, commands.after_update);
     let mut tasks = JoinSet::new();
@@ -689,6 +696,7 @@ async fn shutdown_preempts_full_command_queue() {
         audio_guard_path: None,
         audio_crash_tripped: false,
         kvm_trigger: None,
+        peer_switch_trigger: None,
     };
     let (_, rx) = watch::channel(Snapshot::default());
     let client = Client {
