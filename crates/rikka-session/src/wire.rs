@@ -160,7 +160,12 @@ fn bind_dual_stack_udp(port: u16) -> std::io::Result<std::net::UdpSocket> {
 fn bind_endpoint(cfg: quinn::ServerConfig, port: u16) -> Result<Endpoint> {
     if let Ok(sock) = bind_dual_stack_udp(port)
         && let Some(rt) = quinn::default_runtime()
-        && let Ok(ep) = Endpoint::new(quinn::EndpointConfig::default(), Some(cfg.clone()), sock, rt)
+        && let Ok(ep) = Endpoint::new(
+            quinn::EndpointConfig::default(),
+            Some(cfg.clone()),
+            sock,
+            rt,
+        )
     {
         return Ok(ep);
     }

@@ -173,7 +173,10 @@ mod tests {
     }
     #[test]
     fn ipv6_and_tailscale_cgnat_candidates_are_preserved() {
-        let lan = (Ipv4Addr::new(192, 168, 1, 2), Ipv4Addr::new(255, 255, 255, 0));
+        let lan = (
+            Ipv4Addr::new(192, 168, 1, 2),
+            Ipv4Addr::new(255, 255, 255, 0),
+        );
         let ts = (Ipv4Addr::new(100, 64, 0, 2), Ipv4Addr::new(255, 192, 0, 0));
         let ts_dest = SocketAddr::from(([100, 100, 1, 9], 24810));
         let v6_dest: SocketAddr = "[fd7a:115c:a1e0::1]:24810".parse().unwrap();
