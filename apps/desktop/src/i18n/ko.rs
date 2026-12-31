@@ -564,4 +564,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_github_star_cta: "GitHub Star",
     gen_github_feedback: "이슈 제보 / 피드백",
     gen_website: "공식 웹사이트",
+    clip_exclude_title: "클립보드 제외 앱",
+    clip_exclude_desc: "여기에 등록한 앱에서 복사한 내용은 다른 컴퓨터로 동기화되지 않습니다(예: 비밀번호 관리자).",
+    clip_exclude_add: "앱 추가",
+    clip_exclude_remove: "제거",
 };

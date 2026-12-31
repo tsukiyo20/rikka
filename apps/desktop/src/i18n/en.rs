@@ -566,4 +566,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_github_star_cta: "Star on GitHub",
     gen_github_feedback: "Report issue / Feedback",
     gen_website: "Official website",
+    clip_exclude_title: "Clipboard exclusions",
+    clip_exclude_desc: "Copies made in these apps stay on this computer and never sync to other devices (such as password managers).",
+    clip_exclude_add: "Add app",
+    clip_exclude_remove: "Remove",
 };

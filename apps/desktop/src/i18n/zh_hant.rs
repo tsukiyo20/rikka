@@ -548,4 +548,8 @@ pub(super) const STRINGS: Strings = Strings {
     gen_github_star_cta: "前往 Star",
     gen_github_feedback: "問題回報 / 提建議",
     gen_website: "造訪官網",
+    clip_exclude_title: "剪貼簿排除應用",
+    clip_exclude_desc: "在這些應用中複製的內容僅保留在本機，不會同步到其他電腦（例如密碼管理員）。",
+    clip_exclude_add: "新增應用",
+    clip_exclude_remove: "移除",
 };

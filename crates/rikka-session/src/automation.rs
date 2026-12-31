@@ -9,6 +9,9 @@ pub struct AppIdentity {
     pub(super) key: String,
 }
 impl AppIdentity {
+    pub fn key(&self) -> &str {
+        &self.key
+    }
     pub(super) fn new(label: &str, key: String) -> Option<Self> {
         let label: String = label
             .trim()

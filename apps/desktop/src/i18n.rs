@@ -568,6 +568,10 @@ pub struct Strings {
     pub gen_github_star_cta: &'static str,
     pub gen_github_feedback: &'static str,
     pub gen_website: &'static str,
+    pub clip_exclude_title: &'static str,
+    pub clip_exclude_desc: &'static str,
+    pub clip_exclude_add: &'static str,
+    pub clip_exclude_remove: &'static str,
 }
 
 pub fn strings(lang: Lang) -> &'static Strings {
