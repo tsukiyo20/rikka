@@ -34,10 +34,6 @@ https://github.com/user-attachments/assets/93f48941-886b-4676-b7a7-392930e31b1b
 
 > **First time?** Open Rikka on both computers, confirm the 6-digit pairing code in **Devices**, and glide your cursor across the blue seam in **Workspace**. [Quick start guide →](https://rikka.tsukiyooo.com/guide/#pair)
 
-> [!IMPORTANT]
-> **Please stick to Stable releases unless you have a specific reason to test.**
-> Do not download Beta builds or switch to the **Beta** update channel for daily use. The author uses Rikka on their own desk during development; running a second local test instance causes single-instance/system-hook state conflicts, so the author publishes Beta releases to self-update and test directly in a single-Rikka environment. As a result, **Beta builds do not guarantee baseline stability** and may contain unfinished or breaking changes.
-
 ---
 
 ## Everything Rikka Does at a Glance
@@ -45,26 +41,11 @@ https://github.com/user-attachments/assets/93f48941-886b-4676-b7a7-392930e31b1b
 | Pillar | Capabilities |
 | :--- | :--- |
 | **Input & Control** | • Peer-to-peer keyboard, mouse &amp; MacBook trackpad gesture forwarding across **2 to N** Macs and Windows PCs<br>• Adaptive **125–1000 Hz** polling (plus experimental **2000–8000 Hz**), Game Mode (relative pointer), Ctrl↔Cmd &amp; custom key remaps<br>• Jump computers by global shortcut, lock pointer in full-screen apps, **Sync Lock All**, and **Wake-on-LAN** |
-| **Rikka Island (Dynamic Island)** | • Floating obsidian capsule with organic spring morphing and zero permanent close-button clutter<br>• **Temporary File Shelf**: zero-copy stash for local files with real image thumbnails &amp; file-type cards — drag straight into any app or send to any online computer<br>• **Live Activities**: real-time file transfer progress, live audio forwarding indicator, remote **Now Playing** song/video title, artwork &amp; Play/Pause, plus one-click Audio / Screen / Lock / Pause quick controls |
+| **Rikka Island (Dynamic Island)** | • Floating obsidian capsule with organic spring morphing — swipe left or right anytime to dismiss, zero permanent close-button clutter<br>• **Temporary File Shelf**: zero-copy stash for local files with real image thumbnails &amp; file-type cards — drag straight into any app or send to any online computer<br>• **Live Activities**: real-time file transfer progress, live audio forwarding indicator, remote **Now Playing** song/video title, artwork &amp; Play/Pause, plus one-click Audio / Screen / Lock / Pause quick controls |
 | **Zero-Driver LAN Audio** | • Stream system sound between Macs and PCs **without installing virtual audio drivers** (macOS CoreAudio Process Tap + Windows WASAPI Loopback)<br>• Dual codec modes: pure-Rust **Opus (~128 kbps)** for Wi-Fi and **Lossless 48 kHz PCM** for wired LAN<br>• Independent **per-device audio routing** for single-headphone or multi-headphone desks, with built-in hearing-safety soft limiter |
 | **Files &amp; Clipboard** | • **Cross-screen edge drag-and-drop**: files ≤ 50 MB stage ahead of time so you can drop straight into chat apps or browsers; larger files transfer on demand<br>• **Shared Clipboard**: instant text, screenshots, and file batches (up to 1,024 items / 256 MiB) fetched on paste<br>• Direct peer send &amp; receive confirmation controls |
 | **Shared Monitor &amp; Workspaces** | • **Single-Monitor Switching**: link 2–4 computers wired to one monitor, switch DDC/CI inputs and hand off mouse &amp; keyboard together via one shortcut<br>• Auto-forward input when no local display is visible (great for standard monitors without a built-in USB switch)<br>• Save &amp; restore display layouts, window positions, and automatic workspace rules |
 | **Native, Private &amp; Scriptable** | • Pure **Rust + [NSH](https://nsh.dev/)** native UI (no Electron/WebView), localized in **5 languages** (EN / 简体中文 / 繁體中文 / 日本語 / 한국어)<br>• Direct **encrypted QUIC** over your LAN — zero cloud relay, zero accounts, DPAPI / local key storage<br>• Opt-in **`rikka` CLI** for Raycast, Stream Deck, Apple Shortcuts, and shell automation |
-
----
-
-## Visual Workspace &amp; Shared Monitor Switching
-
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/workspace-dark.png">
-  <img width="680" src="docs/media/workspace.png" alt="Rikka Workspace with a Mac and Windows PC side by side. The blue edge shows where the pointer can cross.">
-</picture>
-</p>
-
-- **Arrange your desk visually:** Drag computers together in **Workspace**. The **blue seam** marks where your pointer and files cross seamlessly.
-- **One monitor, multiple computers:** Link each computer's input port right from the Workspace **Shared monitor switching** card, assign a shortcut, and switch both display signal and keyboard/mouse control in one keystroke.
-- **Desk Audio Hub:** Route any computer's system sound to your main headphones (or split across multiple headphones) right from Workspace — zero drivers, synced across every device.
 
 ---
 
@@ -83,6 +64,7 @@ https://github.com/user-attachments/assets/93f48941-886b-4676-b7a7-392930e31b1b
 ## Performance &amp; Privacy
 
 - **High-refresh input:** Adaptive 125–1000 Hz polling backs off smoothly under Wi-Fi congestion and ramps back up as links recover, with optional 2000–8000 Hz caps for high-polling mice.
+- **Adaptive traffic pacing (QoS):** Background file transfers and media artwork automatically yield to live keyboard, mouse, and audio streams so control stays silky-smooth even under heavy transfer load.
 - **Smart multi-path selection:** Automatically prefers the lowest-latency, lowest-loss path when both Ethernet and Wi-Fi are connected.
 - **LAN-only encrypted trust mesh:** Discover peers over local mDNS (or **Connect by IP** on restricted networks), verify 6 digits once, and introduce trusted devices with one click. Explore [transport simulation](tools/rikka-lab/README.md) and [LAN benchmarks](tools/rikka-link/README.md).
 
@@ -94,6 +76,10 @@ https://github.com/user-attachments/assets/93f48941-886b-4676-b7a7-392930e31b1b
 | :--- | :--- |
 | **macOS** (Apple silicon &amp; Intel) | [Download universal DMG](https://rikka.tsukiyooo.com/download/Rikka.dmg) and drag Rikka into Applications |
 | **Windows x64** | [Download MSI installer](https://rikka.tsukiyooo.com/download/Rikka.msi) or extract the portable ZIP from [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) |
+
+> [!IMPORTANT]
+> **Please stick to Stable releases unless you have a specific reason to test.**
+> Do not download Beta builds or switch to the **Beta** update channel for daily use. The author uses Rikka on their own desk during development; running a second local test instance causes single-instance/system-hook state conflicts, so the author publishes Beta releases to self-update and test directly in a single-Rikka environment. As a result, **Beta builds do not guarantee baseline stability** and may contain unfinished or breaking changes.
 
 ### Installation and First-Launch Warnings
 
@@ -109,7 +95,7 @@ Download Rikka only from the [official website](https://rikka.tsukiyooo.com/) or
 
 1. **Open Rikka** on computers on the same trusted LAN (on macOS, grant Accessibility when prompted).
 2. **Pair once** in **Devices → Pair** by confirming the 6-digit code (or use **Connect by IP** if mDNS is blocked).
-3. **Arrange screens** in **Workspace** and glide across the blue seam. To try upcoming features early, switch **General → Update channel → Beta**.
+3. **Arrange screens** in **Workspace** and glide across the blue seam.
 
 ---
 
