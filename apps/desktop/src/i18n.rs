@@ -531,6 +531,7 @@ pub struct Strings {
 
     // General page
     pub gen_subtitle: &'static str,
+    pub gen_section_updates: &'static str,
     pub gen_section_appearance: &'static str,
     pub gen_theme_title: &'static str,
     pub gen_theme_desc: &'static str,

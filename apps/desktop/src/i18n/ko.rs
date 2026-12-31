@@ -527,6 +527,7 @@ pub(super) const STRINGS: Strings = Strings {
     audio_reset_all: "모두 초기화",
 
     gen_subtitle: "외관, 언어, 시작 설정 및 링크 진단",
+    gen_section_updates: "소프트웨어 업데이트",
     gen_section_appearance: "외관 및 언어",
     gen_theme_title: "외관 모드",
     gen_theme_desc: "시스템 라이트/다크 모드에 자동 맞추거나 직접 선택",

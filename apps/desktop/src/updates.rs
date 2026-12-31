@@ -159,15 +159,12 @@ pub(crate) fn version_row(
         let version = if let Some(phase) = progress::busy() {
             version_setting(env!("CARGO_PKG_VERSION"), pill(phase))
         } else {
-            let label = if channels() && rollback::eligible(false, beta, env!("CARGO_PKG_VERSION"))
-            {
-                t.return_stable.0
-            } else {
-                t.updates
-            };
+            // Always show "Check for Updates" even on Beta builds switched to Stable;
+            // manual check resolves whether Stable offers a newer upgrade or a rollback
+            // confirmation dialog.
             manual_row(
                 progress::feedback(beta && channels()),
-                label,
+                t.updates,
                 t,
                 move || check(false, beta, lang),
             )
