@@ -76,24 +76,31 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                     })
                     .map(|f| f.number);
                 let edge_enabled = info.direct_files || (s.options.edge_drag_drop && info.files);
-                let receiving_drag = s.transfers.get(&d.id).is_some_and(|f| {
-                    f.native_drop
-                        && matches!(
-                            f.phase,
-                            Phase::Receiving | Phase::Preparing | Phase::Verifying
-                        )
-                });
+                let dest = match s.options.drop_destinations.get(&d.id).cloned() {
+                    Some(Dest::Continuous) if !info.continuous => Dest::Application,
+                    Some(other) => other,
+                    None if s.options.edge_drag_drop && info.continuous => Dest::Continuous,
+                    None => Dest::Downloads,
+                };
+                // `f.native_drop` is only set when a transfer reaches `Phase::Done`,
+                // so keep the cursor-following progress HUD open throughout the
+                // active receiving phases whenever continuous drag is configured
+                // and no native OS drag flight has started yet.
+                let receiving_drag = dest == Dest::Continuous
+                    && s.transfers.get(&d.id).is_some_and(|f| {
+                        !f.incoming_copy
+                            && f.flight.is_none()
+                            && matches!(
+                                f.phase,
+                                Phase::Receiving | Phase::Preparing | Phase::Verifying
+                            )
+                    });
                 ((edge_enabled
                     && (info.drop_zone.is_some() || info.drop_preview || receiving_drag))
                     || (info.direct_files && ready.is_some()))
                 .then(|| Target {
-                    dest: match s.options.drop_destinations.get(&d.id).cloned() {
-                        Some(Dest::Continuous) if !info.continuous => Dest::Application,
-                        Some(other) => other,
-                        None if s.options.edge_drag_drop && info.continuous => Dest::Continuous,
-                        None => Dest::Downloads,
-                    },
-                    ready: if info.drop_zone.is_none() && !info.drop_preview {
+                    dest,
+                    ready: if info.drop_zone.is_none() && !info.drop_preview && !receiving_drag {
                         ready
                     } else {
                         None
