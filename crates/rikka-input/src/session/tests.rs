@@ -965,3 +965,6 @@ async fn hide_wake_precedes_edge_correction_while_focus_is_reserved() -> Result<
     timeout(Duration::from_secs(2), task).await???;
     Ok(())
 }
+
+#[cfg(any(target_os = "macos", windows))]
+mod pacing;
