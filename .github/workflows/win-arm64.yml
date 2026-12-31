@@ -1,0 +1,70 @@
+name: Build Windows ARM64 package
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to attach the Windows ARM64 package to (optional)
+        type: string
+        default: ""
+permissions:
+  contents: write
+concurrency:
+  group: win-arm64-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build-win-arm64:
+    if: github.repository == 'tsukiyolab/rikka'
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    env:
+      RIKKA_UPDATE_REPO: ${{ github.repository }}
+      RIKKA_MIRROR_URL: https://dl-rikka.tsukiyooo.com
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag != '' && inputs.tag || github.event.release.tag_name || 'main' }}
+          persist-credentials: false
+      - name: Install Rust ARM64 toolchain
+        shell: pwsh
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-pc-windows-msvc
+          rustc --version
+      - name: Build Windows ARM64 portable package
+        shell: pwsh
+        run: |
+          $pub = (Get-Content -Raw apps/desktop/release/rikka-update.pub).Trim()
+          $env:RIKKA_UPDATE_PUBLIC_KEY = $pub
+          $out = Join-Path $env:RUNNER_TEMP "win-arm64"
+          ./apps/desktop/package-win-arm64.ps1 -OutDir $out
+          "OUT_DIR=$out" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Upload to GitHub Release
+        if: github.event_name == 'release' || inputs.tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ inputs.tag != '' && inputs.tag || github.event.release.tag_name }}
+        run: |
+          $zip = Get-ChildItem -Path $env:OUT_DIR -Filter "Rikka-*-windows-aarch64.zip" | Select-Object -First 1
+          if (-not $zip) { throw "Missing ARM64 zip artifact" }
+          gh release upload $env:TARGET_TAG $zip.FullName --clobber
+      - name: Sync to Cloudflare R2 mirror
+        if: (github.event_name == 'release' || inputs.tag != '') && secrets.R2_ACCESS_KEY_ID != ''
+        shell: pwsh
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          TARGET_TAG: ${{ inputs.tag != '' && inputs.tag || github.event.release.tag_name }}
+        run: |
+          $zip = Get-ChildItem -Path $env:OUT_DIR -Filter "Rikka-*-windows-aarch64.zip" | Select-Object -First 1
+          aws s3 cp $zip.FullName "s3://rikka-app-releases/$($env:TARGET_TAG)/$($zip.Name)" `
+            --endpoint-url "https://$($env:R2_ACCOUNT_ID).r2.cloudflarestorage.com"
