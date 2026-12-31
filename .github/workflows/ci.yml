@@ -35,6 +35,10 @@ jobs:
         run: |
           rustup target add x86_64-apple-darwin --toolchain stable
           cargo +stable check --locked --workspace --features release-updates --target x86_64-apple-darwin
+      - if: runner.os == 'Windows'
+        run: |
+          rustup target add aarch64-pc-windows-msvc --toolchain stable
+          cargo +stable check --locked --workspace --features release-updates --target aarch64-pc-windows-msvc
   quality:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
