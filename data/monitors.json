@@ -24,6 +24,319 @@
         "27": "USB-C"
       },
       "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "MSI",
+      "product": "MPG 321URX",
+      "display_name": "MSI MPG 321URX QD-OLED",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "MSI",
+      "product": "MAG 274UPF",
+      "display_name": "MSI MAG 274UPF",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "DEL",
+      "product": "U2723QE",
+      "display_name": "Dell UltraSharp U2723QE",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "DEL",
+      "product": "U3223QE",
+      "display_name": "Dell UltraSharp U3223QE",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "DEL",
+      "product": "U2720Q",
+      "display_name": "Dell UltraSharp U2720Q",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "DEL",
+      "product": "U2722DE",
+      "display_name": "Dell UltraSharp U2722DE",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "DEL",
+      "product": "S2722QC",
+      "display_name": "Dell S2722QC",
+      "inputs": {
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "DEL",
+      "product": "U3421WE",
+      "display_name": "Dell UltraSharp U3421WE",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "DEL",
+      "product": "U3821DW",
+      "display_name": "Dell UltraSharp U3821DW",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "DEL",
+      "product": "U4025QW",
+      "display_name": "Dell UltraSharp U4025QW",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI",
+        "27": "Thunderbolt 4"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "DEL",
+      "product": "AW3225QF",
+      "display_name": "Alienware AW3225QF",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "DEL",
+      "product": "AW3423DWF",
+      "display_name": "Alienware AW3423DWF",
+      "inputs": {
+        "15": "DP 1",
+        "16": "DP 2",
+        "17": "HDMI"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "GSM",
+      "product": "LG HDR 4K",
+      "display_name": "LG 4K HDR Series (UP/UN/UL)",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": true
+    },
+    {
+      "vendor": "GSM",
+      "product": "LG ULTRAGEAR",
+      "display_name": "LG UltraGear Series",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2"
+      },
+      "inactive_ddc_blocked": true
+    },
+    {
+      "vendor": "GSM",
+      "product": "LG ULTRAWIDE",
+      "display_name": "LG UltraWide Series",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": true
+    },
+    {
+      "vendor": "BNQ",
+      "product": "PD2705U",
+      "display_name": "BenQ PD2705U",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "BNQ",
+      "product": "PD2725U",
+      "display_name": "BenQ PD2725U",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "Thunderbolt 3"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "BNQ",
+      "product": "PD3220U",
+      "display_name": "BenQ PD3220U",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "Thunderbolt 3"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "BNQ",
+      "product": "EW3280U",
+      "display_name": "BenQ EW3280U",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "GBT",
+      "product": "M27Q",
+      "display_name": "Gigabyte M27Q",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "GBT",
+      "product": "M28U",
+      "display_name": "Gigabyte M28U",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "GBT",
+      "product": "M32U",
+      "display_name": "Gigabyte M32U",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "AUS",
+      "product": "PA279CV",
+      "display_name": "ASUS ProArt PA279CV",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "AUS",
+      "product": "PA279CRV",
+      "display_name": "ASUS ProArt PA279CRV",
+      "inputs": {
+        "15": "DP 1",
+        "16": "DP 2",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "AUS",
+      "product": "PG32UCDM",
+      "display_name": "ASUS ROG Swift PG32UCDM",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2",
+        "27": "USB-C"
+      },
+      "inactive_ddc_blocked": false
+    },
+    {
+      "vendor": "SAM",
+      "product": "Odyssey G7",
+      "display_name": "Samsung Odyssey G7",
+      "inputs": {
+        "15": "DP 1",
+        "16": "DP 2",
+        "17": "HDMI"
+      },
+      "inactive_ddc_blocked": true
+    },
+    {
+      "vendor": "SAM",
+      "product": "Odyssey G8",
+      "display_name": "Samsung Odyssey OLED G8",
+      "inputs": {
+        "15": "DP",
+        "17": "HDMI 1",
+        "18": "HDMI 2"
+      },
+      "inactive_ddc_blocked": true
     }
   ]
 }
