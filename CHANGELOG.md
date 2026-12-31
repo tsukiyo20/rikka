@@ -6,33 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [1.3.0-beta.7] - 2026-12-30
+## [1.3.0] - 2026-12-31
 
 ### Added
-- **Per-Device LAN Audio Routing**: Upgraded Workspace's **Audio output** card to a synchronized per-device 1-hop routing map supporting multi-headphone desks (`C -> A` while `B` stays local, or `C -> A` and `D -> B` simultaneously) with built-in loop prevention and compact idle layout (`Play all here`, `Per device`, `Reset all`).
-
-### Changed
-- **Full-App Usability & Plain-Language Polish**: Removed leftover `DDC` jargon in shared monitor setup, tray menus, and automation rules; added actionable **Open Settings** / **Pair Devices** buttons on error and empty states; removed the duplicate audio error banner from Sharing; moved **Command Line & Automation** into collapsed **Advanced & Diagnostics** on General; promoted device transfer cards above settings on Files; and fixed the Setup Step 1 heading across all 5 locales.
-
-## [1.3.0-beta.6] - 2026-12-30
-
-### Fixed
-- Restored Cloudflare R2 mirror URLs (`https://dl-rikka.tsukiyooo.com`) in both embedded updater configs and signed release manifests (`latest.json`) so updates and localized release notes download directly from the mirror.
-- Added a guard in `cargo xtask` requiring `RIKKA_MIRROR_URL` for official `tsukiyolab/rikka` releases and cleaned up the cloud `release.yml` workflow.
-
-## [1.3.0-beta.5] - 2026-12-30
-
-### Added
-- **Desk-Wide Audio Output Hub**: Replaced per-peer send/receive audio toggles with a single synchronized Audio Output Hub (`Off | This device | Peer A | Peer B ...`) in Workspace, eliminating loopback conflicts and enabling one-click bidirectional switching from any computer.
+- **Zero-Driver LAN Audio Sharing & Multi-Headphone Routing**: Stream system audio between macOS and Windows over QUIC with no virtual audio drivers required. Supports synced **Low Latency (Opus)** and **Lossless PCM** modes, per-device 1-hop routing for multi-headphone desks, smooth volume control, automatic sender mute, anti-loopback mixing, and a built-in hearing-safety soft limiter.
+- **Redesigned Rikka Island**: Upgraded to an obsidian capsule with single-window in-place spring morphing, horizontal swipe-to-dismiss, live **Now Playing** sync (song/video title, artist, album artwork, play/pause, auto-hide after 10s silence), a **Temporary File Shelf** with thumbnail cards, a dedicated Island settings tab, and a master **Enable Rikka Island** toggle.
+- **Multi-Host Single-Monitor Switching**: Unified **Shared Monitor** controls on the Workspace page with one-click switching, customizable shortcuts, HPD-safe automatic window layout restoration, and emergency focus recovery.
+- **Adaptive Network QoS**: Added an AIMD `AdaptivePacer` for bulk file transfers and lower QUIC stream priority for album artwork so cursor movement and audio stay responsive under load.
 - **Opt-In Local Rikka CLI (`rikka`)**: Added an opt-in local IPC server and `rikka` CLI (`apps/cli`, `crates/rikka-ipc`) for scripting workspace presets, display switching, screen locking, file sending, and pause/resume automation.
-- **Pure-Rust `cargo xtask` Release Toolchain**: Migrated all release, version bump, update packaging, and sequential GitHub Release publishing scripts to `tools/xtask`.
+- **Pure-Rust `cargo xtask` Release Toolchain**: Migrated release, version bump, update packaging, R2 mirror enforcement, and sequential GitHub Release publishing scripts to `tools/xtask`.
 
 ### Changed
-- **Zero-Duplication UI & Plain-Language 5-Locale Copy**: Removed duplicate controls across Workspace, Sharing, and Display Settings; unified input sharing naming and added one-click **Resume All Sharing** in the System Tray and Workspace bar when paused; promoted per-device cards to the top of Sharing with collapsible **Advanced input**; reordered Setup wizard so permissions come first; replaced the Workspace `...` icon with a labeled **Display settings** button; decluttered Devices (`ms · Hz` removed, **Connect by IP** collapsed); and replaced hardware/protocol jargon (`DDC`, `VCP`, `KVM`, `mDNS`, `UAC`, `IPv4`, `JSON`) across all 5 locales.
+- **Smoother Cross-Screen File Drag & Drop (Mac ↔ Windows)**: Added macOS drag thumbnails, a cursor-near transfer HUD, direct drops into chat windows, and periodic temp staging cleanup.
+- **Zero-Duplication UI & Plain-Language 5-Locale Copy**: Removed duplicate controls across pages, reordered Setup so permissions come first, added native top-layer hover info tips (`nsh_base::tooltip()`), added a mandatory confirmation dialog when switching from Stable to Beta, and replaced hardware/protocol jargon across all 5 languages.
 
 ### Fixed
-- Preserve the last display edge coordinate on fast pointer returns to another computer. On macOS, prioritize cursor handoff and retry failed visibility changes without waiting for the idle timer.
-- Verbose input diagnostics now include cursor handoff timing and rolling latency percentiles.
+- **Native Safety & Stability**: Added macOS Objective-C exception isolation (`objc2::exception::catch`) across native bridges, startup crash-loop guards for high-risk native subsystems, workspace-wide `unsafe` safety audits, and non-fatal handling for oversized or malformed cross-version media metadata streams.
+- **UI Reactivity & Rendering**: Resolved NSH disposed-signal panics on Island transitions, removed macOS popup window shadow halos (`shadow: Some(false)`), and fixed cursor handoff priority on fast edge returns.
 
 ## [1.2.9] - 2026-12-27
 
