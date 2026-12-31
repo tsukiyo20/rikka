@@ -69,6 +69,7 @@ fn make_dispatch(state: Signal<Snapshot>) -> pages::devices::Dispatcher {
             Command::SetAllPaused(v) => s.options.all_paused = v,
             Command::SetShareEnabled(enabled) => s.share_enabled = enabled,
             Command::SetHideOffline(hide) => s.hide_offline = hide,
+            Command::SetIslandEnabled(on) => s.options.island_enabled = on,
             Command::SetIslandShortcut(shortcut) => s.options.island_shortcut = shortcut,
             Command::SetIslandAutoHideSecs(secs) => s.options.island_auto_hide_secs = secs,
             Command::SetIslandAudioLive(on) => s.options.island_audio_live = on,

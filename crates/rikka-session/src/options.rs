@@ -49,6 +49,10 @@ pub struct Options {
     pub direct_files: Option<Id>,
     #[serde(default = "default_true")]
     pub edge_drag_drop: bool,
+    /// Master switch for Rikka Island. When `false`, no automatic event or
+    /// shortcut opens the floating Island (background transfers/audio unaffected).
+    #[serde(default = "default_true")]
+    pub island_enabled: bool,
     #[serde(default = "default_island_shortcut")]
     pub island_shortcut: String,
     /// Seconds of inactivity before a manually opened Rikka Island auto-hides (`0` = never).
@@ -150,6 +154,7 @@ impl Default for Options {
             island_destination: DropDestination::Downloads,
             direct_files: None,
             edge_drag_drop: true,
+            island_enabled: true,
             island_shortcut: default_island_shortcut(),
             island_auto_hide_secs: default_island_auto_hide_secs(),
             island_audio_live: true,
@@ -297,6 +302,9 @@ impl Hub {
                 next.options.confirm_files.remove(&id);
             }
             Command::SetEdgeDragDrop(v) => next.options.edge_drag_drop = v,
+            Command::SetIslandEnabled(v) => {
+                next.options.island_enabled = v;
+            }
             Command::SetIslandShortcut(raw) => {
                 let cleaned = raw.trim().to_ascii_lowercase();
                 if cleaned.len() > 48

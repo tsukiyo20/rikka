@@ -53,6 +53,10 @@ pub struct IslandController {
 }
 
 impl IslandController {
+    pub fn is_enabled(&self) -> bool {
+        self.state.with_untracked(|s| s.options.island_enabled)
+    }
+
     pub fn is_open(&self) -> bool {
         self.mode.get() != IslandMode::Closed
     }
@@ -90,6 +94,9 @@ impl IslandController {
     }
 
     pub fn toggle(&self) {
+        if !self.is_enabled() {
+            return;
+        }
         self.keep_open();
         self.feedback.set(None);
         self.muted_live.set(false);
@@ -104,6 +111,9 @@ impl IslandController {
     }
 
     pub fn open(&self) {
+        if !self.is_enabled() {
+            return;
+        }
         self.keep_open();
         self.feedback.set(None);
         self.muted_live.set(false);
@@ -112,6 +122,9 @@ impl IslandController {
     }
 
     pub fn expand(&self) {
+        if !self.is_enabled() {
+            return;
+        }
         self.keep_open();
         self.feedback.set(None);
         if self.mode.get_untracked() == IslandMode::Compact {
@@ -219,6 +232,9 @@ impl IslandController {
     /// Opens the island briefly (4s) for a newly received file, then collapses
     /// back to Compact (if live activity continues) or closes automatically.
     pub fn open_auto_dismiss(&self, _state: Signal<Snapshot>) {
+        if !self.is_enabled() {
+            return;
+        }
         if self.mode.get_untracked() == IslandMode::Expanded
             && !self.progress_only.get_untracked()
             && !self.audio_live_only.get_untracked()
@@ -236,7 +252,7 @@ impl IslandController {
     /// Opens the island as a sleek Compact Live Activity pill for >2s transfers;
     /// closes automatically when the transfer finishes unless the user interacts.
     pub fn open_progress(&self) {
-        if self.muted_live.get_untracked() {
+        if !self.is_enabled() || self.muted_live.get_untracked() {
             return;
         }
         if self.mode.get_untracked() == IslandMode::Closed {
@@ -267,7 +283,7 @@ impl IslandController {
     /// Surfaces a sleek Compact Live Activity pill while real non-silent audio
     /// is actively being sent or received.
     pub fn open_audio_live(&self) {
-        if self.muted_live.get_untracked() {
+        if !self.is_enabled() || self.muted_live.get_untracked() {
             return;
         }
         if self.mode.get_untracked() == IslandMode::Closed {
@@ -301,6 +317,9 @@ impl IslandController {
 
     /// Shows a brief obsidian confirmation pill (1.6s) after a quick control action.
     pub fn flash_feedback(&self, label: String) {
+        if !self.is_enabled() {
+            return;
+        }
         self.progress_only.set(false);
         self.audio_live_only.set(false);
         self.feedback.set(Some(label));
@@ -498,8 +517,24 @@ pub fn install_island(
         hovered_peer,
     };
 
+    // Close the Island immediately whenever the user turns off the master switch.
+    let island_enabled = computed(move || state.with(|s| s.options.island_enabled));
+    effect(move || {
+        if !island_enabled.get() {
+            controller.close();
+        }
+    });
+
     // Re-register the global shortcut only when the configured binding changes.
-    let shortcut = computed(move || state.with(|s| s.options.island_shortcut.clone()));
+    let shortcut = computed(move || {
+        state.with(|s| {
+            if s.options.island_enabled {
+                s.options.island_shortcut.clone()
+            } else {
+                String::new()
+            }
+        })
+    });
     let shortcut_gen = Rc::new(std::cell::Cell::new(0_u64));
     effect(move || {
         let binding = shortcut.get();

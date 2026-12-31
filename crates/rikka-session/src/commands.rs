@@ -73,6 +73,7 @@ pub enum Command {
     SetDirectFiles(Id, bool),
     SetEdgeDragDrop(bool),
     SetConfirmFiles(Id, bool),
+    SetIslandEnabled(bool),
     SetIslandShortcut(String),
     SetIslandAutoHideSecs(u32),
     SetIslandAudioLive(bool),
@@ -461,6 +462,7 @@ impl Hub {
             | Command::SetDirectFiles(..)
             | Command::SetEdgeDragDrop(_)
             | Command::SetConfirmFiles(..)
+            | Command::SetIslandEnabled(_)
             | Command::SetIslandShortcut(_)
             | Command::SetIslandAutoHideSecs(_)
             | Command::SetIslandAudioLive(_)

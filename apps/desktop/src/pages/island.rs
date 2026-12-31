@@ -24,90 +24,105 @@ pub fn page(
             t.island_desc
         };
 
+        let enabled_send = dispatch.clone();
         let shortcut_send = dispatch.clone();
         let menu_send = dispatch.clone();
         let hide_send = dispatch.clone();
         let audio_live_send = dispatch.clone();
+        let island_enabled = s.options.island_enabled;
 
-        let toggle_ctrl = island.map(|ctrl| {
+        let toggle_ctrl = island.filter(|_| island_enabled).map(|ctrl| {
             let open = ctrl.is_open();
             let label = if open { t.island_hide } else { t.island_show };
             let kind = if open { Kind::Quiet } else { Kind::Primary };
             action(label, kind, move || ctrl.toggle())
         });
 
-        let mut behavior_card = group();
-        if let Some(btn) = toggle_ctrl {
-            behavior_card = behavior_card
-                .child(setting_row(t.island_title, t.island_desc, btn))
-                .child(line());
-        }
-        behavior_card = behavior_card
-            .child(setting_row(
-                t.island_shortcut_label,
-                if island.as_ref().is_some_and(|i| i.has_conflict()) {
-                    shortcut_sub
-                } else {
-                    ""
-                },
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(shortcut_recorder_with(
-                        recording,
-                        s.options.island_shortcut.clone(),
-                        s.os == "macos",
-                        t.island_shortcut_label,
-                        t,
-                        move |v| shortcut_send(Command::SetIslandShortcut(v)),
-                    ))
-                    .child(crate::ui::icon_button(
-                        t.island_shortcut_label,
-                        crate::ui::MORE_HORIZONTAL,
-                        move || {
-                            let reset = menu_send.clone();
-                            let clear = menu_send.clone();
-                            crate::ui::open_popup_menu(vec![
-                                MenuItem::new(t.island_shortcut_reset).on_select(move || {
-                                    reset(Command::SetIslandShortcut(
-                                        DEFAULT_ISLAND_SHORTCUT.to_owned(),
-                                    ))
-                                }),
-                                MenuItem::new(t.island_shortcut_clear).on_select(move || {
-                                    clear(Command::SetIslandShortcut(String::new()))
-                                }),
-                            ]);
-                        },
-                    )),
-            ))
-            .child(line())
-            .child(setting_row(
-                t.island_auto_hide_title,
-                t.island_auto_hide_desc,
-                choice_menu(
-                    t.island_auto_hide_title,
-                    [
-                        (t.island_auto_hide_10s, 10_u32),
-                        (t.island_auto_hide_30s, 30_u32),
-                        (t.island_auto_hide_60s, 60_u32),
-                        (t.island_auto_hide_never, 0_u32),
-                    ],
-                    s.options.island_auto_hide_secs,
-                    move |secs| hide_send(Command::SetIslandAutoHideSecs(secs)),
-                ),
-            ));
-
-        let live_card = group().child(setting_row_tip(
-            t.island_audio_live_title,
-            t.island_audio_live_desc,
-            t.tip_island_audio_live,
-            crate::ui::toggle_switch(
-                t.island_audio_live_title,
-                s.options.island_audio_live,
-                move |on| audio_live_send(Command::SetIslandAudioLive(on)),
-            ),
+        let mut behavior_card = group().child(setting_row(
+            t.island_enabled_title,
+            t.island_enabled_desc,
+            crate::ui::toggle_switch(t.island_enabled_title, island_enabled, move |on| {
+                enabled_send(Command::SetIslandEnabled(on));
+            }),
         ));
+        if island_enabled {
+            if let Some(btn) = toggle_ctrl {
+                behavior_card = behavior_card.child(line()).child(setting_row(
+                    t.island_preview_title,
+                    t.island_preview_desc,
+                    btn,
+                ));
+            }
+            behavior_card = behavior_card
+                .child(line())
+                .child(setting_row(
+                    t.island_shortcut_label,
+                    if island.as_ref().is_some_and(|i| i.has_conflict()) {
+                        shortcut_sub
+                    } else {
+                        ""
+                    },
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(shortcut_recorder_with(
+                            recording,
+                            s.options.island_shortcut.clone(),
+                            s.os == "macos",
+                            t.island_shortcut_label,
+                            t,
+                            move |v| shortcut_send(Command::SetIslandShortcut(v)),
+                        ))
+                        .child(crate::ui::icon_button(
+                            t.island_shortcut_label,
+                            crate::ui::MORE_HORIZONTAL,
+                            move || {
+                                let reset = menu_send.clone();
+                                let clear = menu_send.clone();
+                                crate::ui::open_popup_menu(vec![
+                                    MenuItem::new(t.island_shortcut_reset).on_select(move || {
+                                        reset(Command::SetIslandShortcut(
+                                            DEFAULT_ISLAND_SHORTCUT.to_owned(),
+                                        ))
+                                    }),
+                                    MenuItem::new(t.island_shortcut_clear).on_select(move || {
+                                        clear(Command::SetIslandShortcut(String::new()))
+                                    }),
+                                ]);
+                            },
+                        )),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.island_auto_hide_title,
+                    t.island_auto_hide_desc,
+                    choice_menu(
+                        t.island_auto_hide_title,
+                        [
+                            (t.island_auto_hide_10s, 10_u32),
+                            (t.island_auto_hide_30s, 30_u32),
+                            (t.island_auto_hide_60s, 60_u32),
+                            (t.island_auto_hide_never, 0_u32),
+                        ],
+                        s.options.island_auto_hide_secs,
+                        move |secs| hide_send(Command::SetIslandAutoHideSecs(secs)),
+                    ),
+                ));
+        }
+
+        let live_card = island_enabled.then(|| {
+            group().child(setting_row_tip(
+                t.island_audio_live_title,
+                t.island_audio_live_desc,
+                t.tip_island_audio_live,
+                crate::ui::toggle_switch(
+                    t.island_audio_live_title,
+                    s.options.island_audio_live,
+                    move |on| audio_live_send(Command::SetIslandAudioLive(on)),
+                ),
+            ))
+        });
 
         let mut shelf_card = group();
         let shelf_items = island.map(|ctrl| ctrl.shelf_items()).unwrap_or_default();
@@ -153,13 +168,15 @@ pub fn page(
             shelf_card = shelf_card.child(line()).child(list);
         }
 
-        view()
+        let mut page_col = view()
             .flex_col()
             .gap(px(16.))
             .child(page_header(crate::ui::ISLAND, t.island_title, ""))
-            .child(behavior_card)
-            .child(live_card)
-            .child(shelf_card)
+            .child(behavior_card);
+        if let Some(live) = live_card {
+            page_col = page_col.child(live);
+        }
+        page_col.child(shelf_card)
     })))
 }
 
