@@ -599,7 +599,7 @@ mod tests {
             ..Default::default()
         });
         app_window().id("main").content(move || {
-            let allowed = signal(false);
+            let allowed = signal(rikka_session::input_access());
             guide(
                 state,
                 allowed,
@@ -612,6 +612,7 @@ mod tests {
 
     #[test]
     fn setup_waits_for_startup_and_can_be_skipped() {
+        ACTIONS.lock().unwrap().clear();
         let mut s = Snapshot::default();
         assert!(!first_run(&s));
         s.ready = true;
