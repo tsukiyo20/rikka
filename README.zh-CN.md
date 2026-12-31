@@ -74,7 +74,7 @@ https://github.com/user-attachments/assets/93f48941-886b-4676-b7a7-392930e31b1b
 
 | 平台 | 安装方式 |
 | :--- | :--- |
-| **macOS**（Apple Silicon &amp; Intel） | [下载通用 DMG](https://rikka.tsukiyooo.com/download/Rikka.dmg)，或使用 Homebrew 安装：<br>`brew tap tsukiyolab/rikka https://github.com/tsukiyolab/rikka && brew install --cask --no-quarantine rikka` |
+| **macOS**（Apple Silicon &amp; Intel） | [下载通用 DMG](https://rikka.tsukiyooo.com/download/Rikka.dmg) 并拖入「应用程序」文件夹 |
 | **Windows**（x64 &amp; ARM64） | [下载 MSI 安装包](https://rikka.tsukiyooo.com/download/Rikka.msi) 或从 [GitHub Releases](https://github.com/tsukiyolab/rikka/releases/latest) 获取便携版 ZIP |
 
 > [!IMPORTANT]
