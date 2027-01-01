@@ -3,8 +3,17 @@
 use rikka_session::{InputStatus, Probe};
 use std::sync::{
     OnceLock,
-    mpsc::{SyncSender, sync_channel},
+    atomic::{AtomicBool, Ordering},
+    mpsc::{RecvTimeoutError, SyncSender, sync_channel},
 };
+use std::time::Duration;
+
+static POLL_SHARED_MONITORS: AtomicBool = AtomicBool::new(false);
+const SHARED_MONITOR_POLL_INTERVAL: Duration = Duration::from_secs(6);
+
+pub fn set_shared_monitor_polling(enabled: bool) {
+    POLL_SHARED_MONITORS.store(enabled, Ordering::Release);
+}
 
 pub mod external;
 #[cfg(target_os = "macos")]
@@ -21,7 +30,16 @@ pub fn refresh() {
     let tx = REQUEST.get_or_init(|| {
         let (tx, rx) = sync_channel(1);
         std::thread::spawn(move || {
-            while rx.recv().is_ok() {
+            loop {
+                match rx.recv_timeout(SHARED_MONITOR_POLL_INTERVAL) {
+                    Ok(()) => {}
+                    Err(RecvTimeoutError::Timeout) => {
+                        if !POLL_SHARED_MONITORS.load(Ordering::Acquire) {
+                            continue;
+                        }
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
                 let _guard = BUS.lock().unwrap_or_else(|e| e.into_inner());
                 #[cfg(target_os = "macos")]
                 let results = mac::read();

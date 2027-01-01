@@ -152,6 +152,10 @@ pub(crate) fn install_lazy_files(promise: ClipPromise) -> Result<u64> {
     }
     #[cfg(all(not(test), any(windows, target_os = "macos")))]
     {
+        #[cfg(target_os = "macos")]
+        let _pb = super::PASTEBOARD_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let _lock = super::IMPORT.lock().unwrap();
         let rev = platform::install(promise)?;
         drop(_lock);

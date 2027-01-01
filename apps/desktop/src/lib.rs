@@ -430,6 +430,8 @@ pub fn App() -> impl IntoElement {
                         })
                     })
                 });
+                let has_shared_monitors = value.panels.values().any(|p| !p.links.is_empty());
+                monitors::set_shared_monitor_polling(has_shared_monitors && !pending);
                 if (switching || joined || ownership_changed) && !pending {
                     monitors::refresh();
                 }
