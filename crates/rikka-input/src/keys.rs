@@ -113,6 +113,9 @@ pub enum RemapKey {
     Shift,
     CapsLock,
     Escape,
+    /// Any standard PC set-1 scan code (bit 8 = E0 prefix), enabling full-keyboard
+    /// remapping and independent left/right modifier rules.
+    Scan(i32),
 }
 
 impl RemapKey {
@@ -124,6 +127,23 @@ impl RemapKey {
         Self::Meta,
         Self::Shift,
     ];
+
+    /// Canonical `RemapKey` for a PC set-1 scan code.
+    pub fn from_scan(scan: i32) -> Self {
+        match scan {
+            CAPS => Self::CapsLock,
+            1 => Self::Escape,
+            other => Self::Scan(other),
+        }
+    }
+
+    /// Returns whether this remap key is valid and supported for remapping.
+    pub fn is_valid(self) -> bool {
+        match self {
+            Self::Scan(scan) => is_remappable_scan(scan),
+            _ => true,
+        }
+    }
 
     /// Returns `Some(is_right)` if `scan` matches this logical key.
     pub fn matches_scan(self, scan: i32) -> Option<bool> {
@@ -138,6 +158,7 @@ impl RemapKey {
             (Self::Shift, 54) => Some(true),
             (Self::CapsLock, CAPS) => Some(false),
             (Self::Escape, 1) => Some(false),
+            (Self::Scan(target), s) if target == s => Some(false),
             _ => None,
         }
     }
@@ -174,8 +195,14 @@ impl RemapKey {
             }
             Self::CapsLock => CAPS,
             Self::Escape => 1,
+            Self::Scan(scan) => scan,
         }
     }
+}
+
+/// Returns whether `scan` is a portable PC set-1 scan code that can be safely remapped.
+pub fn is_remappable_scan(scan: i32) -> bool {
+    scan != FN && supported(scan, true)
 }
 
 /// A single user-configured key remapping rule (`from` -> `to`).
@@ -809,6 +836,27 @@ fn custom_key_remaps_preserve_handedness_and_prevent_stuck_releases() {
     // Even if user clears remap rules mid-press, releasing physical Left Alt
     // must still release Left Meta (0x15b) so no key is ever left stuck.
     assert_eq!(c.apply_custom_remap(56, false, &[]), 0x15b);
+}
+
+#[test]
+fn scan_remaps_support_independent_left_right_modifiers_and_arbitrary_keys() {
+    let rules = vec![
+        KeyRemap {
+            from: RemapKey::Scan(0x138), // Right Alt/Option
+            to: RemapKey::Scan(0x11d),   // Right Ctrl
+        },
+        KeyRemap {
+            from: RemapKey::Scan(30), // A
+            to: RemapKey::Scan(48),   // B
+        },
+    ];
+    // Right Alt remaps to Right Ctrl, while Left Alt stays untouched.
+    assert_eq!(apply_remaps(0x138, &rules), 0x11d);
+    assert_eq!(apply_remaps(56, &rules), 56);
+    // Standard typing key remaps cleanly.
+    assert_eq!(apply_remaps(30, &rules), 48);
+    assert!(is_remappable_scan(30));
+    assert!(!is_remappable_scan(FN));
 }
 
 impl Captured {

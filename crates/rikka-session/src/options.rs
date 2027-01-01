@@ -470,8 +470,11 @@ impl Hub {
             Command::SetKvmAutoRelay(v) => next.options.kvm_auto_relay = v,
             Command::SetKeyRemaps(rules) => {
                 let mut dedup = Vec::new();
-                for rule in rules.into_iter().take(16) {
-                    if rule.from != rule.to && !dedup.iter().any(|r: &KeyRemap| r.from == rule.from)
+                for rule in rules.into_iter().take(64) {
+                    if rule.from != rule.to
+                        && rule.from.is_valid()
+                        && rule.to.is_valid()
+                        && !dedup.iter().any(|r: &KeyRemap| r.from == rule.from)
                     {
                         dedup.push(rule);
                     }

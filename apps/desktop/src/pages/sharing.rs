@@ -7,9 +7,7 @@ use nsh_core::{
     element::{blocking, desktop::MenuItem},
     prelude::*,
 };
-use rikka_session::{
-    AppIdentity, Command, Edge, EdgeModifier, KeyRemap, RemapKey, ShareConfig, Snapshot,
-};
+use rikka_session::{AppIdentity, Command, Edge, EdgeModifier, KeyRemap, ShareConfig, Snapshot};
 
 pub(super) fn exchange_hint<'a>(
     t: &'a i18n::Strings,
@@ -37,554 +35,575 @@ pub fn page(
     let switch_recording = signal(false);
     let peer_recording: Signal<Option<String>> = signal(None);
     let advanced_open = signal(false);
+    let mapper_open = signal(false);
     let stable_state = computed(move || state.with(super::selectors::sharing));
-    page_shell(view().child(dynamic(move || {
-        let s = stable_state.get();
-        let lang = i18n::current(s.language);
-        let t = i18n::strings(lang);
-        let cfg = s.share_config;
-        let connected_diags: Vec<_> = s
-            .devices
-            .iter()
-            .filter(|d| d.trusted && matches!(d.state, rikka_session::State::Connected))
-            .filter_map(|d| s.diagnostics.get(&d.id))
-            .collect();
-        let peer_keyboard_off = s.keyboard
-            && !s.all_paused
-            && !connected_diags.is_empty()
-            && connected_diags.iter().any(|d| !d.peer_keyboard);
-
-        let key_dispatch = dispatch.clone();
-        let edge_dispatch = dispatch.clone();
-        let hz_dispatch = dispatch.clone();
-
-        let corners = dispatch.clone();
-        let edge_delay_dispatch = dispatch.clone();
-        let edge_mod_dispatch = dispatch.clone();
-        let fullscreen = dispatch.clone();
-        let sync_lock = dispatch.clone();
-        let gestures = dispatch.clone();
-        let mute_local_dispatch = dispatch.clone();
-        let mut peers = view().flex_col().gap(px(16.));
-        let mut peer_count = 0usize;
-        for peer in s.devices.iter().filter(|d| d.trusted) {
-            peer_count += 1;
-            let send = dispatch.clone();
-            let receive = dispatch.clone();
-            let send_id = peer.id.clone();
-            let receive_id = peer.id.clone();
-            let lock = dispatch.clone();
-            let lock_id = peer.id.clone();
-            let game = dispatch.clone();
-            let game_id = peer.id.clone();
-            let speed = dispatch.clone();
-            let clip = dispatch.clone();
-            let peer_id = peer.id.clone();
-            let clip_id = peer.id.clone();
-            let enabled = s.clipboard.contains(&peer.id);
-            let diag = s.diagnostics.get(&peer.id);
-            let hint = exchange_hint(
-                t,
-                s.all_paused,
-                enabled,
-                diag.map(|d| d.clipboard),
-                t.clip_hint,
-                t.clip_wait,
-                t.clip_on,
-            );
-            let game_enabled = s.game.contains(&peer.id);
-            let game_hint = if diag.is_some_and(|d| d.playing) {
-                t.playing
-            } else if diag.is_some_and(|d| d.game_ready) {
-                t.game_ready
-            } else if game_enabled && diag.is_some_and(|d| !d.peer_game) {
-                t.game_wait
-            } else {
-                t.game_hint
-            };
-            let online = matches!(peer.state, rikka_session::State::Connected);
-            let current_speed = s.speed.get(&peer.id).copied().unwrap_or(100);
-            let audio_send_on = !s.audio_block_send.contains(&peer.id);
-            let audio_send_hint = if !s.audio_capture_supported {
-                t.audio_local_unsupported
-            } else if diag.is_some_and(|d| d.audio_sending) {
-                t.audio_sending_active
-            } else if audio_send_on {
-                t.audio_send_waiting
-            } else {
-                t.audio_send_desc
-            };
-            let audio_send_dispatch = dispatch.clone();
-            let audio_send_id = peer.id.clone();
-            let peer_shortcut_dispatch = dispatch.clone();
-            let peer_shortcut_id = peer.id.clone();
-            let peer_shortcut_current = s.peer_shortcuts.get(&peer.id).cloned().unwrap_or_default();
-
-            let peer_group = group()
-                .child(setting_row(
-                    t.send_input,
-                    if diag.is_some_and(|d| d.peer_blocks_input) {
-                        t.peer_blocked
-                    } else {
-                        t.send_hint
-                    },
-                    toggle_switch(t.send_input, !s.block_send.contains(&peer.id), move |v| {
-                        send(Command::SetSendInput(send_id.clone(), v))
-                    }),
-                ))
-                .child(line())
-                .child(setting_row(
-                    t.receive_input,
-                    t.receive_hint,
-                    toggle_switch(
-                        t.receive_input,
-                        !s.block_receive.contains(&peer.id),
-                        move |v| receive(Command::SetReceiveInput(receive_id.clone(), v)),
-                    ),
-                ))
-                .child(line())
-                .child(setting_row(
-                    t.remote_lock,
-                    t.remote_lock_hint,
-                    toggle_switch(t.remote_lock, !s.block_lock.contains(&peer.id), move |v| {
-                        lock(Command::SetRemoteLock(lock_id.clone(), v))
-                    }),
-                ))
-                .child(line())
-                .child(setting_row(
-                    t.clip,
-                    hint,
-                    toggle_switch(t.clip, enabled, move |v| {
-                        clip(Command::SetClipboard(clip_id.clone(), v))
-                    }),
-                ))
-                .child(line())
-                .child(setting_row(
-                    t.game,
-                    game_hint,
-                    toggle_switch(t.game, s.game.contains(&peer.id), move |v| {
-                        game(Command::SetGame(game_id.clone(), v))
-                    }),
-                ))
-                .child(line())
-                .child(setting_row(
-                    t.speed,
-                    format!("{current_speed}%"),
-                    crate::ui::choice_menu(
-                        t.speed,
-                        [
-                            ("50%", 50),
-                            ("75%", 75),
-                            ("90%", 90),
-                            ("100%", 100),
-                            ("110%", 110),
-                            ("125%", 125),
-                            ("150%", 150),
-                            ("175%", 175),
-                            ("200%", 200),
-                        ],
-                        current_speed,
-                        move |v| speed(Command::SetSpeed(peer_id.clone(), v)),
-                    ),
-                ))
-                .child(line())
-                .child(setting_row(
-                    t.audio_send_title,
-                    audio_send_hint,
-                    toggle_switch(t.audio_send_title, audio_send_on, move |v| {
-                        audio_send_dispatch(Command::SetAudioAllowSend(audio_send_id.clone(), v))
-                    }),
-                ))
-                .child(line())
-                .child(setting_row(
-                    t.peer_shortcut_title,
-                    t.peer_shortcut_desc,
-                    crate::pages::files::shortcut_recorder_slot(
-                        peer_recording,
-                        peer.id.clone(),
-                        peer_shortcut_current,
-                        s.os == "macos",
-                        t.peer_shortcut_title,
-                        t,
-                        move |combo| {
-                            peer_shortcut_dispatch(Command::SetPeerShortcut(
-                                peer_shortcut_id.clone(),
-                                combo,
-                            ))
-                        },
-                    ),
-                ));
-            peers = peers.child(
-                view()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(crate::ui::dot(online))
-                            .child(section_label_owned(peer.name.clone()))
-                            .child(crate::ui::caption(if online {
-                                t.dev_status_connected
-                            } else {
-                                t.dev_status_offline
-                            })),
-                    )
-                    .child(peer_group),
-            );
-        }
-        if peer_count == 0 {
-            let pair = open_devices.clone();
-            peers = peers.child(
-                group().child(
-                    view()
-                        .py(px(14.))
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(12.))
-                        .child(crate::ui::caption(t.island_no_peers))
-                        .child(crate::ui::action(
-                            t.ws_go_pair,
-                            crate::ui::Kind::Primary,
-                            pair,
-                        )),
-                ),
-            );
-        }
-        let pause = dispatch.clone();
-        let paused = s.all_paused;
-        let label = if paused { t.resume_all } else { t.pause_all };
-        let pause_card = group().child(setting_row(
-            if paused { t.paused_all } else { t.nav_sharing },
-            t.paused_hint,
-            crate::ui::action(label, crate::ui::Kind::Quiet, move || {
-                pause(Command::SetAllPaused(!paused))
-            }),
-        ));
-
-        let input = group().child(setting_row(
-            t.sharing_kb_title,
-            if peer_keyboard_off {
-                t.peer_keyboard_off
-            } else {
-                t.keyboard_hint
-            },
-            toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
-                key_dispatch(Command::SetKeyboard(v))
-            }),
-        ));
-        let input = if s.can_map_mac {
-            let map = dispatch.clone();
-            input.child(line()).child(setting_row(
-                t.mac_shortcuts_title,
-                t.mac_shortcuts_desc,
-                toggle_switch(t.mac_shortcuts_title, s.mac_shortcuts, move |v| {
-                    map(Command::SetMacShortcuts(v))
-                }),
-            ))
-        } else {
-            input
-        };
-
-        let switch_send = dispatch.clone();
-        let locate_toggle_send = dispatch.clone();
-        let locate_shortcut_send = dispatch.clone();
-        let is_mac = s.os == "macos";
-        let mut input = input
-            .child(line())
-            .child(crate::ui::setting_row_tip(
-                t.switch_shortcut_title,
-                t.switch_shortcut_desc,
-                t.tip_switch_shortcut,
-                crate::pages::files::shortcut_recorder_with(
-                    switch_recording,
-                    s.switch_shortcut.clone(),
-                    is_mac,
-                    t.switch_shortcut_title,
-                    t,
-                    move |combo| switch_send(Command::SetSwitchShortcut(combo)),
-                ),
-            ))
-            .child(line())
-            .child(setting_row(
-                t.locate_cursor_title,
-                t.locate_cursor_desc,
-                toggle_switch(t.locate_cursor_title, s.locate_cursor, move |v| {
-                    locate_toggle_send(Command::SetLocateCursor(v))
-                }),
-            ));
-        if s.locate_cursor {
-            input = input.child(line()).child(setting_row(
-                t.locate_cursor_shortcut_title,
-                t.locate_cursor_shortcut_desc,
-                crate::pages::files::shortcut_recorder_slot(
-                    peer_recording,
-                    "locate-cursor-shortcut".into(),
-                    s.locate_cursor_shortcut.clone(),
-                    is_mac,
-                    t.locate_cursor_shortcut_title,
-                    t,
-                    move |combo| locate_shortcut_send(Command::SetLocateCursorShortcut(combo)),
-                ),
-            ));
-        }
-
-        let mut behavior = group()
-            .child(setting_row(
-                t.corners,
-                t.corners_hint,
-                toggle_switch(t.corners, s.corners, move |v| {
-                    corners(Command::SetCorners(v))
-                }),
-            ))
-            .child(line())
-            .child(setting_row(
-                t.edge_delay_title,
-                t.edge_delay_desc,
-                crate::ui::choice_menu(
-                    t.edge_delay_title,
-                    [
-                        (t.edge_delay_instant, Some(0u16)),
-                        (t.edge_double_bump, None),
-                        ("100 ms", Some(100)),
-                        ("200 ms", Some(200)),
-                        ("350 ms", Some(350)),
-                        ("500 ms", Some(500)),
-                    ],
-                    s.edge_delay_ms,
-                    move |ms| {
-                        edge_delay_dispatch(
-                            ms.map_or(Command::SetEdgeDoubleBump, Command::SetEdgeDelayMs),
-                        )
-                    },
-                ),
-            ))
-            .child(line())
-            .child(setting_row(
-                t.edge_mod_title,
-                t.edge_mod_desc,
-                crate::ui::choice_menu(
-                    t.edge_mod_title,
-                    [
-                        (t.edge_mod_none, EdgeModifier::None),
-                        (
-                            if is_mac { "⌃ Control" } else { "Ctrl" },
-                            EdgeModifier::Ctrl,
-                        ),
-                        (if is_mac { "⌥ Option" } else { "Alt" }, EdgeModifier::Alt),
-                        (
-                            if is_mac { "⇧ Shift" } else { "Shift" },
-                            EdgeModifier::Shift,
-                        ),
-                        (if is_mac { "⌘ Command" } else { "Win" }, EdgeModifier::Meta),
-                    ],
-                    s.edge_modifier,
-                    move |m| edge_mod_dispatch(Command::SetEdgeModifier(m)),
-                ),
-            ))
-            .child(line())
-            .child(setting_row(
-                t.fullscreen,
-                t.fullscreen_hint,
-                toggle_switch(t.fullscreen, s.fullscreen, move |v| {
-                    fullscreen(Command::SetFullscreen(v))
-                }),
-            ));
-        if s.fullscreen {
-            let existing_keys: Vec<String> = s
-                .fullscreen_ignored_apps
+    let modal_meta = computed(move || state.with(|s| (i18n::current(s.language), s.os == "macos")));
+    let modal_dispatch = dispatch.clone();
+    view()
+        .relative()
+        .flex_1()
+        .child(page_shell(view().child(dynamic(move || {
+            let s = stable_state.get();
+            let lang = i18n::current(s.language);
+            let t = i18n::strings(lang);
+            let cfg = s.share_config;
+            let connected_diags: Vec<_> = s
+                .devices
                 .iter()
-                .map(|a| a.key().to_owned())
+                .filter(|d| d.trusted && matches!(d.state, rikka_session::State::Connected))
+                .filter_map(|d| s.diagnostics.get(&d.id))
                 .collect();
-            let add_fs = dispatch.clone();
-            behavior = behavior.child(line()).child(setting_row(
-                t.fullscreen_allow_title,
-                t.fullscreen_allow_desc,
-                crate::ui::action(t.fullscreen_allow_add, crate::ui::Kind::Quiet, move || {
-                    let send = add_fs.clone();
-                    let existing = existing_keys.clone();
-                    spawn(async move {
-                        let apps = blocking(rikka_session::running_apps)
-                            .await
-                            .unwrap_or_default();
-                        let mut choices = Vec::new();
-                        for app in apps {
-                            let taken = existing.iter().any(|k| k == app.key());
-                            let label = app.label.clone();
-                            let send = send.clone();
-                            choices.push(
-                                MenuItem::new(label)
-                                    .on_select(move || {
-                                        send(Command::AddFullscreenIgnoredApp(app.clone()));
-                                    })
-                                    .disabled(taken),
-                            );
-                        }
-                        if choices.is_empty() {
-                            choices.push(MenuItem::new(t.auto_none).disabled(true));
-                        }
-                        crate::ui::open_popup_menu(choices);
-                    });
-                }),
-            ));
-            for app in &s.fullscreen_ignored_apps {
-                let remove_fs = dispatch.clone();
-                let key = app.key().to_owned();
-                behavior = behavior.child(line()).child(
+            let peer_keyboard_off = s.keyboard
+                && !s.all_paused
+                && !connected_diags.is_empty()
+                && connected_diags.iter().any(|d| !d.peer_keyboard);
+
+            let key_dispatch = dispatch.clone();
+            let edge_dispatch = dispatch.clone();
+            let hz_dispatch = dispatch.clone();
+
+            let corners = dispatch.clone();
+            let edge_delay_dispatch = dispatch.clone();
+            let edge_mod_dispatch = dispatch.clone();
+            let fullscreen = dispatch.clone();
+            let sync_lock = dispatch.clone();
+            let gestures = dispatch.clone();
+            let mute_local_dispatch = dispatch.clone();
+            let mut peers = view().flex_col().gap(px(16.));
+            let mut peer_count = 0usize;
+            for peer in s.devices.iter().filter(|d| d.trusted) {
+                peer_count += 1;
+                let send = dispatch.clone();
+                let receive = dispatch.clone();
+                let send_id = peer.id.clone();
+                let receive_id = peer.id.clone();
+                let lock = dispatch.clone();
+                let lock_id = peer.id.clone();
+                let game = dispatch.clone();
+                let game_id = peer.id.clone();
+                let speed = dispatch.clone();
+                let clip = dispatch.clone();
+                let peer_id = peer.id.clone();
+                let clip_id = peer.id.clone();
+                let enabled = s.clipboard.contains(&peer.id);
+                let diag = s.diagnostics.get(&peer.id);
+                let hint = exchange_hint(
+                    t,
+                    s.all_paused,
+                    enabled,
+                    diag.map(|d| d.clipboard),
+                    t.clip_hint,
+                    t.clip_wait,
+                    t.clip_on,
+                );
+                let game_enabled = s.game.contains(&peer.id);
+                let game_hint = if diag.is_some_and(|d| d.playing) {
+                    t.playing
+                } else if diag.is_some_and(|d| d.game_ready) {
+                    t.game_ready
+                } else if game_enabled && diag.is_some_and(|d| !d.peer_game) {
+                    t.game_wait
+                } else {
+                    t.game_hint
+                };
+                let online = matches!(peer.state, rikka_session::State::Connected);
+                let current_speed = s.speed.get(&peer.id).copied().unwrap_or(100);
+                let audio_send_on = !s.audio_block_send.contains(&peer.id);
+                let audio_send_hint = if !s.audio_capture_supported {
+                    t.audio_local_unsupported
+                } else if diag.is_some_and(|d| d.audio_sending) {
+                    t.audio_sending_active
+                } else if audio_send_on {
+                    t.audio_send_waiting
+                } else {
+                    t.audio_send_desc
+                };
+                let audio_send_dispatch = dispatch.clone();
+                let audio_send_id = peer.id.clone();
+                let peer_shortcut_dispatch = dispatch.clone();
+                let peer_shortcut_id = peer.id.clone();
+                let peer_shortcut_current =
+                    s.peer_shortcuts.get(&peer.id).cloned().unwrap_or_default();
+
+                let peer_group = group()
+                    .child(setting_row(
+                        t.send_input,
+                        if diag.is_some_and(|d| d.peer_blocks_input) {
+                            t.peer_blocked
+                        } else {
+                            t.send_hint
+                        },
+                        toggle_switch(t.send_input, !s.block_send.contains(&peer.id), move |v| {
+                            send(Command::SetSendInput(send_id.clone(), v))
+                        }),
+                    ))
+                    .child(line())
+                    .child(setting_row(
+                        t.receive_input,
+                        t.receive_hint,
+                        toggle_switch(
+                            t.receive_input,
+                            !s.block_receive.contains(&peer.id),
+                            move |v| receive(Command::SetReceiveInput(receive_id.clone(), v)),
+                        ),
+                    ))
+                    .child(line())
+                    .child(setting_row(
+                        t.remote_lock,
+                        t.remote_lock_hint,
+                        toggle_switch(t.remote_lock, !s.block_lock.contains(&peer.id), move |v| {
+                            lock(Command::SetRemoteLock(lock_id.clone(), v))
+                        }),
+                    ))
+                    .child(line())
+                    .child(setting_row(
+                        t.clip,
+                        hint,
+                        toggle_switch(t.clip, enabled, move |v| {
+                            clip(Command::SetClipboard(clip_id.clone(), v))
+                        }),
+                    ))
+                    .child(line())
+                    .child(setting_row(
+                        t.game,
+                        game_hint,
+                        toggle_switch(t.game, s.game.contains(&peer.id), move |v| {
+                            game(Command::SetGame(game_id.clone(), v))
+                        }),
+                    ))
+                    .child(line())
+                    .child(setting_row(
+                        t.speed,
+                        format!("{current_speed}%"),
+                        crate::ui::choice_menu(
+                            t.speed,
+                            [
+                                ("50%", 50),
+                                ("75%", 75),
+                                ("90%", 90),
+                                ("100%", 100),
+                                ("110%", 110),
+                                ("125%", 125),
+                                ("150%", 150),
+                                ("175%", 175),
+                                ("200%", 200),
+                            ],
+                            current_speed,
+                            move |v| speed(Command::SetSpeed(peer_id.clone(), v)),
+                        ),
+                    ))
+                    .child(line())
+                    .child(setting_row(
+                        t.audio_send_title,
+                        audio_send_hint,
+                        toggle_switch(t.audio_send_title, audio_send_on, move |v| {
+                            audio_send_dispatch(Command::SetAudioAllowSend(
+                                audio_send_id.clone(),
+                                v,
+                            ))
+                        }),
+                    ))
+                    .child(line())
+                    .child(setting_row(
+                        t.peer_shortcut_title,
+                        t.peer_shortcut_desc,
+                        crate::pages::files::shortcut_recorder_slot(
+                            peer_recording,
+                            peer.id.clone(),
+                            peer_shortcut_current,
+                            s.os == "macos",
+                            t.peer_shortcut_title,
+                            t,
+                            move |combo| {
+                                peer_shortcut_dispatch(Command::SetPeerShortcut(
+                                    peer_shortcut_id.clone(),
+                                    combo,
+                                ))
+                            },
+                        ),
+                    ));
+                peers = peers.child(
                     view()
-                        .py(px(10.))
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(12.))
+                        .flex_col()
+                        .gap(px(8.))
                         .child(
-                            text(app.label.clone())
-                                .size(px(13.))
-                                .text_color(crate::theme::ink()),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(crate::ui::dot(online))
+                                .child(section_label_owned(peer.name.clone()))
+                                .child(crate::ui::caption(if online {
+                                    t.dev_status_connected
+                                } else {
+                                    t.dev_status_offline
+                                })),
                         )
-                        .child(crate::ui::action(
-                            t.fullscreen_allow_remove,
-                            crate::ui::Kind::Quiet,
-                            move || remove_fs(Command::RemoveFullscreenIgnoredApp(key.clone())),
-                        )),
+                        .child(peer_group),
                 );
             }
-        }
-        let behavior = behavior
-            .child(line())
-            .child(setting_row(
-                t.sync_lock_title,
-                t.sync_lock_desc,
-                toggle_switch(t.sync_lock_title, s.sync_lock, move |v| {
-                    sync_lock(Command::SetSyncLock(v))
-                }),
-            ))
-            .child(line())
-            .child(setting_row(
-                t.gestures_title,
-                t.gestures_desc,
-                toggle_switch(t.gestures_title, s.forward_gestures, move |v| {
-                    gestures(Command::SetForwardGestures(v))
-                }),
-            ))
-            .child(line())
-            .child(setting_row(
-                t.audio_mute_local_title,
-                t.audio_mute_local_desc,
-                toggle_switch(t.audio_mute_local_title, s.audio_mute_local, move |v| {
-                    mute_local_dispatch(Command::SetAudioMuteLocal(v))
+            if peer_count == 0 {
+                let pair = open_devices.clone();
+                peers = peers.child(
+                    group().child(
+                        view()
+                            .py(px(14.))
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(12.))
+                            .child(crate::ui::caption(t.island_no_peers))
+                            .child(crate::ui::action(
+                                t.ws_go_pair,
+                                crate::ui::Kind::Primary,
+                                pair,
+                            )),
+                    ),
+                );
+            }
+            let pause = dispatch.clone();
+            let paused = s.all_paused;
+            let label = if paused { t.resume_all } else { t.pause_all };
+            let pause_card = group().child(setting_row(
+                if paused { t.paused_all } else { t.nav_sharing },
+                t.paused_hint,
+                crate::ui::action(label, crate::ui::Kind::Quiet, move || {
+                    pause(Command::SetAllPaused(!paused))
                 }),
             ));
 
-        let advanced_section = view()
-            .flex_col()
-            .gap(px(8.))
-            .child(crate::ui::ghost_button(
-                t.sharing_section_advanced,
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(section_label(t.sharing_section_advanced))
-                    .child(crate::ui::glyph(
-                        if advanced_open.get() {
-                            crate::ui::CHEVRON_UP
-                        } else {
-                            crate::ui::CHEVRON_DOWN
-                        },
-                        13.,
-                        crate::theme::muted(),
-                    )),
-                move || advanced_open.set(!advanced_open.get_untracked()),
-            ))
-            .child(if !advanced_open.get() {
-                view()
+            let input = group().child(setting_row(
+                t.sharing_kb_title,
+                if peer_keyboard_off {
+                    t.peer_keyboard_off
+                } else {
+                    t.keyboard_hint
+                },
+                toggle_switch(t.sharing_kb_title, s.keyboard, move |v| {
+                    key_dispatch(Command::SetKeyboard(v))
+                }),
+            ));
+            let input = if s.can_map_mac {
+                let map = dispatch.clone();
+                input.child(line()).child(setting_row(
+                    t.mac_shortcuts_title,
+                    t.mac_shortcuts_desc,
+                    toggle_switch(t.mac_shortcuts_title, s.mac_shortcuts, move |v| {
+                        map(Command::SetMacShortcuts(v))
+                    }),
+                ))
             } else {
-                view()
-                    .flex_col()
-                    .gap(px(12.))
-                    .child(
-                        group()
-                            .child(setting_row(
-                                t.sharing_edge_title,
-                                t.sharing_edge_desc,
-                                segmented(
-                                    &[
-                                        (i18n::edge_label(lang, Edge::Left), Edge::Left),
-                                        (i18n::edge_label(lang, Edge::Right), Edge::Right),
-                                        (i18n::edge_label(lang, Edge::Top), Edge::Top),
-                                        (i18n::edge_label(lang, Edge::Bottom), Edge::Bottom),
-                                    ],
-                                    cfg.edge,
-                                    move |edge| {
-                                        edge_dispatch(Command::SetShareConfig(ShareConfig {
-                                            edge,
-                                            hz: cfg.hz,
-                                        }))
-                                    },
-                                ),
-                            ))
-                            .child(line())
-                            .child(setting_row(t.sharing_rate_title, t.sharing_rate_desc, {
-                                let choices = [
-                                    (t.gen_lang_auto, 0),
-                                    ("125 Hz", 125),
-                                    ("250 Hz", 250),
-                                    ("500 Hz", 500),
-                                    ("1000 Hz", 1000),
-                                    ("2000 Hz · β", 2000),
-                                    ("4000 Hz · β", 4000),
-                                    ("8000 Hz · β", 8000),
-                                ];
-                                crate::ui::choice_menu(
-                                    t.sharing_rate_title,
-                                    choices,
-                                    cfg.hz,
-                                    move |hz| {
-                                        hz_dispatch(Command::SetShareConfig(ShareConfig {
-                                            edge: cfg.edge,
-                                            hz,
-                                        }))
-                                    },
-                                )
-                            })),
-                    )
-                    .child(remap_panel(
-                        t,
-                        &s.key_remaps,
-                        s.os == "macos",
-                        dispatch.clone(),
-                    ))
-            });
+                input
+            };
 
-        let body = view().flex_col().gap(px(20.)).child(crate::ui::page_header(
-            crate::ui::SHARING,
-            t.nav_sharing,
-            t.sharing_subtitle,
-        ));
-        body.child(pause_card)
-            .child(peers)
-            .child(
-                view()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(section_label(t.sharing_section_input))
-                    .child(input)
-                    .child(behavior)
-                    .child(clipboard_card(
-                        t,
-                        s.clipboard_mode,
-                        &s.remote_paste_shortcut,
+            let switch_send = dispatch.clone();
+            let locate_toggle_send = dispatch.clone();
+            let locate_shortcut_send = dispatch.clone();
+            let is_mac = s.os == "macos";
+            let mut input = input
+                .child(line())
+                .child(crate::ui::setting_row_tip(
+                    t.switch_shortcut_title,
+                    t.switch_shortcut_desc,
+                    t.tip_switch_shortcut,
+                    crate::pages::files::shortcut_recorder_with(
+                        switch_recording,
+                        s.switch_shortcut.clone(),
                         is_mac,
+                        t.switch_shortcut_title,
+                        t,
+                        move |combo| switch_send(Command::SetSwitchShortcut(combo)),
+                    ),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.locate_cursor_title,
+                    t.locate_cursor_desc,
+                    toggle_switch(t.locate_cursor_title, s.locate_cursor, move |v| {
+                        locate_toggle_send(Command::SetLocateCursor(v))
+                    }),
+                ));
+            if s.locate_cursor {
+                input = input.child(line()).child(setting_row(
+                    t.locate_cursor_shortcut_title,
+                    t.locate_cursor_shortcut_desc,
+                    crate::pages::files::shortcut_recorder_slot(
                         peer_recording,
-                        &s.clipboard_excluded_apps,
-                        dispatch.clone(),
-                    )),
-            )
-            .child(advanced_section)
-    })))
+                        "locate-cursor-shortcut".into(),
+                        s.locate_cursor_shortcut.clone(),
+                        is_mac,
+                        t.locate_cursor_shortcut_title,
+                        t,
+                        move |combo| locate_shortcut_send(Command::SetLocateCursorShortcut(combo)),
+                    ),
+                ));
+            }
+
+            let mut behavior = group()
+                .child(setting_row(
+                    t.corners,
+                    t.corners_hint,
+                    toggle_switch(t.corners, s.corners, move |v| {
+                        corners(Command::SetCorners(v))
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.edge_delay_title,
+                    t.edge_delay_desc,
+                    crate::ui::choice_menu(
+                        t.edge_delay_title,
+                        [
+                            (t.edge_delay_instant, Some(0u16)),
+                            (t.edge_double_bump, None),
+                            ("100 ms", Some(100)),
+                            ("200 ms", Some(200)),
+                            ("350 ms", Some(350)),
+                            ("500 ms", Some(500)),
+                        ],
+                        s.edge_delay_ms,
+                        move |ms| {
+                            edge_delay_dispatch(
+                                ms.map_or(Command::SetEdgeDoubleBump, Command::SetEdgeDelayMs),
+                            )
+                        },
+                    ),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.edge_mod_title,
+                    t.edge_mod_desc,
+                    crate::ui::choice_menu(
+                        t.edge_mod_title,
+                        [
+                            (t.edge_mod_none, EdgeModifier::None),
+                            (
+                                if is_mac { "⌃ Control" } else { "Ctrl" },
+                                EdgeModifier::Ctrl,
+                            ),
+                            (if is_mac { "⌥ Option" } else { "Alt" }, EdgeModifier::Alt),
+                            (
+                                if is_mac { "⇧ Shift" } else { "Shift" },
+                                EdgeModifier::Shift,
+                            ),
+                            (if is_mac { "⌘ Command" } else { "Win" }, EdgeModifier::Meta),
+                        ],
+                        s.edge_modifier,
+                        move |m| edge_mod_dispatch(Command::SetEdgeModifier(m)),
+                    ),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.fullscreen,
+                    t.fullscreen_hint,
+                    toggle_switch(t.fullscreen, s.fullscreen, move |v| {
+                        fullscreen(Command::SetFullscreen(v))
+                    }),
+                ));
+            if s.fullscreen {
+                let existing_keys: Vec<String> = s
+                    .fullscreen_ignored_apps
+                    .iter()
+                    .map(|a| a.key().to_owned())
+                    .collect();
+                let add_fs = dispatch.clone();
+                behavior = behavior.child(line()).child(setting_row(
+                    t.fullscreen_allow_title,
+                    t.fullscreen_allow_desc,
+                    crate::ui::action(t.fullscreen_allow_add, crate::ui::Kind::Quiet, move || {
+                        let send = add_fs.clone();
+                        let existing = existing_keys.clone();
+                        spawn(async move {
+                            let apps = blocking(rikka_session::running_apps)
+                                .await
+                                .unwrap_or_default();
+                            let mut choices = Vec::new();
+                            for app in apps {
+                                let taken = existing.iter().any(|k| k == app.key());
+                                let label = app.label.clone();
+                                let send = send.clone();
+                                choices.push(
+                                    MenuItem::new(label)
+                                        .on_select(move || {
+                                            send(Command::AddFullscreenIgnoredApp(app.clone()));
+                                        })
+                                        .disabled(taken),
+                                );
+                            }
+                            if choices.is_empty() {
+                                choices.push(MenuItem::new(t.auto_none).disabled(true));
+                            }
+                            crate::ui::open_popup_menu(choices);
+                        });
+                    }),
+                ));
+                for app in &s.fullscreen_ignored_apps {
+                    let remove_fs = dispatch.clone();
+                    let key = app.key().to_owned();
+                    behavior = behavior.child(line()).child(
+                        view()
+                            .py(px(10.))
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(12.))
+                            .child(
+                                text(app.label.clone())
+                                    .size(px(13.))
+                                    .text_color(crate::theme::ink()),
+                            )
+                            .child(crate::ui::action(
+                                t.fullscreen_allow_remove,
+                                crate::ui::Kind::Quiet,
+                                move || remove_fs(Command::RemoveFullscreenIgnoredApp(key.clone())),
+                            )),
+                    );
+                }
+            }
+            let behavior = behavior
+                .child(line())
+                .child(setting_row(
+                    t.sync_lock_title,
+                    t.sync_lock_desc,
+                    toggle_switch(t.sync_lock_title, s.sync_lock, move |v| {
+                        sync_lock(Command::SetSyncLock(v))
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.gestures_title,
+                    t.gestures_desc,
+                    toggle_switch(t.gestures_title, s.forward_gestures, move |v| {
+                        gestures(Command::SetForwardGestures(v))
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.audio_mute_local_title,
+                    t.audio_mute_local_desc,
+                    toggle_switch(t.audio_mute_local_title, s.audio_mute_local, move |v| {
+                        mute_local_dispatch(Command::SetAudioMuteLocal(v))
+                    }),
+                ));
+
+            let advanced_section = view()
+                .flex_col()
+                .gap(px(8.))
+                .child(crate::ui::ghost_button(
+                    t.sharing_section_advanced,
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(section_label(t.sharing_section_advanced))
+                        .child(crate::ui::glyph(
+                            if advanced_open.get() {
+                                crate::ui::CHEVRON_UP
+                            } else {
+                                crate::ui::CHEVRON_DOWN
+                            },
+                            13.,
+                            crate::theme::muted(),
+                        )),
+                    move || advanced_open.set(!advanced_open.get_untracked()),
+                ))
+                .child(if !advanced_open.get() {
+                    view()
+                } else {
+                    view()
+                        .flex_col()
+                        .gap(px(12.))
+                        .child(
+                            group()
+                                .child(setting_row(
+                                    t.sharing_edge_title,
+                                    t.sharing_edge_desc,
+                                    segmented(
+                                        &[
+                                            (i18n::edge_label(lang, Edge::Left), Edge::Left),
+                                            (i18n::edge_label(lang, Edge::Right), Edge::Right),
+                                            (i18n::edge_label(lang, Edge::Top), Edge::Top),
+                                            (i18n::edge_label(lang, Edge::Bottom), Edge::Bottom),
+                                        ],
+                                        cfg.edge,
+                                        move |edge| {
+                                            edge_dispatch(Command::SetShareConfig(ShareConfig {
+                                                edge,
+                                                hz: cfg.hz,
+                                            }))
+                                        },
+                                    ),
+                                ))
+                                .child(line())
+                                .child(setting_row(t.sharing_rate_title, t.sharing_rate_desc, {
+                                    let choices = [
+                                        (t.gen_lang_auto, 0),
+                                        ("125 Hz", 125),
+                                        ("250 Hz", 250),
+                                        ("500 Hz", 500),
+                                        ("1000 Hz", 1000),
+                                        ("2000 Hz · β", 2000),
+                                        ("4000 Hz · β", 4000),
+                                        ("8000 Hz · β", 8000),
+                                    ];
+                                    crate::ui::choice_menu(
+                                        t.sharing_rate_title,
+                                        choices,
+                                        cfg.hz,
+                                        move |hz| {
+                                            hz_dispatch(Command::SetShareConfig(ShareConfig {
+                                                edge: cfg.edge,
+                                                hz,
+                                            }))
+                                        },
+                                    )
+                                })),
+                        )
+                        .child(remap_panel(
+                            t,
+                            &s.key_remaps,
+                            s.os == "macos",
+                            mapper_open,
+                            dispatch.clone(),
+                        ))
+                });
+
+            let body = view().flex_col().gap(px(20.)).child(crate::ui::page_header(
+                crate::ui::SHARING,
+                t.nav_sharing,
+                t.sharing_subtitle,
+            ));
+            body.child(pause_card)
+                .child(peers)
+                .child(
+                    view()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(section_label(t.sharing_section_input))
+                        .child(input)
+                        .child(behavior)
+                        .child(clipboard_card(
+                            t,
+                            s.clipboard_mode,
+                            &s.remote_paste_shortcut,
+                            is_mac,
+                            peer_recording,
+                            &s.clipboard_excluded_apps,
+                            dispatch.clone(),
+                        )),
+                )
+                .child(advanced_section)
+        }))))
+        .child(dynamic(move || {
+            if !mapper_open.get() {
+                return view().into_element();
+            }
+            let (lang, mac) = modal_meta.get();
+            let t = i18n::strings(lang);
+            super::key_mapper::mapper_modal(state, t, mac, modal_dispatch.clone(), move || {
+                mapper_open.set(false)
+            })
+        }))
 }
 
 fn clipboard_card(
@@ -686,149 +705,46 @@ fn clipboard_card(
     card
 }
 
-fn remap_key_label(key: RemapKey, mac: bool) -> &'static str {
-    match key {
-        RemapKey::Ctrl => {
-            if mac {
-                "⌃ Control"
-            } else {
-                "Ctrl"
-            }
-        }
-        RemapKey::Alt => {
-            if mac {
-                "⌥ Option"
-            } else {
-                "Alt"
-            }
-        }
-        RemapKey::Meta => {
-            if mac {
-                "⌘ Command"
-            } else {
-                "Win"
-            }
-        }
-        RemapKey::Shift => {
-            if mac {
-                "⇧ Shift"
-            } else {
-                "Shift"
-            }
-        }
-        RemapKey::CapsLock => "Caps Lock",
-        RemapKey::Escape => "Esc",
-    }
-}
-
 fn remap_panel(
     t: &'static i18n::Strings,
     rules: &[KeyRemap],
     mac: bool,
+    mapper_open: Signal<bool>,
     dispatch: Dispatcher,
 ) -> View {
-    let choices: [(&'static str, RemapKey); 6] = std::array::from_fn(|i| {
-        let k = RemapKey::ALL[i];
-        (remap_key_label(k, mac), k)
-    });
-    let add_dispatch = dispatch.clone();
-    let existing = rules.to_vec();
     let reset_dispatch = dispatch.clone();
-    let mut header_actions = view().flex_row().items_center().gap(px(8.));
+    let mut actions = view().flex_row().items_center().gap(px(8.));
     if !rules.is_empty() {
-        header_actions = header_actions.child(crate::ui::action(
+        actions = actions.child(crate::ui::action(
             t.remap_reset,
             crate::ui::Kind::Quiet,
             move || reset_dispatch(Command::SetKeyRemaps(Vec::new())),
         ));
     }
-    if rules.len() < RemapKey::ALL.len() {
-        header_actions = header_actions.child(crate::ui::action(
-            t.remap_add,
-            crate::ui::Kind::Quiet,
-            move || {
-                let mut next = existing.clone();
-                if let Some(&from) = RemapKey::ALL
-                    .iter()
-                    .find(|&&k| !next.iter().any(|r| r.from == k))
-                {
-                    let to = if from == RemapKey::CapsLock {
-                        RemapKey::Escape
-                    } else {
-                        RemapKey::Ctrl
-                    };
-                    let to = if to == from { RemapKey::Meta } else { to };
-                    next.push(KeyRemap { from, to });
-                    add_dispatch(Command::SetKeyRemaps(next));
-                }
-            },
-        ));
-    }
+    actions = actions.child(crate::ui::action(
+        t.remap_open,
+        crate::ui::Kind::Quiet,
+        move || mapper_open.set(true),
+    ));
 
-    let mut card = group().child(setting_row(t.remap_title, t.remap_desc, header_actions));
-    for (idx, &rule) in rules.iter().enumerate() {
-        let from_rules = rules.to_vec();
-        let from_dispatch = dispatch.clone();
-        let to_rules = rules.to_vec();
-        let to_dispatch = dispatch.clone();
-        let del_rules = rules.to_vec();
-        let del_dispatch = dispatch.clone();
-        card = card.child(line()).child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(10.))
-                .py(px(10.))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(crate::ui::choice_menu(
-                            t.remap_from,
-                            choices,
-                            rule.from,
-                            move |new_from| {
-                                let mut next = from_rules.clone();
-                                if let Some(slot) = next.get_mut(idx) {
-                                    slot.from = new_from;
-                                    from_dispatch(Command::SetKeyRemaps(next));
-                                }
-                            },
-                        ))
-                        .child(crate::ui::glyph(
-                            crate::ui::ARROW_RIGHT,
-                            13.,
-                            crate::theme::muted(),
-                        ))
-                        .child(crate::ui::choice_menu(
-                            t.remap_to,
-                            choices,
-                            rule.to,
-                            move |new_to| {
-                                let mut next = to_rules.clone();
-                                if let Some(slot) = next.get_mut(idx) {
-                                    slot.to = new_to;
-                                    to_dispatch(Command::SetKeyRemaps(next));
-                                }
-                            },
-                        )),
+    let subtitle = if rules.is_empty() {
+        t.remap_desc.to_owned()
+    } else {
+        rules
+            .iter()
+            .take(4)
+            .map(|r| {
+                format!(
+                    "{} → {}",
+                    super::key_mapper::format_remap_key(r.from, mac),
+                    super::key_mapper::format_remap_key(r.to, mac)
                 )
-                .child(crate::ui::action(
-                    t.remap_remove,
-                    crate::ui::Kind::Quiet,
-                    move || {
-                        let mut next = del_rules.clone();
-                        if idx < next.len() {
-                            next.remove(idx);
-                            del_dispatch(Command::SetKeyRemaps(next));
-                        }
-                    },
-                )),
-        );
-    }
-    card
+            })
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
+
+    group().child(setting_row(t.remap_title, subtitle, actions))
 }
 
 fn section_label_owned(label: String) -> impl IntoElement {
