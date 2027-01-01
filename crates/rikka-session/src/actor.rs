@@ -631,6 +631,11 @@ fn maintain(
                 .stop
                 .rate
                 .store(effective_hz, std::sync::atomic::Ordering::Relaxed);
+            let redundant = a.quality.loss_permille >= 5 || a.quality.jitter >= 6;
+            session
+                .stop
+                .motion_redundancy
+                .store(redundant, std::sync::atomic::Ordering::Relaxed);
         }
     }
     let now = Instant::now();

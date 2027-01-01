@@ -121,6 +121,10 @@ pub struct StopHandle {
     pub(crate) replies: Arc<std::sync::OnceLock<tokio::sync::mpsc::WeakSender<crate::Frame>>>,
     pub routes: Arc<std::sync::RwLock<Option<Routes>>>,
     pub rate: Arc<std::sync::atomic::AtomicU32>,
+    /// True when transport telemetry detects packet loss (`>= 0.5%`) or Wi-Fi
+    /// jitter (`>= 6 ms`), enabling adaptive 2 ms redundant resend of the latest
+    /// absolute `MOVE` datagram (idempotently deduplicated by `Gate` seq).
+    pub motion_redundancy: Arc<AtomicBool>,
     pub(crate) fullscreen: Arc<AtomicBool>,
     pub(crate) fullscreen_changed: Arc<Notify>,
     /// Minimum dwell time at a crossing edge in milliseconds (`0` = instant).
