@@ -132,6 +132,7 @@ pub enum Command {
         target: Option<(String, bool)>,
     },
     ReportLocalDisplays(Vec<DisplayInfo>),
+    ReportLocalWallpapers(BTreeMap<String, std::path::PathBuf>),
     ProbeResults(Vec<(String, Probe)>),
     SetBetaUpdates(bool),
     SetThemeMode(ThemeMode),
@@ -153,7 +154,8 @@ impl Hub {
             | Command::LocalScreenLocked
             | Command::LocalScreenUnlocked
             | Command::DismissLockResults
-            | Command::ReportLocalDisplays(_) => {}
+            | Command::ReportLocalDisplays(_)
+            | Command::ReportLocalWallpapers(_) => {}
             // A language change re-renders the current notice. A successful
             // retry of a failed language change should clear its own error.
             Command::SetLanguage(_) if self.notice != Some(SessionNotice::LanguageNotSaved) => {}
@@ -763,6 +765,10 @@ impl Hub {
             }
             Command::ProbeResults(results) => self.refresh_probes(&local.id, results),
             Command::ReportLocalDisplays(displays) => self.report_displays(&local.id, displays),
+            Command::ReportLocalWallpapers(sources) => {
+                self.report_local_wallpapers(sources, tasks);
+                return;
+            }
             Command::SetBetaUpdates(enabled) => {
                 let mut next = self.vault.clone();
                 next.beta_updates = enabled;

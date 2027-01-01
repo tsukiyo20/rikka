@@ -567,7 +567,7 @@ pub(super) const STRINGS: Strings = Strings {
     gen_github_feedback: "问题反馈 / 提建议",
     gen_website: "访问官网",
     gen_qq_group_title: "QQ 交流群",
-    gen_qq_group_desc: "群号 1138524679 · 交流使用心得与反馈",
+    gen_qq_group_desc: "群号 1138524679 · 交流与反馈",
     gen_qq_group_copy: "复制群号",
     gen_qq_group_copied: "已复制",
     gen_qq_group_join: "加入群聊",

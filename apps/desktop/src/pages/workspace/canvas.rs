@@ -125,9 +125,15 @@ impl CanvasState {
                 } else {
                     disp.name.clone()
                 };
+                let wp = s
+                    .peer_wallpapers
+                    .get(&dev.id)
+                    .and_then(|m| m.get(&disp.id))
+                    .map(std::path::PathBuf::as_path)
+                    .filter(|p| p.is_file());
                 let ink = theme::ink();
                 peer_group = peer_group.child(
-                    screen(&dev.os, Some(is_online), is_active)
+                    screen(&dev.os, Some(is_online), is_active, wp)
                         .absolute()
                         .left(px(dx))
                         .top(px(dy))
@@ -137,6 +143,7 @@ impl CanvasState {
                             dw,
                             dh,
                             ink,
+                            wp.is_some(),
                             tile_menu(
                                 t,
                                 disp,
@@ -246,9 +253,14 @@ fn local_tiles(
         } else {
             sizes::label(disp, &s.os)
         };
+        let wp = s
+            .local_wallpapers
+            .get(&disp.id)
+            .map(std::path::PathBuf::as_path)
+            .filter(|p| p.is_file());
         let ink = theme::ink();
         canvas = canvas.child(
-            screen(&s.os, None, false)
+            screen(&s.os, None, false, wp)
                 .absolute()
                 .left(px(cx))
                 .top(px(cy))
@@ -258,6 +270,7 @@ fn local_tiles(
                     cw,
                     ch,
                     ink,
+                    wp.is_some(),
                     tile_menu(
                         t,
                         disp,
@@ -328,7 +341,12 @@ fn tile_menu(
     ))
 }
 
-fn screen(os: &str, online: Option<bool>, active: bool) -> View {
+fn screen(
+    os: &str,
+    online: Option<bool>,
+    active: bool,
+    wallpaper: Option<&std::path::Path>,
+) -> View {
     let p = artwork::palette(os);
     let mut panel = view()
         .rounded(px(11.))
@@ -339,8 +357,33 @@ fn screen(os: &str, online: Option<bool>, active: bool) -> View {
         .border_1()
         .border_color(p.border)
         .border_t_color(p.top_border)
-        .shadow_sm()
-        .child(
+        .shadow_sm();
+    if let Some(wp) = wallpaper {
+        let uri = wp.to_string_lossy().into_owned();
+        panel = panel
+            .child(
+                view()
+                    .absolute()
+                    .left(px(0.))
+                    .top(px(0.))
+                    .w_full()
+                    .h_full()
+                    .child(image(ImageSrc::from(uri)).w_full().h_full()),
+            )
+            // Soft dark scrim so monitor labels stay crisp over any bright or dark wallpaper.
+            .child(
+                view()
+                    .absolute()
+                    .left(px(0.))
+                    .top(px(0.))
+                    .w_full()
+                    .h_full()
+                    .bg_linear_to_b()
+                    .gradient_from(rgba(0x0000_0038))
+                    .gradient_to(rgba(0x0000_0088)),
+            );
+    } else {
+        panel = panel.child(
             view()
                 .absolute()
                 .left(px(0.))
@@ -357,6 +400,7 @@ fn screen(os: &str, online: Option<bool>, active: bool) -> View {
                         .text_color(p.watermark),
                 ),
         );
+    }
     if online == Some(false) {
         panel = panel.opacity(0.55);
     }
@@ -366,17 +410,22 @@ fn screen(os: &str, online: Option<bool>, active: bool) -> View {
     panel
 }
 
-fn tile_line(label: String, _ink: AdaptiveColor) -> impl IntoElement {
-    text(label)
-        .text_size(px(12.))
-        .text_color(theme::muted())
-        .truncate()
+fn tile_line(label: String, on_wallpaper: bool) -> impl IntoElement {
+    let mut t = text(label).text_size(px(12.)).truncate();
+    if on_wallpaper {
+        t = t.text_color(rgba(0xffff_ffdc));
+    } else {
+        t = t.text_color(theme::muted());
+    }
+    t
 }
 
+#[allow(clippy::too_many_arguments)]
 fn tile_content(
     width: f32,
     height: f32,
     ink: AdaptiveColor,
+    on_wallpaper: bool,
     header: View,
     owner: String,
     model: String,
@@ -398,16 +447,19 @@ fn tile_content(
         .flex_col()
         .gap(px(4.));
     if height >= 40. || measurement.is_empty() {
-        lines = lines.child(
-            text(owner)
-                .truncate()
-                .text_size(px((width.min(height) / 6.5).clamp(13., 24.)))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(ink),
-        );
+        let mut title = text(owner)
+            .truncate()
+            .text_size(px((width.min(height) / 6.5).clamp(13., 24.)))
+            .font_weight(FontWeight::SEMIBOLD);
+        if on_wallpaper {
+            title = title.text_color(rgba(0xffff_ffff));
+        } else {
+            title = title.text_color(ink);
+        }
+        lines = lines.child(title);
     }
     if height >= 62. || measurement.is_empty() && height >= 40. {
-        lines = lines.child(tile_line(model, ink));
+        lines = lines.child(tile_line(model, on_wallpaper));
     }
     if !measurement.is_empty() {
         let label = if width < 126. {
@@ -419,7 +471,7 @@ fn tile_content(
         } else {
             measurement
         };
-        lines = lines.child(tile_line(label, ink));
+        lines = lines.child(tile_line(label, on_wallpaper));
     }
     content.child(lines)
 }

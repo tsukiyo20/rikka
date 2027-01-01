@@ -30,7 +30,7 @@ tempfile = "3"
 libc = "0.2"
 clipboard-rs = "=0.3.6"
 tracing = "0.1"
-image = {version="0.25", default-features=false, features=["png"]}
+image = {version="0.25", default-features=false, features=["png", "jpeg", "bmp", "tiff"]}
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", features = ["exception"] }

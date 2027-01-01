@@ -436,6 +436,40 @@ pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id
                         }
                     }
                 }
+                if first[0] == wallpaper::TAG {
+                    // Optional wallpaper thumbnails must never tear down the QUIC session.
+                    match timeout(
+                        Duration::from_secs(4),
+                        rx.read_to_end(wallpaper::MAX_WIRE_BYTES),
+                    )
+                    .await
+                    {
+                        Ok(Ok(data)) => match serde_json::from_slice(&data) {
+                            Ok(msg) => return Ok(Event::Wallpapers(id.clone(), n, msg)),
+                            Err(err) => {
+                                tracing::debug!(
+                                    peer = %id,
+                                    error = %err,
+                                    bytes = data.len(),
+                                    "ignoring invalid wallpaper payload"
+                                );
+                                continue;
+                            }
+                        },
+                        Ok(Err(err)) => {
+                            tracing::debug!(
+                                peer = %id,
+                                error = %err,
+                                "ignoring unreadable or oversized wallpaper stream"
+                            );
+                            continue;
+                        }
+                        Err(_) => {
+                            tracing::debug!(peer = %id, "wallpaper stream timed out");
+                            continue;
+                        }
+                    }
+                }
                 if matches!(
                     first[0],
                     files::OFFER

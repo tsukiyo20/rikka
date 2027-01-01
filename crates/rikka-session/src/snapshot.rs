@@ -67,6 +67,8 @@ pub struct Snapshot {
     /// Temporary evidence, separate from saved cable assignments and user exclusions.
     pub inferred_inputs: BTreeMap<String, Id>,
     pub local_displays: Vec<DisplayInfo>,
+    pub local_wallpapers: BTreeMap<String, std::path::PathBuf>,
+    pub peer_wallpapers: BTreeMap<Id, BTreeMap<String, std::path::PathBuf>>,
     pub devices: Vec<Device>,
     /// Explicit placements each connected computer announced for its own peers.
     pub neighbors: BTreeMap<Id, BTreeMap<Id, (i32, i32)>>,
@@ -159,6 +161,8 @@ impl Default for Snapshot {
             os: std::env::consts::OS.to_owned(),
             inferred_inputs: Default::default(),
             local_displays: Vec::new(),
+            local_wallpapers: BTreeMap::new(),
+            peer_wallpapers: BTreeMap::new(),
             devices: Vec::new(),
             neighbors: Default::default(),
             screen_locked: false,
@@ -486,6 +490,8 @@ impl Hub {
             name: local.name.clone(),
             os: std::env::consts::OS.to_owned(),
             local_displays,
+            local_wallpapers: self.wallpapers.local_paths.clone(),
+            peer_wallpapers: self.wallpapers.peer_paths.clone(),
             devices,
             neighbors: self
                 .live
