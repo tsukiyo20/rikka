@@ -2,48 +2,48 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "8216f1025848758053da8b1a271ffd72af2cc7fbe27b9d0cedc77d43cd2b69ec",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/notes.ja.md"
+      "sha256": "612af59c9e8e60834174a20949fb5f76b2bc382c6c9acaa75173899af48ed793",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/notes.ja.md"
     },
     "ko": {
-      "sha256": "b0d0b5217431e4873cf877b078452a6d66c5535eab486c1a0ecb692795656ffe",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/notes.ko.md"
+      "sha256": "ad7f8bc25efcd4983242cabc77571090949b361d28b50b3cb313901700ec1d03",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "5712aa8292abb2605109f544fcb69a59e8bfcf7649089ba7627868471684ba13",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/notes.zh-Hans.md"
+      "sha256": "6869823cba7714cfee0d37867b2ade27211b2b36b76faa9fceb04776fbb15fa4",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "6e0738a6f72b2ac453e1d5ba0b592a561672a74c458cc9eb22acfaf1c50d2c63",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/notes.zh-Hant.md"
+      "sha256": "04282cf8c9e4c63c626a9c7b9d80904d5cb88bf9e32048210168dca07c9b1b3f",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/notes.zh-Hant.md"
     }
   },
-  "notes": "## Highlights in v1.4.0\n\n### Pointer Smoothness & Edge Control\n- **Physical-size seam alignment**: uses monitor EDID physical dimensions so your cursor crosses naturally between displays of different sizes and DPIs.\n- **Fine-grained edge guards**: adds configurable switch delay, modifier-to-cross, optional double-bump crossing, fullscreen app whitelist, and per-device direct switch shortcuts.\n- **Cross-device cursor locator**: press a shortcut to flash a high-contrast halo around your cursor on whichever computer currently holds it.\n- **Automatic Game Mode**: automatically switches to relative input and cursor lock when configured games or foreground apps take focus.\n- **Input-first network priority**: marks UDP traffic with DSCP CS4, prioritizes mouse & keyboard strictly ahead of audio and file transfers, adds adaptive 2 ms redundant resend for absolute moves on lossy Wi-Fi, and auto-recovers stalled input sessions.\n\n### Clipboard & File Drag-and-Drop\n- **Independent remote clipboard (opt-in)**: keep your local clipboard separate and pull from another computer on demand via shortcut or Rikka Island (Copy / Plain text / As file). Default behavior remains instant auto-sync.\n- **App clipboard exclusion list**: block clipboard sync when password managers or other sensitive apps are active.\n- **Faster, cleaner cross-screen drags**: drags up to 50 MiB run unthrottled with a compact translucent progress pill that dismisses as soon as native OS dragging begins, bulk wired LAN transfers scale up to 256 MiB/s with input-aware QoS, and Windows → macOS drags no longer drop prematurely before releasing the mouse button.\n\n### Monitors, Networking & Diagnostics\n- **Expanded monitor catalog**: built-in DDC/CI profiles for 29 popular dual-host monitors across 8 brands, hot-synced community profiles, and quick input switching for external devices.\n- **IPv6 & Mesh VPN support**: dual-stack IPv6 and Tailscale/CGNAT path support alongside LAN discovery.\n- **Live link telemetry chart**: moved link quality monitoring into the Devices page with persistent SQLite history and spike markers.\n- **Polish & efficiency**: scoped desktop UI updates for lower idle overhead, refreshed lowercase `rikka` wordmark, and improved macOS cursor hide settling on exit.\n",
+  "notes": "## What's Fixed in v1.4.1\n\n- **Fixed unexpected macOS crash during clipboard sync**: serialized concurrent `NSPasteboard` access on macOS and wrapped clipboard operations in Objective-C exception isolation to prevent `NSFastEnumerationMutationHandler` crashes.\n- **Auto-detected manual monitor input switches**: periodically checks live DDC/CI input sources (every 6 seconds when shared monitors are configured and idle) so switching a shared monitor via its physical buttons automatically updates screen ownership and keeps edge crossing working.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "c697bd34f625ee5069875352dc00c7ec610cb2e790c5b08e049547972c43577b",
-      "size": 18909375,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/Rikka-1.4.0-macos-aarch64.tar.gz"
+      "sha256": "b2b614fcfdfafc7f88dd47735f0b42f6d8f08abb7ea019bd96371badfc81a080",
+      "size": 18924671,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/Rikka-1.4.1-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "4e1b4ac8999526c6a74da2c9ffcc537fe25e4b9a2dbdb8bb1d8ceb51c11f9ed3",
-      "size": 20555057,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/Rikka-1.4.0-macos-x86_64.tar.gz"
+      "sha256": "90776ffff87d90ca7272d9e4ad98572b13419dd4333fbeb7e67c468b315abfee",
+      "size": 20565631,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/Rikka-1.4.1-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "278b5b8326635f1a2dfece659ca1dd806daa42532587534caa484ddae74db454",
-      "size": 36947619,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/Rikka-1.4.0-windows-x86_64.zip"
+      "sha256": "f292bb84aeaddd2f0caed523b51e974a5fc8f027f537114a6a8565b095fb36fa",
+      "size": 36944481,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/Rikka-1.4.1-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "eafb4a89645f3a62bf8220a1b384581f7070ac7679088bd9eac1c411e55cf742",
-      "size": 42335744,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/Rikka-1.4.0-windows-x86_64.msi"
+      "sha256": "717864a12a4b04c7abef464c9fa929a2b2f096c06906baeeaeee9cab4eaae61e",
+      "size": 42319360,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/Rikka-1.4.1-windows-x86_64.msi"
     }
   },
   "returnToStable": {
     "protocol": 1,
     "schema": 2
   },
-  "version": "1.4.0"
+  "version": "1.4.1"
 }
