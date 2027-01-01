@@ -61,9 +61,11 @@ Relative movement bypasses Rikka's desktop scaling and speed controls. It uses O
 
 ## Tune pointer motion
 
-Sharing offers **Protect corners** and **Lock in full screen**. Both default to off. The first keeps up to 16 units at each screen corner local. The second blocks outward crossings while the foreground app is full-screen. It checks the focused window periodically using Accessibility on macOS and window bounds on Windows. Some borderless games or apps with custom windows may behave differently. Both settings leave return travel and explicitly configured forwarding from a computer with no visible screen available.
+In **Sharing → Advanced input → Edge switching**, choose **Instant** (default), a dwell time, or **Double bump**. For Double bump, touch the edge, move back at least six logical units, and hit the same edge again within half a second. Holding against the edge does not count. This applies to ordinary departures from the local desktop. File drags, direct shortcuts and displayless relay do not require a second bump.
 
-Adjust **Remote pointer speed** per paired computer from 50% to 200%. Re-enter that computer to apply a change. The sender accounts for Windows display scaling and macOS point coordinates, retaining fractional movement between samples. This does not calibrate physical monitor size or OS acceleration.
+**Protect corners** is on by default and **Lock in full screen** is off. The first keeps up to 16 units at each screen corner local. The second blocks outward crossings while the foreground app is full-screen. It checks the focused window periodically using Accessibility on macOS and window bounds on Windows. Some borderless games or apps with custom windows may behave differently. Both settings leave return travel and explicitly configured forwarding from a computer with no visible screen available.
+
+Adjust **Remote pointer speed** per paired computer from 50% to 200%. Re-enter that computer to apply a change. The sender accounts for Windows display scaling and macOS point coordinates, retaining fractional movement between samples. Physical display dimensions help align the entry point when available. Pointer speed does not override OS acceleration.
 
 ## File clipboard and edge drops
 

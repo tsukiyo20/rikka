@@ -90,6 +90,25 @@ impl Hub {
         }
     }
 
+    /// Reuse the maintenance tick. Allow the 10s stream handshake and
+    /// native hook startup to finish. Never spawn overlapping hooks:
+    /// ShareEnded still owns cleanup, generation checks and backoff.
+    pub(super) fn cancel_stalled_inputs(&self, now: Instant) {
+        for share in self.shares.values() {
+            if !share.restarting
+                && !share.stop.is_stopped()
+                && now.saturating_duration_since(share.started) >= Duration::from_secs(16)
+                && !share.stop.ready.load(std::sync::atomic::Ordering::Acquire)
+            {
+                tracing::warn!(
+                    generation = share.generation,
+                    "input startup timed out; cancelling stalled input stream"
+                );
+                share.stop.stop();
+            }
+        }
+    }
+
     pub(super) fn observe_ready(&mut self) {
         for (id, share) in &self.shares {
             if !share.stop.ready.load(std::sync::atomic::Ordering::Acquire) || share.restarting {

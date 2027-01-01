@@ -1,5 +1,9 @@
 //! Desktop coordinates are native locally and relative to the virtual desktop on the wire.
+#[cfg(any(windows, target_os = "macos"))]
+mod bump;
 use crate::{Edge, Screen};
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) use bump::Bump;
 use rikka_core::topology::{Rect, Side, shared_seam};
 use std::sync::{
     Arc,

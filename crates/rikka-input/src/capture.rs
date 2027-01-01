@@ -58,26 +58,56 @@ pub(crate) struct Capture {
     pub(crate) dirty: bool,
     trace: crate::handoff::SenderMotion,
     pub(crate) rest: Option<Instant>,
-    pub(crate) edge_dwell: Option<(Instant, Instant)>,
+    pub(crate) edge_gate: EdgeGate,
     redundant: Option<(Frame, Instant)>,
 }
 
-/// Pure dwell/modifier gate evaluated at an exposed remote crossing seam.
-pub(crate) fn evaluate_edge_gate(
-    dwell: &mut Option<(Instant, Instant)>,
-    now: Instant,
-    delay_ms: u16,
-    modifier_required: bool,
-    modifier_held: bool,
-) -> bool {
-    if modifier_required && !modifier_held {
-        *dwell = None;
-        return false;
+#[derive(Default)]
+pub(crate) struct EdgeGate {
+    dwell: Option<(Instant, Instant)>,
+    bump: crate::routing::Bump,
+}
+impl EdgeGate {
+    pub fn reset(&mut self) {
+        self.dwell = None;
+        self.bump.clear();
     }
-    if delay_ms == 0 {
-        *dwell = None;
-        return true;
+    #[inline]
+    pub fn leave(&mut self, p: (i32, i32), blocked: bool) {
+        self.dwell = None;
+        self.bump.retreat(p, blocked);
     }
+    pub fn allows(
+        &mut self,
+        control: &StopHandle,
+        routes: &Routes,
+        back: (i32, i32),
+        entry: (i32, i32),
+        held: impl FnOnce(crate::EdgeModifier) -> bool,
+    ) -> bool {
+        let modifier = crate::EdgeModifier::from_u8(control.edge_modifier.load(Ordering::Relaxed));
+        if modifier != crate::EdgeModifier::None && !held(modifier) {
+            self.reset();
+            return false;
+        }
+        match control.edge_delay_ms.load(Ordering::Relaxed) {
+            0 => {
+                self.reset();
+                true
+            }
+            StopHandle::DOUBLE_BUMP => {
+                self.dwell = None;
+                self.bump.hit(routes, back, entry, Instant::now())
+            }
+            delay => {
+                self.bump.clear();
+                dwell_elapsed(&mut self.dwell, Instant::now(), delay)
+            }
+        }
+    }
+}
+
+fn dwell_elapsed(dwell: &mut Option<(Instant, Instant)>, now: Instant, delay_ms: u16) -> bool {
     const RESET_GAP: Duration = Duration::from_millis(350);
     let required = Duration::from_millis(u64::from(delay_ms));
     match *dwell {
@@ -178,7 +208,7 @@ impl Capture {
             dirty: false,
             trace: Default::default(),
             rest: None,
-            edge_dwell: None,
+            edge_gate: Default::default(),
             redundant: None,
         }
     }
@@ -606,47 +636,67 @@ mod pacing_tests {
     }
 
     #[test]
-    fn edge_gate_enforces_dwell_delay_and_modifier() {
+    fn live_mode_and_modifier_changes_discard_partial_gestures() {
+        let mut gate = EdgeGate::default();
+        let control = StopHandle::new();
+        let panel = rikka_core::topology::Rect::new(0, 0, 200, 200);
+        let routes = Routes {
+            local: vec![panel],
+            remote: vec![panel],
+            offset: (200, 0),
+            ..Default::default()
+        };
+        let hit =
+            |g: &mut EdgeGate, held| g.allows(&control, &routes, (193, 90), (2, 90), |_| held);
+        assert!(hit(&mut gate, false));
+        control
+            .edge_delay_ms
+            .store(StopHandle::DOUBLE_BUMP, Ordering::Relaxed);
+        assert!(!hit(&mut gate, true));
+        gate.leave((160, 90), false);
+        control
+            .edge_modifier
+            .store(crate::EdgeModifier::Ctrl.to_u8(), Ordering::Relaxed);
+        assert!(!hit(&mut gate, false));
+        assert!(!hit(&mut gate, true));
+        gate.leave((160, 90), false);
+        assert!(hit(&mut gate, true));
+        control.edge_delay_ms.store(200, Ordering::Relaxed);
+        assert!(!hit(&mut gate, true));
+        control.edge_delay_ms.store(0, Ordering::Relaxed);
+        assert!(hit(&mut gate, true));
+        assert!(!hit(&mut gate, false));
+    }
+
+    #[test]
+    fn edge_gate_enforces_dwell_delay() {
         let t0 = Instant::now();
         let mut dwell = None;
-        // Modifier required but not held blocks immediately.
-        assert!(!evaluate_edge_gate(&mut dwell, t0, 0, true, false));
-        assert!(dwell.is_none());
-        assert!(evaluate_edge_gate(&mut dwell, t0, 0, true, true));
-
         // 200 ms dwell delay requires sustained edge contact.
-        assert!(!evaluate_edge_gate(&mut dwell, t0, 200, false, true));
-        assert!(!evaluate_edge_gate(
+        assert!(!dwell_elapsed(&mut dwell, t0, 200));
+        assert!(!dwell_elapsed(
             &mut dwell,
             t0 + Duration::from_millis(120),
-            200,
-            false,
-            true
+            200
         ));
-        assert!(evaluate_edge_gate(
+        assert!(dwell_elapsed(
             &mut dwell,
             t0 + Duration::from_millis(210),
-            200,
-            false,
-            true
+            200
         ));
         assert!(dwell.is_none());
 
         // Long gap (>350 ms) resets the dwell timer.
-        assert!(!evaluate_edge_gate(&mut dwell, t0, 200, false, true));
-        assert!(!evaluate_edge_gate(
+        assert!(!dwell_elapsed(&mut dwell, t0, 200));
+        assert!(!dwell_elapsed(
             &mut dwell,
             t0 + Duration::from_millis(500),
-            200,
-            false,
-            true
+            200
         ));
-        assert!(evaluate_edge_gate(
+        assert!(dwell_elapsed(
             &mut dwell,
             t0 + Duration::from_millis(710),
-            200,
-            false,
-            true
+            200
         ));
     }
 }

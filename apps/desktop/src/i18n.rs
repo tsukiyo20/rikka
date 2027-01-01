@@ -588,6 +588,7 @@ pub struct Strings {
     pub clip_exclude_desc: &'static str,
     pub clip_exclude_add: &'static str,
     pub clip_exclude_remove: &'static str,
+    pub edge_double_bump: &'static str,
     pub edge_delay_title: &'static str,
     pub edge_delay_desc: &'static str,
     pub edge_delay_instant: &'static str,

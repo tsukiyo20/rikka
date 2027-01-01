@@ -127,7 +127,7 @@ pub struct StopHandle {
     pub motion_redundancy: Arc<AtomicBool>,
     pub(crate) fullscreen: Arc<AtomicBool>,
     pub(crate) fullscreen_changed: Arc<Notify>,
-    /// Minimum dwell time at a crossing edge in milliseconds (`0` = instant).
+    /// One atomic snapshot of the dwell duration or DOUBLE_BUMP.
     pub edge_delay_ms: Arc<std::sync::atomic::AtomicU16>,
     /// Encoded [`EdgeModifier`] that must be held to cross (`0` = none).
     pub edge_modifier: Arc<std::sync::atomic::AtomicU8>,
@@ -171,6 +171,8 @@ impl StopHandle {
     pub fn new() -> Self {
         Self::default()
     }
+
+    pub const DOUBLE_BUMP: u16 = u16::MAX;
 
     pub fn can_send(&self) -> bool {
         !self.is_stopped() && !self.block_send.load(Ordering::Acquire)

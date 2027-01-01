@@ -42,6 +42,7 @@ impl Capture {
     }
     fn enter(&mut self, p: (i32, i32), delta: (i32, i32), flags: u64) -> Result<bool> {
         if !self.control.can_send() {
+            self.edge_gate.reset();
             return Ok(false);
         }
         let current = self
@@ -53,32 +54,30 @@ impl Capture {
         let locked = !routes.local.is_empty()
             && self.control.fullscreen.load(Ordering::Relaxed)
             && self.control.locked.load(Ordering::Relaxed);
-        let Some(((x, y), back)) = routes.enter(p, delta).filter(|_| !locked) else {
-            self.edge_dwell = None;
+        let clamp_hidden = || {
             if routes.guard
                 && routes.blocked(p)
                 && !self.control.focus.any_peer_enters(&self.control, p, delta)
             {
                 let (x, y) = routes.visible_point(p);
                 let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(x.into(), y.into()));
-                return Ok(true);
+                return true;
             }
-            return Ok(false);
+            false
         };
-        if !self.dragging {
-            let modifier =
-                crate::EdgeModifier::from_u8(self.control.edge_modifier.load(Ordering::Relaxed));
-            let delay_ms = self.control.edge_delay_ms.load(Ordering::Relaxed);
-            let held = edge_modifier_held_mac(modifier, flags);
-            if !crate::capture::evaluate_edge_gate(
-                &mut self.edge_dwell,
-                Instant::now(),
-                delay_ms,
-                modifier != crate::EdgeModifier::None,
-                held,
-            ) {
-                return Ok(false);
-            }
+        let Some(((x, y), back)) = routes.enter(p, delta).filter(|_| !locked) else {
+            self.edge_gate.leave(p, locked || self.dragging);
+            return Ok(clamp_hidden());
+        };
+        if self.dragging {
+            self.edge_gate.reset();
+        } else if !self
+            .edge_gate
+            .allows(&self.control, routes, back, (x, y), |m| {
+                edge_modifier_held_mac(m, flags)
+            })
+        {
+            return Ok(clamp_hidden());
         }
         let Some(lease) = self.control.focus.acquire_for(&self.control) else {
             return Ok(false);
@@ -131,6 +130,7 @@ impl Capture {
         drop(current);
         self.lease = Some(lease);
         self.back = back;
+        self.edge_gate.reset();
         if !self.begin(entry)? {
             return Ok(false);
         }
