@@ -2,44 +2,44 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "68a9550edea4bc009b58d26ffdfc1927b2df9378a3b3bea842c02e43c988f901",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.1/notes.ja.md"
+      "sha256": "d1dde39766a48babf486600216013d4ef6d217c35ade0a630b06bd3d73b6888e",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/notes.ja.md"
     },
     "ko": {
-      "sha256": "67907d803701993b4b4d19eba45f629428745b8e7012dc46f7a165366e5a0935",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.1/notes.ko.md"
+      "sha256": "e0abb66ce9091da9ea23b898958e3ca456a5ca1dce65ec7ba009ac97dd11a8ce",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "e1560163b71d46ac578f12303dcda5c7ef6839f6dd27c0bd192c1fcf81b7ccda",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.1/notes.zh-Hans.md"
+      "sha256": "9ae25a0692e8f455bc7b6d32c3e538cb45b3069274f083f3332bf837a9b86e72",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "9c7a4a15c93f37569792ec2dcf72ad1aa447fa2194a818f8dbcd4d01c9c2e147",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.1/notes.zh-Hant.md"
+      "sha256": "292a66bb5da96c5dfdf00bd90add8479f317641d3b06f25ef09e778393ed2a81",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/notes.zh-Hant.md"
     }
   },
-  "notes": "## Highlights in v1.4.0-beta.1\n\n### Smarter Cross-Screen Control\n- **Physical screen size alignment**: When crossing between monitors of different sizes or resolutions, cursor height now aligns by real-world physical dimensions for a seamless transition.\n- **Edge anti-accidental crossing**: Added **Edge switch delay** (100–500 ms), **Require key to cross** (Ctrl / Alt / Shift / Win·⌘), and **Allowed fullscreen apps** so fullscreen browsers or editors can still cross while games stay locked.\n- **Direct per-computer shortcuts**: Assign a dedicated shortcut to each paired computer in **Sharing** to jump straight there (press again to return).\n- **Auto Game Mode & Cursor Lock**: Automatically lock the cursor or enable Game Mode whenever a chosen game enters the foreground, releasing cleanly on blur.\n\n### Monitor Switching & External Devices\n- **External device quick-switch**: Tag monitor inputs as Nintendo Switch 2, Switch, PlayStation, Xbox, Handheld, Apple TV, or Laptop and switch straight to them from Workspace in one click.\n- **Hot-synced monitor profiles**: Built-in and community-contributed monitor port labels now update automatically without waiting for a new app release.\n\n### Networking, Privacy & Performance\n- **Per-device network monitor & history**: Moved network status to **Devices** with an on-demand live & historical latency/jitter/loss chart persisted locally (default 7 days, configurable Live-only / 24h / 7d / 30d).\n- **IPv6 & mesh VPN support**: Dual-stack networking now supports IPv6 and mesh VPN subnets (such as Tailscale) out of the box.\n- **Clipboard app exclusions**: Exclude password managers or any running app in **Sharing** so copies made inside them never leave your computer.\n- **Faster LAN transfers & lower UI CPU**: Wired LAN file transfers now ramp up to 256 MiB/s when idle while yielding immediately to live input and audio; settings pages no longer rebuild during transfer progress.\n",
+  "notes": "## What's New in 1.4.0-beta.2\n\n- **Pointer smoothness & strict input priority**:\n  - Mark all LAN sockets with RFC 4594 low-latency priority (DSCP CS4) so WMM Wi-Fi routers prioritize pointer and audio frames without slowing file transfers.\n  - Lock keyboard, clicks, and pointer settle frames to the highest stream priority and reserve half of the datagram buffer exclusively for mouse motion so audio bursts never starve input.\n  - Add adaptive 2 ms redundant resend for absolute mouse movement on lossy or jittery Wi-Fi links (zero overhead on clean links).\n  - Add a zero-overshoot receive-side micro de-jitter smoother that turns Wi-Fi stall jumps into smooth glides while flushing immediately before clicks, keys, or scrolling.\n- **Independent remote clipboard (opt-in)**: Keep default auto-sync unchanged, or switch to Independent mode in **Sharing** so copies from other computers never overwrite your local clipboard—pull them on demand via global shortcut or **rikka Island** (with one-click **Copy**, **Plain text**, and **As file** actions).\n- **Cross-device cursor locator halo**: Briefly flash a high-contrast ring and device name at the active cursor when switching computers by shortcut or invoking the **Locate cursor** shortcut.\n- **Smart double-bump crossing & automatic recovery**: Optional double-bump edge crossing guard plus faster automatic recovery for stalled input sessions and LAN discovery.\n- **Expanded monitor catalog**: Pre-populated 29 popular dual-host monitors across 8 brands with improved model matching.\n- **Refreshed lowercase wordmark**: Updated the sidebar brand mark to lowercase **rikka**.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "af539a295a961ae3126ab24ff1abd83d98d00209d72503ca5394ee2140030647",
-      "size": 18775259,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.1/Rikka-1.4.0-beta.1-macos-aarch64.tar.gz"
+      "sha256": "01b341521442fc8cb0501de17caf81a8e88ee570679b06ae704a9671f7e1f6c6",
+      "size": 18848540,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/Rikka-1.4.0-beta.2-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "01d102733ebf54db70db5339d302b04fa1c29b777690ea602f35d10da615cab5",
-      "size": 20415830,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.1/Rikka-1.4.0-beta.1-macos-x86_64.tar.gz"
+      "sha256": "c318ab0bb0c4bb6e8318c8ccea64e7d49db41df4f7e23f1e8ab591fbdd9a0919",
+      "size": 20496938,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/Rikka-1.4.0-beta.2-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "1f5fdf601538a1ffab5da5daed34c85bf4d3de44b2df6d3ac17aa12c0efbbb08",
-      "size": 36854121,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.1/Rikka-1.4.0-beta.1-windows-x86_64.zip"
+      "sha256": "8cacd19443f451fe4a559dd5f42dcf050415d48b8f7bd8551f0a053c1d634e4f",
+      "size": 36941565,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/Rikka-1.4.0-beta.2-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "342661cf3a46513aa2deef3346d9c7be63705076345ad754e3d398b3c6754a09",
-      "size": 42224128,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.1/Rikka-1.4.0-beta.1-windows-x86_64.msi"
+      "sha256": "6f374115141eb5a7c71b2616930c64ade6eb137a0226f7be668b9ef8309af142",
+      "size": 42332160,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/Rikka-1.4.0-beta.2-windows-x86_64.msi"
     }
   },
-  "version": "1.4.0-beta.1"
+  "version": "1.4.0-beta.2"
 }
