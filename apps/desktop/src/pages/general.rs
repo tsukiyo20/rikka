@@ -20,6 +20,7 @@ pub fn page(
     let input_service = super::setup::InputServiceToggle::new();
     let diag_open = signal(false);
     let beta_confirm = signal(false);
+    let qq_copied = signal(false);
     let export_status = crate::diagnostics::export_state();
     let modal_dispatch = dispatch.clone();
     let beta_dispatch = dispatch.clone();
@@ -56,7 +57,7 @@ pub fn page(
                     t.nav_general,
                     t.gen_subtitle,
                 ))
-                .child(community_hero_card(t))
+                .child(community_hero_card(lang, t, qq_copied))
                 .child(
                     view()
                         .flex_col()
@@ -280,7 +281,14 @@ pub fn page(
         }))
 }
 
-fn community_hero_card(t: &'static i18n::Strings) -> View {
+const QQ_GROUP_ID: &str = "1138524679";
+const QQ_GROUP_URL: &str = "https://qun.qq.com/universal-share/share?ac=1&authKey=Uftsx6dNjzu4B5ky5y9GtQoklTC403HMaFFRSCcbjGU1QGzM3YVH%2BKdHOZareDr%2B&busi_data=eyJncm91cENvZGUiOiIxMTM4NTI0Njc5IiwidG9rZW4iOiJ1aEVnRGtWWmR6VHdCTWtFNnJNR05UOE5aZytZUDhneG41RVpIT3duV1djSFNyTHhIWStpamJ0THlFZFZGMEwyIiwidWluIjoiMTY4NzI5MjAwIn0%3D&data=E0KetyuLmuqxPfpv-l7C_DIuJc5njEJlL2Vou3t152T7xbP5hAR62eGdSlhW5k6lz68ORg6ewkitjMxvIYwISg&svctype=4&tempid=h5_group_info";
+
+fn community_hero_card(
+    lang: i18n::Lang,
+    t: &'static i18n::Strings,
+    qq_copied: Signal<bool>,
+) -> View {
     let repo_url = "https://github.com/tsukiyolab/rikka";
     let issue_url = "https://github.com/tsukiyolab/rikka/issues/new/choose";
     let site_url = "https://rikka.tsukiyooo.com/";
@@ -437,7 +445,129 @@ fn community_hero_card(t: &'static i18n::Strings) -> View {
         )
         .child(caption("rikka.tsukiyooo.com"));
 
-    group().child(header).child(line()).child(links)
+    let mut card = group().child(header).child(line()).child(links);
+    if matches!(lang, i18n::Lang::ZhHans | i18n::Lang::ZhHant) {
+        let qq_row = view()
+            .w_full()
+            .py(px(11.))
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(10.))
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(160.))
+                    .flex_row()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        view()
+                            .w(px(30.))
+                            .h(px(30.))
+                            .flex_shrink_0()
+                            .flex_row()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(8.))
+                            .bg(crate::theme::quiet_bg())
+                            .child(crate::ui::glyph(crate::ui::CHAT, 15., crate::theme::ink())),
+                    )
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                text(t.gen_qq_group_title)
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(crate::theme::ink()),
+                            )
+                            .child(caption(t.gen_qq_group_desc)),
+                    ),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(dynamic(move || {
+                        let copied = qq_copied.get();
+                        let label = if copied {
+                            t.gen_qq_group_copied
+                        } else {
+                            t.gen_qq_group_copy
+                        };
+                        crate::ui::ghost_button(
+                            label,
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(5.))
+                                .px(px(10.))
+                                .py(px(5.))
+                                .rounded(px(7.))
+                                .bg(crate::theme::quiet_bg())
+                                .child(crate::ui::glyph(
+                                    if copied {
+                                        crate::ui::CHECK
+                                    } else {
+                                        crate::ui::CLIPBOARD
+                                    },
+                                    13.,
+                                    crate::theme::ink(),
+                                ))
+                                .child(
+                                    text(label)
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(crate::theme::ink()),
+                                ),
+                            move || {
+                                std::thread::spawn(|| {
+                                    if let Err(err) =
+                                        rikka_session::write_local_text(QQ_GROUP_ID.to_owned())
+                                    {
+                                        tracing::warn!(error = %err, "failed to copy QQ group id");
+                                    }
+                                });
+                                qq_copied.set(true);
+                                set_timeout(std::time::Duration::from_millis(1800), move || {
+                                    qq_copied.set(false);
+                                });
+                            },
+                        )
+                    }))
+                    .child(crate::ui::ghost_button(
+                        t.gen_qq_group_join,
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(5.))
+                            .px(px(10.))
+                            .py(px(5.))
+                            .rounded(px(7.))
+                            .bg(crate::theme::quiet_bg())
+                            .child(crate::ui::glyph(
+                                crate::ui::ARROW_RIGHT,
+                                13.,
+                                crate::theme::ink(),
+                            ))
+                            .child(
+                                text(t.gen_qq_group_join)
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(crate::theme::ink()),
+                            ),
+                        move || drop(open_url(QQ_GROUP_URL)),
+                    )),
+            );
+        card = card.child(line()).child(qq_row);
+    }
+    card
 }
 
 #[cfg(test)]
@@ -490,6 +620,9 @@ mod tests {
         app.wait_for("前往 Star").unwrap();
         app.wait_for("问题反馈 / 提建议").unwrap();
         app.wait_for("访问官网").unwrap();
+        app.wait_for("QQ 交流群").unwrap();
+        app.wait_for("复制群号").unwrap();
+        app.wait_for("加入群聊").unwrap();
         app.wait_for("外观模式").unwrap();
         app.press("高级与诊断").unwrap();
         app.wait_for("命令行与自动化").unwrap();
@@ -524,5 +657,35 @@ mod tests {
                 Command::SetLanguage(LanguagePref::En),
             ]
         ));
+    }
+
+    #[component]
+    fn GeneralEnglishFixture() -> impl IntoElement {
+        let state = signal(Snapshot {
+            name: "Mac".into(),
+            ready: true,
+            language: LanguagePref::En,
+            theme_mode: ThemeMode::System,
+            ..Snapshot::default()
+        });
+        let dispatch: Dispatcher = Arc::new(|_| {});
+        let cli_error = signal(false);
+        app_window()
+            .id("main")
+            .content(move || page(state, signal(true), cli_error, dispatch.clone(), || {}))
+    }
+
+    #[test]
+    fn qq_group_row_is_hidden_in_non_chinese_locales() {
+        let mut app = Headless::start({
+            let mut config = EngineConfig::new(windowed_root::<GeneralEnglishFixture>());
+            config.environment.os = nsh_core::platform::Os::MacOs;
+            config
+        })
+        .unwrap();
+        app.wait_for("Star on GitHub").unwrap();
+        let texts = app.screen().texts();
+        assert!(!texts.iter().any(|s| s.contains("1138524679")));
+        assert!(!texts.iter().any(|s| s.contains("QQ")));
     }
 }

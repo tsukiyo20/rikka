@@ -246,6 +246,35 @@ fn revision() -> u64 {
 #[cfg(target_os = "macos")]
 pub(super) static PASTEBOARD_LOCK: Mutex<()> = Mutex::new(());
 
+/// Writes plain text directly to the local OS clipboard (serialized and
+/// Objective-C exception-safe on macOS).
+pub fn write_local_text(text: String) -> Result<()> {
+    let run = move || -> Result<()> {
+        let board = ClipboardContext::new()?;
+        board.set_text(text)?;
+        Ok(())
+    };
+    #[cfg(target_os = "macos")]
+    {
+        let _guard = PASTEBOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        objc2::rc::autoreleasepool(|_| {
+            match objc2::exception::catch(std::panic::AssertUnwindSafe(run)) {
+                Ok(res) => res,
+                Err(exc) => {
+                    let detail = exc
+                        .map(|e| e.to_string())
+                        .unwrap_or_else(|| "unknown Objective-C exception".into());
+                    Err(format!("macOS clipboard Objective-C exception: {detail}").into())
+                }
+            }
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        run()
+    }
+}
+
 pub(super) async fn native<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
