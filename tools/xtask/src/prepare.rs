@@ -136,14 +136,22 @@ pub fn prepare(build: &Path, key: &Path, notes_src: &Path) -> Result<()> {
     let updater_rel = "nsh/assets/nsh-updater.json";
 
     for (_, archive) in &mac {
-        let plist_bytes = read_tar_gz_member(archive, "Rikka.app/Contents/Info.plist")?;
+        let (app_dir, plist_bytes) =
+            if let Ok(bytes) = read_tar_gz_member(archive, "rikka.app/Contents/Info.plist") {
+                ("rikka.app", bytes)
+            } else {
+                (
+                    "Rikka.app",
+                    read_tar_gz_member(archive, "Rikka.app/Contents/Info.plist")?,
+                )
+            };
         let plist_text = String::from_utf8(plist_bytes)?;
         if plist_string(&plist_text, "CFBundleIdentifier").as_deref() != Some(id.as_str()) {
             return Err(format!("Unexpected bundle ID in {}", archive.display()).into());
         }
         let cfg_bytes = read_tar_gz_member(
             archive,
-            &format!("Rikka.app/Contents/Resources/{updater_rel}"),
+            &format!("{app_dir}/Contents/Resources/{updater_rel}"),
         )?;
         let cfg: Value = serde_json::from_slice(&cfg_bytes)?;
         if cfg != expected {
