@@ -289,21 +289,48 @@ pub fn page(
         };
 
         let switch_send = dispatch.clone();
-        let input = input.child(line()).child(crate::ui::setting_row_tip(
-            t.switch_shortcut_title,
-            t.switch_shortcut_desc,
-            t.tip_switch_shortcut,
-            crate::pages::files::shortcut_recorder_with(
-                switch_recording,
-                s.switch_shortcut.clone(),
-                s.os == "macos",
-                t.switch_shortcut_title,
-                t,
-                move |combo| switch_send(Command::SetSwitchShortcut(combo)),
-            ),
-        ));
-
+        let locate_toggle_send = dispatch.clone();
+        let locate_shortcut_send = dispatch.clone();
         let is_mac = s.os == "macos";
+        let mut input = input
+            .child(line())
+            .child(crate::ui::setting_row_tip(
+                t.switch_shortcut_title,
+                t.switch_shortcut_desc,
+                t.tip_switch_shortcut,
+                crate::pages::files::shortcut_recorder_with(
+                    switch_recording,
+                    s.switch_shortcut.clone(),
+                    is_mac,
+                    t.switch_shortcut_title,
+                    t,
+                    move |combo| switch_send(Command::SetSwitchShortcut(combo)),
+                ),
+            ))
+            .child(line())
+            .child(setting_row(
+                t.locate_cursor_title,
+                t.locate_cursor_desc,
+                toggle_switch(t.locate_cursor_title, s.locate_cursor, move |v| {
+                    locate_toggle_send(Command::SetLocateCursor(v))
+                }),
+            ));
+        if s.locate_cursor {
+            input = input.child(line()).child(setting_row(
+                t.locate_cursor_shortcut_title,
+                t.locate_cursor_shortcut_desc,
+                crate::pages::files::shortcut_recorder_slot(
+                    peer_recording,
+                    "locate-cursor-shortcut".into(),
+                    s.locate_cursor_shortcut.clone(),
+                    is_mac,
+                    t.locate_cursor_shortcut_title,
+                    t,
+                    move |combo| locate_shortcut_send(Command::SetLocateCursorShortcut(combo)),
+                ),
+            ));
+        }
+
         let mut behavior = group()
             .child(setting_row(
                 t.corners,

@@ -306,6 +306,8 @@ impl Hub {
                 introduced: Default::default(),
                 neighbors: Default::default(),
                 screen: Default::default(),
+                locate_out: 0,
+                locate_in: 0,
                 willing: false,
                 recovery: Default::default(),
                 generation: n,

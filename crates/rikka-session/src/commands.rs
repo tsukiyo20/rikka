@@ -94,6 +94,9 @@ pub enum Command {
     ClearTelemetryHistory(Option<Id>),
     SetSwitchShortcut(String),
     SetPeerShortcut(Id, String),
+    SetLocateCursor(bool),
+    SetLocateCursorShortcut(String),
+    LocateCursor,
     SwitchNextPeer,
     SwitchToPeer(Id),
     SetKvmShortcut(String),
@@ -223,6 +226,9 @@ impl Hub {
                     .any(|s| s.stop.engaged.load(std::sync::atomic::Ordering::Acquire))
                 {
                     self.focus.release_all();
+                    if self.vault.options.locate_cursor {
+                        self.cursor_locate_seq = self.cursor_locate_seq.wrapping_add(1);
+                    }
                     return;
                 }
                 let eligible: Vec<Id> = self
@@ -247,6 +253,12 @@ impl Hub {
                 if let Some(session) = self.shares.get(&target) {
                     session.stop.trigger_enter();
                 }
+                if self.vault.options.locate_cursor
+                    && let Some(active) = self.live.get_mut(&target)
+                {
+                    active.locate_out = active.locate_out.wrapping_add(1);
+                    self.reconcile(local, tasks);
+                }
                 return;
             }
             Command::SwitchToPeer(target) => {
@@ -256,6 +268,9 @@ impl Hub {
                     .is_some_and(|s| s.stop.engaged.load(std::sync::atomic::Ordering::Acquire));
                 if already_on_target {
                     self.focus.release_all();
+                    if self.vault.options.locate_cursor {
+                        self.cursor_locate_seq = self.cursor_locate_seq.wrapping_add(1);
+                    }
                     return;
                 }
                 if self
@@ -272,8 +287,30 @@ impl Hub {
                         .ready
                         .load(std::sync::atomic::Ordering::Acquire)
                 {
-                    self.last_switched = Some(target);
+                    self.last_switched = Some(target.clone());
                     session.stop.trigger_enter();
+                    if self.vault.options.locate_cursor
+                        && let Some(active) = self.live.get_mut(&target)
+                    {
+                        active.locate_out = active.locate_out.wrapping_add(1);
+                        self.reconcile(local, tasks);
+                    }
+                }
+                return;
+            }
+            Command::LocateCursor => {
+                let active_remote = self
+                    .shares
+                    .iter()
+                    .find(|(_, s)| s.stop.engaged.load(std::sync::atomic::Ordering::Acquire))
+                    .map(|(id, _)| id.clone());
+                if let Some(peer_id) = active_remote {
+                    if let Some(active) = self.live.get_mut(&peer_id) {
+                        active.locate_out = active.locate_out.wrapping_add(1);
+                        self.reconcile(local, tasks);
+                    }
+                } else {
+                    self.cursor_locate_seq = self.cursor_locate_seq.wrapping_add(1);
                 }
                 return;
             }
@@ -527,6 +564,8 @@ impl Hub {
             | Command::SetIslandAudioLive(_)
             | Command::SetSwitchShortcut(_)
             | Command::SetPeerShortcut(..)
+            | Command::SetLocateCursor(_)
+            | Command::SetLocateCursorShortcut(_)
             | Command::SetKvmShortcut(_)
             | Command::SetKvmAutoRelay(_)
             | Command::SetKeyRemaps(_)

@@ -95,6 +95,7 @@ impl Hub {
                 lock_epoch: a.screen.legacy_out,
                 remote_lock: Some(!s.options.block_lock.contains(id)),
                 auto_game: self.automation.auto_game_mode,
+                locate_epoch: a.locate_out,
                 enabled: s.share_enabled
                     && !d.hidden
                     && a.recovery.waiting.is_none()
