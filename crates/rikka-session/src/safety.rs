@@ -29,6 +29,7 @@ impl Command {
                 | Self::SetSyncLock(false)
                 | Self::SetReceiveInput(_, false)
                 | Self::SetClipboard(_, false)
+                | Self::SetClipboardMode(ClipboardMode::LocalFirst)
                 | Self::AddClipboardExcludedApp(_)
                 | Self::SetAudioRoute { target: None, .. }
                 | Self::SetAudioSink(None)
@@ -65,6 +66,7 @@ impl Command {
                     | Self::LockAllPeers
                     | Self::SetReceiveInput(..)
                     | Self::SetClipboard(..)
+                    | Self::SetClipboardMode(_)
                     | Self::AddClipboardExcludedApp(_)
                     | Self::RemoveClipboardExcludedApp(_)
                     | Self::SetAudioRoute { .. }

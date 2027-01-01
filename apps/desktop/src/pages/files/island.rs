@@ -573,6 +573,7 @@ pub fn install_island(
     let window_gen = Rc::new(std::cell::Cell::new(0_u64));
     let has_shelf = computed(move || !shelf.with(Vec::is_empty));
     let has_media = computed(move || state.with(|s| s.now_playing.is_some()));
+    let remote_clip_rows = computed(move || state.with(|s| s.remote_clips.len().min(2)));
     effect(move || {
         let cur_mode = mode.get();
         if cur_mode == IslandMode::Closed {
@@ -594,8 +595,10 @@ pub fn install_island(
                 let bucket = peer_bucket.get();
                 let shelf_open = has_shelf.get();
                 let media_open = has_media.get();
+                let clip_rows = remote_clip_rows.get();
                 let extra_h = if shelf_open { 54.0_f32 } else { 0.0_f32 }
-                    + if media_open { 48.0_f32 } else { 0.0_f32 };
+                    + if media_open { 48.0_f32 } else { 0.0_f32 }
+                    + (clip_rows as f32) * 44.0_f32;
                 match bucket {
                     0 => (426.0_f32, 152.0_f32 + extra_h),
                     1 => (502.0_f32, 166.0_f32 + extra_h),
@@ -1189,6 +1192,10 @@ fn expanded_panel(
         root = root.child(shelf_strip(s, &shelf_items, t, dispatch, controller));
     }
 
+    if !s.remote_clips.is_empty() && hovered_peer.get().is_none() {
+        root = root.child(remote_clipboard_strip(s, t, dispatch, controller));
+    }
+
     if let Some(media) = &s.now_playing
         && hovered_peer.get().is_none()
     {
@@ -1233,6 +1240,159 @@ fn media_artwork_thumb(path: Option<&std::path::Path>, size: f32, radius: f32) -
             size * 0.56,
             theme::island_green(),
         ))
+}
+
+fn remote_clipboard_strip(
+    s: &Snapshot,
+    t: &'static Strings,
+    dispatch: &Dispatcher,
+    controller: IslandController,
+) -> View {
+    let mut entries: Vec<(&String, &rikka_session::RemoteClipPreview)> =
+        s.remote_clips.iter().collect();
+    entries.sort_by_key(|a| std::cmp::Reverse(a.1.updated_at_ms));
+    entries.truncate(2);
+
+    let mut stack = view().w_full().flex_col().gap(px(5.));
+    for (peer_id, clip) in entries {
+        let peer_name = s
+            .devices
+            .iter()
+            .find(|d| &d.id == peer_id)
+            .map(|d| d.name.as_str())
+            .unwrap_or(peer_id.as_str());
+        let title = match clip.kind {
+            rikka_session::RemoteClipKind::Image { width, height } => {
+                format!("{} · {width}×{height}", t.island_clip_image)
+            }
+            rikka_session::RemoteClipKind::Text | rikka_session::RemoteClipKind::RichText => {
+                if clip.preview.is_empty() {
+                    t.island_remote_clip.to_owned()
+                } else {
+                    clip.preview.clone()
+                }
+            }
+        };
+        let subtitle = format!("{peer_name} · {}", t.island_remote_clip);
+
+        let mut actions = view().flex_row().items_center().gap(px(4.)).flex_shrink_0();
+        let id_copy = peer_id.clone();
+        let send_copy = dispatch.clone();
+        actions = actions.child(island_chip(
+            t.island_clip_copy,
+            None,
+            theme::island_slot_hover(),
+            theme::island_ink(),
+            move || {
+                send_copy(Command::ApplyRemoteClipboard {
+                    peer: Some(id_copy.clone()),
+                    plain_text: false,
+                    as_file: false,
+                });
+                controller.feedback.set(Some(t.island_clip_copied.into()));
+                controller.arm_idle_auto_hide();
+            },
+        ));
+        if matches!(clip.kind, rikka_session::RemoteClipKind::RichText) {
+            let id_plain = peer_id.clone();
+            let send_plain = dispatch.clone();
+            actions = actions.child(island_chip(
+                t.island_clip_plain,
+                None,
+                theme::island_slot_bg(),
+                theme::island_muted(),
+                move || {
+                    send_plain(Command::ApplyRemoteClipboard {
+                        peer: Some(id_plain.clone()),
+                        plain_text: true,
+                        as_file: false,
+                    });
+                    controller.feedback.set(Some(t.island_clip_copied.into()));
+                    controller.arm_idle_auto_hide();
+                },
+            ));
+        }
+        if matches!(clip.kind, rikka_session::RemoteClipKind::Image { .. }) {
+            let id_file = peer_id.clone();
+            let send_file = dispatch.clone();
+            actions = actions.child(island_chip(
+                t.island_clip_as_file,
+                None,
+                theme::island_slot_bg(),
+                theme::island_muted(),
+                move || {
+                    send_file(Command::ApplyRemoteClipboard {
+                        peer: Some(id_file.clone()),
+                        plain_text: false,
+                        as_file: true,
+                    });
+                    controller.feedback.set(Some(t.island_clip_copied.into()));
+                    controller.arm_idle_auto_hide();
+                },
+            ));
+        }
+
+        stack = stack.child(
+            view()
+                .w_full()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(8.))
+                .px(px(9.))
+                .py(px(5.))
+                .rounded(px(14.))
+                .bg(theme::island_slot_bg())
+                .border_1()
+                .border_color(theme::island_slot_border())
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            view()
+                                .w(px(28.))
+                                .h(px(28.))
+                                .flex_shrink_0()
+                                .flex_row()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(8.))
+                                .bg(theme::island_slot_hover())
+                                .child(crate::ui::glyph(
+                                    crate::ui::CLIPBOARD,
+                                    14.,
+                                    theme::island_ink(),
+                                )),
+                        )
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .flex_col()
+                                .gap(px(1.))
+                                .child(
+                                    text(title)
+                                        .truncate()
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme::island_ink()),
+                                )
+                                .child(
+                                    text(subtitle)
+                                        .truncate()
+                                        .text_size(px(10.5))
+                                        .text_color(theme::island_muted()),
+                                ),
+                        ),
+                )
+                .child(actions),
+        );
+    }
+    stack
 }
 
 fn now_playing_bar(
@@ -2438,6 +2598,68 @@ mod tests {
         assert!(cmds.iter().any(|c| matches!(
             c,
             Command::ToggleMediaPlayPause(pid) if pid == "peer-1"
+        )));
+    }
+
+    static CLIP_COMMANDS: Mutex<Vec<Command>> = Mutex::new(Vec::new());
+
+    #[component]
+    fn RemoteClipIslandFixture() -> impl IntoElement {
+        let mut s = sample_multi_peer_snapshot();
+        s.options.clipboard_mode = rikka_session::ClipboardMode::LocalFirst;
+        s.remote_clips.insert(
+            "peer-1".into(),
+            rikka_session::RemoteClipPreview {
+                kind: rikka_session::RemoteClipKind::RichText,
+                preview: "cargo test --workspace".into(),
+                bytes: 64,
+                updated_at_ms: 1000,
+            },
+        );
+        let state = signal(s);
+        let ctrl = test_controller(state, IslandMode::Expanded);
+        app_window()
+            .id("island-remote-clip")
+            .default_size(nsh_core::prelude::size(px(662.), px(320.)))
+            .content(move || {
+                island_surface(
+                    state,
+                    Arc::new(|c| CLIP_COMMANDS.lock().unwrap().push(c)),
+                    IslandMode::Expanded,
+                    ctrl.feedback,
+                    || {},
+                    ctrl,
+                )
+            })
+    }
+
+    #[test]
+    fn remote_clipboard_strip_renders_preview_and_dispatches_copy_and_plain_text() {
+        CLIP_COMMANDS.lock().unwrap().clear();
+        let mut config = EngineConfig::new(windowed_root::<RemoteClipIslandFixture>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("cargo test --workspace").unwrap();
+        app.wait_for("Tsuki · 远端剪贴板").unwrap();
+
+        app.press("复制").unwrap();
+        app.press("纯文本").unwrap();
+        let cmds = CLIP_COMMANDS.lock().unwrap();
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            Command::ApplyRemoteClipboard {
+                peer: Some(pid),
+                plain_text: false,
+                as_file: false,
+            } if pid == "peer-1"
+        )));
+        assert!(cmds.iter().any(|c| matches!(
+            c,
+            Command::ApplyRemoteClipboard {
+                peer: Some(pid),
+                plain_text: true,
+                as_file: false,
+            } if pid == "peer-1"
         )));
     }
 }

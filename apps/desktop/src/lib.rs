@@ -267,6 +267,25 @@ pub fn App() -> impl IntoElement {
             }));
         });
     }
+    {
+        let clip_dispatch = dispatch.clone();
+        let clip_shortcut =
+            computed(move || state.with(|s| s.options.remote_paste_shortcut.clone()));
+        effect(move || {
+            let binding = clip_shortcut.get();
+            if binding.is_empty() {
+                return;
+            }
+            let send = clip_dispatch.clone();
+            drop(desktop::register_global_shortcut(&binding, move || {
+                send(Command::ApplyRemoteClipboard {
+                    peer: None,
+                    plain_text: false,
+                    as_file: false,
+                })
+            }));
+        });
+    }
     tray::install(
         state,
         dispatch.clone(),

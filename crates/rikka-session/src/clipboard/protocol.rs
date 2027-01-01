@@ -1,14 +1,17 @@
 //! Clipboard framing, grant handshake and concurrent revision arbitration.
-use super::{Board, LIMIT, Result};
+use super::{Board, LIMIT, RemoteClipData, Result, summarize};
 use quinn::{Connection, RecvStream, SendStream};
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
-use tokio::{sync::mpsc, time::timeout};
+use tokio::{
+    sync::{Notify, mpsc},
+    time::timeout,
+};
 
 const OFFER: u8 = 1;
 const REQUEST: u8 = 2;
@@ -56,6 +59,7 @@ async fn read(mut rx: RecvStream, out: mpsc::Sender<Message>) -> Result<()> {
             .map_err(|_| "clipboard closed")?;
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn run(
     c: &Connection,
     open: bool,
@@ -64,6 +68,9 @@ pub(super) async fn run(
     status: &AtomicBool,
     live: &Arc<AtomicBool>,
     board: &Board,
+    auto_apply: &AtomicBool,
+    remote_slot: &Mutex<Option<RemoteClipData>>,
+    changed: &Notify,
 ) -> Result<()> {
     let (mut tx, mut rx) = if open {
         c.open_bi().await?
@@ -123,7 +130,12 @@ pub(super) async fn run(
                             // Resolve concurrent offers by device order without a wall clock.
                             let newer=id>serial || (id==serial&&!open);
                             serial=serial.max(id);
-                            if newer && board.current().await?==seen {
+                            let should_request = if auto_apply.load(Ordering::Acquire) {
+                                newer && board.current().await?==seen
+                            } else {
+                                true
+                            };
+                            if should_request {
                                 pending=Some((id,seen));
                                 send(&mut tx,REQUEST,id,&[]).await?;
                             }
@@ -142,13 +154,30 @@ pub(super) async fn run(
                         DATA=>{
                             if let Some((_,rev))=pending.filter(|(n,_)|*n==id){
                                 pending=None;
-                                match board.import(rev,data,live.clone()).await {
-                                    Ok(next_seen) => {
-                                        seen = next_seen;
-                                        offered = None;
+                                match summarize(&data) {
+                                    Ok(preview) => {
+                                        if let Ok(mut guard) = remote_slot.lock() {
+                                            *guard = Some(RemoteClipData {
+                                                payload: data.clone(),
+                                                preview,
+                                            });
+                                        }
+                                        changed.notify_one();
                                     }
                                     Err(err) => {
-                                        tracing::warn!(error = %err, "clipboard import failed; keeping stream open");
+                                        tracing::warn!(error = %err, "ignored invalid remote clipboard payload");
+                                        continue;
+                                    }
+                                }
+                                if auto_apply.load(Ordering::Acquire) {
+                                    match board.import(rev,data,live.clone()).await {
+                                        Ok(next_seen) => {
+                                            seen = next_seen;
+                                            offered = None;
+                                        }
+                                        Err(err) => {
+                                            tracing::warn!(error = %err, "clipboard import failed; keeping stream open");
+                                        }
                                     }
                                 }
                             }

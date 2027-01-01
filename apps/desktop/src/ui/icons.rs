@@ -42,6 +42,7 @@ pub const EXT_TV: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0
 pub const EXT_LAPTOP: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/></svg>"#;
 pub const EXT_HDMI: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14a1 1 0 0 1 1 1v4.5l-2 2.5H6l-2-2.5V8a1 1 0 0 1 1-1Z"/><path d="M8 11h8M9 15v3M15 15v3"/></svg>"#;
 pub const ACTIVITY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6.5 4.5 13 2.5-6.5H21"/></svg>"#;
+pub const CLIPBOARD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2.5" width="8" height="4" rx="1.2"/><path d="M16 4.5h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/></svg>"#;
 
 pub fn glyph(mark: &'static str, size: f32, fg: AdaptiveColor) -> Svg {
     svg(ImageSrc::svg_markup(mark))

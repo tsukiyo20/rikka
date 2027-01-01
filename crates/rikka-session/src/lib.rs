@@ -86,13 +86,14 @@ pub fn windows_input_helper_available() -> bool {
 pub use automation::{
     AppIdentity, AutomationEdit, AutomationStatus, Desktop, Rule, RuleAction, Trigger,
 };
+pub use clipboard::{RemoteClipKind, RemoteClipPreview};
 pub use commands::Command;
 pub use files::{
     DragState, DragTicket, DropDestination, FileAction, FilePhase, FilePromise, Transfer,
 };
 pub use kvm::{KvmHost, KvmState};
 use layout::Layout;
-pub use options::{AudioMode, DEFAULT_ISLAND_SHORTCUT, Options};
+pub use options::{AudioMode, ClipboardMode, DEFAULT_ISLAND_SHORTCUT, Options};
 pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
 pub use paste_file::{clipboard_to_file_on_pasteboard, paste_clipboard_as_file};
 use quality::Quality;
@@ -201,6 +202,7 @@ struct Hub {
     input_ready: Arc<tokio::sync::Notify>,
     drag_ready: Arc<tokio::sync::Notify>,
     drop_changed: Arc<tokio::sync::Notify>,
+    clip_changed: Arc<tokio::sync::Notify>,
     staged: files::Staged,
     files: BTreeMap<Id, files::Job>,
     lazy_clips: BTreeMap<Id, files::LazyClipJob>,
@@ -258,6 +260,7 @@ impl Hub {
             input_ready: Default::default(),
             drag_ready: Default::default(),
             drop_changed: Default::default(),
+            clip_changed: Default::default(),
             staged: Default::default(),
             files: Default::default(),
             lazy_clips: Default::default(),

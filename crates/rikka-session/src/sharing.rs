@@ -33,6 +33,8 @@ impl Hub {
                 &a.conn,
                 local.id > *id,
                 s.options.clipboard.contains(id) && d.trusted,
+                s.options.clipboard_mode == ClipboardMode::AutoSync,
+                &self.clip_changed,
             );
             let layout = Layout {
                 edge_drop: Some(s.options.edge_drag_drop),

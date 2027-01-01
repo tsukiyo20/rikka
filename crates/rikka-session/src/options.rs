@@ -31,6 +31,17 @@ pub struct CachedEndpoint {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum ClipboardMode {
+    /// Automatically write incoming peer copies into the local OS clipboard.
+    #[default]
+    AutoSync,
+    /// Keep incoming peer copies in memory per device without overwriting the
+    /// local OS clipboard; pull on demand via shortcut or Rikka Island.
+    LocalFirst,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AudioMode {
     /// Low-bandwidth pure-Rust Opus (~128 kbps, 5 ms CELT + PLC).
     #[default]
@@ -106,6 +117,14 @@ pub struct Options {
     pub block_send: BTreeSet<Id>,
     pub block_receive: BTreeSet<Id>,
     pub clipboard: BTreeSet<Id>,
+    /// Whether incoming peer clipboard items overwrite the local OS clipboard
+    /// automatically (`AutoSync`) or stay isolated per peer until pulled on demand (`LocalFirst`).
+    #[serde(default)]
+    pub clipboard_mode: ClipboardMode,
+    /// Optional global shortcut to load the latest remote clipboard item onto
+    /// the local OS clipboard for immediate pasting.
+    #[serde(default)]
+    pub remote_paste_shortcut: String,
     /// Local applications whose clipboard copies are never exported to peers.
     #[serde(default)]
     pub clipboard_excluded_apps: Vec<AppIdentity>,
@@ -203,6 +222,8 @@ impl Default for Options {
             block_send: BTreeSet::new(),
             block_receive: BTreeSet::new(),
             clipboard: BTreeSet::new(),
+            clipboard_mode: ClipboardMode::AutoSync,
+            remote_paste_shortcut: String::new(),
             clipboard_excluded_apps: Vec::new(),
             audio_receive: BTreeSet::new(),
             audio_sink: None,
@@ -435,6 +456,20 @@ impl Hub {
             }
             Command::SetClipboard(id, false) => {
                 next.options.clipboard.remove(&id);
+            }
+            Command::SetClipboardMode(mode) => {
+                next.options.clipboard_mode = mode;
+            }
+            Command::SetRemotePasteShortcut(raw) => {
+                let cleaned = raw.trim().to_ascii_lowercase();
+                if cleaned.len() > 48
+                    || cleaned
+                        .chars()
+                        .any(|c| !c.is_ascii() || c.is_ascii_control())
+                {
+                    return false;
+                }
+                next.options.remote_paste_shortcut = cleaned;
             }
             Command::AddClipboardExcludedApp(app) => {
                 if next.options.clipboard_excluded_apps.len() >= 64
