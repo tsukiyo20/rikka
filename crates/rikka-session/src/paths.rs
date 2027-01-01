@@ -118,7 +118,7 @@ pub(super) async fn race(
     for (remote, bind, local) in routes {
         let ep = match bind {
             None => ep.clone(),
-            Some(ip) => match Endpoint::client((ip, 0).into()) {
+            Some(ip) => match wire::bind_client_endpoint(ip) {
                 Ok(client) => client,
                 Err(_) => continue,
             },
