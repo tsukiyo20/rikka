@@ -243,13 +243,34 @@ fn revision() -> u64 {
         0
     }
 }
+#[cfg(target_os = "macos")]
+pub(super) static PASTEBOARD_LOCK: Mutex<()> = Mutex::new(());
+
 pub(super) async fn native<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
     tokio::task::spawn_blocking(move || {
         #[cfg(target_os = "macos")]
         {
-            objc2::rc::autoreleasepool(|_| work())
+            // `NSPasteboard::generalPasteboard()` is not thread-safe; concurrent
+            // calls mutate its internal type cache and throw
+            // `__NSFastEnumerationMutationHandler` (`NSGenericException`).
+            let _guard = PASTEBOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            objc2::rc::autoreleasepool(|_| {
+                match objc2::exception::catch(std::panic::AssertUnwindSafe(work)) {
+                    Ok(res) => res,
+                    Err(exc) => {
+                        let detail = exc
+                            .map(|e| e.to_string())
+                            .unwrap_or_else(|| "unknown Objective-C exception".into());
+                        tracing::error!(
+                            exception = %detail,
+                            "caught Objective-C exception in macOS clipboard access"
+                        );
+                        Err(format!("macOS clipboard Objective-C exception: {detail}").into())
+                    }
+                }
+            })
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -580,4 +601,24 @@ fn excluded_foreground_app_blocks_clipboard_sync() {
     assert!(is_app_excluded(Some("app-1password"), &excluded));
     assert!(!is_app_excluded(Some("app-browser"), &excluded));
     assert!(!is_app_excluded(None, &excluded));
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[tokio::test]
+async fn concurrent_macos_pasteboard_queries_are_serialized() -> Result<()> {
+    let mut tasks = Vec::new();
+    for _ in 0..16 {
+        tasks.push(tokio::spawn(async {
+            native(|| {
+                let board = ClipboardContext::new()?;
+                let _ = board.has(Format::Text);
+                Ok(revision())
+            })
+            .await
+        }));
+    }
+    for task in tasks {
+        let _ = task.await??;
+    }
+    Ok(())
 }
