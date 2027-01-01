@@ -59,6 +59,7 @@ pub(crate) struct Capture {
     trace: crate::handoff::SenderMotion,
     pub(crate) rest: Option<Instant>,
     pub(crate) edge_dwell: Option<(Instant, Instant)>,
+    redundant: Option<(Frame, Instant)>,
 }
 
 /// Pure dwell/modifier gate evaluated at an exposed remote crossing seam.
@@ -107,7 +108,9 @@ impl Capture {
     // The hook is event driven. Preserve fast polling for active deadlines
     // and as a fallback if the OS wake source could not be installed.
     pub(crate) fn poll_ms(&self, wakeable: bool) -> u32 {
-        if self.remote
+        if self.redundant.is_some() {
+            2
+        } else if self.remote
             || self.dirty
             || self.dragging
             || self.control.remote_focus()
@@ -176,6 +179,7 @@ impl Capture {
             trace: Default::default(),
             rest: None,
             edge_dwell: None,
+            redundant: None,
         }
     }
 
@@ -372,18 +376,32 @@ impl Capture {
             self.ordered(REST, 0)?;
         }
         if self.dirty && now >= self.next {
-            self.send_motion()?;
+            self.redundant = None;
+            self.send_motion(now)?;
             self.next = motion_deadline(self.next, now, self.control.period(self.hz));
+        } else if !self.dirty
+            && let Some((frame, due)) = self.redundant
+            && now >= due
+        {
+            self.redundant = None;
+            let _ = self.conn.send_datagram(frame.bytes().to_vec().into());
         }
         Ok(())
     }
 
-    fn send_motion(&mut self) -> std::result::Result<(), quinn::SendDatagramError> {
+    fn send_motion(&mut self, now: Instant) -> std::result::Result<(), quinn::SendDatagramError> {
         let frame = self.frame(MOVE, 0);
         self.conn.send_datagram(frame.bytes().to_vec().into())?;
         self.trace.last_move = (frame.kind == MOVE && crate::verbose_diagnostics())
             .then(|| (frame.at.motion.seq, Instant::now()));
         self.dirty = false;
+        // Only schedule a single 2 ms redundant resend for idempotent absolute
+        // `MOVE` frames on lossy/jittery links (never `REL_MOVE`).
+        if frame.kind == MOVE && self.control.motion_redundancy.load(Ordering::Relaxed) {
+            self.redundant = Some((frame, now + Duration::from_millis(2)));
+        } else {
+            self.redundant = None;
+        }
         Ok(())
     }
 
@@ -401,11 +419,13 @@ impl Capture {
             return;
         }
         // Do not let an unavailable datagram lane suppress the reliable EXIT.
-        self.trace.edge_sent = self.send_motion().is_ok();
+        self.trace.edge_sent = self.send_motion(Instant::now()).is_ok();
+        self.redundant = None;
     }
 
     pub(crate) fn begin(&mut self, (x, y): (i32, i32)) -> Result<bool> {
         self.next = Instant::now();
+        self.redundant = None;
         self.auto_game_active = false;
         // Keep epochs distinct across pause/resume on a reused datagram channel.
         static EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
