@@ -1,8 +1,8 @@
 {
-  "build": 10063,
+  "build": 10064,
   "id": "com.rikka.dev",
   "name": "rikka",
   "root": "App",
   "rust": ".",
-  "version": "1.4.0-beta.3"
+  "version": "1.4.0-beta.4"
 }
