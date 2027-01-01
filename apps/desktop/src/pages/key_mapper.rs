@@ -3,10 +3,10 @@ use crate::{
     i18n,
     pages::devices::Dispatcher,
     theme,
-    ui::{Kind, action, caption, ghost_button},
+    ui::{Kind, action, caption, ghost_button, segmented},
 };
 use nsh_core::prelude::*;
-use rikka_session::{Command, KeyRemap, RemapKey, Snapshot};
+use rikka_session::{Command, KeyRemap, KeyRemapScope, RemapKey, Snapshot};
 
 #[derive(Clone, Copy)]
 struct KeySpec {
@@ -339,7 +339,7 @@ pub(super) fn mapper_modal(
     dispatch: Dispatcher,
     on_close: impl Fn() + Clone + 'static,
 ) -> AnyElement {
-    let rules_sig = computed(move || state.with(|s| s.options.key_remaps.clone()));
+    let profile_sig = computed(move || state.with(|s| s.options.local_key_remap_profile()));
     let selected_scan = signal(Some(58i32)); // Default to Caps Lock for instant discovery
     let picking_target = signal(false);
     let listening_key = signal(false);
@@ -348,6 +348,7 @@ pub(super) fn mapper_modal(
     let esc_close = on_close.clone();
     let clear_all_dispatch = dispatch.clone();
     let preset_dispatch = dispatch.clone();
+    let scope_dispatch = dispatch.clone();
     let board_dispatch = dispatch.clone();
     let bar_dispatch = dispatch.clone();
     let chips_dispatch = dispatch;
@@ -403,7 +404,7 @@ pub(super) fn mapper_modal(
                                             t.remap_preset_caps_esc,
                                             Kind::Quiet,
                                             move || {
-                                                let current = rules_sig.get_untracked();
+                                                let current = profile_sig.get_untracked().rules;
                                                 let next = set_scan_mapping(&current, 58, 1);
                                                 preset_dispatch(Command::SetKeyRemaps(next));
                                                 selected_scan.set(Some(58));
@@ -412,7 +413,7 @@ pub(super) fn mapper_modal(
                                             },
                                         ))
                                         .child(dynamic(move || {
-                                            let has_rules = !rules_sig.get().is_empty();
+                                            let has_rules = !profile_sig.get().rules.is_empty();
                                             if !has_rules {
                                                 return view();
                                             }
@@ -429,9 +430,35 @@ pub(super) fn mapper_modal(
                                         })),
                                 ),
                         )
+                        // Scope & OS sync bar
+                        .child(dynamic(move || {
+                            let scope = profile_sig.get().scope;
+                            let scope_d = scope_dispatch.clone();
+                            view()
+                                .w_full()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(10.))
+                                .child(segmented(
+                                    &[
+                                        (t.remap_scope_cross_os, KeyRemapScope::CrossOsOnly),
+                                        (t.remap_scope_all_peers, KeyRemapScope::AllPeers),
+                                    ],
+                                    scope,
+                                    move |next_scope| {
+                                        scope_d(Command::SetKeyRemapScope(next_scope))
+                                    },
+                                ))
+                                .child(caption(if mac {
+                                    t.remap_sync_hint_mac
+                                } else {
+                                    t.remap_sync_hint_win
+                                }))
+                        }))
                         // Visual 75% keyboard grid
                         .child(dynamic(move || {
-                            let rules = rules_sig.get();
+                            let rules = profile_sig.get().rules;
                             let current_sel = selected_scan.get();
                             let picking = picking_target.get();
                             let mut board = view()
@@ -538,7 +565,7 @@ pub(super) fn mapper_modal(
                         }))
                         // Selected key action bar (record by keypress OR pick on keyboard)
                         .child(dynamic(move || {
-                            let rules = rules_sig.get();
+                            let rules = profile_sig.get().rules;
                             let picking = picking_target.get();
                             let listening = listening_key.get();
                             let Some(sel_scan) = selected_scan.get() else {
@@ -702,7 +729,7 @@ pub(super) fn mapper_modal(
                                 .justify_between()
                                 .gap(px(10.))
                                 .child(dynamic(move || {
-                                    let rules = rules_sig.get();
+                                    let rules = profile_sig.get().rules;
                                     if rules.is_empty() {
                                         return view().child(caption(t.remap_empty_summary));
                                     }
@@ -803,28 +830,61 @@ mod tests {
         use std::sync::{Arc, Mutex, OnceLock};
 
         static RECORDED: OnceLock<Mutex<Vec<Vec<KeyRemap>>>> = OnceLock::new();
+        static RECORDED_SCOPES: OnceLock<Mutex<Vec<KeyRemapScope>>> = OnceLock::new();
 
         #[component]
         fn MapperFixture() -> impl IntoElement {
             let log = RECORDED.get_or_init(|| Mutex::new(Vec::new()));
             log.lock().unwrap().clear();
+            let scopes = RECORDED_SCOPES.get_or_init(|| Mutex::new(Vec::new()));
+            scopes.lock().unwrap().clear();
             let state = signal(Snapshot {
                 os: "macos".into(),
                 language: rikka_session::LanguagePref::ZhHans,
                 ..Snapshot::default()
             });
-            let dispatch: Dispatcher = Arc::new(move |cmd| {
-                if let Command::SetKeyRemaps(rules) = cmd {
-                    state.update(|s| s.options.key_remaps = rules.clone());
+            let dispatch: Dispatcher = Arc::new(move |cmd| match cmd {
+                Command::SetKeyRemaps(rules) => {
+                    state.update(|s| {
+                        let os = std::env::consts::OS.to_owned();
+                        let current = s.options.local_key_remap_profile();
+                        s.options.key_remaps = rules.clone();
+                        s.options.key_remap_profiles.insert(
+                            os,
+                            rikka_session::KeyRemapProfile {
+                                rules: rules.clone(),
+                                scope: current.scope,
+                                rev: current.rev + 1,
+                            },
+                        );
+                    });
                     if let Some(log) = RECORDED.get() {
                         log.lock().unwrap().push(rules);
                     }
                 }
+                Command::SetKeyRemapScope(scope) => {
+                    state.update(|s| {
+                        let os = std::env::consts::OS.to_owned();
+                        let current = s.options.local_key_remap_profile();
+                        s.options.key_remap_profiles.insert(
+                            os,
+                            rikka_session::KeyRemapProfile {
+                                rules: current.rules,
+                                scope,
+                                rev: current.rev + 1,
+                            },
+                        );
+                    });
+                    if let Some(scopes) = RECORDED_SCOPES.get() {
+                        scopes.lock().unwrap().push(scope);
+                    }
+                }
+                _ => {}
             });
             let t = i18n::strings(i18n::Lang::ZhHans);
             app_window()
                 .id("main")
-                .default_size(nsh_core::prelude::size(px(760.), px(620.)))
+                .default_size(nsh_core::prelude::size(px(760.), px(660.)))
                 .content(move || {
                     view().relative().size_full().child(mapper_modal(
                         state,
@@ -843,6 +903,7 @@ mod tests {
         })
         .unwrap();
         app.wait_for("一键 Caps → Esc").unwrap();
+        app.press("所有远端").unwrap();
         app.press("一键 Caps → Esc").unwrap();
         app.wait_for("Caps → Esc").unwrap();
 
@@ -850,6 +911,9 @@ mod tests {
         app.press("Key R⌥").unwrap();
         app.press("键盘点选目标").unwrap();
         app.press("Key R⌃").unwrap();
+
+        let scopes = RECORDED_SCOPES.get().unwrap().lock().unwrap();
+        assert_eq!(*scopes, vec![KeyRemapScope::AllPeers]);
 
         let recorded = RECORDED.get().unwrap().lock().unwrap();
         assert_eq!(recorded.len(), 2);

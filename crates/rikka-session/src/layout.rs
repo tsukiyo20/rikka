@@ -87,6 +87,8 @@ pub(super) struct Layout {
     /// Monotonic counter incremented when the sender wants this computer to
     /// briefly highlight its active cursor location (e.g. shortcut switch or Locate Cursor).
     pub locate_epoch: u64,
+    #[serde(default)]
+    pub key_remap_profiles: BTreeMap<String, KeyRemapProfile>,
     pub enabled: bool,
 }
 
@@ -582,7 +584,35 @@ impl Hub {
             }
             persist_audio = true;
         }
-        if persist_audio {
+        let mut persist_synced = persist_audio;
+        for (os, incoming) in &layout.key_remap_profiles {
+            if os.is_empty() || os.len() > 24 {
+                continue;
+            }
+            let local_rev = self
+                .vault
+                .options
+                .key_remap_profiles
+                .get(os)
+                .map_or(0, |p| p.rev);
+            if incoming.rev > local_rev {
+                let sanitized = options::sanitize_key_remaps(incoming.rules.clone());
+                let accepted = KeyRemapProfile {
+                    rules: sanitized.clone(),
+                    scope: incoming.scope,
+                    rev: incoming.rev,
+                };
+                self.vault
+                    .options
+                    .key_remap_profiles
+                    .insert(os.clone(), accepted);
+                if os == std::env::consts::OS {
+                    self.vault.options.key_remaps = sanitized;
+                }
+                persist_synced = true;
+            }
+        }
+        if persist_synced {
             let _ = self.persist(self.vault.clone());
         }
         if let Some(a) = self.live.get_mut(&id)

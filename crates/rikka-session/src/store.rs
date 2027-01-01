@@ -147,7 +147,7 @@ impl Vault {
             trusted: BTreeMap::new(),
             keyboard: true,
             options: Default::default(),
-            mac_shortcuts: false,
+            mac_shortcuts: true,
             share_enabled: true,
             share_config: ShareConfig::default(),
             hide_offline: false,
@@ -395,7 +395,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
 
     let mut options = super::Options::default();
     let mut keyboard = true;
-    let mut mac_shortcuts = false;
+    let mut mac_shortcuts = true;
     let mut share_enabled = true;
     let mut default_edge = Edge::default_for_host();
     let mut default_hz = ShareConfig::default().hz;

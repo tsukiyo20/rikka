@@ -16,8 +16,8 @@ fn sqlite_persists_identity_devices_2d_positions_displays_and_settings() -> Resu
     vault.keyboard = false;
     assert!(!vault.options.all_paused);
     vault.options.all_paused = true;
-    assert!(!vault.mac_shortcuts);
-    vault.mac_shortcuts = true;
+    assert!(vault.mac_shortcuts);
+    vault.mac_shortcuts = false;
     vault.options.block_send.insert("peer-1".into());
     vault.options.block_receive.insert("peer-1".into());
     vault.options.game.insert("peer-1".into());
@@ -79,7 +79,7 @@ fn sqlite_persists_identity_devices_2d_positions_displays_and_settings() -> Resu
     assert!(reloaded.options.direct_files.is_none());
     vault.options.direct_files = None;
     assert_eq!(vault.options, reloaded.options);
-    assert!(reloaded.mac_shortcuts);
+    assert!(!reloaded.mac_shortcuts);
     assert!(reloaded.hide_offline);
     assert!(reloaded.beta_updates);
     assert_eq!(reloaded.theme_mode, ThemeMode::Dark);
