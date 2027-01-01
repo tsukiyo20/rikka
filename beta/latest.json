@@ -2,44 +2,44 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "a13594e7ac79753c1d9e1d990237e98fdeecd614aa035945dc5029ce9ca772c8",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/notes.ja.md"
+      "sha256": "ab53e23b8149cc653a194cac851047e4d946ec1bb54e64f8f137c53b9a753a08",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/notes.ja.md"
     },
     "ko": {
-      "sha256": "1ffb039c9a8b268cda31a3726d33eec1ef24e3e11a0fbc0f935edfdda046dcf0",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/notes.ko.md"
+      "sha256": "c64ef9cf83378fba8142ff916ca8305b4ce0d94ad61fb0e3b0ebe3ea48350f40",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "2b45c8f595d926288a6d1b0e5f4533205b5078b2b634329508f004133cb15a2f",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/notes.zh-Hans.md"
+      "sha256": "2fc7ac3a066ad6922f720fa5bf37ca498aa0eb8b17cb5c7a46361fcd4d71af69",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "7f8c1842d867cf2c99c2dad975cd8b5c8490976fbdf3b37ee3d15eb40a0eda4e",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/notes.zh-Hant.md"
+      "sha256": "5bc3d106845bdc07e36f2eeac5d86cd6e9b26276ac404a779fde4d3fb93c70f8",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's New in 1.4.0-beta.3\n\n- **Unthrottled <= 50 MB cross-screen file drags & gentler bulk QoS**:\n  - Continuous cross-screen drags up to 50 MB now bypass the file pacer completely so files land at full speed while QUIC stream/datagram priorities keep keyboard and mouse ahead.\n  - Bulk background transfers now keep an 8 MiB/s floor and no longer back off on ordinary Wi-Fi RTT jitter (only gentle backoff on genuine packet loss or severe queuing).\n- **Compact, translucent drag HUD that dismisses immediately**:\n  - The cursor-following progress HUD now closes the instant native OS drag takes over or the transfer finishes, preventing it from lingering over the cursor or blocking drops into chat windows.\n  - Redesigned as a slim translucent pill offset cleanly from the cursor.\n- **0 ms immediate pointer injection restored**: Removed the receive-side step-buffering delay from beta.2 while keeping DSCP CS4, top input stream priority, audio datagram headroom, and adaptive 2 ms redundancy.\n- **Cleaner logs**: Fixed repeated SVG font lookup warnings from the network telemetry chart on macOS.\n",
+  "notes": "## What's Changed\n\n- **Fixed premature drop during Windows → macOS continuous file drag**: macOS now injects `LeftMouseDragged` instead of `MouseMoved` while a remote `NSDraggingSession` is active, preventing apps (such as chat windows) from receiving the file before you release the mouse button.\n- **Reduced lingering macOS cursor after leaving to Windows**: added a lightweight 12 ms settle check after hiding the macOS cursor on exit so any late-draining pointer event is snapped cleanly to the screen edge and re-hidden immediately.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "9016442a778ed8e7761180a354cdb74b2ad5fa1d015f01086fc5e95c08502a54",
-      "size": 18909029,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/Rikka-1.4.0-beta.3-macos-aarch64.tar.gz"
+      "sha256": "101aca116f6de5861dfb98a11a237348c0d183f20889fbc4649e3de3500b5468",
+      "size": 18906318,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/Rikka-1.4.0-beta.4-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "8d97c69a29449c89e15e7feb317afd0aafadf8fec72a8173227f273a4778c83d",
-      "size": 20549145,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/Rikka-1.4.0-beta.3-macos-x86_64.tar.gz"
+      "sha256": "9336a4e57652269dc7d2e5b1184884dc79e41c344a652520d265342f0064c234",
+      "size": 20553390,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/Rikka-1.4.0-beta.4-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "c57646e19ad4794ed275536e35fb4e0cc4699ed30ff5d89778cd93e01316fa72",
-      "size": 36943528,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/Rikka-1.4.0-beta.3-windows-x86_64.zip"
+      "sha256": "b1622d41fbe6d429168e2b24adad756904d9b935962c8def7722f9c9752d7203",
+      "size": 36946144,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/Rikka-1.4.0-beta.4-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "e1756cf508d61be9705b434a45c43083ffa544487d0d214c35d6173a832561ee",
-      "size": 42328576,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/Rikka-1.4.0-beta.3-windows-x86_64.msi"
+      "sha256": "13e8590f247ddceea4db74c116416346091c9651522a9ed12364e0aea6cbcf71",
+      "size": 42326528,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/Rikka-1.4.0-beta.4-windows-x86_64.msi"
     }
   },
-  "version": "1.4.0-beta.3"
+  "version": "1.4.0-beta.4"
 }
