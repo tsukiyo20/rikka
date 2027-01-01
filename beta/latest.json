@@ -2,44 +2,44 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "d1dde39766a48babf486600216013d4ef6d217c35ade0a630b06bd3d73b6888e",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/notes.ja.md"
+      "sha256": "a13594e7ac79753c1d9e1d990237e98fdeecd614aa035945dc5029ce9ca772c8",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/notes.ja.md"
     },
     "ko": {
-      "sha256": "e0abb66ce9091da9ea23b898958e3ca456a5ca1dce65ec7ba009ac97dd11a8ce",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/notes.ko.md"
+      "sha256": "1ffb039c9a8b268cda31a3726d33eec1ef24e3e11a0fbc0f935edfdda046dcf0",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "9ae25a0692e8f455bc7b6d32c3e538cb45b3069274f083f3332bf837a9b86e72",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/notes.zh-Hans.md"
+      "sha256": "2b45c8f595d926288a6d1b0e5f4533205b5078b2b634329508f004133cb15a2f",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "292a66bb5da96c5dfdf00bd90add8479f317641d3b06f25ef09e778393ed2a81",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/notes.zh-Hant.md"
+      "sha256": "7f8c1842d867cf2c99c2dad975cd8b5c8490976fbdf3b37ee3d15eb40a0eda4e",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's New in 1.4.0-beta.2\n\n- **Pointer smoothness & strict input priority**:\n  - Mark all LAN sockets with RFC 4594 low-latency priority (DSCP CS4) so WMM Wi-Fi routers prioritize pointer and audio frames without slowing file transfers.\n  - Lock keyboard, clicks, and pointer settle frames to the highest stream priority and reserve half of the datagram buffer exclusively for mouse motion so audio bursts never starve input.\n  - Add adaptive 2 ms redundant resend for absolute mouse movement on lossy or jittery Wi-Fi links (zero overhead on clean links).\n  - Add a zero-overshoot receive-side micro de-jitter smoother that turns Wi-Fi stall jumps into smooth glides while flushing immediately before clicks, keys, or scrolling.\n- **Independent remote clipboard (opt-in)**: Keep default auto-sync unchanged, or switch to Independent mode in **Sharing** so copies from other computers never overwrite your local clipboard—pull them on demand via global shortcut or **rikka Island** (with one-click **Copy**, **Plain text**, and **As file** actions).\n- **Cross-device cursor locator halo**: Briefly flash a high-contrast ring and device name at the active cursor when switching computers by shortcut or invoking the **Locate cursor** shortcut.\n- **Smart double-bump crossing & automatic recovery**: Optional double-bump edge crossing guard plus faster automatic recovery for stalled input sessions and LAN discovery.\n- **Expanded monitor catalog**: Pre-populated 29 popular dual-host monitors across 8 brands with improved model matching.\n- **Refreshed lowercase wordmark**: Updated the sidebar brand mark to lowercase **rikka**.\n",
+  "notes": "## What's New in 1.4.0-beta.3\n\n- **Unthrottled <= 50 MB cross-screen file drags & gentler bulk QoS**:\n  - Continuous cross-screen drags up to 50 MB now bypass the file pacer completely so files land at full speed while QUIC stream/datagram priorities keep keyboard and mouse ahead.\n  - Bulk background transfers now keep an 8 MiB/s floor and no longer back off on ordinary Wi-Fi RTT jitter (only gentle backoff on genuine packet loss or severe queuing).\n- **Compact, translucent drag HUD that dismisses immediately**:\n  - The cursor-following progress HUD now closes the instant native OS drag takes over or the transfer finishes, preventing it from lingering over the cursor or blocking drops into chat windows.\n  - Redesigned as a slim translucent pill offset cleanly from the cursor.\n- **0 ms immediate pointer injection restored**: Removed the receive-side step-buffering delay from beta.2 while keeping DSCP CS4, top input stream priority, audio datagram headroom, and adaptive 2 ms redundancy.\n- **Cleaner logs**: Fixed repeated SVG font lookup warnings from the network telemetry chart on macOS.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "01b341521442fc8cb0501de17caf81a8e88ee570679b06ae704a9671f7e1f6c6",
-      "size": 18848540,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/Rikka-1.4.0-beta.2-macos-aarch64.tar.gz"
+      "sha256": "9016442a778ed8e7761180a354cdb74b2ad5fa1d015f01086fc5e95c08502a54",
+      "size": 18909029,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/Rikka-1.4.0-beta.3-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "c318ab0bb0c4bb6e8318c8ccea64e7d49db41df4f7e23f1e8ab591fbdd9a0919",
-      "size": 20496938,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/Rikka-1.4.0-beta.2-macos-x86_64.tar.gz"
+      "sha256": "8d97c69a29449c89e15e7feb317afd0aafadf8fec72a8173227f273a4778c83d",
+      "size": 20549145,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/Rikka-1.4.0-beta.3-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "8cacd19443f451fe4a559dd5f42dcf050415d48b8f7bd8551f0a053c1d634e4f",
-      "size": 36941565,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/Rikka-1.4.0-beta.2-windows-x86_64.zip"
+      "sha256": "c57646e19ad4794ed275536e35fb4e0cc4699ed30ff5d89778cd93e01316fa72",
+      "size": 36943528,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/Rikka-1.4.0-beta.3-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "6f374115141eb5a7c71b2616930c64ade6eb137a0226f7be668b9ef8309af142",
-      "size": 42332160,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.2/Rikka-1.4.0-beta.2-windows-x86_64.msi"
+      "sha256": "e1756cf508d61be9705b434a45c43083ffa544487d0d214c35d6173a832561ee",
+      "size": 42328576,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.3/Rikka-1.4.0-beta.3-windows-x86_64.msi"
     }
   },
-  "version": "1.4.0-beta.2"
+  "version": "1.4.0-beta.3"
 }
