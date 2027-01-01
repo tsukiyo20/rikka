@@ -216,7 +216,7 @@ impl MacMouse {
     }
 
     fn move_event_type(&self) -> (u32, u32) {
-        if self.held[0] {
+        if self.held[0] || crate::remote_drag_active() {
             (E::LeftMouseDragged as u32, 0)
         } else if self.held[1] {
             (E::RightMouseDragged as u32, 1)
@@ -384,14 +384,17 @@ impl MouseSink for MacMouse {
                 game: self.game,
                 dragging: self.held.iter().any(|v| *v),
             });
-        if let Some(target) = target
-            && needs_correction(&self.stop, target, actual)
-        {
-            // Never wait for presentation or retry a failed correction.
-            let start = sample.as_ref().map(|_| Instant::now());
-            let success = CGDisplay::warp_mouse_cursor_position(target).is_ok();
-            if let (Some(trace), Some(start)) = (&mut sample, start) {
-                trace.warp = Some((success, start.elapsed().as_micros() as u64));
+        if let Some(target) = target {
+            if let Ok(mut slot) = self.stop.exit_target.try_lock() {
+                *slot = Some((target.x, target.y));
+            }
+            if needs_correction(&self.stop, target, actual) {
+                // Never wait for presentation or retry a failed correction.
+                let start = sample.as_ref().map(|_| Instant::now());
+                let success = CGDisplay::warp_mouse_cursor_position(target).is_ok();
+                if let (Some(trace), Some(start)) = (&mut sample, start) {
+                    trace.warp = Some((success, start.elapsed().as_micros() as u64));
+                }
             }
         }
         if let Some(sample) = sample {
@@ -416,6 +419,7 @@ impl MouseSink for MacMouse {
         });
         self.held = [false; 5];
         self.clicks.reset();
+        crate::set_remote_drag_active(false);
     }
 }
 impl Drop for MacMouse {

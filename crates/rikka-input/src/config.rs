@@ -133,6 +133,8 @@ pub struct StopHandle {
     pub edge_modifier: Arc<std::sync::atomic::AtomicU8>,
     #[cfg(target_os = "macos")]
     pub(crate) exit_trace: Arc<std::sync::Mutex<Option<crate::mac::cursor::Exit>>>,
+    #[cfg(target_os = "macos")]
+    pub(crate) exit_target: Arc<std::sync::Mutex<Option<(f64, f64)>>>,
     pub(crate) wake: Arc<crate::wake::Wake>,
     pub(crate) locked: Arc<AtomicBool>,
     pub inject_us: Arc<std::sync::atomic::AtomicU32>,

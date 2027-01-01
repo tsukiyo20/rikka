@@ -28,6 +28,8 @@ pub use session::{ShareEvent, run_bidirectional};
 
 static PHYSICAL_LBUTTON_DOWN: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+static REMOTE_DRAG_ACTIVE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 static VERBOSE_DIAGNOSTICS: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
@@ -60,6 +62,21 @@ pub(crate) fn set_physical_left_button(down: bool) {
 /// button held down.
 pub fn physical_left_button_down() -> bool {
     PHYSICAL_LBUTTON_DOWN.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Marks whether a remote continuous OS drag session (`NSDraggingSession` on
+/// macOS) is currently active on this machine while the physical mouse button
+/// is held on the remote sender. While active, injected cursor motion uses
+/// `LeftMouseDragged` instead of `MouseMoved` so macOS CoreDrag does not treat
+/// incoming motion as a premature mouse release.
+pub fn set_remote_drag_active(active: bool) {
+    REMOTE_DRAG_ACTIVE.store(active, std::sync::atomic::Ordering::Release);
+}
+
+/// Returns whether a remote continuous OS drag session is currently active.
+#[inline]
+pub fn remote_drag_active() -> bool {
+    REMOTE_DRAG_ACTIVE.load(std::sync::atomic::Ordering::Acquire)
 }
 #[cfg(any(windows, target_os = "macos"))]
 mod capture;
