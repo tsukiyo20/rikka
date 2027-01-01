@@ -104,6 +104,7 @@ pub enum Command {
     SetKvmAutoRelay(bool),
     CycleKvm(Option<Id>),
     SetKeyRemaps(Vec<KeyRemap>),
+    SetKeyRemapScope(KeyRemapScope),
     SetKeyboard(bool),
     SetMacShortcuts(bool),
     SetShareEnabled(bool),
@@ -571,6 +572,7 @@ impl Hub {
             | Command::SetKvmShortcut(_)
             | Command::SetKvmAutoRelay(_)
             | Command::SetKeyRemaps(_)
+            | Command::SetKeyRemapScope(_)
             | Command::SetClipboard(..)
             | Command::SetClipboardMode(_)
             | Command::SetRemotePasteShortcut(_)

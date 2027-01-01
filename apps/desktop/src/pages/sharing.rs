@@ -34,7 +34,6 @@ pub fn page(
 ) -> impl IntoElement {
     let switch_recording = signal(false);
     let peer_recording: Signal<Option<String>> = signal(None);
-    let advanced_open = signal(false);
     let mapper_open = signal(false);
     let stable_state = computed(move || state.with(super::selectors::sharing));
     let modal_meta = computed(move || state.with(|s| (i18n::current(s.language), s.os == "macos")));
@@ -302,6 +301,15 @@ pub fn page(
             let is_mac = s.os == "macos";
             let mut input = input
                 .child(line())
+                .child(remap_row(
+                    t,
+                    &s.key_remaps,
+                    s.key_remap_scope,
+                    is_mac,
+                    mapper_open,
+                    dispatch.clone(),
+                ))
+                .child(line())
                 .child(crate::ui::setting_row_tip(
                     t.switch_shortcut_title,
                     t.switch_shortcut_desc,
@@ -338,8 +346,15 @@ pub fn page(
                     ),
                 ));
             }
+            let input = input.child(line()).child(setting_row(
+                t.gestures_title,
+                t.gestures_desc,
+                toggle_switch(t.gestures_title, s.forward_gestures, move |v| {
+                    gestures(Command::SetForwardGestures(v))
+                }),
+            ));
 
-            let mut behavior = group()
+            let mut crossing = group()
                 .child(setting_row(
                     t.corners,
                     t.corners_hint,
@@ -407,7 +422,7 @@ pub fn page(
                     .map(|a| a.key().to_owned())
                     .collect();
                 let add_fs = dispatch.clone();
-                behavior = behavior.child(line()).child(setting_row(
+                crossing = crossing.child(line()).child(setting_row(
                     t.fullscreen_allow_title,
                     t.fullscreen_allow_desc,
                     crate::ui::action(t.fullscreen_allow_add, crate::ui::Kind::Quiet, move || {
@@ -440,7 +455,7 @@ pub fn page(
                 for app in &s.fullscreen_ignored_apps {
                     let remove_fs = dispatch.clone();
                     let key = app.key().to_owned();
-                    behavior = behavior.child(line()).child(
+                    crossing = crossing.child(line()).child(
                         view()
                             .py(px(10.))
                             .flex_row()
@@ -460,21 +475,47 @@ pub fn page(
                     );
                 }
             }
-            let behavior = behavior
+            let crossing = crossing
                 .child(line())
+                .child(setting_row(
+                    t.sharing_edge_title,
+                    t.sharing_edge_desc,
+                    segmented(
+                        &[
+                            (i18n::edge_label(lang, Edge::Left), Edge::Left),
+                            (i18n::edge_label(lang, Edge::Right), Edge::Right),
+                            (i18n::edge_label(lang, Edge::Top), Edge::Top),
+                            (i18n::edge_label(lang, Edge::Bottom), Edge::Bottom),
+                        ],
+                        cfg.edge,
+                        move |edge| {
+                            edge_dispatch(Command::SetShareConfig(ShareConfig { edge, hz: cfg.hz }))
+                        },
+                    ),
+                ))
+                .child(line())
+                .child(setting_row(t.sharing_rate_title, t.sharing_rate_desc, {
+                    let choices = [
+                        (t.gen_lang_auto, 0),
+                        ("125 Hz", 125),
+                        ("250 Hz", 250),
+                        ("500 Hz", 500),
+                        ("1000 Hz", 1000),
+                        ("2000 Hz · β", 2000),
+                        ("4000 Hz · β", 4000),
+                        ("8000 Hz · β", 8000),
+                    ];
+                    crate::ui::choice_menu(t.sharing_rate_title, choices, cfg.hz, move |hz| {
+                        hz_dispatch(Command::SetShareConfig(ShareConfig { edge: cfg.edge, hz }))
+                    })
+                }));
+
+            let sync_group = group()
                 .child(setting_row(
                     t.sync_lock_title,
                     t.sync_lock_desc,
                     toggle_switch(t.sync_lock_title, s.sync_lock, move |v| {
                         sync_lock(Command::SetSyncLock(v))
-                    }),
-                ))
-                .child(line())
-                .child(setting_row(
-                    t.gestures_title,
-                    t.gestures_desc,
-                    toggle_switch(t.gestures_title, s.forward_gestures, move |v| {
-                        gestures(Command::SetForwardGestures(v))
                     }),
                 ))
                 .child(line())
@@ -485,88 +526,6 @@ pub fn page(
                         mute_local_dispatch(Command::SetAudioMuteLocal(v))
                     }),
                 ));
-
-            let advanced_section = view()
-                .flex_col()
-                .gap(px(8.))
-                .child(crate::ui::ghost_button(
-                    t.sharing_section_advanced,
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(section_label(t.sharing_section_advanced))
-                        .child(crate::ui::glyph(
-                            if advanced_open.get() {
-                                crate::ui::CHEVRON_UP
-                            } else {
-                                crate::ui::CHEVRON_DOWN
-                            },
-                            13.,
-                            crate::theme::muted(),
-                        )),
-                    move || advanced_open.set(!advanced_open.get_untracked()),
-                ))
-                .child(if !advanced_open.get() {
-                    view()
-                } else {
-                    view()
-                        .flex_col()
-                        .gap(px(12.))
-                        .child(
-                            group()
-                                .child(setting_row(
-                                    t.sharing_edge_title,
-                                    t.sharing_edge_desc,
-                                    segmented(
-                                        &[
-                                            (i18n::edge_label(lang, Edge::Left), Edge::Left),
-                                            (i18n::edge_label(lang, Edge::Right), Edge::Right),
-                                            (i18n::edge_label(lang, Edge::Top), Edge::Top),
-                                            (i18n::edge_label(lang, Edge::Bottom), Edge::Bottom),
-                                        ],
-                                        cfg.edge,
-                                        move |edge| {
-                                            edge_dispatch(Command::SetShareConfig(ShareConfig {
-                                                edge,
-                                                hz: cfg.hz,
-                                            }))
-                                        },
-                                    ),
-                                ))
-                                .child(line())
-                                .child(setting_row(t.sharing_rate_title, t.sharing_rate_desc, {
-                                    let choices = [
-                                        (t.gen_lang_auto, 0),
-                                        ("125 Hz", 125),
-                                        ("250 Hz", 250),
-                                        ("500 Hz", 500),
-                                        ("1000 Hz", 1000),
-                                        ("2000 Hz · β", 2000),
-                                        ("4000 Hz · β", 4000),
-                                        ("8000 Hz · β", 8000),
-                                    ];
-                                    crate::ui::choice_menu(
-                                        t.sharing_rate_title,
-                                        choices,
-                                        cfg.hz,
-                                        move |hz| {
-                                            hz_dispatch(Command::SetShareConfig(ShareConfig {
-                                                edge: cfg.edge,
-                                                hz,
-                                            }))
-                                        },
-                                    )
-                                })),
-                        )
-                        .child(remap_panel(
-                            t,
-                            &s.key_remaps,
-                            s.os == "macos",
-                            mapper_open,
-                            dispatch.clone(),
-                        ))
-                });
 
             let body = view().flex_col().gap(px(20.)).child(crate::ui::page_header(
                 crate::ui::SHARING,
@@ -580,8 +539,20 @@ pub fn page(
                         .flex_col()
                         .gap(px(8.))
                         .child(section_label(t.sharing_section_input))
-                        .child(input)
-                        .child(behavior)
+                        .child(input),
+                )
+                .child(
+                    view()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(section_label(t.sharing_section_crossing))
+                        .child(crossing),
+                )
+                .child(
+                    view()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(section_label(t.sharing_section_sync))
                         .child(clipboard_card(
                             t,
                             s.clipboard_mode,
@@ -590,9 +561,9 @@ pub fn page(
                             peer_recording,
                             &s.clipboard_excluded_apps,
                             dispatch.clone(),
-                        )),
+                        ))
+                        .child(sync_group),
                 )
-                .child(advanced_section)
         }))))
         .child(dynamic(move || {
             if !mapper_open.get() {
@@ -705,13 +676,14 @@ fn clipboard_card(
     card
 }
 
-fn remap_panel(
+fn remap_row(
     t: &'static i18n::Strings,
     rules: &[KeyRemap],
+    scope: rikka_session::KeyRemapScope,
     mac: bool,
     mapper_open: Signal<bool>,
     dispatch: Dispatcher,
-) -> View {
+) -> impl IntoElement {
     let reset_dispatch = dispatch.clone();
     let mut actions = view().flex_row().items_center().gap(px(8.));
     if !rules.is_empty() {
@@ -730,7 +702,11 @@ fn remap_panel(
     let subtitle = if rules.is_empty() {
         t.remap_desc.to_owned()
     } else {
-        rules
+        let scope_label = match scope {
+            rikka_session::KeyRemapScope::CrossOsOnly => t.remap_scope_cross_os,
+            rikka_session::KeyRemapScope::AllPeers => t.remap_scope_all_peers,
+        };
+        let summary = rules
             .iter()
             .take(4)
             .map(|r| {
@@ -741,10 +717,11 @@ fn remap_panel(
                 )
             })
             .collect::<Vec<_>>()
-            .join(" · ")
+            .join(" · ");
+        format!("{scope_label} · {summary}")
     };
 
-    group().child(setting_row(t.remap_title, subtitle, actions))
+    setting_row(t.remap_title, subtitle, actions)
 }
 
 fn section_label_owned(label: String) -> impl IntoElement {
@@ -827,7 +804,7 @@ mod tests {
     fn mapping_requires_a_connected_trusted_mac_destination() {
         let mut s = connected_snapshot();
         let mut d = s.devices.remove(0);
-        assert!(!s.mac_shortcuts);
+        assert!(s.mac_shortcuts);
         assert!(s.can_map_mac(&d));
         d.state = rikka_session::State::Offline;
         assert!(!s.can_map_mac(&d));
@@ -869,8 +846,7 @@ mod tests {
         app.wait_for("暂停全部共享").unwrap();
         app.press("暂停全部共享").unwrap();
         app.press("键盘跟随鼠标").unwrap();
-        app.press("Mac 键盘自动映射").unwrap();
-        app.press("高级输入设置").unwrap();
+        app.press("Mac / Windows 快捷键自动互换").unwrap();
         app.wait_for("左侧").unwrap();
         app.press("左侧").unwrap();
         app.press("500 Hz").unwrap();
@@ -894,7 +870,7 @@ mod tests {
             [
                 Command::SetAllPaused(true),
                 Command::SetKeyboard(false),
-                Command::SetMacShortcuts(true),
+                Command::SetMacShortcuts(false),
                 Command::SetShareConfig(ShareConfig {
                     edge: Edge::Left,
                     hz: 500

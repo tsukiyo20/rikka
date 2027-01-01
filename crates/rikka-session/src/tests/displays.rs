@@ -40,6 +40,7 @@ fn layout_rejects_invalid_coordinates_and_duplicate_ids() {
         audio_sink_rev: 0,
         audio_routes: Default::default(),
         audio_routes_rev: 0,
+        key_remap_profiles: Default::default(),
         relay: false,
         app_version: String::new(),
         neighbors: Default::default(),

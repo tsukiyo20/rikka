@@ -453,6 +453,10 @@ pub struct Strings {
     pub remap_pick_on_keyboard: &'static str,
     pub remap_clear_key: &'static str,
     pub remap_empty_summary: &'static str,
+    pub remap_scope_cross_os: &'static str,
+    pub remap_scope_all_peers: &'static str,
+    pub remap_sync_hint_mac: &'static str,
+    pub remap_sync_hint_win: &'static str,
     pub remap_reset: &'static str,
     pub remap_remove: &'static str,
     pub speed: &'static str,
@@ -508,7 +512,8 @@ pub struct Strings {
     // Sharing page
     pub sharing_subtitle: &'static str,
     pub sharing_section_input: &'static str,
-    pub sharing_section_advanced: &'static str,
+    pub sharing_section_crossing: &'static str,
+    pub sharing_section_sync: &'static str,
     pub sharing_edge_title: &'static str,
     pub sharing_edge_desc: &'static str,
     pub sharing_rate_title: &'static str,
@@ -827,9 +832,34 @@ mod tests {
                 ("audio_mute", en.audio_mute, t.audio_mute),
                 ("port_prefix", en.port_prefix, t.port_prefix),
                 (
-                    "sharing_section_advanced",
-                    en.sharing_section_advanced,
-                    t.sharing_section_advanced,
+                    "sharing_section_crossing",
+                    en.sharing_section_crossing,
+                    t.sharing_section_crossing,
+                ),
+                (
+                    "sharing_section_sync",
+                    en.sharing_section_sync,
+                    t.sharing_section_sync,
+                ),
+                (
+                    "remap_scope_cross_os",
+                    en.remap_scope_cross_os,
+                    t.remap_scope_cross_os,
+                ),
+                (
+                    "remap_scope_all_peers",
+                    en.remap_scope_all_peers,
+                    t.remap_scope_all_peers,
+                ),
+                (
+                    "remap_sync_hint_mac",
+                    en.remap_sync_hint_mac,
+                    t.remap_sync_hint_mac,
+                ),
+                (
+                    "remap_sync_hint_win",
+                    en.remap_sync_hint_win,
+                    t.remap_sync_hint_win,
                 ),
             ] {
                 assert_ne!(english, local, "{name} is untranslated in {lang:?}");

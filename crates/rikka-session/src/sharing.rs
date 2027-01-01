@@ -74,6 +74,7 @@ impl Hub {
                 audio_sink_rev: s.options.audio_sink_rev,
                 audio_routes: s.options.audio_routes.clone(),
                 audio_routes_rev: s.options.audio_routes_rev,
+                key_remap_profiles: s.options.key_remap_profiles.clone(),
                 relay,
                 app_version: local.app_version.clone(),
                 neighbors: s
@@ -254,10 +255,17 @@ impl Hub {
                 s.mac_shortcuts && s.can_map_mac(d),
                 std::sync::atomic::Ordering::Release,
             );
+            let remap_profile = s.options.local_key_remap_profile();
+            let cross_os = !d.os.is_empty() && d.os != std::env::consts::OS;
+            let effective_remaps = if remap_profile.scope == KeyRemapScope::AllPeers || cross_os {
+                remap_profile.rules
+            } else {
+                Vec::new()
+            };
             if let Ok(mut remaps) = session.stop.key_remaps.write()
-                && *remaps != s.options.key_remaps
+                && *remaps != effective_remaps
             {
-                remaps.clone_from(&s.options.key_remaps);
+                *remaps = effective_remaps;
             }
             let parsed_switch = rikka_input::SwitchChord::parse(&s.options.switch_shortcut);
             if let Ok(mut chord) = session.stop.switch_chord.write()

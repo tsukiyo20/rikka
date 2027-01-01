@@ -95,7 +95,9 @@ pub use files::{
 };
 pub use kvm::{KvmHost, KvmState};
 use layout::Layout;
-pub use options::{AudioMode, ClipboardMode, DEFAULT_ISLAND_SHORTCUT, Options};
+pub use options::{
+    AudioMode, ClipboardMode, DEFAULT_ISLAND_SHORTCUT, KeyRemapProfile, KeyRemapScope, Options,
+};
 pub use panels::{PanelEdit, PanelLink, PanelPlan, Wiring};
 pub use paste_file::{clipboard_to_file_on_pasteboard, paste_clipboard_as_file};
 use quality::Quality;

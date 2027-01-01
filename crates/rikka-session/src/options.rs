@@ -50,6 +50,39 @@ pub enum AudioMode {
     LosslessPcm,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyRemapScope {
+    /// Apply custom remaps only when controlling a computer running a different OS (e.g. macOS <-> Windows).
+    #[default]
+    CrossOsOnly,
+    /// Apply custom remaps when controlling any remote computer (including same-OS peers).
+    AllPeers,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct KeyRemapProfile {
+    pub rules: Vec<KeyRemap>,
+    pub scope: KeyRemapScope,
+    /// Lamport revision counter for LWW sync across paired devices running the same OS.
+    pub rev: u64,
+}
+
+pub(crate) fn sanitize_key_remaps(rules: Vec<KeyRemap>) -> Vec<KeyRemap> {
+    let mut dedup = Vec::new();
+    for rule in rules.into_iter().take(64) {
+        if rule.from != rule.to
+            && rule.from.is_valid()
+            && rule.to.is_valid()
+            && !dedup.iter().any(|r: &KeyRemap| r.from == rule.from)
+        {
+            dedup.push(rule);
+        }
+    }
+    dedup
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Options {
@@ -96,6 +129,10 @@ pub struct Options {
     pub kvm_auto_relay: bool,
     #[serde(default)]
     pub key_remaps: Vec<KeyRemap>,
+    /// OS-grouped custom key remap profiles (`"macos"`, `"windows"`, ...),
+    /// synced across paired devices using per-OS LWW revision counters.
+    #[serde(default)]
+    pub key_remap_profiles: BTreeMap<String, KeyRemapProfile>,
     pub rules: Vec<Rule>,
     pub automation_paused: bool,
     #[serde(default = "default_true")]
@@ -215,6 +252,7 @@ impl Default for Options {
             kvm_shortcut: String::new(),
             kvm_auto_relay: false,
             key_remaps: Vec::new(),
+            key_remap_profiles: BTreeMap::new(),
             rules: Vec::new(),
             automation_paused: false,
             corners: true,
@@ -281,6 +319,27 @@ impl Options {
         self.audio_routes.retain(|src, dst| src != dst);
         let targets: BTreeSet<Id> = self.audio_routes.values().cloned().collect();
         self.audio_routes.retain(|src, _| !targets.contains(src));
+    }
+
+    /// Effective custom key remap profile for a given host OS (`"macos"`, `"windows"`, etc.).
+    /// Falls back to legacy `key_remaps` when no OS-grouped profile has been saved yet.
+    pub fn key_remap_profile_for(&self, os: &str) -> KeyRemapProfile {
+        if let Some(profile) = self.key_remap_profiles.get(os) {
+            return profile.clone();
+        }
+        if os == std::env::consts::OS && !self.key_remaps.is_empty() {
+            return KeyRemapProfile {
+                rules: self.key_remaps.clone(),
+                scope: KeyRemapScope::CrossOsOnly,
+                rev: 0,
+            };
+        }
+        KeyRemapProfile::default()
+    }
+
+    /// Effective custom key remap profile for this computer's OS.
+    pub fn local_key_remap_profile(&self) -> KeyRemapProfile {
+        self.key_remap_profile_for(std::env::consts::OS)
     }
 }
 
@@ -469,17 +528,36 @@ impl Hub {
             }
             Command::SetKvmAutoRelay(v) => next.options.kvm_auto_relay = v,
             Command::SetKeyRemaps(rules) => {
-                let mut dedup = Vec::new();
-                for rule in rules.into_iter().take(64) {
-                    if rule.from != rule.to
-                        && rule.from.is_valid()
-                        && rule.to.is_valid()
-                        && !dedup.iter().any(|r: &KeyRemap| r.from == rule.from)
-                    {
-                        dedup.push(rule);
-                    }
+                let dedup = sanitize_key_remaps(rules);
+                let os = std::env::consts::OS.to_owned();
+                let current = next.options.local_key_remap_profile();
+                let next_rev = current.rev.saturating_add(1);
+                next.options.key_remaps = dedup.clone();
+                next.options.key_remap_profiles.insert(
+                    os,
+                    KeyRemapProfile {
+                        rules: dedup,
+                        scope: current.scope,
+                        rev: next_rev,
+                    },
+                );
+            }
+            Command::SetKeyRemapScope(scope) => {
+                let os = std::env::consts::OS.to_owned();
+                let current = next.options.local_key_remap_profile();
+                if current.scope == scope && next.options.key_remap_profiles.contains_key(&os) {
+                    return false;
                 }
-                next.options.key_remaps = dedup;
+                let next_rev = current.rev.saturating_add(1);
+                next.options.key_remaps = current.rules.clone();
+                next.options.key_remap_profiles.insert(
+                    os,
+                    KeyRemapProfile {
+                        rules: current.rules,
+                        scope,
+                        rev: next_rev,
+                    },
+                );
             }
             Command::SetClipboard(id, true) if next.trusted.contains_key(&id) => {
                 next.options.clipboard.insert(id);
@@ -586,5 +664,64 @@ impl Hub {
             self.notice = Some(SessionNotice::PreferencesNotSaved);
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn key_remap_profiles_fallback_and_keep_os_groups_separate() {
+        let legacy_rule = KeyRemap {
+            from: RemapKey::CapsLock,
+            to: RemapKey::Escape,
+        };
+        let mut opts = Options {
+            key_remaps: vec![legacy_rule],
+            ..Options::default()
+        };
+        let local = opts.local_key_remap_profile();
+        assert_eq!(local.rules, vec![legacy_rule]);
+        assert_eq!(local.scope, KeyRemapScope::CrossOsOnly);
+        assert_eq!(local.rev, 0);
+
+        let win_rule = KeyRemap {
+            from: RemapKey::Scan(0x138),
+            to: RemapKey::Scan(0x11d),
+        };
+        opts.key_remap_profiles.insert(
+            "windows".into(),
+            KeyRemapProfile {
+                rules: vec![win_rule],
+                scope: KeyRemapScope::AllPeers,
+                rev: 3,
+            },
+        );
+        opts.key_remap_profiles.insert(
+            "macos".into(),
+            KeyRemapProfile {
+                rules: vec![legacy_rule],
+                scope: KeyRemapScope::CrossOsOnly,
+                rev: 2,
+            },
+        );
+
+        let win = opts.key_remap_profile_for("windows");
+        let mac = opts.key_remap_profile_for("macos");
+        assert_eq!(win.rules, vec![win_rule]);
+        assert_eq!(win.scope, KeyRemapScope::AllPeers);
+        assert_eq!(mac.rules, vec![legacy_rule]);
+        assert_eq!(mac.scope, KeyRemapScope::CrossOsOnly);
+
+        let sanitized = sanitize_key_remaps(vec![
+            legacy_rule,
+            legacy_rule,
+            KeyRemap {
+                from: RemapKey::Escape,
+                to: RemapKey::Escape,
+            },
+        ]);
+        assert_eq!(sanitized, vec![legacy_rule]);
     }
 }

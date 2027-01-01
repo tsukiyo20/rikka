@@ -169,7 +169,7 @@ impl Default for Snapshot {
             service_stopped: false,
             ready: false,
             keyboard: true,
-            mac_shortcuts: false,
+            mac_shortcuts: true,
             share_enabled: true,
             share_config: ShareConfig::default(),
             share_state: ShareState::Idle,
