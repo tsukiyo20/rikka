@@ -4,6 +4,14 @@ use rikka_core::topology::{Rect, Side, auto_place};
 use rikka_input::routing::Routes;
 use serde::{Deserialize, Serialize};
 
+// PROTOCOL COMPATIBILITY IRON LAW (Mixed-Version Peer Safety):
+// 1. Every new field added to `Layout` MUST carry `#[serde(default)]` and MUST NOT
+//    change existing field types or serialized names.
+// 2. NEVER send a new QUIC uni-stream binary TAG (0x80..=0xFF) to a peer until
+//    that peer has advertised support via an opt-in `#[serde(default)]` capability
+//    boolean in `Layout` (e.g. `wallpapers: true`, `remote_lock: Some(_)`).
+//    Older builds fall through unknown tags to `Layout` JSON parsing and close the
+//    entire QUIC session, causing an infinite disconnect/reconnect loop!
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Layout {
     #[serde(default)]
@@ -89,6 +97,10 @@ pub(super) struct Layout {
     pub locate_epoch: u64,
     #[serde(default)]
     pub key_remap_profiles: BTreeMap<String, KeyRemapProfile>,
+    /// Advertises support for optional wallpaper thumbnail uni-streams (`wallpaper::TAG = 0xfb`).
+    /// Absent (`false`) on v1.5.0-beta.2 and older; NEVER send `0xfb` unless `peer.wallpapers == true`.
+    #[serde(default)]
+    pub wallpapers: bool,
     pub enabled: bool,
 }
 
@@ -392,6 +404,19 @@ impl Snapshot {
 
 pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id, n: u64) {
     tasks.spawn(async move {
+        // PROTOCOL COMPATIBILITY IRON LAW — QUIC Uni-Stream Tag Registry:
+        // Layout JSON streams ALWAYS start with ASCII '{' (0x7b).
+        // Binary-tagged control/feature streams use high-bit tags (0x80..=0xFF):
+        //   0xf1 = files::OFFER        0xf7 = files::CLIP_LAZY
+        //   0xf2 = files::REPLY        0xf8 = files::CLIP_REPLY
+        //   0xf3 = files::COPY         0xf9 = media::TAG
+        //   0xf4 = files::DROP         0xfa = screen::TAG
+        //   0xf5 = files::DRAG         0xfb = wallpaper::TAG (requires Layout.wallpapers == true)
+        //   0xf6 = files::LAZY
+        // Rules:
+        // 1. Always negotiate a `Layout` capability flag BEFORE sending any new tag to peers.
+        // 2. Unknown high-bit tags (`first[0] >= 0x80`) MUST be drained and ignored here —
+        //    NEVER let them fall through to `Layout` JSON parsing or close the QUIC connection!
         let read = async {
             loop {
                 let mut rx = conn.accept_uni().await?;
@@ -491,6 +516,18 @@ pub(super) fn listen(tasks: &mut JoinSet<Event>, conn: quinn::Connection, id: Id
                         rx,
                     ));
                 }
+                if first[0] >= 0x80 {
+                    // Forward-compatibility guard: ignore unknown optional binary-tagged
+                    // streams from newer peers instead of failing Layout JSON parsing
+                    // and tearing down the QUIC session.
+                    let _ = timeout(Duration::from_secs(2), rx.read_to_end(1024 * 1024)).await;
+                    tracing::debug!(
+                        peer = %id,
+                        tag = format_args!("{:#04x}", first[0]),
+                        "ignoring unknown optional control stream tag from newer peer"
+                    );
+                    continue;
+                }
                 let mut bytes = first.to_vec();
                 bytes.extend(timeout(Duration::from_secs(5), rx.read_to_end(65535)).await??);
                 let layout: Layout = serde_json::from_slice(&bytes)?;
@@ -567,6 +604,7 @@ impl Hub {
         a.extended_keys = layout.extended_keys;
         a.extended_mouse = layout.extended_mouse;
         a.extended_gestures = layout.extended_gestures;
+        a.wallpapers = layout.wallpapers;
         a.audio_want = layout.audio_want;
         a.audio_allow = layout.audio_allow;
         a.audio_supported = layout.audio_supported;

@@ -178,6 +178,7 @@ struct Active {
     extended_keys: bool,
     extended_mouse: bool,
     extended_gestures: bool,
+    wallpapers: bool,
     audio_want: bool,
     audio_allow: bool,
     audio_supported: bool,

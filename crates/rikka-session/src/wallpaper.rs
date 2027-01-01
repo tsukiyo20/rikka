@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
+// PROTOCOL COMPATIBILITY IRON LAW:
+// `TAG = 0xfb` MUST only be sent after the peer advertises `Layout.wallpapers == true`.
+// Sending an unnegotiated tag to an older build (<= v1.5.0-beta.2) breaks Layout JSON
+// parsing and triggers an infinite disconnect/reconnect loop.
 pub(super) const TAG: u8 = 0xfb;
 /// Up to 8 displays * ~48 KiB JPEG + JSON framing overhead.
 pub(super) const MAX_WIRE_BYTES: usize = 512 * 1024;
@@ -342,7 +346,7 @@ impl Hub {
         let hash = wire_hash(&self.wallpapers.local_wire);
         let msg = encode_wire_message(&self.wallpapers.local_wire);
         for (id, a) in &self.live {
-            if a.state != State::Connected {
+            if a.state != State::Connected || !a.wallpapers {
                 continue;
             }
             if self.wallpapers.sent.get(id) == Some(&(a.generation, hash)) {

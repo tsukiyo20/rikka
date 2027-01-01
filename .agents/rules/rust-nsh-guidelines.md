@@ -32,5 +32,11 @@ matching project skill under `.agents/skills/` (`rikka-ui-ux`, `rikka-ffi-safety
 
 4. **PR Scope, Protocol Compatibility & Multi-Device Design**
    - **One PR, One Purpose:** Every feature, bug fix, refactor, or doc update goes in its own focused PR; never combine multiple unrelated changes into one PR.
-   - **Protocol Compatibility:** Keep minor releases backward-compatible via optional `#[serde(default)]` capability fields in `Layout`. Never silently drop peers with an incompatible major protocol version—surface clear update direction and disable retry loops on version mismatch.
    - **N-Device UX:** Always design UI/UX and interactions for 2+ (3 or more) connected devices, never assuming only a single peer exists.
+
+5. **Wire & Control Channel Compatibility (Iron Law — Mixed-Version Safety)**
+   - **Never send an unnegotiated QUIC uni-stream `TAG` (`0x80..=0xFF`):** Before sending any new binary-tagged control/feature stream (e.g. `wallpaper::TAG`, `screen::TAG`, `media::TAG`), the peer MUST advertise support via an opt-in `#[serde(default)]` boolean in `Layout` (`crates/rikka-session/src/layout.rs`), and the sender MUST check `peer.<capability> == true`. Older builds that do not recognize a new tag will fail `Layout` JSON parsing and close the QUIC connection in an infinite disconnect/reconnect loop.
+   - **Strict additive `Layout` evolution:** All new fields added to `Layout` MUST carry `#[serde(default)]`. Never rename serialized keys, change existing field types, or add required fields without a major protocol bump.
+   - **Forward-safe stream dispatch:** In `layout::listen`, `Layout` JSON always begins with `{`. Any unknown high-bit tag (`first[0] >= 0x80`) or malformed optional feature payload MUST be drained, logged, and ignored (`continue`)—NEVER call `conn.close(...)` on an unknown optional stream.
+   - **Unique TAG registry & mixed-version test:** Check the reserved TAG table in `crates/rikka-session/src/layout.rs` (`0xf1..=0xfb`) before allocating a new byte, and always keep mixed-version compatibility (new peer ↔ older peer without the capability bit) tested.
+   - **Incompatible major protocol version:** Never silently drop peers with an incompatible major protocol version—surface clear update direction and disable retry loops on version mismatch.
