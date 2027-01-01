@@ -42,13 +42,13 @@ fn stat_chip(label: &'static str, value: String) -> View {
         )
 }
 
-fn render_chart_svg(samples: &[LinkSample]) -> String {
-    const W: f32 = 460.0;
+fn render_chart_svg(samples: &[LinkSample]) -> (String, u32) {
+    const W: f32 = 428.0;
     const H: f32 = 152.0;
-    const PAD_L: f32 = 34.0;
-    const PAD_R: f32 = 10.0;
-    const PAD_T: f32 = 12.0;
-    const PAD_B: f32 = 18.0;
+    const PAD_L: f32 = 4.0;
+    const PAD_R: f32 = 8.0;
+    const PAD_T: f32 = 10.0;
+    const PAD_B: f32 = 10.0;
     let plot_w = W - PAD_L - PAD_R;
     let plot_h = H - PAD_T - PAD_B;
 
@@ -59,7 +59,7 @@ fn render_chart_svg(samples: &[LinkSample]) -> String {
         .unwrap_or(10)
         .max(10);
     // Round Y-axis ceiling to a clean tick.
-    let y_max = if max_val <= 10 {
+    let y_max_u32 = if max_val <= 10 {
         10
     } else if max_val <= 20 {
         20
@@ -69,7 +69,8 @@ fn render_chart_svg(samples: &[LinkSample]) -> String {
         100
     } else {
         max_val.div_ceil(50) * 50
-    } as f32;
+    };
+    let y_max = y_max_u32 as f32;
 
     let mut out = String::with_capacity(4096);
     out.push_str(&format!(
@@ -79,10 +80,10 @@ fn render_chart_svg(samples: &[LinkSample]) -> String {
         r##"<defs><linearGradient id="rttFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0A84FF" stop-opacity="0.28"/><stop offset="100%" stop-color="#0A84FF" stop-opacity="0.02"/></linearGradient></defs>"##,
     );
 
-    // Three horizontal gridlines (top, mid, baseline)
+    // Three horizontal gridlines (top, mid, baseline); axis ticks are rendered
+    // natively via NSH `text()` so `usvg` never attempts font lookup.
     for (idx, frac) in [0.0f32, 0.5, 1.0].into_iter().enumerate() {
         let y = PAD_T + plot_h * frac;
-        let label = ((1.0 - frac) * y_max).round() as u32;
         let dash = if idx == 2 {
             ""
         } else {
@@ -91,11 +92,6 @@ fn render_chart_svg(samples: &[LinkSample]) -> String {
         out.push_str(&format!(
             r##"<line x1="{PAD_L:.1}" y1="{y:.1}" x2="{:.1}" y2="{y:.1}" stroke="#8E8E93" stroke-opacity="0.28" stroke-width="1"{dash}/>"##,
             W - PAD_R
-        ));
-        out.push_str(&format!(
-            r##"<text x="{:.1}" y="{:.1}" text-anchor="end" font-size="10" fill="#8E8E93" font-family="sans-serif">{label}</text>"##,
-            PAD_L - 6.0,
-            y + 3.5
         ));
     }
 
@@ -148,7 +144,7 @@ fn render_chart_svg(samples: &[LinkSample]) -> String {
     }
 
     out.push_str("</svg>");
-    out
+    (out, y_max_u32)
 }
 
 pub(super) fn modal(
@@ -355,7 +351,12 @@ pub(super) fn modal(
                                 .unwrap_or(0);
                             let max_loss =
                                 samples.iter().map(|s| s.loss_permille).max().unwrap_or(0);
-                            let markup = render_chart_svg(&samples);
+                            let (markup, y_max) = render_chart_svg(&samples);
+                            let axis_tick = |value: u32| {
+                                text(value.to_string())
+                                    .text_size(px(10.))
+                                    .text_color(theme::muted())
+                            };
                             view()
                                 .flex_col()
                                 .gap(px(8.))
@@ -366,10 +367,24 @@ pub(super) fn modal(
                                         .bg(theme::surface())
                                         .border_1()
                                         .border_color(theme::card_border())
+                                        .flex_row()
                                         .items_center()
+                                        .gap(px(6.))
+                                        .child(
+                                            view()
+                                                .w(px(26.))
+                                                .h(px(144.))
+                                                .py(px(2.))
+                                                .flex_col()
+                                                .items_end()
+                                                .justify_between()
+                                                .child(axis_tick(y_max))
+                                                .child(axis_tick(y_max / 2))
+                                                .child(axis_tick(0)),
+                                        )
                                         .child(
                                             svg(ImageSrc::svg_markup(&markup))
-                                                .w(px(460.))
+                                                .w(px(428.))
                                                 .h(px(152.)),
                                         ),
                                 )
@@ -434,9 +449,11 @@ mod tests {
                 effective_hz: 500,
             },
         ];
-        let svg_str = render_chart_svg(&samples);
+        let (svg_str, y_max) = render_chart_svg(&samples);
+        assert_eq!(y_max, 50);
         assert!(svg_str.contains("<polyline"));
         assert!(svg_str.contains("#FF9F0A")); // peak RTT spike marker
         assert!(svg_str.contains("#FF453A")); // packet loss dot
+        assert!(!svg_str.contains("<text"));
     }
 }
