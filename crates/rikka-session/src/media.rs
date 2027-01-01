@@ -8,6 +8,9 @@ use rikka_audio::NowPlaying;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+// PROTOCOL COMPATIBILITY IRON LAW:
+// See `layout.rs::listen` for the full QUIC uni-stream TAG registry (0xf1..=0xfb).
+// Optional media metadata must never tear down a QUIC session on parse error or version skew.
 pub(super) const TAG: u8 = 0xf9;
 // 256 KiB artwork serialized as a serde_json byte array takes up to ~1 MiB.
 pub(super) const MAX_WIRE_BYTES: usize = 1024 * 1024;

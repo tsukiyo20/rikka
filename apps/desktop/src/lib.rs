@@ -396,27 +396,10 @@ pub fn App() -> impl IntoElement {
         };
         let wp_displays = displays.clone();
         display_dispatch(Command::ReportLocalDisplays(displays));
-        #[cfg(target_os = "macos")]
-        {
-            let wps = wallpaper::read_local_wallpapers(&wp_displays);
-            if !wps.is_empty() {
-                display_dispatch(Command::ReportLocalWallpapers(wps));
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let wp_send = display_dispatch.clone();
-            spawn(async move {
-                let wps = nsh_core::element::blocking(move || {
-                    wallpaper::read_local_wallpapers(&wp_displays)
-                })
-                .await
-                .unwrap_or_default();
-                if !wps.is_empty() {
-                    wp_send(Command::ReportLocalWallpapers(wps));
-                }
-            });
-        }
+        let wp_send = display_dispatch.clone();
+        wallpaper::read_local_wallpapers_async(wp_displays, move |wps| {
+            wp_send(Command::ReportLocalWallpapers(wps));
+        });
         monitors::refresh();
         monitors::profiles::refresh_async();
     });

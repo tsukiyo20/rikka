@@ -7,25 +7,46 @@ use rikka_session::DisplayInfo;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// Collects `display_id -> wallpaper file path` for the given local displays.
-/// Must be called on the UI main thread on macOS (returns empty map if called
-/// off the main thread).
-pub fn read_local_wallpapers(displays: &[DisplayInfo]) -> BTreeMap<String, PathBuf> {
+/// Collects `display_id -> wallpaper file path` for the given local displays
+/// asynchronously, hopping to the macOS AppKit main queue when invoked from
+/// NSH's non-main engine thread.
+pub fn read_local_wallpapers_async(
+    displays: Vec<DisplayInfo>,
+    on_done: impl FnOnce(BTreeMap<String, PathBuf>) + Send + 'static,
+) {
     if displays.is_empty() {
-        return BTreeMap::new();
+        return;
     }
     #[cfg(target_os = "macos")]
     {
-        mac::read(displays)
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+            let map = mac::read_on_main(mtm, &displays);
+            if !map.is_empty() {
+                on_done(map);
+            }
+        } else {
+            dispatch2::DispatchQueue::main().exec_async(move || {
+                if let Some(mtm) = objc2::MainThreadMarker::new() {
+                    let map = mac::read_on_main(mtm, &displays);
+                    if !map.is_empty() {
+                        on_done(map);
+                    }
+                }
+            });
+        }
     }
     #[cfg(windows)]
     {
-        win::read(displays)
+        std::thread::spawn(move || {
+            let map = win::read(&displays);
+            if !map.is_empty() {
+                on_done(map);
+            }
+        });
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
-        let _ = displays;
-        BTreeMap::new()
+        let _ = (displays, on_done);
     }
 }
 
@@ -73,10 +94,10 @@ mod mac {
     use std::panic::AssertUnwindSafe;
     use std::path::PathBuf;
 
-    pub(super) fn read(displays: &[DisplayInfo]) -> BTreeMap<String, PathBuf> {
-        let Some(mtm) = MainThreadMarker::new() else {
-            return BTreeMap::new();
-        };
+    pub(super) fn read_on_main(
+        mtm: MainThreadMarker,
+        displays: &[DisplayInfo],
+    ) -> BTreeMap<String, PathBuf> {
         let caught = objc2::exception::catch(AssertUnwindSafe(|| {
             let ns_screens = NSScreen::screens(mtm);
             let count = ns_screens.count();

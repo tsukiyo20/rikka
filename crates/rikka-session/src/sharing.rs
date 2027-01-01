@@ -75,6 +75,7 @@ impl Hub {
                 audio_routes: s.options.audio_routes.clone(),
                 audio_routes_rev: s.options.audio_routes_rev,
                 key_remap_profiles: s.options.key_remap_profiles.clone(),
+                wallpapers: true,
                 relay,
                 app_version: local.app_version.clone(),
                 neighbors: s

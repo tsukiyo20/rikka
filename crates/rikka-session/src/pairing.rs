@@ -298,6 +298,7 @@ impl Hub {
                 extended_keys: false,
                 extended_mouse: false,
                 extended_gestures: false,
+                wallpapers: false,
                 audio_want: false,
                 audio_allow: false,
                 audio_supported: false,
