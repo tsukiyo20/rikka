@@ -75,7 +75,7 @@ pub(super) struct Sharing {
     pub locate_cursor: bool,
     pub locate_cursor_shortcut: String,
     pub corners: bool,
-    pub edge_delay_ms: u16,
+    pub edge_delay_ms: Option<u16>,
     pub edge_modifier: EdgeModifier,
     pub fullscreen: bool,
     pub fullscreen_ignored_apps: Vec<AppIdentity>,
@@ -112,7 +112,7 @@ pub(super) fn sharing(s: &Snapshot) -> Sharing {
         locate_cursor: s.options.locate_cursor,
         locate_cursor_shortcut: s.options.locate_cursor_shortcut.clone(),
         corners: s.options.corners,
-        edge_delay_ms: s.options.edge_delay_ms,
+        edge_delay_ms: (!s.options.edge_double_bump).then_some(s.options.edge_delay_ms),
         edge_modifier: s.options.edge_modifier,
         fullscreen: s.options.fullscreen,
         fullscreen_ignored_apps: s.options.fullscreen_ignored_apps.clone(),
@@ -287,6 +287,9 @@ mod tests {
         assert!(prev != sharing(&s));
         let prev = sharing(&s);
         s.options.edge_delay_ms = 200;
+        assert!(prev != sharing(&s));
+        let prev = sharing(&s);
+        s.options.edge_double_bump = true;
         assert!(prev != sharing(&s));
         let prev = sharing(&s);
         s.options.edge_modifier = EdgeModifier::Ctrl;

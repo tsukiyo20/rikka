@@ -346,14 +346,19 @@ pub fn page(
                 crate::ui::choice_menu(
                     t.edge_delay_title,
                     [
-                        (t.edge_delay_instant, 0u16),
-                        ("100 ms", 100),
-                        ("200 ms", 200),
-                        ("350 ms", 350),
-                        ("500 ms", 500),
+                        (t.edge_delay_instant, Some(0u16)),
+                        (t.edge_double_bump, None),
+                        ("100 ms", Some(100)),
+                        ("200 ms", Some(200)),
+                        ("350 ms", Some(350)),
+                        ("500 ms", Some(500)),
                     ],
                     s.edge_delay_ms,
-                    move |ms| edge_delay_dispatch(Command::SetEdgeDelayMs(ms)),
+                    move |ms| {
+                        edge_delay_dispatch(
+                            ms.map_or(Command::SetEdgeDoubleBump, Command::SetEdgeDelayMs),
+                        )
+                    },
                 ),
             ))
             .child(line())
@@ -955,6 +960,8 @@ mod tests {
         app.press("500 Hz").unwrap();
         app.choose_menu_item("1000 Hz").unwrap();
 
+        app.press("立即跨屏").unwrap();
+        app.choose_menu_item("双次碰边").unwrap();
         app.press("保护屏幕四角").unwrap();
         app.press("全屏时锁定鼠标").unwrap();
         app.press("自动同步锁屏").unwrap();
@@ -980,6 +987,7 @@ mod tests {
                     edge: Edge::Right,
                     hz: 1000
                 }),
+                Command::SetEdgeDoubleBump,
                 Command::SetCorners(false),
                 Command::SetFullscreen(true),
                 Command::SetSyncLock(true),

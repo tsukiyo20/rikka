@@ -214,3 +214,88 @@ async fn worker_failure_is_isolated_from_other_peers() -> Result<()> {
     assert_eq!(a.hub.shares[healthy].generation, original);
     Ok(())
 }
+
+fn stalled_share(_: quinn::Connection, _: bool, _: ShareConfig, stop: StopHandle) -> ShareFuture {
+    Box::pin(async move {
+        stop.cancelled().await;
+        Ok(())
+    })
+}
+
+#[tokio::test]
+async fn stalled_start_retries_only_after_cleanup_on_the_same_connection() -> Result<()> {
+    let (mut a, mut b) = connected(stalled_share).await?;
+    let id = &b.local.id.clone();
+    let links = (link(&a), link(&b));
+    let old = &a.hub.shares[id];
+    let generation = old.generation;
+    let deadline = old.started + Duration::from_secs(16);
+    a.hub
+        .cancel_stalled_inputs(deadline - Duration::from_millis(1));
+    assert!(!old.stop.is_stopped());
+    a.hub.cancel_stalled_inputs(deadline);
+    assert!(old.stop.is_stopped());
+    assert_eq!(a.hub.shares[id].generation, generation);
+    a.hub.run_share = mock_share;
+    a.until(|h| !h.shares.contains_key(id)).await?;
+    b.until(|h| h.shares.is_empty()).await?;
+    tokio::try_join!(
+        a.until(|h| h.shares.contains_key(id)),
+        b.until(|h| !h.shares.is_empty())
+    )?;
+    tokio::task::yield_now().await;
+    assert_ne!(a.hub.shares[id].generation, generation);
+    a.hub
+        .cancel_stalled_inputs(deadline + Duration::from_secs(600));
+    assert!(!a.hub.shares[id].stop.is_stopped());
+    assert_eq!(links, (link(&a), link(&b)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn edge_preference_updates_without_restarting_hooks() -> Result<()> {
+    use std::sync::atomic::Ordering;
+    let (mut a, b) = connected(mock_share).await?;
+    let id = &b.local.id;
+    let old = &a.hub.shares[id];
+    let generation = old.generation;
+    let mode = old.stop.edge_delay_ms.clone();
+    assert_eq!(mode.load(Ordering::Acquire), 0);
+    a.command(Command::SetEdgeDoubleBump);
+    assert_eq!(mode.load(Ordering::Acquire), StopHandle::DOUBLE_BUMP);
+    let mut prefs = serde_json::to_value(&a.hub.vault.options)?;
+    assert!(serde_json::from_value::<Options>(prefs.clone())?.edge_double_bump);
+    prefs.as_object_mut().unwrap().remove("edge_double_bump");
+    assert!(!serde_json::from_value::<Options>(prefs)?.edge_double_bump);
+    a.command(Command::SetEdgeDelayMs(200));
+    assert_eq!(mode.load(Ordering::Acquire), 200);
+    assert_eq!(a.hub.shares[id].generation, generation);
+    Ok(())
+}
+
+#[tokio::test]
+async fn rescan_is_bounded_and_only_for_unresolved_trusted_losses() -> Result<()> {
+    let (mut a, b) = connected(mock_share).await?;
+    let id = &b.local.id;
+    let mut d = discovery::Discovery::default();
+    let t = Instant::now();
+    let due = t + Duration::from_secs(6);
+    d.link_lost(id, Disconnect::Timeout, t);
+    assert!(!d.needs_rescan(&a.hub, due)); // reconnected
+    a.hub.live.remove(id);
+    d.link_lost(id, Disconnect::Peer, t);
+    assert!(!d.needs_rescan(&a.hub, due));
+    d.link_lost(id, Disconnect::Transport, t);
+    assert!(!d.needs_rescan(&a.hub, t));
+    assert!(d.needs_rescan(&a.hub, due));
+    d.link_lost(id, Disconnect::Timeout, due);
+    assert!(!d.needs_rescan(&a.hub, due + Duration::from_secs(10)));
+    a.hub.vault.options.all_paused = true;
+    assert!(!d.needs_rescan(&a.hub, due + Duration::from_secs(61)));
+    a.hub.vault.options.all_paused = false;
+    assert!(!d.needs_rescan(&a.hub, due + Duration::from_secs(62)));
+    d.link_lost(id, Disconnect::Transport, t);
+    a.hub.vault.trusted.remove(id);
+    assert!(!d.needs_rescan(&a.hub, due + Duration::from_secs(70)));
+    Ok(())
+}

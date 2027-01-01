@@ -40,6 +40,7 @@ pub enum Command {
     DeletePreset(String),
     SetCorners(bool),
     SetEdgeDelayMs(u16),
+    SetEdgeDoubleBump,
     SetEdgeModifier(EdgeModifier),
     SetFullscreen(bool),
     AddFullscreenIgnoredApp(AppIdentity),
@@ -540,6 +541,7 @@ impl Hub {
             cmd @ (Command::SetupDone(_)
             | Command::SetCorners(_)
             | Command::SetEdgeDelayMs(_)
+            | Command::SetEdgeDoubleBump
             | Command::SetEdgeModifier(_)
             | Command::SetFullscreen(_)
             | Command::AddFullscreenIgnoredApp(_)

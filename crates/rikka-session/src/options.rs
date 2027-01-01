@@ -103,6 +103,8 @@ pub struct Options {
     /// Minimum dwell time at a crossing edge in milliseconds (`0` = instant).
     #[serde(default)]
     pub edge_delay_ms: u16,
+    #[serde(default)]
+    pub edge_double_bump: bool,
     /// Optional modifier key that must be held to cross a screen edge.
     #[serde(default)]
     pub edge_modifier: EdgeModifier,
@@ -217,6 +219,7 @@ impl Default for Options {
             automation_paused: false,
             corners: true,
             edge_delay_ms: 0,
+            edge_double_bump: false,
             edge_modifier: EdgeModifier::None,
             fullscreen: false,
             fullscreen_ignored_apps: Vec::new(),
@@ -288,7 +291,11 @@ impl Hub {
         match cmd {
             Command::SetupDone(v) => next.options.setup_done = v,
             Command::SetCorners(v) => next.options.corners = v,
-            Command::SetEdgeDelayMs(ms) => next.options.edge_delay_ms = ms.min(2000),
+            Command::SetEdgeDelayMs(ms) => {
+                next.options.edge_delay_ms = ms.min(2000);
+                next.options.edge_double_bump = false;
+            }
+            Command::SetEdgeDoubleBump => next.options.edge_double_bump = true,
             Command::SetEdgeModifier(m) => next.options.edge_modifier = m,
             Command::SetFullscreen(v) => next.options.fullscreen = v,
             Command::AddFullscreenIgnoredApp(app) => {

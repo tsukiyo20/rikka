@@ -164,6 +164,16 @@ impl Hub {
             };
             let permissions = |stop: &StopHandle| {
                 use std::sync::atomic::Ordering::Release;
+                stop.edge_delay_ms.store(
+                    if s.options.edge_double_bump {
+                        StopHandle::DOUBLE_BUMP
+                    } else {
+                        s.options.edge_delay_ms.min(2000)
+                    },
+                    Release,
+                );
+                stop.edge_modifier
+                    .store(s.options.edge_modifier.to_u8(), Release);
                 let edge_drop_ready = a.direct.enabled
                     || (s.options.edge_drag_drop && a.files && a.direct.edge_drop != Some(false));
                 stop.enable_file_drop(
@@ -231,14 +241,7 @@ impl Hub {
             session
                 .stop
                 .set_fullscreen(s.options.fullscreen && !self.automation.fullscreen_bypass);
-            session.stop.edge_delay_ms.store(
-                s.options.edge_delay_ms,
-                std::sync::atomic::Ordering::Relaxed,
-            );
-            session.stop.edge_modifier.store(
-                s.options.edge_modifier.to_u8(),
-                std::sync::atomic::Ordering::Relaxed,
-            );
+
             session
                 .stop
                 .peer_drag

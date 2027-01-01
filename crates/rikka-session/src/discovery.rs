@@ -44,6 +44,9 @@ impl Drop for Active {
 #[derive(Default)]
 pub(super) struct Discovery {
     active: Option<Active>,
+    lost: std::collections::BTreeSet<super::Id>,
+    rescan_at: Option<Instant>,
+    last_rescan: Option<Instant>,
     retry: Option<Instant>,
     // An empty LAN alone never proves denial. Limit speculative retries.
     warmup: usize,
@@ -74,7 +77,46 @@ impl Discovery {
         self.refresh(local, hub);
     }
 
+    // Let ordinary QUIC reconnects win first. Coalesce simultaneous failures
+    // and never refresh for intentional peer shutdowns or stale sessions.
+    pub(super) fn link_lost(&mut self, id: &str, reason: super::Disconnect, now: Instant) {
+        if matches!(
+            reason,
+            super::Disconnect::Timeout | super::Disconnect::Transport
+        ) {
+            self.lost.insert(id.to_owned());
+            let due = now + Duration::from_secs(6);
+            self.rescan_at.get_or_insert(
+                self.last_rescan
+                    .map_or(due, |t| due.max(t + Duration::from_secs(60))),
+            );
+        }
+    }
+
+    pub(super) fn needs_rescan(&mut self, hub: &Hub, now: Instant) -> bool {
+        if self.lost.is_empty() {
+            return false;
+        }
+        self.lost.retain(|id| {
+            !hub.vault.options.all_paused
+                && hub.vault.trusted.contains_key(id)
+                && !hub.live.contains_key(id)
+        });
+        if self.lost.is_empty() {
+            self.rescan_at = None;
+            return false;
+        }
+        if self.rescan_at.is_none_or(|at| now < at) || hub.network_denied || self.retry.is_some() {
+            return false;
+        }
+        self.rescan_at = None;
+        self.last_rescan = Some(now);
+        true
+    }
+
     pub fn refresh(&mut self, local: &Local, hub: &mut Hub) {
+        self.lost.clear();
+        self.rescan_at = None;
         hub.lan_available = paths::lan_available();
         // Keep a functioning browser if the replacement fails to bind.
         match Active::start(local) {
@@ -144,6 +186,30 @@ impl Discovery {
         if self.check_again.is_some_and(|at| now >= at) {
             self.check_again = None;
             self.check_policy();
+        }
+        if self.needs_rescan(hub, now) {
+            // Preserve unrelated candidates and their backoff. Never replace
+            // the QUIC endpoint, even if the new mDNS daemon fails to bind.
+            hub.lan_available = paths::lan_available();
+            if hub.lan_available == Some(false) {
+                self.rescan_at = Some(now + Duration::from_secs(6));
+            } else {
+                match Active::start(local) {
+                    Ok(next) => {
+                        self.active = Some(next);
+                        hub.discovery_running = true;
+                        for id in &self.lost {
+                            hub.found.remove(id);
+                            hub.retry.remove(id);
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error,"keeping existing LAN discovery after network loss")
+                    }
+                }
+                self.lost.clear();
+                self.check_policy();
+            }
         }
         if self.retry.is_some_and(|at| now >= at) {
             let all_trusted_live = !hub.vault.trusted.is_empty()

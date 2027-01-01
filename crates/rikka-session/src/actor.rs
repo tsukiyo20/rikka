@@ -498,7 +498,15 @@ pub(super) async fn run_actor(
                 });
             }
             Some(event) = tasks.join_next() => match event {
-                Ok(event) => hub.handle(event, &local, &mut tasks),
+                Ok(event) => {
+                    if let Event::Closed(id, generation) = &event
+                        && let Some(peer) = hub.live.get(id)
+                        && peer.generation == *generation && peer.state == State::Connected
+                    {
+                        discovery.link_lost(id, Disconnect::reason(&peer.conn), Instant::now());
+                    }
+                    hub.handle(event, &local, &mut tasks);
+                }
                 Err(err) => {
                     if let Some(event) = hub.failed_worker(err.id()) {
                         hub.handle(event,&local,&mut tasks);
@@ -583,6 +591,7 @@ fn maintain(
         });
     }
     hub.retry_permissions();
+    hub.cancel_stalled_inputs(now);
     hub.prune_stale_partials(now);
     hub.retry_layouts(local, tasks);
     hub.poll_local_media(tasks);
