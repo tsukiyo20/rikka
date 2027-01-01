@@ -2,44 +2,44 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "fc067afb3b7abdd3692700cdf8f579c92c050f767fcf56e10670354109ab1759",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/notes.ja.md"
+      "sha256": "687df7e59e73ca11c16b5f789d6306c77d5477f1edae8b019b2213c272b8ec38",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.4/notes.ja.md"
     },
     "ko": {
-      "sha256": "ae6ee25348f530c947c1c3ca09f7dbe3d6a2e293bb46b0d3d535a63cc023a2b6",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/notes.ko.md"
+      "sha256": "9908fedbd167358a91a641fec0670a90115a8db9bb1f5a3a3078eb18751e7125",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.4/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "850a5561537eb5f479aaf39b1381942e9bee0ae1b1bbd8100b608bd885745065",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/notes.zh-Hans.md"
+      "sha256": "0441cc85802dbf24afd5f4aeacfce322f9a3457853d371623b15b0e9929c85e2",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.4/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "fc0709b489897dab89c124e286b178f610a970bc01f628e7ef39c89f5245c21f",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/notes.zh-Hant.md"
+      "sha256": "f609663345140ccca651371d39ead343edd147758db91b78646cb75ab737c8f1",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.4/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's New in v1.5.0-beta.3\n\n- **Real desktop wallpaper previews on Workspace**: Displays on the 2D Workspace canvas now show each monitor's actual desktop wallpaper (synced across macOS and Windows over LAN with zero Screen Recording permission), with automatic dark scrim contrast and graceful fallback.\n- **Per-peer vertical scroll direction inversion**: Added an **Invert vertical scroll** toggle per device in Sharing so you can reverse up/down wheel direction when controlling a specific computer (ideal for offsetting macOS mouse-reverser tools such as Mos / LinearMouse or matching Natural Scrolling preferences).\n- **UI polish**: Tightened the Chinese QQ community group caption in General settings.\n",
+  "notes": "## What's Fixed in v1.5.0-beta.4\n\n- **Fixed mixed-version disconnect/reconnect loop**: Wallpaper thumbnail streams (`0xfb`) are now strictly gated behind `Layout.wallpapers` capability negotiation so updating one computer before another never drops the connection. Also added a forward-compatibility guard in the QUIC control listener so unknown future optional streams are safely ignored instead of closing the session.\n- **Fixed macOS local wallpaper preview**: Dispatched `NSWorkspace` screen wallpaper queries onto the macOS AppKit main queue so local Mac displays show their real desktop wallpapers on the Workspace canvas and sync them to paired Windows PCs.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "d545e61c1a98c0d9bfe52aa680d9c9ed972344f6a314c6d87c8e7a87542990ec",
-      "size": 19105223,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/Rikka-1.5.0-beta.3-macos-aarch64.tar.gz"
+      "sha256": "aeed6e238d9f4ebce84dc1b0369cb71be3e75ab690a7f01f53bb06c63d796d76",
+      "size": 19113156,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.4/Rikka-1.5.0-beta.4-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "4e5c5915f9f1afcfe7c0457e4af9e3ac0b5138a8457a7eddf1eb60a97e615562",
-      "size": 20784990,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/Rikka-1.5.0-beta.3-macos-x86_64.tar.gz"
+      "sha256": "498c7f905c5e037fa4529029475b6601cced6ad7ffe33f5902d6539a6f1dcabd",
+      "size": 20781742,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.4/Rikka-1.5.0-beta.4-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "328b3a8666dbad8e24907bc84ea509f339d48153896f186b3caac32a51409fac",
-      "size": 37640475,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/Rikka-1.5.0-beta.3-windows-x86_64.zip"
+      "sha256": "01ad874b88b61458de67b27113ec2e5f34d6451b922be91f7bd93f6c739704f0",
+      "size": 37629724,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.4/Rikka-1.5.0-beta.4-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "7a612b8f6d8f1c38ffedcecaea76749552c3e853e3d37d37ce7a4e783c040bda",
-      "size": 43107328,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/Rikka-1.5.0-beta.3-windows-x86_64.msi"
+      "sha256": "4e5431f01b350356b162e03cb0b07319ba3deefce25d7aa7c3fd751053b82f60",
+      "size": 43097088,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.4/Rikka-1.5.0-beta.4-windows-x86_64.msi"
     }
   },
-  "version": "1.5.0-beta.3"
+  "version": "1.5.0-beta.4"
 }
