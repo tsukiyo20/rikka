@@ -42,7 +42,7 @@ fn timestamp_stem() -> String {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    format!("Rikka-Clipboard-{secs}")
+    format!("rikka-Clipboard-{secs}")
 }
 
 /// Save raw clipboard bytes (e.g. PNG or UTF-8 text from a cached remote
@@ -125,10 +125,10 @@ mod tests {
     #[test]
     fn write_unique_avoids_collisions_and_writes_bytes() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        let p1 = write_unique(dir.path(), "Rikka-Clipboard-1", "txt", b"first")?;
-        let p2 = write_unique(dir.path(), "Rikka-Clipboard-1", "txt", b"second")?;
-        assert_eq!(p1.file_name().unwrap(), "Rikka-Clipboard-1.txt");
-        assert_eq!(p2.file_name().unwrap(), "Rikka-Clipboard-1 (2).txt");
+        let p1 = write_unique(dir.path(), "rikka-Clipboard-1", "txt", b"first")?;
+        let p2 = write_unique(dir.path(), "rikka-Clipboard-1", "txt", b"second")?;
+        assert_eq!(p1.file_name().unwrap(), "rikka-Clipboard-1.txt");
+        assert_eq!(p2.file_name().unwrap(), "rikka-Clipboard-1 (2).txt");
         assert_eq!(std::fs::read(&p1)?, b"first");
         assert_eq!(std::fs::read(&p2)?, b"second");
         Ok(())

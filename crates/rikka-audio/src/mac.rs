@@ -290,7 +290,7 @@ fn catch_objc<T>(
 }
 
 impl SystemAudioCapture {
-    /// Start capturing global macOS system audio (excluding Rikka itself to
+    /// Start capturing global macOS system audio (excluding rikka itself to
     /// prevent echo/feedback loops).
     pub fn start(
         epoch: u16,
@@ -490,7 +490,7 @@ fn create_tap_description(
     tap_cls: &AnyClass,
     mute_local: bool,
 ) -> Result<*mut AnyObject, AudioError> {
-    // Exclude our own process object so Rikka playback never feeds back.
+    // Exclude our own process object so rikka playback never feeds back.
     let excluded: Retained<NSArray<NSNumber>> = if let Some(obj_id) = self_process_object_id() {
         NSArray::from_retained_slice(&[NSNumber::new_u32(obj_id)])
     } else {
@@ -513,7 +513,7 @@ fn create_tap_description(
         }
         let _: () = msg_send![init, setMuteBehavior: mute_behavior];
         let _: () = msg_send![init, setPrivate: true];
-        let name = NSString::from_str("Rikka Audio Tap");
+        let name = NSString::from_str("rikka Audio Tap");
         let _: () = msg_send![init, setName: &*name];
         Ok(init)
     }
@@ -525,7 +525,7 @@ fn build_aggregate_dict(tap_uid: *mut AnyObject) -> Result<*mut AnyObject, Audio
     };
     let uuid = NSUUID::UUID().UUIDString();
     let agg_uid = NSString::from_str(&format!("com.rikka.audiotap.{uuid}"));
-    let agg_name = NSString::from_str("Rikka Audio Capture");
+    let agg_name = NSString::from_str("rikka Audio Capture");
 
     // SAFETY: Constructs a standard Foundation NSMutableDictionary for CoreAudio.
     unsafe {

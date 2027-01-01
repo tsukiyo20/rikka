@@ -37,25 +37,25 @@ write_lproj() {
 EOF
 }
 write_lproj "en" \
-  "Rikka saves files received from paired computers to your Desktop when selected." \
-  "Rikka saves received files to your Downloads folder so you can view or drag them into apps." \
-  "Rikka uses the local network to discover nearby computers and connect to your paired devices."
+  "rikka saves files received from paired computers to your Desktop when selected." \
+  "rikka saves received files to your Downloads folder so you can view or drag them into apps." \
+  "rikka uses the local network to discover nearby computers and connect to your paired devices."
 write_lproj "zh-Hans" \
-  "Rikka 会将配对设备发来的文件保存到你选择的桌面。" \
-  "Rikka 会将接收的文件保存到下载目录，方便你查看或拖入应用。" \
-  "Rikka 使用本地网络查找附近的电脑并连接你已配对的设备。"
+  "rikka 会将配对设备发来的文件保存到你选择的桌面。" \
+  "rikka 会将接收的文件保存到下载目录，方便你查看或拖入应用。" \
+  "rikka 使用本地网络查找附近的电脑并连接你已配对的设备。"
 write_lproj "zh-Hant" \
-  "Rikka 會將配對裝置傳來的檔案儲存到你選擇的桌面。" \
-  "Rikka 會將接收的檔案儲存到下載目錄，方便你檢視或拖入應用程式。" \
-  "Rikka 使用區域網路尋找附近的電腦並連線至你已配對的裝置。"
+  "rikka 會將配對裝置傳來的檔案儲存到你選擇的桌面。" \
+  "rikka 會將接收的檔案儲存到下載目錄，方便你檢視或拖入應用程式。" \
+  "rikka 使用區域網路尋找附近的電腦並連線至你已配對的裝置。"
 write_lproj "ja" \
-  "Rikka はペアリング済みデバイスから受信したファイルをデスクトップに保存します。" \
-  "Rikka は受信したファイルをダウンロードフォルダに保存します。" \
-  "Rikka はローカルネットワークを使用して近くのコンピュータを検索し、ペアリング済みデバイスに接続します。"
+  "rikka はペアリング済みデバイスから受信したファイルをデスクトップに保存します。" \
+  "rikka は受信したファイルをダウンロードフォルダに保存します。" \
+  "rikka はローカルネットワークを使用して近くのコンピュータを検索し、ペアリング済みデバイスに接続します。"
 write_lproj "ko" \
-  "Rikka는 페어링된 기기에서 받은 파일을 선택한 데스크탑에 저장합니다." \
-  "Rikka는 받은 파일을 다운로드 폴더에 저장합니다." \
-  "Rikka는 로컬 네트워크를 사용하여 근처 컴퓨터를 찾고 페어링된 기기에 연결합니다."
+  "rikka는 페어링된 기기에서 받은 파일을 선택한 데스크탑에 저장합니다." \
+  "rikka는 받은 파일을 다운로드 폴더에 저장합니다." \
+  "rikka는 로컬 네트워크를 사용하여 근처 컴퓨터를 찾고 페어링된 기기에 연결합니다."
 plist="$bundle/Contents/Info.plist"
 bash apps/desktop/release/mac-profile.sh "$plist"
 app_name="$(plutil -extract CFBundleName raw "$plist").app"

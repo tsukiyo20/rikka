@@ -144,7 +144,7 @@ fn exchange(path: &Path, request: &Request) -> io::Result<Reply> {
 
 pub fn request(id: &str, command: &Request) -> Reply {
     endpoint(id).and_then(|path|exchange(&path,command))
-        .map_err(|e|format!("No verified reply from Rikka ({e}). Check the profile and enable Command Line & Automation in Rikka’s General settings."))?
+        .map_err(|e|format!("No verified reply from rikka ({e}). Check the profile and enable Command Line & Automation in rikka’s General settings."))?
 }
 
 #[cfg(test)]

@@ -584,7 +584,7 @@ pub fn App() -> impl IntoElement {
                 app_items.push(MenuItem::separator());
                 app_items.push(MenuItem::role(MenuRole::Quit));
                 desktop::set_application_menu(vec![
-                    MenuItem::submenu("Rikka", app_items),
+                    MenuItem::submenu("rikka", app_items),
                     MenuItem::submenu(
                         t.menu_edit,
                         vec![
@@ -719,12 +719,16 @@ pub fn App() -> impl IntoElement {
                                     .gap(px(9.))
                                     .px(px(10.))
                                     .py(px(8.))
+                                    .accessible(true)
+                                    .label("rikka")
                                     .child(glyph(BRAND, 20., theme::ink()))
                                     .child(
-                                        text("Rikka")
-                                            .text_size(px(17.))
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(theme::ink()),
+                                        svg(nsh_core::element::ImageSrc::svg_markup(include_str!(
+                                            "../rikka-wordmark.svg"
+                                        )))
+                                        .w(px(62.))
+                                        .h(px(20.))
+                                        .text_color(theme::ink()),
                                     ),
                             )
                             .child(

@@ -32,7 +32,7 @@ fn build_expected(
     url: Option<&str>,
 ) -> Option<serde_json::Value> {
     let key = key.filter(|k| !k.is_empty())?;
-    let mut config = serde_json::json!({"id":"com.rikka.app","name":"Rikka",
+    let mut config = serde_json::json!({"id":"com.rikka.app","name":"rikka",
         "version":env!("CARGO_PKG_VERSION"),"publicKey":key});
     if let Some(repo) = repo.filter(|s| !s.is_empty()) {
         let base = match mirror
@@ -110,7 +110,7 @@ fn version_setting(
     version: &str,
     control: impl nsh_core::prelude::IntoElement,
 ) -> nsh_core::prelude::View {
-    crate::ui::setting_row("Rikka", version_label(version), control)
+    crate::ui::setting_row("rikka", version_label(version), control)
 }
 
 #[cfg(feature = "release-updates")]
@@ -141,7 +141,7 @@ fn manual_row(
         (_, Some(message)) => format!("{version} · {message}"),
         _ => version,
     };
-    setting_row("Rikka", subtitle, action(label, Kind::Quiet, check))
+    setting_row("rikka", subtitle, action(label, Kind::Quiet, check))
 }
 
 pub(crate) fn version_row(

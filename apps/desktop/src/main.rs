@@ -32,7 +32,7 @@ fn main() -> impl std::process::Termination {
     let result = platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<nsh_app_rikka::App>()),
         platform::AppOptions {
-            title: "Rikka".to_owned(),
+            title: "rikka".to_owned(),
             #[cfg(any(target_os = "macos", windows))]
             login_item: true,
             #[cfg(any(target_os = "linux", target_os = "windows"))]

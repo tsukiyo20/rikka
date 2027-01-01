@@ -10,7 +10,7 @@ const HELP: &str = "Usage: rikka <command>
   resume                            Lift the global pause
   lock-all                          Lock this computer and eligible connected peers
 
-Returns JSON. A queued action may still fail later. Start the Rikka desktop app first.";
+Returns JSON. A queued action may still fail later. Start the rikka desktop app first.";
 
 fn parse(args: &[String]) -> Option<Request> {
     match args {

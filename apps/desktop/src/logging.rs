@@ -176,7 +176,7 @@ pub fn init() {
         os = std::env::consts::OS,
         arch = std::env::consts::ARCH,
         elevated = crate::elevated::is_elevated(),
-        "Rikka desktop starting"
+        "rikka desktop starting"
     );
 }
 

@@ -325,7 +325,7 @@ pub fn install_ui(msi: &Path, stable: bool) -> Result<()> {
             "370",
             "270",
             "3",
-            "Rikka Setup",
+            "rikka Setup",
             first,
             default,
             cancel,
@@ -403,7 +403,7 @@ pub fn install_ui(msi: &Path, stable: bool) -> Result<()> {
             "370",
             "270",
             "3",
-            "Rikka Setup",
+            "rikka Setup",
             first,
             default,
             cancel,
@@ -488,7 +488,7 @@ pub fn install_ui(msi: &Path, stable: bool) -> Result<()> {
         "Next",
         "Next",
         "Cancel",
-        "Welcome to Rikka",
+        "Welcome to rikka",
         "Control your Mac, Windows, and Linux computers seamlessly with one mouse and keyboard.",
     );
     add_ctrl(
@@ -619,7 +619,7 @@ pub fn install_ui(msi: &Path, stable: bool) -> Result<()> {
         "Next",
         "Cancel",
         "Choose Install Location",
-        "Select the folder where Rikka should be installed.",
+        "Select the folder where rikka should be installed.",
     );
     add_ctrl(
         &dialogs,
@@ -672,7 +672,7 @@ pub fn install_ui(msi: &Path, stable: bool) -> Result<()> {
         118,
         330,
         42,
-        "{\\MutedFont}Rikka will be added to your Start menu. You can configure launch at login and pair nearby computers when you first open Rikka.",
+        "{\\MutedFont}rikka will be added to your Start menu. You can configure launch at login and pair nearby computers when you first open rikka.",
         "",
         "",
         3,
@@ -813,7 +813,7 @@ pub fn install_ui(msi: &Path, stable: bool) -> Result<()> {
         "Install",
         "Install",
         "Cancel",
-        "Ready to Install Rikka",
+        "Ready to Install rikka",
         "Review your installation folder, then click Install to begin.",
     );
     add_ctrl(
@@ -853,7 +853,7 @@ pub fn install_ui(msi: &Path, stable: bool) -> Result<()> {
         142,
         330,
         40,
-        "{\\MutedFont}Setup will install Rikka for your current Windows account and create a Start menu shortcut.",
+        "{\\MutedFont}Setup will install rikka for your current Windows account and create a Start menu shortcut.",
         "",
         "",
         3,
@@ -897,8 +897,8 @@ pub fn install_ui(msi: &Path, stable: bool) -> Result<()> {
         "Open",
         "Open",
         "Close",
-        "Rikka is ready",
-        "Installation is complete. Open Rikka to arrange your screens and pair nearby computers.",
+        "rikka is ready",
+        "Installation is complete. Open rikka to arrange your screens and pair nearby computers.",
     );
     add_ctrl(
         &dialogs,
@@ -909,7 +909,7 @@ pub fn install_ui(msi: &Path, stable: bool) -> Result<()> {
         114,
         220,
         40,
-        "{\\MutedFont}Rikka will stay handy in your system tray so you can pause or switch layouts anytime.",
+        "{\\MutedFont}rikka will stay handy in your system tray so you can pause or switch layouts anytime.",
         "",
         "",
         0x10003,
@@ -920,7 +920,7 @@ pub fn install_ui(msi: &Path, stable: bool) -> Result<()> {
         &mut events,
         "Open",
         220,
-        "Open Rikka",
+        "Open rikka",
         "Close",
         &[("DoAction", "LaunchRikka"), ("EndDialog", "Return")],
     );

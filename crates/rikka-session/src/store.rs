@@ -190,7 +190,7 @@ pub(crate) fn open_lock(dir: &Path) -> Result<File> {
         .read(true)
         .write(true)
         .open(dir.join("session.lock"))?;
-    guard.try_lock().map_err(|_| "Rikka is already running")?;
+    guard.try_lock().map_err(|_| "rikka is already running")?;
     Ok(guard)
 }
 
@@ -313,7 +313,7 @@ fn open_db(path: &Path) -> Result<Connection> {
 fn migrate(conn: &mut Connection) -> Result<()> {
     let version: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if !(0..=SCHEMA_VERSION).contains(&version) {
-        return Err("unsupported Rikka database version".into());
+        return Err("unsupported rikka database version".into());
     }
     if version == SCHEMA_VERSION {
         return Ok(());

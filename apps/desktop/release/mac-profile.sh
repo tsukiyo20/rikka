@@ -12,6 +12,6 @@ fi
 plist="${1:?Pass the bundle Info.plist}"
 plutil -replace CFBundleIdentifier -string "com.rikka.$profile" "$plist"
 if [[ "$profile" != app ]]; then
-  plutil -replace CFBundleDisplayName -string "Rikka ($profile)" "$plist"
-  plutil -replace CFBundleName -string "Rikka ($profile)" "$plist"
+  plutil -replace CFBundleDisplayName -string "rikka ($profile)" "$plist"
+  plutil -replace CFBundleName -string "rikka ($profile)" "$plist"
 fi

@@ -90,7 +90,7 @@ pub fn stable_target(
     let data: serde_json::Value = serde_json::from_slice(manifest)?;
     let target = semver::Version::parse(data["version"].as_str().ok_or("Missing version")?)?;
     if data["id"] != "com.rikka.app" || !target.pre.is_empty() || !target.build.is_empty() {
-        return Err("Not a Rikka stable release".into());
+        return Err("Not a rikka stable release".into());
     }
     if target >= current
         || target < MIN_STABLE

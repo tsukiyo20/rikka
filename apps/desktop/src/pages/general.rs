@@ -43,7 +43,7 @@ pub fn page(
             let online_count = s.online;
             let discovering = s.discovering;
             let local_name = if s.name.is_empty() {
-                "Rikka".to_owned()
+                "rikka".to_owned()
             } else {
                 s.name.clone()
             };

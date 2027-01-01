@@ -28,7 +28,7 @@
   <!-- Right edge subtle seam highlight -->
   <rect x="163" y="0" width="1" height="312" fill="#e5e5ea"/>
   <rect x="162" y="40" width="1.5" height="232" fill="url(#seam)"/>
-  <!-- Rikka App Icon centered in top half -->
+  <!-- rikka App Icon centered in top half -->
   <g transform="translate(46, 56)">
     <rect x="0" y="0" width="72" height="72" rx="16" fill="#080808" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1"/>
     <g transform="translate(6, 6) scale(0.05859375)">
@@ -40,6 +40,6 @@
     </g>
   </g>
   <!-- Brand wordmark -->
-  <text x="82" y="152" text-anchor="middle" fill="#f5f5f7" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="0.4">Rikka</text>
+  <text x="82" y="152" text-anchor="middle" fill="#f5f5f7" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="0.4">rikka</text>
   <text x="82" y="170" text-anchor="middle" fill="#98989d" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10">Cross-Device Control</text>
 </svg>

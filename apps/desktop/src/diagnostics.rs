@@ -123,7 +123,7 @@ impl History {
     }
     fn report(&self, s: &Snapshot) -> String {
         let mut text = format!(
-            "Rikka {} {} {}\nuptime_s={} elevated={} beta={} rate_cap_hz={} peak_rtt_ms={} peak_loss_permille={} peak_inject_us={}\n",
+            "rikka {} {} {}\nuptime_s={} elevated={} beta={} rate_cap_hz={} peak_rtt_ms={} peak_loss_permille={} peak_inject_us={}\n",
             env!("CARGO_PKG_VERSION"),
             std::env::consts::OS,
             std::env::consts::ARCH,
@@ -225,7 +225,7 @@ pub fn row(t: &'static Strings, state: Signal<Snapshot>, status: Signal<Export>)
         Owner::detached().run(|| {
             spawn(async move {
                 let result = match FileDialog::new()
-                    .file_name("Rikka-diagnostics.log")
+                    .file_name("rikka-diagnostics.log")
                     .filter(FileFilter::new("Log", ["log"]))
                     .save_file()
                     .await
@@ -312,10 +312,10 @@ fn reports_exclude_identifiers_free_text_and_file_names() {
     assert!(!out.contains("PRIVATE") && !out.contains("192.168"));
     let dir = tempfile::tempdir().unwrap();
     // Extensionless names (common in Windows save dialogs) auto-append `.log`.
-    let no_ext = dir.path().join("Rikka-diagnostics");
+    let no_ext = dir.path().join("rikka-diagnostics");
     save(&no_ext, &out).unwrap();
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("Rikka-diagnostics.log")).unwrap(),
+        std::fs::read_to_string(dir.path().join("rikka-diagnostics.log")).unwrap(),
         out
     );
     // Non-.log extensions never overwrite the original path; they append `.log`.

@@ -36,7 +36,7 @@ fn init_mac_observers(client: &Client) {
     let process = NSProcessInfo::processInfo();
     let activity = process.beginActivityWithOptions_reason(
         NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
-        ns_string!("Keep Rikka LAN input and clipboard sessions responsive"),
+        ns_string!("Keep rikka LAN input and clipboard sessions responsive"),
     );
     // Intentionally leaked for the lifetime of the process so App Nap stays off.
     std::mem::forget(activity);

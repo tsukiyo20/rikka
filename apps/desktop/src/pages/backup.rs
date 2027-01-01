@@ -20,7 +20,7 @@ pub fn row(t: &'static Strings, status: Status, send: Dispatcher) -> View {
             .child(action(t.export, Kind::Quiet, move || {
                 let send = other.clone();
                 spawn(async move {
-                    match FileDialog::new().file_name("Rikka.json").save_file().await {
+                    match FileDialog::new().file_name("rikka.json").save_file().await {
                         Ok(Some(mut path)) => {
                             if !path
                                 .extension()
