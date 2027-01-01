@@ -433,8 +433,11 @@ impl WinCapture {
                 }
             }
             WM_MOUSEWHEEL => {
-                let delta = ((info.mouseData >> 16) as u16 as i16) as i32;
+                let mut delta = ((info.mouseData >> 16) as u16 as i16) as i32;
                 if delta != 0 {
+                    if self.control.invert_scroll.load(Ordering::Acquire) {
+                        delta = delta.saturating_neg();
+                    }
                     self.ordered(WHEEL, delta.clamp(-12000, 12000))?;
                 }
             }

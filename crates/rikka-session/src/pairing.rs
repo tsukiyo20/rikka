@@ -103,6 +103,7 @@ impl Hub {
         next.options.block_lock.remove(id);
         next.options.block_send.remove(id);
         next.options.game.remove(id);
+        next.options.invert_scroll.remove(id);
         next.options.drop_destinations.remove(id);
         if next.options.direct_files.as_ref() == Some(id) {
             next.options.direct_files = None;

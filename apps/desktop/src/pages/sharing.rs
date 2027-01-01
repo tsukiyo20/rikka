@@ -81,6 +81,8 @@ pub fn page(
                 let game = dispatch.clone();
                 let game_id = peer.id.clone();
                 let speed = dispatch.clone();
+                let invert_scroll = dispatch.clone();
+                let invert_scroll_id = peer.id.clone();
                 let clip = dispatch.clone();
                 let peer_id = peer.id.clone();
                 let clip_id = peer.id.clone();
@@ -189,6 +191,18 @@ pub fn page(
                             ],
                             current_speed,
                             move |v| speed(Command::SetSpeed(peer_id.clone(), v)),
+                        ),
+                    ))
+                    .child(line())
+                    .child(setting_row(
+                        t.invert_scroll_title,
+                        t.invert_scroll_desc,
+                        toggle_switch(
+                            t.invert_scroll_title,
+                            s.invert_scroll.contains(&peer.id),
+                            move |v| {
+                                invert_scroll(Command::SetInvertScroll(invert_scroll_id.clone(), v))
+                            },
                         ),
                     ))
                     .child(line())
@@ -864,6 +878,7 @@ mod tests {
         app.press("游戏模式（Beta）").unwrap();
         app.press("100%").unwrap();
         app.choose_menu_item("125%").unwrap();
+        app.press("反转垂直滚轮方向").unwrap();
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(
             commands.as_slice(),
@@ -889,6 +904,7 @@ mod tests {
                 Command::SetClipboard(_, true),
                 Command::SetGame(_, true),
                 Command::SetSpeed(_, 125),
+                Command::SetInvertScroll(_, true),
             ]
         ));
     }

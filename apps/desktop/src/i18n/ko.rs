@@ -460,6 +460,8 @@ pub(super) const STRINGS: Strings = Strings {
     remap_reset: "초기화",
     remap_remove: "삭제",
     speed: "원격 포인터 속도",
+    invert_scroll_title: "세로 스크롤 방향 반전",
+    invert_scroll_desc: "이 컴퓨터를 제어할 때 위/아래 휠 방향을 반전합니다(자연스러운 스크롤 또는 외부 반전 앱 사용 시 유용).",
     clip: "클립보드 공유",
     clip_hint: "양쪽에서 켜면 일반 텍스트, 서식 있는 텍스트와 이미지를 동기화합니다. 파일은 상대 기기가 읽을 때 전송됩니다.",
     wait_reconnect: "오프라인입니다. 다시 연결되면 공유가 재개됩니다.",

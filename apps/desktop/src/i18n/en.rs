@@ -462,6 +462,8 @@ pub(super) const STRINGS: Strings = Strings {
     remap_reset: "Reset",
     remap_remove: "Remove",
     speed: "Remote pointer speed",
+    invert_scroll_title: "Invert vertical scroll",
+    invert_scroll_desc: "Reverse up/down wheel direction when controlling this computer (useful with Natural Scrolling or mouse-reverser apps).",
     clip: "Share clipboard",
     clip_hint: "Enable on both devices to sync text, rich text and images. Files transfer when requested.",
     wait_reconnect: "Offline. Sharing resumes after reconnection.",
