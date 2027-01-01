@@ -2,48 +2,44 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "612af59c9e8e60834174a20949fb5f76b2bc382c6c9acaa75173899af48ed793",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/notes.ja.md"
+      "sha256": "ddd69cfcf077b2d0960fe3ca75d8c28e2ae1aa36606635c09ff141acefd45b51",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.1/notes.ja.md"
     },
     "ko": {
-      "sha256": "ad7f8bc25efcd4983242cabc77571090949b361d28b50b3cb313901700ec1d03",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/notes.ko.md"
+      "sha256": "51ebb1feea7deca2d119670a832ee48e259eae04d3d6ff5fc36218ee753d9a13",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.1/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "6869823cba7714cfee0d37867b2ade27211b2b36b76faa9fceb04776fbb15fa4",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/notes.zh-Hans.md"
+      "sha256": "f220bf2a9e9c87d12da392b945e346490786225aeea11c073ed95ced0136f954",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.1/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "04282cf8c9e4c63c626a9c7b9d80904d5cb88bf9e32048210168dca07c9b1b3f",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/notes.zh-Hant.md"
+      "sha256": "f47cd90a43b29628f52931151b4015e34ec3f2b491c5737a0841ece5b8cf69c1",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.1/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's Fixed in v1.4.1\n\n- **Fixed unexpected macOS crash during clipboard sync**: serialized concurrent `NSPasteboard` access on macOS and wrapped clipboard operations in Objective-C exception isolation to prevent `NSFastEnumerationMutationHandler` crashes.\n- **Auto-detected manual monitor input switches**: periodically checks live DDC/CI input sources (every 6 seconds when shared monitors are configured and idle) so switching a shared monitor via its physical buttons automatically updates screen ownership and keeps edge crossing working.\n",
+  "notes": "## What's Changed in v1.5.0-beta.1\n\n- **Interactive visual keyboard mapper**: replaced the dropdown key-remap list in Sharing → Advanced Input with a 75% visual keyboard modal. Click any key to remap it—supporting full-keyboard keys and independent left/right modifiers—by either pressing the target key directly or picking it on screen, with inline mapped badges and a one-click `Caps → Esc` preset.\n- **QQ community group row (Chinese locales)**: added a QQ group entry (`1138524679`) with one-click Copy ID and Join Group buttons in General settings when running in Simplified or Traditional Chinese.\n- **Cleaner Windows & macOS logs**: moved link-chart Y-axis tick labels out of SVG `<text>` into native text rendering, eliminating repeated `usvg` missing `sans-serif` font warnings.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "b2b614fcfdfafc7f88dd47735f0b42f6d8f08abb7ea019bd96371badfc81a080",
-      "size": 18924671,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/Rikka-1.4.1-macos-aarch64.tar.gz"
+      "sha256": "463f38fb8b995c5aecd98ebbb7fbb2c72c457d0a9d44b66c2235d35c19b08b40",
+      "size": 18932978,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.1/Rikka-1.5.0-beta.1-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "90776ffff87d90ca7272d9e4ad98572b13419dd4333fbeb7e67c468b315abfee",
-      "size": 20565631,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/Rikka-1.4.1-macos-x86_64.tar.gz"
+      "sha256": "76b34d11ac87962f96531c119e09b1a8c5ec84f915a94e95e2292f454c990f90",
+      "size": 20565926,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.1/Rikka-1.5.0-beta.1-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "f292bb84aeaddd2f0caed523b51e974a5fc8f027f537114a6a8565b095fb36fa",
-      "size": 36944481,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/Rikka-1.4.1-windows-x86_64.zip"
+      "sha256": "a8e14c455b4775bdd082d41ed30266d73c4ca90491d54ffd188d8732369818c0",
+      "size": 36987966,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.1/Rikka-1.5.0-beta.1-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "717864a12a4b04c7abef464c9fa929a2b2f096c06906baeeaeee9cab4eaae61e",
-      "size": 42319360,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/Rikka-1.4.1-windows-x86_64.msi"
+      "sha256": "e9d341f5f1dcc6f529243d29679145b53d8d6d289a61349ac9207a913ddcc545",
+      "size": 42369024,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.1/Rikka-1.5.0-beta.1-windows-x86_64.msi"
     }
   },
-  "returnToStable": {
-    "protocol": 1,
-    "schema": 2
-  },
-  "version": "1.4.1"
+  "version": "1.5.0-beta.1"
 }
