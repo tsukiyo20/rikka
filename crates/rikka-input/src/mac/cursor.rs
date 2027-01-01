@@ -37,6 +37,7 @@ impl Probe {
 pub(crate) struct Cursor {
     hidden: bool,
     retry: Option<Instant>,
+    settle: Option<Instant>,
     failures: u32,
     trace: Option<(Exit, Instant)>,
     verify: Option<Probe>,
@@ -44,11 +45,19 @@ pub(crate) struct Cursor {
 
 impl Cursor {
     pub fn deadline(&self) -> Option<Instant> {
-        self.retry.or(self.verify.as_ref().map(Probe::deadline))
+        [
+            self.retry,
+            self.settle,
+            self.verify.as_ref().map(Probe::deadline),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     fn due(&mut self, hide: bool, now: Instant) -> bool {
         if !hide {
+            self.settle = None;
             self.verify = None;
             self.trace = None;
         }
@@ -89,6 +98,28 @@ impl Cursor {
             || !stop.is_stopped() && (remote || stop.focus.parked_by(stop)),
             |cursor, target| cursor.apply(target, now, stop),
         );
+        if self.hidden && hide && self.settle.is_some_and(|deadline| now >= deadline) {
+            self.settle = None;
+            if !stop.is_stopped() && stop.focus.parked_by(stop) {
+                let target = stop.exit_target.try_lock().ok().and_then(|mut s| s.take());
+                if let Some((tx, ty)) = target
+                    && super::inject::cursor_snapshot() != Some((tx, ty))
+                {
+                    let _ = CGDisplay::warp_mouse_cursor_position(CGPoint::new(tx, ty));
+                    super::capture::allow_background_cursor();
+                    // SAFETY: `self.hidden` is true, so pairing one show with one hide
+                    // preserves our owned hide count while forcing WindowServer to
+                    // re-hide the cursor plane if a late-draining CGEventPost woke it.
+                    let show_code = unsafe { CGDisplayShowCursor(0) };
+                    if show_code == 0 {
+                        self.hidden = false;
+                        // SAFETY: Balances the `CGDisplayShowCursor(0)` call above.
+                        let hide_code = unsafe { CGDisplayHideCursor(0) };
+                        self.complete(true, hide_code, Instant::now());
+                    }
+                }
+            }
+        }
     }
 
     pub fn release(&mut self, now: Instant, stop: &StopHandle) {
@@ -174,21 +205,26 @@ impl Cursor {
             }
         } else if !hide {
             let _ = CGDisplay::associate_mouse_and_mouse_cursor_position(true);
-        } else if let Some((exit, woke)) = self.trace.take() {
-            self.verify = Some(Probe {
-                hidden_at: finished,
-                epoch: exit.epoch,
-                index: 0,
-            });
-            record(Trace::Hidden {
-                epoch: exit.epoch,
-                received: exit.received,
-                published: exit.published,
-                woke,
-                started,
-                finished,
-                retries,
-            });
+        } else {
+            if stop.focus.parked_by(stop) {
+                self.settle = Some(finished + Duration::from_millis(12));
+            }
+            if let Some((exit, woke)) = self.trace.take() {
+                self.verify = Some(Probe {
+                    hidden_at: finished,
+                    epoch: exit.epoch,
+                    index: 0,
+                });
+                record(Trace::Hidden {
+                    epoch: exit.epoch,
+                    received: exit.received,
+                    published: exit.published,
+                    woke,
+                    started,
+                    finished,
+                    retries,
+                });
+            }
         }
     }
 }
@@ -379,6 +415,22 @@ mod tests {
             |c, h| c.complete(h, 0, Instant::now()),
         );
         assert!(c.hidden);
+        assert!(c.deadline().is_none());
+    }
+
+    #[test]
+    fn settle_deadline_is_earliest_and_clears_on_reveal() {
+        let mut c = simulated(true);
+        let t = Instant::now();
+        c.settle = Some(t + Duration::from_millis(12));
+        c.verify = Some(Probe {
+            epoch: 9,
+            hidden_at: t,
+            index: 1, // 100 ms
+        });
+        assert_eq!(c.deadline(), Some(t + Duration::from_millis(12)));
+        assert!(c.due(false, t));
+        assert!(c.settle.is_none());
         assert!(c.deadline().is_none());
     }
 }

@@ -18,6 +18,7 @@ pub(super) fn track(ticket: DragTicket, paths: Vec<PathBuf>) {
                     exception = %detail,
                     "caught Objective-C exception in macOS remote native drag"
                 );
+                rikka_session::set_remote_drag_active(false);
                 fallback.cancel();
             }
         }
@@ -200,6 +201,9 @@ mod mac {
                     {
                         if let Some(w) = active.helper {
                             w.orderOut(None);
+                        }
+                        if active.ticket.is_some() {
+                            rikka_session::set_remote_drag_active(false);
                         }
                         if op.is_empty()
                             && let Some(ticket) = active.ticket
@@ -409,10 +413,12 @@ mod mac {
                 }
                 Some(DragState::Released) => {
                     timer.invalidate();
+                    rikka_session::set_remote_drag_active(false);
                     mouse(&window, NSEventType::LeftMouseUp)
                 }
                 Some(DragState::Cancelled) => {
                     timer.invalidate();
+                    rikka_session::set_remote_drag_active(false);
                     let esc = NSString::from_str("\u{1b}");
                     NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
                         NSEventType::KeyDown,loc,NSEventModifierFlags::empty(),NSProcessInfo::processInfo().systemUptime(),window.windowNumber(),None,&esc,&esc,false,53)
@@ -507,10 +513,11 @@ mod mac {
             // SAFETY: `Source` inherits directly from `NSObject` on the main
             // thread and `init` returns a retained `Source` instance.
             let source = cell.get_or_init(|| unsafe { msg_send![Source::alloc(mtm), init] });
-            if let Some(t) = &guard.0
-                && !t.claim()
-            {
-                return;
+            if let Some(t) = &guard.0 {
+                if !t.claim() {
+                    return;
+                }
+                rikka_session::set_remote_drag_active(true);
             }
             let session = view.beginDraggingSessionWithItems_event_source(
                 &NSArray::from_retained_slice(&items),
@@ -528,8 +535,11 @@ mod mac {
                         helper,
                     );
                 }
-            } else if let Some(w) = helper {
-                w.orderOut(None);
+            } else {
+                rikka_session::set_remote_drag_active(false);
+                if let Some(w) = helper {
+                    w.orderOut(None);
+                }
             }
         });
     }
