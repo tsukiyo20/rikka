@@ -2,44 +2,48 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "ab53e23b8149cc653a194cac851047e4d946ec1bb54e64f8f137c53b9a753a08",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/notes.ja.md"
+      "sha256": "8216f1025848758053da8b1a271ffd72af2cc7fbe27b9d0cedc77d43cd2b69ec",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/notes.ja.md"
     },
     "ko": {
-      "sha256": "c64ef9cf83378fba8142ff916ca8305b4ce0d94ad61fb0e3b0ebe3ea48350f40",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/notes.ko.md"
+      "sha256": "b0d0b5217431e4873cf877b078452a6d66c5535eab486c1a0ecb692795656ffe",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "2fc7ac3a066ad6922f720fa5bf37ca498aa0eb8b17cb5c7a46361fcd4d71af69",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/notes.zh-Hans.md"
+      "sha256": "5712aa8292abb2605109f544fcb69a59e8bfcf7649089ba7627868471684ba13",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "5bc3d106845bdc07e36f2eeac5d86cd6e9b26276ac404a779fde4d3fb93c70f8",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/notes.zh-Hant.md"
+      "sha256": "6e0738a6f72b2ac453e1d5ba0b592a561672a74c458cc9eb22acfaf1c50d2c63",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's Changed\n\n- **Fixed premature drop during Windows → macOS continuous file drag**: macOS now injects `LeftMouseDragged` instead of `MouseMoved` while a remote `NSDraggingSession` is active, preventing apps (such as chat windows) from receiving the file before you release the mouse button.\n- **Reduced lingering macOS cursor after leaving to Windows**: added a lightweight 12 ms settle check after hiding the macOS cursor on exit so any late-draining pointer event is snapped cleanly to the screen edge and re-hidden immediately.\n",
+  "notes": "## Highlights in v1.4.0\n\n### Pointer Smoothness & Edge Control\n- **Physical-size seam alignment**: uses monitor EDID physical dimensions so your cursor crosses naturally between displays of different sizes and DPIs.\n- **Fine-grained edge guards**: adds configurable switch delay, modifier-to-cross, optional double-bump crossing, fullscreen app whitelist, and per-device direct switch shortcuts.\n- **Cross-device cursor locator**: press a shortcut to flash a high-contrast halo around your cursor on whichever computer currently holds it.\n- **Automatic Game Mode**: automatically switches to relative input and cursor lock when configured games or foreground apps take focus.\n- **Input-first network priority**: marks UDP traffic with DSCP CS4, prioritizes mouse & keyboard strictly ahead of audio and file transfers, adds adaptive 2 ms redundant resend for absolute moves on lossy Wi-Fi, and auto-recovers stalled input sessions.\n\n### Clipboard & File Drag-and-Drop\n- **Independent remote clipboard (opt-in)**: keep your local clipboard separate and pull from another computer on demand via shortcut or Rikka Island (Copy / Plain text / As file). Default behavior remains instant auto-sync.\n- **App clipboard exclusion list**: block clipboard sync when password managers or other sensitive apps are active.\n- **Faster, cleaner cross-screen drags**: drags up to 50 MiB run unthrottled with a compact translucent progress pill that dismisses as soon as native OS dragging begins, bulk wired LAN transfers scale up to 256 MiB/s with input-aware QoS, and Windows → macOS drags no longer drop prematurely before releasing the mouse button.\n\n### Monitors, Networking & Diagnostics\n- **Expanded monitor catalog**: built-in DDC/CI profiles for 29 popular dual-host monitors across 8 brands, hot-synced community profiles, and quick input switching for external devices.\n- **IPv6 & Mesh VPN support**: dual-stack IPv6 and Tailscale/CGNAT path support alongside LAN discovery.\n- **Live link telemetry chart**: moved link quality monitoring into the Devices page with persistent SQLite history and spike markers.\n- **Polish & efficiency**: scoped desktop UI updates for lower idle overhead, refreshed lowercase `rikka` wordmark, and improved macOS cursor hide settling on exit.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "101aca116f6de5861dfb98a11a237348c0d183f20889fbc4649e3de3500b5468",
-      "size": 18906318,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/Rikka-1.4.0-beta.4-macos-aarch64.tar.gz"
+      "sha256": "c697bd34f625ee5069875352dc00c7ec610cb2e790c5b08e049547972c43577b",
+      "size": 18909375,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/Rikka-1.4.0-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "9336a4e57652269dc7d2e5b1184884dc79e41c344a652520d265342f0064c234",
-      "size": 20553390,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/Rikka-1.4.0-beta.4-macos-x86_64.tar.gz"
+      "sha256": "4e1b4ac8999526c6a74da2c9ffcc537fe25e4b9a2dbdb8bb1d8ceb51c11f9ed3",
+      "size": 20555057,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/Rikka-1.4.0-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "b1622d41fbe6d429168e2b24adad756904d9b935962c8def7722f9c9752d7203",
-      "size": 36946144,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/Rikka-1.4.0-beta.4-windows-x86_64.zip"
+      "sha256": "278b5b8326635f1a2dfece659ca1dd806daa42532587534caa484ddae74db454",
+      "size": 36947619,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/Rikka-1.4.0-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "13e8590f247ddceea4db74c116416346091c9651522a9ed12364e0aea6cbcf71",
-      "size": 42326528,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0-beta.4/Rikka-1.4.0-beta.4-windows-x86_64.msi"
+      "sha256": "eafb4a89645f3a62bf8220a1b384581f7070ac7679088bd9eac1c411e55cf742",
+      "size": 42335744,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.4.0/Rikka-1.4.0-windows-x86_64.msi"
     }
   },
-  "version": "1.4.0-beta.4"
+  "returnToStable": {
+    "protocol": 1,
+    "schema": 2
+  },
+  "version": "1.4.0"
 }
