@@ -2,44 +2,44 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "692374ab2f2b698897bf9984c7b85dd8edb35c85b7cde2f39f3a55ee70cb2e51",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.2/notes.ja.md"
+      "sha256": "fc067afb3b7abdd3692700cdf8f579c92c050f767fcf56e10670354109ab1759",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/notes.ja.md"
     },
     "ko": {
-      "sha256": "d3cb8e497dee2591c99a124c895ea7a1611e621524165c8332efbf46601d7e4f",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.2/notes.ko.md"
+      "sha256": "ae6ee25348f530c947c1c3ca09f7dbe3d6a2e293bb46b0d3d535a63cc023a2b6",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "a141d676a9a8c9246753102670402dc4f1e232c54725ad602fad0e98843bf1b8",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.2/notes.zh-Hans.md"
+      "sha256": "850a5561537eb5f479aaf39b1381942e9bee0ae1b1bbd8100b608bd885745065",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "c332a4a4a954c1afb7b0f9f5634948ab7cbf81c93d8dc4492d9d2f4b684755e3",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.2/notes.zh-Hant.md"
+      "sha256": "fc0709b489897dab89c124e286b178f610a970bc01f628e7ef39c89f5245c21f",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's New in v1.5.0-beta.2\n\n- **OS-grouped key remap sync**: Custom key remaps are now grouped by OS (`macOS` / `Windows`) and automatically sync across paired devices running the same OS over LAN — configure once on one PC or Mac and it applies across all your other devices on that OS.\n- **Cross-OS only vs All remote scope**: Added a scope toggle in the visual keyboard mapper (defaulting to **Cross-OS only**) so cross-system remaps stay out of the way when controlling same-OS computers, plus a clear reminder that remaps apply only to remote input.\n- **Mac / Windows shortcut auto-swap enabled by default**: New installations automatically swap `Ctrl` and `⌘ Command` across macOS and Windows out of the box (existing saved preferences remain untouched).\n- **Clearer, uncollapsed Sharing settings**: Removed the collapsed \"Advanced input\" section, reorganized Sharing into three clear groups (*Keyboard, Mouse & Shortcuts*, *Edge Crossing & Feel*, *Clipboard & Sync*), and refined descriptions across all 5 languages.\n",
+  "notes": "## What's New in v1.5.0-beta.3\n\n- **Real desktop wallpaper previews on Workspace**: Displays on the 2D Workspace canvas now show each monitor's actual desktop wallpaper (synced across macOS and Windows over LAN with zero Screen Recording permission), with automatic dark scrim contrast and graceful fallback.\n- **Per-peer vertical scroll direction inversion**: Added an **Invert vertical scroll** toggle per device in Sharing so you can reverse up/down wheel direction when controlling a specific computer (ideal for offsetting macOS mouse-reverser tools such as Mos / LinearMouse or matching Natural Scrolling preferences).\n- **UI polish**: Tightened the Chinese QQ community group caption in General settings.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "10151dff919f24d1a9d43a3bb9014ebeef2334c7179e70ab9ad246803002589c",
-      "size": 19003045,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.2/Rikka-1.5.0-beta.2-macos-aarch64.tar.gz"
+      "sha256": "d545e61c1a98c0d9bfe52aa680d9c9ed972344f6a314c6d87c8e7a87542990ec",
+      "size": 19105223,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/Rikka-1.5.0-beta.3-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "63057480851dcc8b31b6224700c90d9511b38c551f633fafbf4112fbaca33573",
-      "size": 20651126,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.2/Rikka-1.5.0-beta.2-macos-x86_64.tar.gz"
+      "sha256": "4e5c5915f9f1afcfe7c0457e4af9e3ac0b5138a8457a7eddf1eb60a97e615562",
+      "size": 20784990,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/Rikka-1.5.0-beta.3-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "569e77554506a805d900096aa1bea2903a24bc983731470c35e50dac19bcd6cc",
-      "size": 37051447,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.2/Rikka-1.5.0-beta.2-windows-x86_64.zip"
+      "sha256": "328b3a8666dbad8e24907bc84ea509f339d48153896f186b3caac32a51409fac",
+      "size": 37640475,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/Rikka-1.5.0-beta.3-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "e0690916446ce0b39b8100f918ef6f9ac100e13fdc3e327806115872199f5ba3",
-      "size": 42437120,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.2/Rikka-1.5.0-beta.2-windows-x86_64.msi"
+      "sha256": "7a612b8f6d8f1c38ffedcecaea76749552c3e853e3d37d37ce7a4e783c040bda",
+      "size": 43107328,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.3/Rikka-1.5.0-beta.3-windows-x86_64.msi"
     }
   },
-  "version": "1.5.0-beta.2"
+  "version": "1.5.0-beta.3"
 }
