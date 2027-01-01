@@ -541,8 +541,12 @@ pub fn page(
                     .child(section_label(t.sharing_section_input))
                     .child(input)
                     .child(behavior)
-                    .child(clip_exclusions_card(
+                    .child(clipboard_card(
                         t,
+                        s.clipboard_mode,
+                        &s.remote_paste_shortcut,
+                        is_mac,
+                        peer_recording,
                         &s.clipboard_excluded_apps,
                         dispatch.clone(),
                     )),
@@ -551,43 +555,80 @@ pub fn page(
     })))
 }
 
-fn clip_exclusions_card(
+fn clipboard_card(
     t: &'static i18n::Strings,
+    mode: rikka_session::ClipboardMode,
+    paste_shortcut: &str,
+    is_mac: bool,
+    recording_slot: Signal<Option<String>>,
     excluded: &[AppIdentity],
     dispatch: Dispatcher,
 ) -> View {
+    let mode_dispatch = dispatch.clone();
+    let shortcut_dispatch = dispatch.clone();
     let existing_keys: Vec<String> = excluded.iter().map(|a| a.key().to_owned()).collect();
     let add_dispatch = dispatch.clone();
-    let mut card = group().child(setting_row(
-        t.clip_exclude_title,
-        t.clip_exclude_desc,
-        crate::ui::action(t.clip_exclude_add, crate::ui::Kind::Quiet, move || {
-            let send = add_dispatch.clone();
-            let existing = existing_keys.clone();
-            spawn(async move {
-                let apps = blocking(rikka_session::running_apps)
-                    .await
-                    .unwrap_or_default();
-                let mut choices = Vec::new();
-                for app in apps {
-                    let taken = existing.iter().any(|k| k == app.key());
-                    let label = app.label.clone();
-                    let send = send.clone();
-                    choices.push(
-                        MenuItem::new(label)
-                            .on_select(move || {
-                                send(Command::AddClipboardExcludedApp(app.clone()));
-                            })
-                            .disabled(taken),
-                    );
-                }
-                if choices.is_empty() {
-                    choices.push(MenuItem::new(t.auto_none).disabled(true));
-                }
-                crate::ui::open_popup_menu(choices);
-            });
-        }),
-    ));
+    let mut card = group()
+        .child(setting_row(
+            t.clip_mode_title,
+            t.clip_mode_desc,
+            segmented(
+                &[
+                    (t.clip_mode_auto, rikka_session::ClipboardMode::AutoSync),
+                    (
+                        t.clip_mode_independent,
+                        rikka_session::ClipboardMode::LocalFirst,
+                    ),
+                ],
+                mode,
+                move |m| mode_dispatch(Command::SetClipboardMode(m)),
+            ),
+        ))
+        .child(line())
+        .child(setting_row(
+            t.clip_paste_shortcut_title,
+            t.clip_paste_shortcut_desc,
+            crate::pages::files::shortcut_recorder_slot(
+                recording_slot,
+                "remote-paste-shortcut".into(),
+                paste_shortcut.to_owned(),
+                is_mac,
+                t.clip_paste_shortcut_title,
+                t,
+                move |combo| shortcut_dispatch(Command::SetRemotePasteShortcut(combo)),
+            ),
+        ))
+        .child(line())
+        .child(setting_row(
+            t.clip_exclude_title,
+            t.clip_exclude_desc,
+            crate::ui::action(t.clip_exclude_add, crate::ui::Kind::Quiet, move || {
+                let send = add_dispatch.clone();
+                let existing = existing_keys.clone();
+                spawn(async move {
+                    let apps = blocking(rikka_session::running_apps)
+                        .await
+                        .unwrap_or_default();
+                    let mut choices = Vec::new();
+                    for app in apps {
+                        let taken = existing.iter().any(|k| k == app.key());
+                        let label = app.label.clone();
+                        let send = send.clone();
+                        choices.push(
+                            MenuItem::new(label)
+                                .on_select(move || {
+                                    send(Command::AddClipboardExcludedApp(app.clone()));
+                                })
+                                .disabled(taken),
+                        );
+                    }
+                    if choices.is_empty() {
+                        choices.push(MenuItem::new(t.auto_none).disabled(true));
+                    }
+                    crate::ui::open_popup_menu(choices);
+                });
+            }),
+        ));
     for app in excluded {
         let remove_dispatch = dispatch.clone();
         let key = app.key().to_owned();

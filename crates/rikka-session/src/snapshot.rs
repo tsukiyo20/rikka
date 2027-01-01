@@ -90,6 +90,7 @@ pub struct Snapshot {
     pub audio_capture_supported: bool,
     pub audio_sound_active: bool,
     pub now_playing: Option<PeerMedia>,
+    pub remote_clips: BTreeMap<Id, RemoteClipPreview>,
     pub audio_error: Option<String>,
     pub theme_mode: ThemeMode,
     pub language: LanguagePref,
@@ -110,6 +111,7 @@ impl Snapshot {
         let mut s = self.clone();
         s.audio_sound_active = false;
         s.now_playing = None;
+        s.remote_clips.clear();
         for d in &mut s.devices {
             d.rtt_ms = None;
             d.jitter_ms = 0;
@@ -177,6 +179,7 @@ impl Default for Snapshot {
             audio_capture_supported: false,
             audio_sound_active: false,
             now_playing: None,
+            remote_clips: BTreeMap::new(),
             audio_error: None,
             theme_mode: ThemeMode::System,
             language: LanguagePref::System,
@@ -347,6 +350,12 @@ impl Hub {
         }
         let mut snapshot = Snapshot {
             inferred_inputs: Default::default(),
+            remote_clips: self
+                .live
+                .iter()
+                .filter(|(_, a)| a.state == State::Connected)
+                .filter_map(|(id, a)| Some((id.clone(), a.clip.remote_preview()?)))
+                .collect(),
             transfers: self
                 .files
                 .iter()

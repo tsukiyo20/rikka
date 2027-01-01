@@ -462,6 +462,7 @@ pub(super) async fn run_actor(
             }
             _ = hub.drag_ready.notified() => {},
             _ = hub.input_ready.notified() => {},
+            _ = hub.clip_changed.notified() => {},
             _ = progress.tick(), if hub.files.values().any(files::Job::running) => {},
             cmd = hotplug.settled() => hub.command(cmd,&local,&mut tasks),
             cmd = next_command(&mut commands, &shutdown) => {

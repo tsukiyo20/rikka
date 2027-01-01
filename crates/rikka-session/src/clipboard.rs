@@ -43,15 +43,37 @@ const LIMIT: usize = 16 * 1024 * 1024;
 mod codec;
 pub(crate) mod lazy;
 mod protocol;
-use codec::{decode, encode};
+pub use codec::{RemoteClipKind, RemoteClipPreview};
+use codec::{decode, decode_plain_text, encode, raw_file_payload, summarize};
 use protocol::run;
-#[derive(Default)]
+
+#[derive(Clone, Debug)]
+pub(super) struct RemoteClipData {
+    pub payload: Vec<u8>,
+    pub preview: RemoteClipPreview,
+}
+
 pub(super) struct Channel {
     pub local: u64,
     pub remote: u64,
     generation: u64,
     pub board: Board,
+    auto_apply: Arc<AtomicBool>,
+    remote_slot: Arc<Mutex<Option<RemoteClipData>>>,
     worker: Option<Worker>,
+}
+impl Default for Channel {
+    fn default() -> Self {
+        Self {
+            local: 0,
+            remote: 0,
+            generation: 0,
+            board: Board::default(),
+            auto_apply: Arc::new(AtomicBool::new(true)),
+            remote_slot: Arc::new(Mutex::new(None)),
+            worker: None,
+        }
+    }
 }
 struct Worker {
     peer: u64,
@@ -71,10 +93,36 @@ impl Channel {
             .as_ref()
             .is_some_and(|w| w.ready.load(Ordering::Acquire) && !w.task.is_finished())
     }
-    pub fn update(&mut self, conn: &Connection, open: bool, allowed: bool) {
+    pub fn remote_preview(&self) -> Option<RemoteClipPreview> {
+        self.remote_slot
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|d| d.preview.clone()))
+    }
+    pub fn remote_payload(&self) -> Option<Vec<u8>> {
+        self.remote_slot
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|d| d.payload.clone()))
+    }
+    pub fn clear_remote(&self) {
+        if let Ok(mut g) = self.remote_slot.lock() {
+            *g = None;
+        }
+    }
+    pub fn update(
+        &mut self,
+        conn: &Connection,
+        open: bool,
+        allowed: bool,
+        auto_apply: bool,
+        notify: &Arc<tokio::sync::Notify>,
+    ) {
+        self.auto_apply.store(auto_apply, Ordering::Release);
         if !allowed {
             self.local = 0;
             self.worker = None;
+            self.clear_remote();
             return;
         }
         if self.local == 0 {
@@ -83,6 +131,7 @@ impl Channel {
         }
         if self.remote == 0 {
             self.worker = None;
+            self.clear_remote();
             return;
         }
         if self
@@ -98,9 +147,15 @@ impl Channel {
         let (local, peer) = (self.local, self.remote);
         let (c, live, status) = (conn.clone(), valid.clone(), ready.clone());
         let board = self.board.clone();
+        let auto = self.auto_apply.clone();
+        let slot = self.remote_slot.clone();
+        let changed = notify.clone();
         let task = tokio::spawn(async move {
             while c.close_reason().is_none() && live.load(Ordering::Acquire) {
-                if let Err(err) = run(&c, open, local, peer, &status, &live, &board).await
+                if let Err(err) = run(
+                    &c, open, local, peer, &status, &live, &board, &auto, &slot, &changed,
+                )
+                .await
                     && c.close_reason().is_none()
                     && live.load(Ordering::Acquire)
                 {
@@ -317,6 +372,84 @@ impl Board {
                     digest: Some(digest),
                 });
                 Ok(after)
+            })
+        })
+        .await
+    }
+
+    /// Explicitly apply a cached remote clipboard payload to the local OS
+    /// clipboard on user demand (normal, plain-text-only, or saved as file),
+    /// recording the import guard so it never echoes back to peers.
+    pub(super) async fn import_cached(
+        &self,
+        data: Vec<u8>,
+        plain_text: bool,
+        as_file: bool,
+    ) -> Result<()> {
+        #[cfg(test)]
+        if let Some(simulated) = &self.simulated {
+            let out_bytes = if plain_text {
+                let text = decode_plain_text(&data)?;
+                let mut v = vec![0u8];
+                serde_json::to_writer(
+                    &mut v,
+                    &serde_json::json!({ "text": text, "html": null, "rtf": null }),
+                )?;
+                v
+            } else {
+                decode(&data)?;
+                data
+            };
+            let mut state = simulated.lock().unwrap();
+            state.rev += 1;
+            state.bytes = out_bytes;
+            state.imported = true;
+            return Ok(());
+        }
+        native(move || {
+            if as_file {
+                let (ext, raw) = raw_file_payload(&data)?;
+                let path = super::paste_file::save_bytes_as_file(ext, &raw)?;
+                return retry_clipboard(|| {
+                    let board = ClipboardContext::new()?;
+                    set_file_list(&board, vec![path.to_string_lossy().into_owned()])
+                });
+            }
+            if plain_text {
+                let text = decode_plain_text(&data)?;
+                let digest = payload_digest(text.as_bytes());
+                return retry_clipboard(|| {
+                    let board = ClipboardContext::new()?;
+                    let mut last = IMPORT.lock().unwrap();
+                    board.set_text(text.clone())?;
+                    let after = revision();
+                    *last = Some(ImportGuard {
+                        rev: after,
+                        digest: Some(digest),
+                    });
+                    Ok(())
+                });
+            }
+            let digest = payload_digest(&data);
+            retry_clipboard(|| {
+                let mut items = decode(&data)?;
+                let board = ClipboardContext::new()?;
+                let mut last = IMPORT.lock().unwrap();
+                let result = if matches!(items.first(), Some(Content::Image(_))) {
+                    let Some(Content::Image(image)) = items.pop() else {
+                        unreachable!()
+                    };
+                    board.set_image(image)
+                } else {
+                    board.set(items)
+                };
+                result?;
+                let after = revision();
+                *last = Some(ImportGuard {
+                    rev: after,
+                    digest: Some(digest),
+                });
+                Ok(())
             })
         })
         .await

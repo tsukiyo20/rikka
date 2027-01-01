@@ -101,3 +101,98 @@ async fn pairing_enables_clipboard_by_default_and_respects_opt_out() -> Result<(
     assert!(!b.hub.vault.options.clipboard.contains(&aid));
     Ok(())
 }
+
+#[tokio::test]
+async fn local_first_mode_isolates_remote_clipboard_until_pulled_and_clears_on_revoke() -> Result<()>
+{
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    a.command(Command::SetAutoClipboard(false));
+    b.command(Command::SetAutoClipboard(false));
+    b.command(Command::SetClipboardMode(ClipboardMode::LocalFirst));
+    a.open(&mut b, true).await?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    let left = Arc::new(std::sync::Mutex::new(clipboard::Simulated::default()));
+    let right = Arc::new(std::sync::Mutex::new(clipboard::Simulated::default()));
+    a.hub.live.get_mut(&bid).unwrap().clip.board.simulated = Some(left.clone());
+    b.hub.live.get_mut(&aid).unwrap().clip.board.simulated = Some(right.clone());
+    a.command(Command::SetClipboard(bid.clone(), true));
+    b.step().await?;
+    b.command(Command::SetClipboard(aid.clone(), true));
+    a.step().await?;
+    timeout(Duration::from_secs(3), async {
+        while !a.hub.live[&bid].clip.ready() || !b.hub.live[&aid].clip.ready() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+
+    // B already has local text copied.
+    {
+        let mut r = right.lock().unwrap();
+        r.rev = 1;
+        r.imported = false;
+        r.bytes = vec![0];
+        serde_json::to_writer(&mut r.bytes, &serde_json::json!({"text": "local-keep"})).unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    // A copies rich text; B must cache it without overwriting its local OS clipboard.
+    {
+        let mut l = left.lock().unwrap();
+        l.rev += 1;
+        l.imported = false;
+        l.bytes = vec![0];
+        serde_json::to_writer(
+            &mut l.bytes,
+            &serde_json::json!({"text": "remote-secret", "html": "<b>remote-secret</b>"}),
+        )
+        .unwrap();
+    }
+    timeout(Duration::from_secs(3), async {
+        while !b.hub.snapshot(&b.local).remote_clips.contains_key(&aid) {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await?;
+
+    let preview = b
+        .hub
+        .snapshot(&b.local)
+        .remote_clips
+        .get(&aid)
+        .unwrap()
+        .clone();
+    assert_eq!(preview.kind, RemoteClipKind::RichText);
+    assert_eq!(preview.preview, "remote-secret");
+    // B's local clipboard remained untouched.
+    assert_eq!(right.lock().unwrap().rev, 1);
+
+    // Pull on demand as plain text (stripping HTML).
+    b.command(Command::ApplyRemoteClipboard {
+        peer: Some(aid.clone()),
+        plain_text: true,
+        as_file: false,
+    });
+    timeout(Duration::from_secs(3), async {
+        while right.lock().unwrap().rev < 2 {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await?;
+    let pulled = right.lock().unwrap().bytes.clone();
+    let parsed: serde_json::Value = serde_json::from_slice(&pulled[1..])?;
+    assert_eq!(parsed["text"], "remote-secret");
+    assert!(parsed["html"].is_null());
+
+    // Revoking clipboard clears the cached remote preview immediately.
+    b.command(Command::SetClipboard(aid.clone(), false));
+    assert!(!b.hub.snapshot(&b.local).remote_clips.contains_key(&aid));
+    Ok(())
+}

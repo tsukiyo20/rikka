@@ -45,6 +45,16 @@ fn timestamp_stem() -> String {
     format!("Rikka-Clipboard-{secs}")
 }
 
+/// Save raw clipboard bytes (e.g. PNG or UTF-8 text from a cached remote
+/// clipboard) into Downloads with a unique filename.
+pub(crate) fn save_bytes_as_file(ext: &str, bytes: &[u8]) -> Result<PathBuf> {
+    let dir = dirs::download_dir()
+        .or_else(dirs::desktop_dir)
+        .ok_or("Downloads directory unavailable")?;
+    let stem = timestamp_stem();
+    write_unique(&dir, &stem, ext, bytes)
+}
+
 /// Write the current clipboard image (as `.png`), text (as `.txt`), or HTML
 /// (as `.html`) directly into `target_dir` and return the created file path.
 pub fn paste_clipboard_as_file(target_dir: &Path) -> Result<PathBuf> {

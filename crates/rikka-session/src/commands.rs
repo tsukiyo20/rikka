@@ -60,6 +60,13 @@ pub enum Command {
     SetSpeed(Id, u16),
     SetGame(Id, bool),
     SetClipboard(Id, bool),
+    SetClipboardMode(ClipboardMode),
+    SetRemotePasteShortcut(String),
+    ApplyRemoteClipboard {
+        peer: Option<Id>,
+        plain_text: bool,
+        as_file: bool,
+    },
     AddClipboardExcludedApp(AppIdentity),
     RemoveClipboardExcludedApp(String),
     SetAudioRoute {
@@ -524,6 +531,8 @@ impl Hub {
             | Command::SetKvmAutoRelay(_)
             | Command::SetKeyRemaps(_)
             | Command::SetClipboard(..)
+            | Command::SetClipboardMode(_)
+            | Command::SetRemotePasteShortcut(_)
             | Command::AddClipboardExcludedApp(_)
             | Command::RemoveClipboardExcludedApp(_)
             | Command::SetAudioRoute { .. }
@@ -556,6 +565,37 @@ impl Hub {
                         tracing::warn!(error = %err, "failed to clear telemetry db");
                     }
                 });
+                return;
+            }
+            Command::ApplyRemoteClipboard {
+                peer,
+                plain_text,
+                as_file,
+            } => {
+                let target = if let Some(id) = peer {
+                    self.live.get(&id).and_then(|a| {
+                        a.clip
+                            .remote_payload()
+                            .map(|data| (a.clip.board.clone(), data))
+                    })
+                } else {
+                    self.live
+                        .values()
+                        .filter_map(|a| {
+                            let preview = a.clip.remote_preview()?;
+                            let data = a.clip.remote_payload()?;
+                            Some((preview.updated_at_ms, a.clip.board.clone(), data))
+                        })
+                        .max_by_key(|(ts, _, _)| *ts)
+                        .map(|(_, board, data)| (board, data))
+                };
+                if let Some((board, data)) = target {
+                    tokio::spawn(async move {
+                        if let Err(err) = board.import_cached(data, plain_text, as_file).await {
+                            tracing::warn!(error = %err, "failed to apply remote clipboard");
+                        }
+                    });
+                }
                 return;
             }
             Command::SetMacShortcuts(enabled) => {

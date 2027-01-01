@@ -2,7 +2,142 @@
 use super::{Clipboard, ClipboardContext, Content, Format, LIMIT, Result};
 
 use clipboard_rs::{RustImageData, common::RustImage};
+use std::time::{SystemTime, UNIX_EPOCH};
 const TEXT: usize = 2 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RemoteClipKind {
+    Text,
+    RichText,
+    Image { width: u32, height: u32 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteClipPreview {
+    pub kind: RemoteClipKind,
+    /// Single-line truncated preview for text/rich text; empty for images.
+    pub preview: String,
+    pub bytes: usize,
+    pub updated_at_ms: u64,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn compact_preview(text: &str) -> String {
+    let mut out = String::new();
+    let mut prev_ws = false;
+    let mut count = 0usize;
+    for ch in text.trim().chars() {
+        if ch.is_whitespace() {
+            if !prev_ws {
+                out.push(' ');
+                prev_ws = true;
+                count += 1;
+            }
+        } else if !ch.is_control() {
+            out.push(ch);
+            prev_ws = false;
+            count += 1;
+        }
+        if count >= 80 {
+            out.push('…');
+            break;
+        }
+    }
+    out
+}
+
+pub(super) fn summarize(data: &[u8]) -> Result<RemoteClipPreview> {
+    match data.split_first() {
+        Some((0, body)) if data.len() <= 3 * TEXT => {
+            let r: Rich = serde_json::from_slice(body)?;
+            if !r.valid() {
+                return Err("invalid text".into());
+            }
+            let has_rich = r.html.is_some() || r.rtf.is_some();
+            let preview_src = if !r.text.is_empty() {
+                r.text.as_str()
+            } else {
+                r.html.as_deref().unwrap_or("")
+            };
+            Ok(RemoteClipPreview {
+                kind: if has_rich {
+                    RemoteClipKind::RichText
+                } else {
+                    RemoteClipKind::Text
+                },
+                preview: compact_preview(preview_src),
+                bytes: data.len(),
+                updated_at_ms: now_ms(),
+            })
+        }
+        Some((1, body)) if data.len() <= LIMIT => {
+            let reader = image::ImageReader::with_format(
+                std::io::Cursor::new(body),
+                image::ImageFormat::Png,
+            );
+            let (width, height) = reader.into_dimensions()?;
+            dimensions((width, height))?;
+            Ok(RemoteClipPreview {
+                kind: RemoteClipKind::Image { width, height },
+                preview: String::new(),
+                bytes: data.len(),
+                updated_at_ms: now_ms(),
+            })
+        }
+        _ => Err("invalid clipboard payload".into()),
+    }
+}
+
+pub(super) fn decode_plain_text(data: &[u8]) -> Result<String> {
+    let Some((0, body)) = data.split_first() else {
+        return Err("payload is not text".into());
+    };
+    if data.len() > 3 * TEXT {
+        return Err("text too large".into());
+    }
+    let r: Rich = serde_json::from_slice(body)?;
+    if !r.valid() || r.text.is_empty() {
+        return Err("no plain text available".into());
+    }
+    #[cfg(windows)]
+    let text = r.text.replace("\r\n", "\n").replace('\n', "\r\n");
+    #[cfg(not(windows))]
+    let text = r.text;
+    Ok(text)
+}
+
+pub(super) fn raw_file_payload(data: &[u8]) -> Result<(&'static str, Vec<u8>)> {
+    match data.split_first() {
+        Some((1, body)) if data.len() <= LIMIT => {
+            let reader = image::ImageReader::with_format(
+                std::io::Cursor::new(body),
+                image::ImageFormat::Png,
+            );
+            dimensions(reader.into_dimensions()?)?;
+            Ok(("png", body.to_vec()))
+        }
+        Some((0, body)) if data.len() <= 3 * TEXT => {
+            let r: Rich = serde_json::from_slice(body)?;
+            if !r.valid() {
+                return Err("invalid text".into());
+            }
+            if !r.text.is_empty() {
+                Ok(("txt", r.text.into_bytes()))
+            } else if let Some(html) = r.html {
+                Ok(("html", html.into_bytes()))
+            } else {
+                Err("empty text payload".into())
+            }
+        }
+        _ => Err("invalid clipboard payload".into()),
+    }
+}
 #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
 struct Rich {
     text: String,
