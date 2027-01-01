@@ -460,6 +460,8 @@ pub(super) const STRINGS: Strings = Strings {
     remap_reset: "リセット",
     remap_remove: "削除",
     speed: "リモートのポインタ速度",
+    invert_scroll_title: "縦スクロール方向を反転",
+    invert_scroll_desc: "この端末を操作する際の上下スクロールを反転します（ナチュラルスクロールや外部反転ツールの調整に便利）。",
     clip: "クリップボード共有",
     clip_hint: "両方でオンにすると書式付きテキストや画像が同期され、ファイルは相手が読み取るときに転送されます。",
     wait_reconnect: "オフラインです。再接続すると共有を再開します。",

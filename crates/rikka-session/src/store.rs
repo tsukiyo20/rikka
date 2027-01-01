@@ -491,6 +491,7 @@ pub(crate) fn load_from_path(path: &Path) -> Result<Vault> {
     options.block_receive.retain(|id| trusted.contains_key(id));
     options.block_send.retain(|id| trusted.contains_key(id));
     options.game.retain(|id| trusted.contains_key(id));
+    options.invert_scroll.retain(|id| trusted.contains_key(id));
     options
         .drop_destinations
         .retain(|id, _| trusted.contains_key(id));

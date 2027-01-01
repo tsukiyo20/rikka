@@ -59,6 +59,7 @@ pub enum Command {
     SetSendInput(Id, bool),
     SetReceiveInput(Id, bool),
     SetSpeed(Id, u16),
+    SetInvertScroll(Id, bool),
     SetGame(Id, bool),
     SetClipboard(Id, bool),
     SetClipboardMode(ClipboardMode),
@@ -555,6 +556,7 @@ impl Hub {
             | Command::SetSendInput(..)
             | Command::SetReceiveInput(..)
             | Command::SetSpeed(..)
+            | Command::SetInvertScroll(..)
             | Command::SetGame(..)
             | Command::SetDropDestination(..)
             | Command::SetIslandDestination(_)

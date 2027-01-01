@@ -429,12 +429,15 @@ impl Capture {
             }
             22 => {
                 let lines = field(Field::SCROLL_WHEEL_EVENT_DELTA_AXIS_1);
-                let amount = if lines != 0 {
+                let mut amount = if lines != 0 {
                     lines.saturating_mul(120)
                 } else {
                     field(Field::SCROLL_WHEEL_EVENT_POINT_DELTA_AXIS_1).saturating_mul(4)
                 };
                 if amount != 0 {
+                    if self.control.invert_scroll.load(Ordering::Acquire) {
+                        amount = amount.saturating_neg();
+                    }
                     self.ordered(WHEEL, amount.clamp(-12000, 12000))?;
                 }
                 if self.control.extended_mouse {

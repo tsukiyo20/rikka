@@ -141,6 +141,7 @@ pub struct StopHandle {
     pub ready: Arc<AtomicBool>,
     pub input_ready: Arc<Notify>,
     pub mac_shortcuts: Arc<AtomicBool>,
+    pub invert_scroll: Arc<AtomicBool>,
     pub key_remaps: Arc<std::sync::RwLock<Vec<crate::KeyRemap>>>,
     pub switch_chord: Arc<std::sync::RwLock<Option<crate::SwitchChord>>>,
     /// Per-peer direct switch chords: `None` exits back to local, `Some(peer_id)` switches to that peer.

@@ -460,6 +460,8 @@ pub struct Strings {
     pub remap_reset: &'static str,
     pub remap_remove: &'static str,
     pub speed: &'static str,
+    pub invert_scroll_title: &'static str,
+    pub invert_scroll_desc: &'static str,
     pub clip: &'static str,
     pub clip_hint: &'static str,
     pub wait_reconnect: &'static str,
@@ -860,6 +862,11 @@ mod tests {
                     "remap_sync_hint_win",
                     en.remap_sync_hint_win,
                     t.remap_sync_hint_win,
+                ),
+                (
+                    "invert_scroll_title",
+                    en.invert_scroll_title,
+                    t.invert_scroll_title,
                 ),
             ] {
                 assert_ne!(english, local, "{name} is untranslated in {lang:?}");

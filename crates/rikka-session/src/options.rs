@@ -158,6 +158,9 @@ pub struct Options {
     #[serde(default = "default_true")]
     pub auto_clipboard: bool,
     pub speed: BTreeMap<Id, u16>,
+    /// Peers for which outgoing vertical scroll wheel direction is inverted.
+    #[serde(default)]
+    pub invert_scroll: BTreeSet<Id>,
     pub game: BTreeSet<Id>,
     pub block_send: BTreeSet<Id>,
     pub block_receive: BTreeSet<Id>,
@@ -267,6 +270,7 @@ impl Default for Options {
             forward_gestures: true,
             auto_clipboard: true,
             speed: BTreeMap::new(),
+            invert_scroll: BTreeSet::new(),
             game: BTreeSet::new(),
             block_send: BTreeSet::new(),
             block_receive: BTreeSet::new(),
@@ -407,6 +411,12 @@ impl Hub {
                 if next.trusted.contains_key(&id) && (50..=200).contains(&v) =>
             {
                 next.options.speed.insert(id, v);
+            }
+            Command::SetInvertScroll(id, true) if next.trusted.contains_key(&id) => {
+                next.options.invert_scroll.insert(id);
+            }
+            Command::SetInvertScroll(id, false) => {
+                next.options.invert_scroll.remove(&id);
             }
             Command::SetGame(id, true) if next.trusted.contains_key(&id) => {
                 next.options.game.insert(id);

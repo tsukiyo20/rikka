@@ -444,6 +444,8 @@ pub(super) const STRINGS: Strings = Strings {
     remap_reset: "清空",
     remap_remove: "移除",
     speed: "遠端游標速度",
+    invert_scroll_title: "反轉垂直滾輪方向",
+    invert_scroll_desc: "控制這台電腦時反轉上下捲動方向，方便搭配自然捲動或第三方滾輪反轉工具。",
     clip: "共享剪貼簿",
     clip_hint: "雙方開啟後同步文字、格式化文字和圖片，檔案在對方讀取時傳輸。",
     wait_reconnect: "裝置離線，重新連線後會恢復共享。",

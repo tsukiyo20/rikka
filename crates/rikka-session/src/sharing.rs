@@ -255,6 +255,10 @@ impl Hub {
                 s.mac_shortcuts && s.can_map_mac(d),
                 std::sync::atomic::Ordering::Release,
             );
+            session.stop.invert_scroll.store(
+                s.options.invert_scroll.contains(id),
+                std::sync::atomic::Ordering::Release,
+            );
             let remap_profile = s.options.local_key_remap_profile();
             let cross_os = !d.os.is_empty() && d.os != std::env::consts::OS;
             let effective_remaps = if remap_profile.scope == KeyRemapScope::AllPeers || cross_os {
