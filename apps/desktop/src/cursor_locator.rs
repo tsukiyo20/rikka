@@ -43,7 +43,7 @@ pub fn current_cursor_logical() -> Option<(f32, f32)> {
         let scale = displays
             .iter()
             .find(|d| {
-                let s = d.scale.max(1.0);
+                let s = d.scale_factor.max(1.0);
                 let x0 = d.bounds.origin.x.0 * s;
                 let y0 = d.bounds.origin.y.0 * s;
                 let x1 = x0 + d.bounds.size.width.0 * s;
@@ -54,7 +54,7 @@ pub fn current_cursor_logical() -> Option<(f32, f32)> {
                     && (pt.y as f32) <= y1
             })
             .or_else(|| displays.iter().find(|d| d.primary))
-            .map(|d| d.scale.max(1.0))
+            .map(|d| d.scale_factor.max(1.0))
             .unwrap_or(1.0);
         Some((pt.x as f32 / scale, pt.y as f32 / scale))
     }
