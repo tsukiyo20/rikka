@@ -98,6 +98,7 @@ impl Hub {
     pub(super) fn remove_trusted(&mut self, local: &Id, id: &Id) -> Result<()> {
         let mut next = self.vault.clone();
         self.history.remove(id);
+        self.forget_peer_wallpapers(id);
         next.trusted.remove(id);
         next.options.block_receive.remove(id);
         next.options.block_lock.remove(id);

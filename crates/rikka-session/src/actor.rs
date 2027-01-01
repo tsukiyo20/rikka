@@ -595,6 +595,7 @@ fn maintain(
     hub.prune_stale_partials(now);
     hub.retry_layouts(local, tasks);
     hub.poll_local_media(tasks);
+    hub.sync_wallpapers_to_peers(tasks);
     let sample_ts = telemetry::now_unix_secs();
     let mut flush_rows = Vec::new();
     for (id, a) in &mut hub.live {

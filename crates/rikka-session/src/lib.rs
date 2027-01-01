@@ -17,6 +17,7 @@ mod lock;
 mod media;
 pub use media::PeerMedia;
 mod screen;
+mod wallpaper;
 pub use screen::LockResult;
 mod notice;
 pub use notice::SessionNotice;
@@ -216,6 +217,7 @@ struct Hub {
     automation: automation::Engine,
     audio: audio::AudioHub,
     media: media::MediaState,
+    wallpapers: wallpaper::WallpaperState,
     monitor_io: MonitorIo,
     windows: windows::Manager,
     scene: Option<scenes::Batch>,
@@ -263,6 +265,7 @@ impl Hub {
             automation: Default::default(),
             audio: Default::default(),
             media: Default::default(),
+            wallpapers: Default::default(),
             receiving_epoch: StopHandle::receiving_epoch,
             input_ready: Default::default(),
             drag_ready: Default::default(),
@@ -470,6 +473,13 @@ impl Hub {
                 self.on_peer_media(id, msg);
             }
             Event::LocalMedia(now) => self.on_local_media(now, tasks),
+            Event::Wallpapers(id, n, msg)
+                if self.live.get(&id).is_some_and(|a| a.generation == n) =>
+            {
+                layout::listen(tasks, self.live[&id].conn.clone(), id.clone(), n);
+                self.on_peer_wallpapers(id, msg);
+            }
+            Event::LocalWallpapers(thumbs) => self.on_local_wallpapers(thumbs, tasks),
             Event::LockTimeout(k) => self.lock_timeout(k, tasks),
             Event::LockFailed(k) => self.lock_failed(k, tasks),
             Event::Layout(id, n, layout)
@@ -508,6 +518,8 @@ enum Event {
     Screen(Id, u64, screen::Message),
     Media(Id, u64, media::Message),
     LocalMedia(Option<rikka_audio::NowPlaying>),
+    Wallpapers(Id, u64, wallpaper::Message),
+    LocalWallpapers(BTreeMap<String, Vec<u8>>),
     LockTimeout(u64),
     LockFailed(u64),
     Backup(Result<Option<backup::Preferences>>),
