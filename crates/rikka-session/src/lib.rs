@@ -88,7 +88,7 @@ pub fn windows_input_helper_available() -> bool {
 pub use automation::{
     AppIdentity, AutomationEdit, AutomationStatus, Desktop, Rule, RuleAction, Trigger,
 };
-pub use clipboard::{RemoteClipKind, RemoteClipPreview};
+pub use clipboard::{RemoteClipKind, RemoteClipPreview, write_local_text};
 pub use commands::Command;
 pub use files::{
     DragState, DragTicket, DropDestination, FileAction, FilePhase, FilePromise, Transfer,
