@@ -90,16 +90,23 @@ impl Work {
         let mut buf = vec![0; CHUNK];
         let mut file = tokio::fs::File::from_std(batch.data);
         file.seek(std::io::SeekFrom::Start(skip)).await?;
+        const FAST_DRAG_LIMIT: u64 = 50 * 1024 * 1024;
+        let total = self.status.borrow().total;
+        let pace_bulk = !(gesture.is_some() && total <= FAST_DRAG_LIMIT);
         let mut pacer = super::qos::AdaptivePacer::new(&self.conn);
-        let mut left = self.status.borrow().total - skip;
+        let mut left = total - skip;
         while left > 0 {
             let n = left.min(CHUNK as u64) as usize;
             file.read_exact(&mut buf[..n]).await?;
             timeout(IDLE, tx.write_all(&buf[..n])).await??;
             self.status.send_modify(|s| s.done += n as u64);
             left -= n as u64;
-            // Adaptive AIMD pacing yields airtime to mouse/keyboard/audio on congestion.
-            pacer.pace(n, &self.conn).await;
+            if pace_bulk {
+                // Gentle AIMD pacing for bulk transfers; <= 50 MiB cross-screen
+                // drags run unthrottled so drops land immediately while QUIC
+                // stream/datagram priorities keep input ahead.
+                pacer.pace(n, &self.conn).await;
+            }
         }
         if let Some((_, mut release)) = gesture {
             let mut ready = [0];

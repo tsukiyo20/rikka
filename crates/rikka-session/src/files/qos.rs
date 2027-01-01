@@ -21,22 +21,22 @@
 use quinn::Connection;
 use std::time::{Duration, Instant};
 
-const MIN_BPS: u64 = 2 * 1024 * 1024;
+const MIN_BPS: u64 = 8 * 1024 * 1024;
 const INITIAL_BPS: u64 = 48 * 1024 * 1024;
 
 const WIRED_MAX_BPS: u64 = 256 * 1024 * 1024;
-const WIRED_ACTIVE_CAP_BPS: u64 = 64 * 1024 * 1024;
-const WIRED_HIGH_FREQ_CAP_BPS: u64 = 24 * 1024 * 1024;
+const WIRED_ACTIVE_CAP_BPS: u64 = 128 * 1024 * 1024;
+const WIRED_HIGH_FREQ_CAP_BPS: u64 = 64 * 1024 * 1024;
 const WIRED_STEP_UP_BPS: u64 = 16 * 1024 * 1024;
 
 const WIFI_MAX_BPS: u64 = 96 * 1024 * 1024;
-const WIFI_ACTIVE_CAP_BPS: u64 = 24 * 1024 * 1024;
-const WIFI_HIGH_FREQ_CAP_BPS: u64 = 8 * 1024 * 1024;
+const WIFI_ACTIVE_CAP_BPS: u64 = 64 * 1024 * 1024;
+const WIFI_HIGH_FREQ_CAP_BPS: u64 = 32 * 1024 * 1024;
 const WIFI_STEP_UP_BPS: u64 = 8 * 1024 * 1024;
 
 const WIRED_BASELINE_RTT_MS: u32 = 2;
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
-const INPUT_HOLDOVER: Duration = Duration::from_millis(500);
+const INPUT_HOLDOVER: Duration = Duration::from_millis(350);
 const MIN_SLEEP_GRANULARITY: Duration = Duration::from_millis(2);
 
 /// Datagram rate thresholds (TX + RX datagrams/sec) distinguishing idle links
@@ -44,13 +44,16 @@ const MIN_SLEEP_GRANULARITY: Duration = Duration::from_millis(2);
 const ACTIVE_DGRAM_PER_SEC: u64 = 80;
 const HIGH_FREQ_DGRAM_PER_SEC: u64 = 350;
 
-const IDLE_EARLY_RTT_MS: u32 = 8;
-const IDLE_SEVERE_RTT_MS: u32 = 15;
-const IDLE_CLEAR_RTT_MS: u32 = 6;
+// Ordinary Wi-Fi jitter (6-15 ms) is often caused by channel scanning or AP
+// interference rather than Rikka file saturation. Only back off on genuine
+// packet loss or sustained severe queuing inflation.
+const IDLE_EARLY_RTT_MS: u32 = 25;
+const IDLE_SEVERE_RTT_MS: u32 = 45;
+const IDLE_CLEAR_RTT_MS: u32 = 18;
 
-const ACTIVE_EARLY_RTT_MS: u32 = 4;
-const ACTIVE_SEVERE_RTT_MS: u32 = 6;
-const ACTIVE_CLEAR_RTT_MS: u32 = 3;
+const ACTIVE_EARLY_RTT_MS: u32 = 18;
+const ACTIVE_SEVERE_RTT_MS: u32 = 32;
+const ACTIVE_CLEAR_RTT_MS: u32 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum InputLoad {
@@ -182,14 +185,14 @@ impl AdaptivePacer {
         let inflation = rtt.saturating_sub(baseline);
         if new_losses > 0 || inflation >= severe_rtt {
             if elapsed >= SAMPLE_INTERVAL || new_losses > 0 {
-                self.rate_bps = (self.rate_bps / 2).max(MIN_BPS);
+                self.rate_bps = ((self.rate_bps * 3) / 4).max(MIN_BPS);
                 self.last_lost_packets = lost_packets;
                 self.last_datagrams = datagrams;
                 self.last_adjust = now;
             }
         } else if inflation >= early_rtt {
             if elapsed >= SAMPLE_INTERVAL {
-                self.rate_bps = ((self.rate_bps * 4) / 5).max(MIN_BPS);
+                self.rate_bps = ((self.rate_bps * 7) / 8).max(MIN_BPS);
                 self.last_lost_packets = lost_packets;
                 self.last_datagrams = datagrams;
                 self.last_adjust = now;
@@ -282,20 +285,24 @@ mod tests {
         }
         assert_eq!(pacer.rate_bps, WIFI_MAX_BPS);
 
-        // Early RTT inflation (+10 ms -> 14 ms) trims gently by 20%.
+        // Ordinary Wi-Fi jitter (+7 ms -> 11 ms) must NOT throttle file drags.
         now += SAMPLE_INTERVAL;
-        let trimmed = pacer.observe(14, 0, 0, now);
-        assert_eq!(trimmed, (WIFI_MAX_BPS * 4) / 5);
+        assert_eq!(pacer.observe(11, 0, 0, now), WIFI_MAX_BPS);
 
-        // Severe bufferbloat (+20 ms -> 24 ms) cuts rate in half immediately.
+        // Early RTT inflation (+26 ms -> 30 ms) trims gently by 12.5%.
         now += SAMPLE_INTERVAL;
-        let backed_off = pacer.observe(24, 0, 0, now);
-        assert_eq!(backed_off, trimmed / 2);
+        let trimmed = pacer.observe(30, 0, 0, now);
+        assert_eq!(trimmed, (WIFI_MAX_BPS * 7) / 8);
 
-        // Sustained packet loss drives down to MIN_BPS floor.
-        for loss in 1..=12 {
+        // Severe bufferbloat (+46 ms -> 50 ms) trims by 25%.
+        now += SAMPLE_INTERVAL;
+        let backed_off = pacer.observe(50, 0, 0, now);
+        assert_eq!(backed_off, (trimmed * 3) / 4);
+
+        // Sustained packet loss drives down to MIN_BPS floor (8 MiB/s).
+        for loss in 1..=20 {
             now += SAMPLE_INTERVAL;
-            pacer.observe(30, loss, 0, now);
+            pacer.observe(50, loss, 0, now);
         }
         assert_eq!(pacer.rate_bps, MIN_BPS);
 
