@@ -93,7 +93,7 @@ fn render_chart_svg(samples: &[LinkSample]) -> String {
             W - PAD_R
         ));
         out.push_str(&format!(
-            r##"<text x="{:.1}" y="{:.1}" text-anchor="end" font-size="10" fill="#8E8E93" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif">{label}</text>"##,
+            r##"<text x="{:.1}" y="{:.1}" text-anchor="end" font-size="10" fill="#8E8E93" font-family="sans-serif">{label}</text>"##,
             PAD_L - 6.0,
             y + 3.5
         ));

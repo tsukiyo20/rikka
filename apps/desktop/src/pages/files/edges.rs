@@ -82,25 +82,30 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                     None if s.options.edge_drag_drop && info.continuous => Dest::Continuous,
                     None => Dest::Downloads,
                 };
-                // `f.native_drop` is only set when a transfer reaches `Phase::Done`,
-                // so keep the cursor-following progress HUD open throughout the
-                // active receiving phases whenever continuous drag is configured
-                // and no native OS drag flight has started yet.
+                // Close the progress HUD immediately once the transfer finishes
+                // or hands off into a native OS drag session (`flight.is_some()`),
+                // even while the sender is still holding the mouse button
+                // (`info.drop_preview == true`), so the HUD never lingers over
+                // the cursor or blocks dropping into chat apps.
+                let drag_handed_off_or_done = s.transfers.get(&d.id).is_some_and(|f| {
+                    !f.incoming_copy
+                        && (f.flight.is_some() || matches!(f.phase, Phase::Done | Phase::Failed))
+                });
+                let show_preview = info.drop_preview && !drag_handed_off_or_done;
                 let receiving_drag = dest == Dest::Continuous
+                    && !drag_handed_off_or_done
                     && s.transfers.get(&d.id).is_some_and(|f| {
                         !f.incoming_copy
-                            && f.flight.is_none()
                             && matches!(
                                 f.phase,
                                 Phase::Receiving | Phase::Preparing | Phase::Verifying
                             )
                     });
-                ((edge_enabled
-                    && (info.drop_zone.is_some() || info.drop_preview || receiving_drag))
+                ((edge_enabled && (info.drop_zone.is_some() || show_preview || receiving_drag))
                     || (info.direct_files && ready.is_some()))
                 .then(|| Target {
                     dest,
-                    ready: if info.drop_zone.is_none() && !info.drop_preview && !receiving_drag {
+                    ready: if info.drop_zone.is_none() && !show_preview && !receiving_drag {
                         ready
                     } else {
                         None
@@ -194,13 +199,11 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                 .default_size(nsh_core::prelude::size(px(w_px), px(h_px)))
                 .default_position(WindowPosition::At(point(px(x), px(y))));
         } else {
-            // Keep default `Auto` pointer events because NSH `run_app` does not
-            // grant `capabilities.windows.overlay` (which would reject
-            // `WindowPointerEvents::None` and refuse to open the HUD). The pill
-            // is positioned 24px away from the cursor with `activate = false`.
+            // Compact, translucent pill positioned 28px away from the cursor so
+            // it never obscures drop targets (like chat windows) while streaming.
             attrs.pointer_events = Some(WindowPointerEvents::Auto);
-            let hud_w = 300.0_f32;
-            let hud_h = 84.0_f32;
+            let hud_w = 168.0_f32;
+            let hud_h = 34.0_f32;
             let pos = state
                 .with_untracked(|s| cursor_hud_point(hud_w, hud_h, &s.local_displays))
                 .map(|(x, y)| WindowPosition::At(point(px(x), px(y))))
@@ -240,20 +243,20 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                         .flex_1()
                         .flex_col()
                         .justify_center()
-                        .gap(px(6.))
-                        .px(px(14.))
-                        .py(px(10.))
-                        .rounded(px(14.))
-                        .bg(theme::modal_bg())
+                        .gap(px(4.))
+                        .px(px(10.))
+                        .py(px(5.))
+                        .rounded(px(999.))
+                        .bg(nsh_core::Color::rgba(18, 18, 22, 186))
                         .border_1()
-                        .border_color(theme::accent())
+                        .border_color(nsh_core::Color::rgba(255, 255, 255, 36))
                         .child(dynamic(move || {
                             let transfer = state.with(|s| {
                                 s.transfers
                                     .get(&peer_id)
                                     .map(|f| (f.name.clone(), f.phase, f.done, f.total, f.count))
                             });
-                            let (title, detail, pct) = match transfer {
+                            let (label, pct) = match transfer {
                                 Some((
                                     name,
                                     Phase::Receiving | Phase::Preparing | Phase::Verifying,
@@ -261,10 +264,10 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                                     total,
                                     count,
                                 )) => {
-                                    let label = if name.is_empty() {
+                                    let short_name = if name.is_empty() {
                                         fallback_name.clone()
                                     } else if count > 1 {
-                                        format!("{name} · {count} {}", t.file_items)
+                                        format!("{count} {}", t.file_items)
                                     } else {
                                         name
                                     };
@@ -272,53 +275,48 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                                         let ratio = (done as f64 / total as f64).clamp(0.0, 1.0);
                                         let pct_num = (ratio * 100.0).floor() as u32;
                                         (
-                                            label,
-                                            format!(
-                                                "{} {pct_num}% · {} / {}",
-                                                t.file_receiving,
-                                                super::size(done),
-                                                super::size(total)
-                                            ),
+                                            format!("{pct_num}% · {short_name}"),
                                             Some((ratio * 100.0) as f32),
                                         )
                                     } else {
-                                        (label, t.file_hold.to_owned(), None)
+                                        (short_name, None)
                                     }
                                 }
-                                _ => (fallback_name.clone(), t.file_hold.to_owned(), None),
+                                _ => (t.file_hold.to_owned(), None),
                             };
                             view()
                                 .flex_col()
-                                .gap(px(5.))
+                                .gap(px(3.))
                                 .child(
                                     view()
                                         .flex_row()
                                         .items_center()
-                                        .gap(px(8.))
+                                        .gap(px(5.))
                                         .child(crate::ui::glyph(
                                             crate::ui::FILES,
-                                            16.,
-                                            theme::accent(),
+                                            11.,
+                                            nsh_core::Color::rgba(245, 245, 247, 215).into(),
                                         ))
                                         .child(
-                                            text(title)
+                                            text(label)
                                                 .flex_1()
                                                 .truncate()
-                                                .text_size(px(13.))
-                                                .text_color(theme::ink())
-                                                .font_weight(FontWeight::SEMIBOLD),
+                                                .text_size(px(11.))
+                                                .text_color(nsh_core::Color::rgba(
+                                                    245, 245, 247, 235,
+                                                ))
+                                                .font_weight(FontWeight::MEDIUM),
                                         ),
                                 )
-                                .child(caption(detail))
                                 .child(
                                     nsh_base::progress()
                                         .value(pct.unwrap_or_default())
                                         .indeterminate(pct.is_none())
                                         .track_style(|s| {
-                                            s.h(px(4.))
+                                            s.h(px(2.))
                                                 .rounded_full()
                                                 .overflow_hidden()
-                                                .bg(theme::divider())
+                                                .bg(nsh_core::Color::rgba(255, 255, 255, 42))
                                         })
                                         .indicator_style(|s| {
                                             s.h_full().rounded_full().bg(theme::accent())
@@ -540,7 +538,7 @@ fn start_cursor_hud_follow(
             return;
         }
         if let Some((x, y)) =
-            state.with_untracked(|s| cursor_hud_point(300.0, 84.0, &s.local_displays))
+            state.with_untracked(|s| cursor_hud_point(168.0, 34.0, &s.local_displays))
         {
             window.set_bounds(WindowFrame {
                 x: Some(px(x)),
@@ -624,11 +622,11 @@ fn cursor_hud_point(
         })
         .or_else(|| displays.first())?;
     let b = display.bounds;
-    let x = (cx + 22.0).clamp(
+    let x = (cx + 28.0).clamp(
         b.origin.x.0 + 12.0,
         b.origin.x.0 + b.size.width.0 - hud_w - 12.0,
     );
-    let y = (cy + 22.0).clamp(
+    let y = (cy + 28.0).clamp(
         b.origin.y.0 + 12.0,
         b.origin.y.0 + b.size.height.0 - hud_h - 12.0,
     );
