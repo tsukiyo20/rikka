@@ -7,9 +7,9 @@ out_dmg="${2:?Pass output DMG path}"
 repo_root="$(cd "$(dirname "$0")/../../.." && pwd)"
 bg_svg="$repo_root/apps/desktop/release/assets/dmg-background.svg"
 case "$(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")" in
-  com.rikka.app) volname=Rikka ;;
-  com.rikka.dev) volname="Rikka (dev)" ;;
-  com.rikka.test) volname="Rikka (test)" ;;
+  com.rikka.app) volname=rikka ;;
+  com.rikka.dev) volname="rikka (dev)" ;;
+  com.rikka.test) volname="rikka (test)" ;;
   *) echo "Unexpected bundle identifier" >&2; exit 1 ;;
 esac
 

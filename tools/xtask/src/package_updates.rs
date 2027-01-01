@@ -86,12 +86,12 @@ pub fn cli(args: &[String]) -> Result<()> {
 
     let info = json!({
         "id": "com.rikka.app",
-        "name": "Rikka",
+        "name": "rikka",
         "version": version,
     });
     let mut config = json!({
         "id": "com.rikka.app",
-        "name": "Rikka",
+        "name": "rikka",
         "version": version,
         "url": url,
         "publicKey": key.trim(),

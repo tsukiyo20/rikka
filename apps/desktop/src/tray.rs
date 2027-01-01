@@ -458,7 +458,7 @@ pub fn install(
         }
         let icon = tray()
             .icon(ImageSrc::svg_markup(BRAND))
-            .tooltip(format!("Rikka — {summary}"))
+            .tooltip(format!("rikka — {summary}"))
             .menu(menu);
         #[cfg(windows)]
         let icon = {

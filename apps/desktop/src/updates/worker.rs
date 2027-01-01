@@ -42,7 +42,7 @@ mod worker {
             MessageBoxW(
                 std::ptr::null_mut(),
                 wide.as_ptr(),
-                windows_sys::w!("Rikka Update"),
+                windows_sys::w!("rikka Update"),
                 MB_ICONWARNING | MB_OK,
             );
         }
@@ -69,7 +69,7 @@ mod worker {
             if exe.file_name() != Some(OsStr::new("Rikka.exe"))
                 || !exe.with_file_name("RikkaUpdate.exe").is_file()
             {
-                return Err("Start the update from an installed copy of Rikka.".into());
+                return Err("Start the update from an installed copy of rikka.".into());
             }
             Ok((handle, exe))
         }
@@ -110,7 +110,7 @@ mod worker {
         }
         let package = work.join("Rikka.msi");
         let config=nsh_updater::Config::parse(serde_json::json!({
-            "id":"com.rikka.app","name":"Rikka","version":env!("CARGO_PKG_VERSION"),
+            "id":"com.rikka.app","name":"rikka","version":env!("CARGO_PKG_VERSION"),
             "url":"https://github.com/","publicKey":option_env!("RIKKA_UPDATE_PUBLIC_KEY").ok_or("Missing public key")?
         }).to_string().as_bytes())?;
         let manifest = fs::read("latest.json")?;
@@ -162,17 +162,17 @@ mod worker {
         }
         let _ = fs::remove_dir(&work);
         let Some(status) = status else {
-            return Err("Rikka did not exit. The update was cancelled.".into());
+            return Err("rikka did not exit. The update was cancelled.".into());
         };
         let code = status.ok().and_then(|s| s.code());
         if super::needs_restart(code) {
-            report("Restart Windows to finish updating Rikka.");
+            report("Restart Windows to finish updating rikka.");
             return Ok(());
         }
         // After MSI rolls back a failed installation, reopen the existing app
         // before any modal dialog. Its recovery banner offers a new signed check.
         if !app.is_file() || Command::new(&app).current_dir(directory).spawn().is_err() {
-            return Err(format!("Rikka could not reopen after Windows Installer ({code:?}). Run the MSI from GitHub Releases to repair the installation.").into());
+            return Err(format!("rikka could not reopen after Windows Installer ({code:?}). Run the MSI from GitHub Releases to repair the installation.").into());
         }
         Ok(())
     }

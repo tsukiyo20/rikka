@@ -108,9 +108,9 @@ pub fn install_direct() -> Result<(), String> {
     tracing::info!(bin_path = %bin_str, "installing Windows RikkaInputService");
     let bin_path = wide(&bin_str);
     let svc_name = wide(rikka_session::WINDOWS_INPUT_SERVICE_NAME);
-    let display_name = wide("Rikka Input Service");
+    let display_name = wide("rikka Input Service");
     let mut description = wide(
-        "Allows Rikka remote mouse and keyboard input on the Windows Lock Screen and UAC prompts.",
+        "Allows rikka remote mouse and keyboard input on the Windows Lock Screen and UAC prompts.",
     );
 
     // SAFETY: all wide buffers outlive the Win32 SCM calls and all handles are closed.

@@ -84,7 +84,7 @@ fn dispatch(s: &Snapshot, req: Request, queue: impl FnOnce(Command) -> bool) -> 
         Request::Pause => Command::SetAllPaused(true),
         Request::LockAll => Command::LockAllPeers,
         _ if s.screen_locked || s.review_permissions || s.permissions_unsaved => {
-            return Err("Unlock and review permissions in Rikka first".into());
+            return Err("Unlock and review permissions in rikka first".into());
         }
         Request::Resume => Command::SetAllPaused(false),
         Request::Switch { name, allow_inputs } => {

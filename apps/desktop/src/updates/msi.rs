@@ -92,7 +92,7 @@ pub(super) fn launch_worker(path: &Path, mode: &str) -> Result<std::process::Chi
         // The parent is still running, so the worker cannot have started msiexec.
         let _ = child.kill();
         let _ = child.wait();
-        return Err("Update worker did not start. Rikka is still running.".into());
+        return Err("Update worker did not start. rikka is still running.".into());
     }
     Ok(child)
 }

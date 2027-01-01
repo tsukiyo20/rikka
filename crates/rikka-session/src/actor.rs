@@ -181,7 +181,7 @@ impl Client {
     }
     pub fn send(&self, cmd: Command) {
         if !self.try_send(cmd) {
-            tracing::warn!("Rikka session stopped or queue full; command dropped");
+            tracing::warn!("rikka session stopped or queue full; command dropped");
         }
     }
     /// True means enqueued, not necessarily applied.
@@ -311,7 +311,7 @@ impl Client {
                     let name = wire::clean(&gethostname::gethostname().to_string_lossy());
                     let local = Local::with_app_version(
                         if name.is_empty() {
-                            "Rikka".into()
+                            "rikka".into()
                         } else {
                             name
                         },
@@ -346,7 +346,7 @@ impl Client {
                 })
             };
             if let Err(err) = run() {
-                tracing::error!(error = %err, "Rikka session stopped with error");
+                tracing::error!(error = %err, "rikka session stopped with error");
                 updates.send_modify(|s| {
                     s.ready = false;
                     s.recovery = false;

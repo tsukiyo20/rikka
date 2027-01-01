@@ -29,7 +29,7 @@
       <path fill="none" stroke="#1d1d1f" stroke-width="2.3" stroke-linejoin="round" d="M16 5 26 2 Q29 1 29 4 V19 Q29 21 27 21.6 L24 22.5 M9 11 V7 Q9 4 12 5 L19 7.5 Q21 8 21 10 V24 Q21 26 19 26.6 L11 29 Q9 29.6 9 27 V26"/>
       <path fill="#1d1d1f" d="M2 10 Q1.6 8.6 3 9.4 L17.5 17.7 Q18.7 18.5 17.3 18.9 L13 20 17 25 13.7 26 10.2 21 6.9 24.5 Q6 25.4 5.7 24 Z"/>
     </g>
-    <text x="52" y="30" fill="#1d1d1f" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif" font-size="34" font-weight="700" letter-spacing="-0.4">Rikka</text>
+    <text x="52" y="30" fill="#1d1d1f" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif" font-size="34" font-weight="700" letter-spacing="-0.4">rikka</text>
   </g>
 
   <!-- Left & right soft hardware icon trays aligned with Finder icon positions (180,205) and (480,205) @2x -->
@@ -43,5 +43,5 @@
   </g>
 
   <!-- Bottom instruction copy -->
-  <text x="660" y="672" text-anchor="middle" fill="#6e6e73" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif" font-size="24" font-weight="500">Drag Rikka into Applications to install</text>
+  <text x="660" y="672" text-anchor="middle" fill="#6e6e73" font-family="-apple-system, BlinkMacSystemFont, Helvetica Neue, sans-serif" font-size="24" font-weight="500">Drag rikka into Applications to install</text>
 </svg>

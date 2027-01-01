@@ -620,7 +620,7 @@ mod tests {
         s.options.setup_done = true;
         assert!(!first_run(&s));
         let mut app = Headless::start(EngineConfig::new(windowed_root::<SetupFixture>())).unwrap();
-        app.wait_for("欢迎使用 Rikka").unwrap();
+        app.wait_for("欢迎使用 rikka").unwrap();
         app.wait_for("允许键鼠控制").unwrap();
         app.press("下一步").unwrap();
         app.wait_for("登录时自动启动").unwrap();

@@ -53,7 +53,7 @@ fn inject_gesture(gesture: i32) -> Result<()> {
 
 fn wake_display() {
     use core_foundation::string::CFString;
-    let reason = CFString::from_static_string("Rikka remote pointer entered");
+    let reason = CFString::from_static_string("rikka remote pointer entered");
     let mut id: u32 = 0;
     // SAFETY: `reason` is a valid CFStringRef and `id` is a valid out-pointer.
     unsafe {
