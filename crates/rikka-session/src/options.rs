@@ -84,6 +84,12 @@ pub struct Options {
     /// Optional per-peer global shortcuts to jump pointer/keyboard focus directly to a specific computer.
     #[serde(default)]
     pub peer_shortcuts: BTreeMap<Id, String>,
+    /// Show a brief cursor-locator halo when switching computers by shortcut or triggering Locate Cursor.
+    #[serde(default = "default_true")]
+    pub locate_cursor: bool,
+    /// Optional global shortcut to briefly highlight the active cursor location (local or remote).
+    #[serde(default)]
+    pub locate_cursor_shortcut: String,
     /// Optional global shortcut to cycle the shared monitor (Single-Monitor KVM).
     pub kvm_shortcut: String,
     /// Automatically keep input relay aligned with the shared monitor's active host.
@@ -202,6 +208,8 @@ impl Default for Options {
             telemetry_retention_days: default_telemetry_retention_days(),
             switch_shortcut: String::new(),
             peer_shortcuts: BTreeMap::new(),
+            locate_cursor: true,
+            locate_cursor_shortcut: String::new(),
             kvm_shortcut: String::new(),
             kvm_auto_relay: false,
             key_remaps: Vec::new(),
@@ -428,6 +436,18 @@ impl Hub {
                 } else {
                     next.options.peer_shortcuts.insert(id, cleaned);
                 }
+            }
+            Command::SetLocateCursor(v) => next.options.locate_cursor = v,
+            Command::SetLocateCursorShortcut(raw) => {
+                let cleaned = raw.trim().to_ascii_lowercase();
+                if cleaned.len() > 48
+                    || cleaned
+                        .chars()
+                        .any(|c| !c.is_ascii() || c.is_ascii_control())
+                {
+                    return false;
+                }
+                next.options.locate_cursor_shortcut = cleaned;
             }
             Command::SetKvmShortcut(raw) => {
                 let cleaned = raw.trim().to_ascii_lowercase();

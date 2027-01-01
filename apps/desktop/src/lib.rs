@@ -1,4 +1,5 @@
 mod cli;
+mod cursor_locator;
 mod diagnostics;
 #[cfg(target_os = "macos")]
 mod dock;
@@ -223,6 +224,22 @@ pub fn App() -> impl IntoElement {
         }
     };
     let island = pages::files::install_island(state, dispatch.clone(), show_devices);
+    cursor_locator::install(state);
+    {
+        let locate_dispatch = dispatch.clone();
+        let locate_shortcut =
+            computed(move || state.with(|s| s.options.locate_cursor_shortcut.clone()));
+        effect(move || {
+            let binding = locate_shortcut.get();
+            if binding.is_empty() {
+                return;
+            }
+            let send = locate_dispatch.clone();
+            drop(desktop::register_global_shortcut(&binding, move || {
+                send(Command::LocateCursor)
+            }));
+        });
+    }
     {
         let switch_dispatch = dispatch.clone();
         let switch_shortcut = computed(move || state.with(|s| s.options.switch_shortcut.clone()));

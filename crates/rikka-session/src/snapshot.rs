@@ -91,6 +91,7 @@ pub struct Snapshot {
     pub audio_sound_active: bool,
     pub now_playing: Option<PeerMedia>,
     pub remote_clips: BTreeMap<Id, RemoteClipPreview>,
+    pub cursor_locate_seq: u64,
     pub audio_error: Option<String>,
     pub theme_mode: ThemeMode,
     pub language: LanguagePref,
@@ -112,6 +113,7 @@ impl Snapshot {
         s.audio_sound_active = false;
         s.now_playing = None;
         s.remote_clips.clear();
+        s.cursor_locate_seq = 0;
         for d in &mut s.devices {
             d.rtt_ms = None;
             d.jitter_ms = 0;
@@ -180,6 +182,7 @@ impl Default for Snapshot {
             audio_sound_active: false,
             now_playing: None,
             remote_clips: BTreeMap::new(),
+            cursor_locate_seq: 0,
             audio_error: None,
             theme_mode: ThemeMode::System,
             language: LanguagePref::System,
@@ -510,6 +513,7 @@ impl Hub {
             audio_capture_supported: self.audio.capture_supported(),
             audio_sound_active: self.audio.is_sound_active(),
             now_playing: self.active_now_playing(),
+            cursor_locate_seq: self.cursor_locate_seq,
             audio_error: self.audio.last_error.clone(),
             theme_mode: self.vault.theme_mode,
             language: self.vault.language,

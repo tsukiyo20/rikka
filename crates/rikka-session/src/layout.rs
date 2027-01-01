@@ -83,6 +83,10 @@ pub(super) struct Layout {
     #[serde(default)]
     /// True when the peer's foreground app matches a local Game Mode automation rule.
     pub auto_game: bool,
+    #[serde(default)]
+    /// Monotonic counter incremented when the sender wants this computer to
+    /// briefly highlight its active cursor location (e.g. shortcut switch or Locate Cursor).
+    pub locate_epoch: u64,
     pub enabled: bool,
 }
 
@@ -580,6 +584,14 @@ impl Hub {
         }
         if persist_audio {
             let _ = self.persist(self.vault.clone());
+        }
+        if let Some(a) = self.live.get_mut(&id)
+            && layout.locate_epoch > a.locate_in
+        {
+            a.locate_in = layout.locate_epoch;
+            if self.vault.options.locate_cursor {
+                self.cursor_locate_seq = self.cursor_locate_seq.wrapping_add(1);
+            }
         }
         self.lock_capability(&id, layout.remote_lock, layout.lock_epoch, tasks);
         self.apply_layout(id, layout, local);
