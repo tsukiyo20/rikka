@@ -144,6 +144,22 @@ pub(super) fn normalize_addr(addr: SocketAddr) -> SocketAddr {
     SocketAddr::new(normalize_ip(addr.ip()), addr.port())
 }
 
+/// RFC 4594 Real-Time Interactive DSCP CS4 (32 << 2 = 0x80), mapped by Wi-Fi
+/// WMM routers to the high-priority `AC_VI` hardware queue without triggering
+/// strict voice-queue rate-limiters on bulk QUIC traffic.
+const LOW_LATENCY_TOS: u32 = 0x80;
+
+fn apply_low_latency_qos(sock: &socket2::Socket, is_v6: bool) {
+    // Best-effort: never fail socket binding if OS policy restricts QoS bits.
+    let _ = sock.set_tos_v4(LOW_LATENCY_TOS);
+    #[cfg(not(windows))]
+    if is_v6 {
+        let _ = sock.set_tclass_v6(LOW_LATENCY_TOS);
+    }
+    #[cfg(windows)]
+    let _ = is_v6;
+}
+
 fn bind_dual_stack_udp(port: u16) -> std::io::Result<std::net::UdpSocket> {
     let sock = socket2::Socket::new(
         socket2::Domain::IPV6,
@@ -152,9 +168,26 @@ fn bind_dual_stack_udp(port: u16) -> std::io::Result<std::net::UdpSocket> {
     )?;
     sock.set_only_v6(false)?;
     sock.set_nonblocking(true)?;
+    apply_low_latency_qos(&sock, true);
     let addr: SocketAddr = (std::net::Ipv6Addr::UNSPECIFIED, port).into();
     sock.bind(&addr.into())?;
     Ok(sock.into())
+}
+
+pub(super) fn bind_client_endpoint(ip: std::net::IpAddr) -> std::io::Result<Endpoint> {
+    let domain = match ip {
+        std::net::IpAddr::V4(_) => socket2::Domain::IPV4,
+        std::net::IpAddr::V6(_) => socket2::Domain::IPV6,
+    };
+    let sock = socket2::Socket::new(domain, socket2::Type::DGRAM, Some(socket2::Protocol::UDP))?;
+    sock.set_nonblocking(true)?;
+    apply_low_latency_qos(&sock, ip.is_ipv6());
+    let addr: SocketAddr = (ip, 0).into();
+    sock.bind(&addr.into())?;
+    let std_sock: std::net::UdpSocket = sock.into();
+    let rt = quinn::default_runtime()
+        .ok_or_else(|| std::io::Error::other("quinn async runtime unavailable"))?;
+    Endpoint::new(quinn::EndpointConfig::default(), None, std_sock, rt)
 }
 
 fn bind_endpoint(cfg: quinn::ServerConfig, port: u16) -> Result<Endpoint> {
@@ -168,6 +201,23 @@ fn bind_endpoint(cfg: quinn::ServerConfig, port: u16) -> Result<Endpoint> {
         )
     {
         return Ok(ep);
+    }
+    let sock = socket2::Socket::new(
+        socket2::Domain::IPV4,
+        socket2::Type::DGRAM,
+        Some(socket2::Protocol::UDP),
+    )?;
+    sock.set_nonblocking(true)?;
+    apply_low_latency_qos(&sock, false);
+    let addr: SocketAddr = ([0, 0, 0, 0], port).into();
+    sock.bind(&addr.into())?;
+    if let Some(rt) = quinn::default_runtime() {
+        return Ok(Endpoint::new(
+            quinn::EndpointConfig::default(),
+            Some(cfg),
+            sock.into(),
+            rt,
+        )?);
     }
     Ok(Endpoint::server(cfg, ([0, 0, 0, 0], port).into())?)
 }

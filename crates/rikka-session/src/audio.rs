@@ -389,8 +389,14 @@ impl Hub {
                 match SystemAudioCapture::start(self.audio.epoch, codec, mute_local, move |pkt| {
                     last_audio.store(now_mono_ms(), Ordering::Relaxed);
                     if let Ok(conns) = targets.try_read() {
+                        // Always reserve half of the 64 KiB QUIC datagram send
+                        // buffer for mouse motion so audio bursts never queue
+                        // ahead of or starve pointer input under congestion.
+                        const MOUSE_DATAGRAM_HEADROOM: usize = 32_768;
                         for conn in conns.iter() {
-                            let _ = conn.send_datagram(pkt.to_vec().into());
+                            if conn.datagram_send_buffer_space() >= MOUSE_DATAGRAM_HEADROOM {
+                                let _ = conn.send_datagram(pkt.to_vec().into());
+                            }
                         }
                     }
                 }) {

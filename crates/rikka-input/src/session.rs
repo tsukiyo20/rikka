@@ -99,6 +99,9 @@ async fn handshake(
                     ));
                 }
                 let remote = Screen::decode(peer_hello[4..].try_into()?)?;
+                // Keyboard, clicks, and final pointer settle frames always hold
+                // the highest QUIC stream priority ahead of layout, audio, and files.
+                let _ = tx.set_priority(10);
                 return Ok((tx, rx, remote));
             }
             Ok(Err(err)) if !initiator && conn.close_reason().is_none() => {
