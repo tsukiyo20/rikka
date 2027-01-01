@@ -149,6 +149,7 @@ impl CanvasState {
                                 disp,
                                 &dev.os,
                                 Some(is_online),
+                                wp.is_some(),
                                 details,
                                 Some((
                                     dispatch.clone(),
@@ -276,6 +277,7 @@ fn local_tiles(
                         disp,
                         &s.os,
                         None,
+                        wp.is_some(),
                         details,
                         (local_visible.len() > 1 && s.panel(&disp.id).is_none()).then(|| {
                             (
@@ -303,6 +305,7 @@ fn tile_menu(
     disp: &DisplayInfo,
     os: &str,
     online: Option<bool>,
+    on_wallpaper: bool,
     details: Signal<bool>,
     hide: Option<(Dispatcher, Command)>,
 ) -> View {
@@ -320,6 +323,51 @@ fn tile_menu(
         menu.push(MenuItem::new(label).on_select(move || send(cmd.clone())));
     }
     menu.push(MenuItem::new(t.ws_details).on_select(move || details.set(true)));
+    if on_wallpaper {
+        let mut pill = view()
+            .flex_row()
+            .items_center()
+            .gap(px(6.))
+            .pl(px(9.))
+            .pr(px(4.))
+            .py(px(3.))
+            .rounded(px(999.))
+            .bg(rgba(0x1012_18a8))
+            .border_1()
+            .border_color(rgba(0xffff_ff2e))
+            .shadow_sm();
+        pill = if let Some(up) = online {
+            pill.child(dot(up))
+        } else {
+            pill.child(
+                text(if disp.primary {
+                    t.ws_primary_display
+                } else {
+                    t.ws_secondary_display
+                })
+                .text_color(rgba(0xffff_ffee))
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(11.)),
+            )
+        };
+        return pill.child(crate::ui::ghost_button(
+            label,
+            view()
+                .w(px(22.))
+                .h(px(22.))
+                .rounded(px(11.))
+                .items_center()
+                .justify_center()
+                .hover(|s| s.bg(rgba(0xffff_ff24)))
+                .child(
+                    svg(ImageSrc::svg_markup(crate::ui::MORE_HORIZONTAL))
+                        .w(px(14.))
+                        .h(px(14.))
+                        .text_color(rgba(0xffff_fff2)),
+                ),
+            move || crate::ui::open_popup_menu(menu.clone()),
+        ));
+    }
     let mut row = view().flex_row().items_center().gap(px(8.));
     row = if let Some(up) = online {
         row.child(dot(up))
@@ -370,7 +418,7 @@ fn screen(
                     .h_full()
                     .child(image(ImageSrc::from(uri)).w_full().h_full()),
             )
-            // Soft dark scrim so monitor labels stay crisp over any bright or dark wallpaper.
+            // Light edge vignette keeps the wallpaper vibrant while framing the glass pills.
             .child(
                 view()
                     .absolute()
@@ -379,8 +427,8 @@ fn screen(
                     .w_full()
                     .h_full()
                     .bg_linear_to_b()
-                    .gradient_from(rgba(0x0000_0038))
-                    .gradient_to(rgba(0x0000_0088)),
+                    .gradient_from(rgba(0x0000_0014))
+                    .gradient_to(rgba(0x0000_002e)),
             );
     } else {
         panel = panel.child(
@@ -442,10 +490,20 @@ fn tile_content(
         content = content.child(header.absolute().top(px(10.)).right(px(12.)));
     }
     let mut lines = view()
-        .max_w(px((width - 16.).max(1.)))
+        .max_w(px((width - 20.).max(1.)))
         .items_center()
         .flex_col()
-        .gap(px(4.));
+        .gap(px(3.));
+    if on_wallpaper {
+        lines = lines
+            .px(px(if width < 140. { 10. } else { 16. }))
+            .py(px(if height < 90. { 5. } else { 10. }))
+            .rounded(px(12.))
+            .bg(rgba(0x1012_1894))
+            .border_1()
+            .border_color(rgba(0xffff_ff26))
+            .shadow_sm();
+    }
     if height >= 40. || measurement.is_empty() {
         let mut title = text(owner)
             .truncate()
