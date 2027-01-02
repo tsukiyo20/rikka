@@ -568,6 +568,55 @@ pub(super) fn quick_bar(
         );
     }
 
+    // Priority 3: no auto-match yet, but local displays + peers (or DDC inputs) exist ->
+    // surface a compact one-line setup entry so users can link a shared monitor or tag external ports.
+    let candidate = s
+        .local_displays
+        .iter()
+        .find(|d| matches!(d.probe.input, InputStatus::Source(1..=255)))
+        .or_else(|| s.local_displays.iter().find(|d| d.primary))
+        .or_else(|| s.local_displays.first());
+    if let Some(screen) = candidate
+        && (has_peer_displays(s) || matches!(screen.probe.input, InputStatus::Source(1..=255)))
+    {
+        let screen_id = screen.id.clone();
+        return Some(
+            theme::sheet()
+                .w_full()
+                .px(px(14.))
+                .py(px(10.))
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(super::control_mark(crate::ui::MONITOR_SWITCH))
+                .gap(px(12.))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(120.))
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(5.))
+                                .child(
+                                    text(t.shared_monitor_title)
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme::ink()),
+                                )
+                                .child(crate::ui::info_tip(t.tip_shared_monitor)),
+                        )
+                        .child(caption(t.ws_monitor_setup_hint)),
+                )
+                .child(action(t.shared_monitor_configure, Kind::Quiet, move || {
+                    editor.open(screen_id.clone());
+                })),
+        );
+    }
+
     None
 }
 
@@ -844,13 +893,17 @@ fn compact_row(
         .child(control)
 }
 
-/// Centered in-app modal for configuring a shared physical monitor and DDC/CI input switching.
+/// Centered in-app modal for configuring a shared physical monitor, KVM shortcut,
+/// and external device input bindings (e.g. Nintendo Switch 2, PS5).
 pub(super) fn modal_overlay(
     s: &Snapshot,
     t: &'static i18n::Strings,
     dispatch: Dispatcher,
     editor: PanelEditor,
+    kvm_recording: Signal<bool>,
+    ext_rev: Signal<u64>,
 ) -> Option<AnyElement> {
+    let _ = ext_rev.get();
     let screen_id = editor.current()?;
     let Some(screen) = s.local_displays.iter().find(|d| d.id == screen_id) else {
         editor.close();
@@ -968,6 +1021,19 @@ pub(super) fn modal_overlay(
                 }),
             ));
         }
+        let shortcut_send = dispatch.clone();
+        ports_card = ports_card.child(line()).child(compact_row(
+            t.kvm_shortcut_title,
+            None,
+            crate::pages::files::shortcut_recorder_with(
+                kvm_recording,
+                s.options.kvm_shortcut.clone(),
+                s.os == "macos",
+                t.kvm_shortcut_title,
+                t,
+                move |v| shortcut_send(Command::SetKvmShortcut(v)),
+            ),
+        ));
         body = body.child(ports_card);
         if info.link.wiring.here.is_none() || info.link.wiring.there.is_none() {
             body = body.child(caption(t.shared_monitor_ports_hint));
@@ -1001,6 +1067,65 @@ pub(super) fn modal_overlay(
                 },
             )));
         }
+    }
+
+    if matches!(screen.probe.input, InputStatus::Source(1..=255)) {
+        use crate::monitors::external::{self, DeviceIcon};
+        let screen_id_ext = screen.id.clone();
+        let inputs = crate::monitors::profiles::known_inputs_for(
+            screen.probe.vendor.as_deref(),
+            screen.probe.model.as_deref().or(Some(screen.name.as_str())),
+        );
+        let tagged = external::for_display(&screen.id);
+        let summary = if tagged.is_empty() {
+            None
+        } else {
+            Some(
+                tagged
+                    .iter()
+                    .map(|dev| {
+                        format!(
+                            "{} ({})",
+                            dev.label,
+                            input_label_for_display(screen, InputStatus::Source(dev.port), t)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+            )
+        };
+        let ext_picker = menu_picker(t.ext_tag_port, t.ext_tag_port.to_owned(), move || {
+            let tag_submenus: Vec<MenuItem> = inputs
+                .iter()
+                .map(|(code, label)| {
+                    let code = *code;
+                    let existing = external::get(&screen_id_ext, code);
+                    let mut presets: Vec<MenuItem> = DeviceIcon::ALL
+                        .iter()
+                        .map(|&icon| {
+                            let screen_id = screen_id_ext.clone();
+                            MenuItem::new(icon.default_label())
+                                .checked(existing.as_ref().is_some_and(|e| e.icon == icon))
+                                .on_select(move || {
+                                    external::set(screen_id.clone(), code, icon, None);
+                                    ext_rev.update(|v| *v = v.wrapping_add(1));
+                                })
+                        })
+                        .collect();
+                    if existing.is_some() {
+                        let screen_id = screen_id_ext.clone();
+                        presets.push(MenuItem::separator());
+                        presets.push(MenuItem::new(t.ext_clear_tag).on_select(move || {
+                            external::clear(&screen_id, code);
+                            ext_rev.update(|v| *v = v.wrapping_add(1));
+                        }));
+                    }
+                    MenuItem::submenu(label.clone(), presets)
+                })
+                .collect();
+            crate::ui::open_popup_menu(tag_submenus);
+        });
+        body = body.child(group().child(compact_row(t.ext_devices_title, summary, ext_picker)));
     }
 
     let mut actions = view();

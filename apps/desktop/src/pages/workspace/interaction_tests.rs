@@ -67,10 +67,11 @@ fn open_peer_drop_and_control_are_bound_to_the_target() {
         .unwrap();
     a.press(tile).unwrap();
     a.wait_for("发送文件").unwrap();
+    a.wait_for("反转垂直滚轮方向").unwrap();
     a.wait_for("id:peer-selection").unwrap();
     a.press("切换控制到这台电脑").unwrap();
     a.press("更多设备操作").unwrap();
-    a.wait_for("反转垂直滚轮方向").unwrap();
+    a.wait_for("允许远程锁屏").unwrap();
     a.press_key("escape").unwrap();
     let cmds = LOG.lock().unwrap();
     assert!(
@@ -93,6 +94,7 @@ fn all_languages_name_the_new_actions_and_distinguish_versions() {
             t.ws_return,
             t.ws_waking,
             t.ws_source_note,
+            t.ws_monitor_setup_hint,
             t.ws_connection,
             t.ws_preferences,
             t.ws_undo,

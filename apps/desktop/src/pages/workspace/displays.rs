@@ -12,7 +12,12 @@ use rikka_session::{Command, InputStatus, Snapshot, State};
 
 use super::panels::{PanelEditor, input_label_for_display, trigger};
 use nsh_core::element::desktop::MenuItem;
-fn external_chip(dev: ExternalDevice, port_label: String, current_port: u16) -> impl IntoElement {
+fn external_chip(
+    dev: ExternalDevice,
+    port_label: String,
+    current_port: u16,
+    t: &'static i18n::Strings,
+) -> impl IntoElement {
     let active = dev.port == current_port;
     let screen_id = dev.display_id.clone();
     let target_port = dev.port;
@@ -22,6 +27,7 @@ fn external_chip(dev: ExternalDevice, port_label: String, current_port: u16) -> 
         theme::ink()
     };
     let label = dev.label.clone();
+    let confirm_msg = format!("{label} · {port_label}\n{}", t.ws_source_note);
     ghost_button(
         label.clone(),
         view()
@@ -60,7 +66,20 @@ fn external_chip(dev: ExternalDevice, port_label: String, current_port: u16) -> 
             ),
         move || {
             if !active {
-                crate::monitors::switch_input_async(screen_id.clone(), current_port, target_port);
+                let (screen_id, confirm_msg) = (screen_id.clone(), confirm_msg.clone());
+                spawn(async move {
+                    if crate::ui::confirm_dialog(
+                        t.ws_confirm.into(),
+                        confirm_msg,
+                        t.ws_switch,
+                        Some(t.dev_cancel),
+                        Kind::Primary,
+                    )
+                    .await
+                    {
+                        crate::monitors::switch_input_async(screen_id, current_port, target_port);
+                    }
+                });
             }
         },
     )
@@ -81,7 +100,7 @@ pub(super) fn external_bar(
         };
         for dev in external::for_display(&disp.id) {
             let port_label = input_label_for_display(disp, InputStatus::Source(dev.port), t);
-            chips.push(external_chip(dev, port_label, current_port));
+            chips.push(external_chip(dev, port_label, current_port, t));
         }
     }
     if chips.is_empty() {
@@ -293,7 +312,7 @@ pub(super) fn section(
                 .pt(px(6.));
             for dev in tagged {
                 let port_label = input_label_for_display(disp, InputStatus::Source(dev.port), t);
-                chip_row = chip_row.child(external_chip(dev, port_label, current_port));
+                chip_row = chip_row.child(external_chip(dev, port_label, current_port, t));
             }
             info_col = info_col.child(chip_row);
         }

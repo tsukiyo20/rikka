@@ -510,8 +510,15 @@ pub fn page(
         .child(dynamic(move || {
             let s = state.get();
             let t = i18n::strings(i18n::current(s.language));
-            panels::modal_overlay(&s, t, panel_dispatch.clone(), panel_editor)
-                .unwrap_or_else(|| view().into_element())
+            panels::modal_overlay(
+                &s,
+                t,
+                panel_dispatch.clone(),
+                panel_editor,
+                kvm_recording,
+                ext_rev,
+            )
+            .unwrap_or_else(|| view().into_element())
         }))
 }
 

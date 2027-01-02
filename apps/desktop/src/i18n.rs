@@ -344,6 +344,7 @@ pub struct Strings {
     pub shared_monitor_recommended: &'static str,
     pub shared_monitor_banner_setup: &'static str,
     pub shared_monitor_configure: &'static str,
+    pub ws_monitor_setup_hint: &'static str,
     pub corners: &'static str,
     pub file_items: &'static str,
     pub file_confirm_title: &'static str,

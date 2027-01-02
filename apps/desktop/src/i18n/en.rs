@@ -345,6 +345,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_recommended: "Recommended",
     shared_monitor_banner_setup: "Shared monitor detected",
     shared_monitor_configure: "Set up",
+    ws_monitor_setup_hint: "Link a shared monitor or tag HDMI / DP ports (Switch, PS5) for quick switching",
     sharing_kb_title: "Keyboard follows mouse",
     corners: "Protect corners",
     file_items: "items",

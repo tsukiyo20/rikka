@@ -226,13 +226,6 @@ pub(super) fn sheet(
                     let peer = id.clone();
                     return body
                         .child(toggle(
-                            t.invert_scroll_title,
-                            s.options.invert_scroll.contains(&id),
-                            send.clone(),
-                            &id,
-                            Command::SetInvertScroll,
-                        ))
-                        .child(toggle(
                             t.remote_lock,
                             !s.options.block_lock.contains(&id),
                             send.clone(),
@@ -326,22 +319,28 @@ pub(super) fn sheet(
                         } else if !diag.peer_willing {
                             body = body.child(caption(t.peer_share_paused))
                         }
-                        if diag.peer_audio_supported
-                            && diag.peer_audio_allow
-                            && !s.local_id.is_empty()
-                        {
-                            let here = s.options.audio_routes.get(&id) == Some(&s.local_id);
-                            let local = s.local_id.clone();
-                            body = body.child(toggle(
-                                t.ws_listen,
-                                here,
-                                send.clone(),
-                                &id,
-                                move |source, v| Command::SetAudioRoute {
-                                    source,
-                                    target: v.then(|| local.clone()),
-                                },
-                            ));
+                        if diag.peer_audio_supported && !s.local_id.is_empty() {
+                            if diag.peer_audio_allow {
+                                let here = s.options.audio_routes.get(&id) == Some(&s.local_id);
+                                let local = s.local_id.clone();
+                                body = body.child(toggle(
+                                    t.ws_listen,
+                                    here,
+                                    send.clone(),
+                                    &id,
+                                    move |source, v| Command::SetAudioRoute {
+                                        source,
+                                        target: v.then(|| local.clone()),
+                                    },
+                                ));
+                            } else {
+                                body = body.child(
+                                    view()
+                                        .px(px(8.))
+                                        .py(px(4.))
+                                        .child(caption(t.audio_wait_peer)),
+                                );
+                            }
                         }
                     }
                     body = body
@@ -366,6 +365,13 @@ pub(super) fn sheet(
                             send.clone(),
                             &id,
                             Command::SetReceiveInput,
+                        ))
+                        .child(toggle(
+                            t.invert_scroll_title,
+                            s.options.invert_scroll.contains(&id),
+                            send.clone(),
+                            &id,
+                            Command::SetInvertScroll,
                         ));
                 } else if d.state == State::Offline {
                     if s.options.wake_macs.contains_key(&id) {
