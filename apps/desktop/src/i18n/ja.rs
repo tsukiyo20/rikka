@@ -547,6 +547,7 @@ pub(super) const STRINGS: Strings = Strings {
         "オーディオ",
         "セキュリティ",
         "詳細設定",
+        "ログ",
     ],
     place_peer: "この端末から見た位置",
     history_hint: "各端末の最新の転送のみ表示します。履歴を消してもファイルは残ります。",

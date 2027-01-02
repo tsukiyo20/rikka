@@ -17,21 +17,21 @@ pub(crate) struct Preferences {
     pub(super) selected: Signal<Option<String>>,
     query: Signal<String>,
     index: Signal<usize>,
-    heights: Signal<[f32; 9]>,
+    heights: Signal<[f32; 10]>,
     scroller: ElementRef,
     display_target: Signal<Option<&'static str>>,
     peer_target: Signal<Option<&'static str>>,
     target: Signal<Option<&'static str>>,
 }
-fn offset(h: [f32; 9], index: usize) -> f32 {
+fn offset(h: [f32; 10], index: usize) -> f32 {
     h[..index].iter().sum()
 }
-fn current(h: [f32; 9], y: f32, remaining: f32) -> usize {
+fn current(h: [f32; 10], y: f32, remaining: f32) -> usize {
     if y <= 0. {
         return 0;
     }
     if remaining <= 1. {
-        return 8;
+        return 9;
     }
     let mut top = 0.;
     for (i, height) in h.into_iter().enumerate() {
@@ -40,7 +40,7 @@ fn current(h: [f32; 9], y: f32, remaining: f32) -> usize {
             return i;
         }
     }
-    8
+    9
 }
 impl Preferences {
     pub(crate) fn new(tab: Signal<Tab>) -> Self {
@@ -55,7 +55,7 @@ impl Preferences {
             selected: signal(None),
             query: signal(String::new()),
             index: signal(0),
-            heights: signal([0.; 9]),
+            heights: signal([0.; 10]),
             scroller: element_ref(),
             display_target: signal(None),
             peer_target: signal(None),
@@ -409,6 +409,7 @@ pub(crate) enum Section {
     Startup,
     Backup,
     Diagnostics,
+    Logs,
     Community,
     Input,
     Crossing,
@@ -446,6 +447,7 @@ fn results(t: &i18n::Strings, query: &str) -> Vec<(Section, &'static str)> {
                 Audio,
                 Sync,
                 Diagnostics,
+                Logs,
             ][i],
             title,
             &[],
@@ -514,7 +516,7 @@ fn results(t: &i18n::Strings, query: &str) -> Vec<(Section, &'static str)> {
         &[t.fullscreen_allow_add],
     );
     add(Sync, t.sync_lock_title, &[t.sharing_section_sync]);
-    add(Diagnostics, t.diag_log, &["log export"]);
+    add(Logs, t.diag_log, &["log export", "导出日志"]);
     for label in [
         t.ws_preferences,
         t.clip,
@@ -566,7 +568,7 @@ fn results(t: &i18n::Strings, query: &str) -> Vec<(Section, &'static str)> {
     add(Sync, t.access, &["permission 权限 權限"]);
     add(Diagnostics, t.cli_title, &[]);
 
-    add(Diagnostics, t.diag_verbose, &["logs 日志"]);
+    add(Logs, t.diag_verbose, &["logs 日志"]);
 
     add(Input, t.sharing_kb_title, &[]);
     add(Input, t.gestures_title, &[]);
@@ -611,7 +613,7 @@ fn row_target(t: &i18n::Strings, s: &Snapshot, label: &'static str) -> &'static 
         label
     }
 }
-const ICONS: [&str; 9] = [
+const ICONS: [&str; 10] = [
     ui::INFO,
     ui::SLIDERS,
     ui::DEVICES,
@@ -621,6 +623,7 @@ const ICONS: [&str; 9] = [
     ui::VOLUME,
     ui::LOCK,
     ui::ACTIVITY,
+    ui::FILE_DOC,
 ];
 pub(super) fn heading(title: &'static str, icon: &'static str) -> View {
     view()
@@ -650,6 +653,7 @@ impl Section {
             Self::Audio => 6,
             Self::Sync | Self::Pause => 7,
             Self::Diagnostics | Self::Backup => 8,
+            Self::Logs => 9,
             Self::Peer | Self::Display => unreachable!(),
         }
     }
@@ -734,7 +738,7 @@ pub(crate) fn settings(
         target: prefs.target,
     });
     let lang = computed(move || state.with(|s| i18n::current(s.language)));
-    prefs.heights.set([0.; 9]);
+    prefs.heights.set([0.; 10]);
     let ready = signal(false);
     effect(move || {
         if !ready.get_untracked() && prefs.heights.get().iter().all(|h| *h > 0.) {
@@ -797,6 +801,11 @@ pub(crate) fn settings(
                             t,
                             8,
                             deck.general(state, dispatch.clone(), Section::Diagnostics),
+                        ))
+                        .child(deck.chapter(
+                            t,
+                            9,
+                            deck.general(state, dispatch.clone(), Section::Logs),
                         ))
                 })),
         ),
@@ -866,20 +875,6 @@ impl Finder {
             )
             .into_element()
     }
-    pub(crate) fn watch_diagnostics(self, t: &i18n::Strings) -> bool {
-        self.target.get().is_some_and(|v| {
-            [
-                t.cli_title,
-                t.diag_log,
-                t.diag_verbose,
-                t.gen_mdns_title,
-                t.gen_devices_title,
-                t.gen_perm_title,
-            ]
-            .contains(&v)
-        })
-    }
-
     pub(super) fn peer_page(self, content: View) -> View {
         view().flex_1().child(
             scroll().element_ref(&self.scroller).flex_1().child(
@@ -939,14 +934,14 @@ mod scroll_tests {
     use super::*;
     #[test]
     fn follows_measured_chapters_and_clamped_end() {
-        let mut h = [100.; 9];
+        let mut h = [100.; 10];
         h[0] = 235.;
         h[3] = 350.;
-        for i in 0..9 {
+        for i in 0..10 {
             assert_eq!(current(h, offset(h, i), 100.), i);
         }
         assert_eq!(current(h, -10., 300.), 0);
-        assert_eq!(current(h, 400., 0.), 8);
+        assert_eq!(current(h, 400., 0.), 9);
         assert_eq!(current(h, 201., 100.), 0);
         assert_eq!(current(h, 205., 100.), 1);
     }
@@ -1009,7 +1004,7 @@ mod precise_search_tests {
                 (Section::Backup, t.guide),
                 (Section::Input, t.remap_title),
                 (Section::Sync, t.access),
-                (Section::Diagnostics, t.diag_log),
+                (Section::Logs, t.diag_log),
                 (Section::Island, t.island_dest_title),
                 (Section::Island, t.clip_exclude_title),
                 (Section::Crossing, t.fullscreen_allow_title),

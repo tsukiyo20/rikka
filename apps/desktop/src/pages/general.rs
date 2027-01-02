@@ -22,17 +22,6 @@ pub fn page(
         (section.is_none() || section == Some(Section::Appearance)).then(super::setup::Login::new);
     let input_service = (section.is_none() || section == Some(Section::Sync))
         .then(super::setup::InputServiceToggle::new);
-    let diag_open = signal(matches!(section, Some(Section::Diagnostics)));
-    if section == Some(Section::Diagnostics)
-        && let Some(finder) = use_context::<super::sharing::Finder>()
-    {
-        let lang = computed(move || state.with(|s| i18n::current(s.language)));
-        effect(move || {
-            if finder.watch_diagnostics(i18n::strings(lang.get())) {
-                diag_open.set(true)
-            }
-        })
-    }
     let beta_confirm = signal(false);
     let qq_copied = signal(false);
     let export_status = crate::diagnostics::export_state();
@@ -147,114 +136,101 @@ pub fn page(
             );
         }
         if section.is_none() || section == Some(Section::Diagnostics) {
+            let status_note = if online_count == 0
+                || matches!(s.share_state, ShareState::Unavailable(_))
+                || s.notice.is_some()
+            {
+                let mut rows = view().flex_col().gap(px(5.)).py(px(12.));
+                if online_count == 0 {
+                    rows = rows.child(caption(if !discovering {
+                        t.no_route
+                    } else {
+                        t.troubleshoot
+                    }));
+                }
+                if let ShareState::Unavailable(msg) = &s.share_state {
+                    rows = rows.child(caption(t.input_issue(msg)));
+                }
+                if let Some(notice) = s.notice {
+                    rows = rows.child(caption((t.notice)(notice)));
+                }
+                Some(rows)
+            } else {
+                None
+            };
+            let mut card = group()
+                .child(setting_row(
+                    t.cli_title,
+                    if s.notice == Some(rikka_session::SessionNotice::CliNotSaved) {
+                        (t.notice)(rikka_session::SessionNotice::CliNotSaved)
+                    } else if cli_error.get() {
+                        t.cli_error
+                    } else {
+                        t.cli_hint
+                    },
+                    toggle_switch(t.cli_title, s.cli_enabled, move |on| {
+                        cli_dispatch(Command::SetCliEnabled(on));
+                    }),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.gen_mdns_title,
+                    local_name,
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(dot(discovering))
+                        .child(caption(if discovering {
+                            t.gen_running
+                        } else {
+                            t.not_ready
+                        })),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.gen_devices_title,
+                    format!("{} · {}", t.found_count, s.found),
+                    pill(format!("{online_count} / {trusted_count}")),
+                ))
+                .child(line())
+                .child(setting_row(
+                    t.gen_perm_title,
+                    match &s.share_state {
+                        ShareState::Active(_) => t.share_status_active,
+                        ShareState::Paused => t.share_status_paused,
+                        ShareState::Idle => t.share_status_idle,
+                        ShareState::Unavailable(_) => t.gen_attention,
+                    },
+                    dot(!matches!(s.share_state, ShareState::Unavailable(_))),
+                ));
+            if let Some(note) = status_note {
+                card = card.child(line()).child(note);
+            }
             list = list.child(
                 view()
                     .flex_col()
                     .gap(px(8.))
-                    .child(crate::ui::ghost_button(
-                        t.gen_section_diag,
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(section_label(t.gen_section_diag))
-                            .child(crate::ui::glyph(
-                                if diag_open.get() {
-                                    crate::ui::CHEVRON_UP
-                                } else {
-                                    crate::ui::CHEVRON_DOWN
-                                },
-                                13.,
-                                crate::theme::muted(),
-                            )),
-                        move || diag_open.set(!diag_open.get_untracked()),
-                    ))
-                    .child(if !diag_open.get() {
-                        view()
-                    } else {
-                        let status_note = if online_count == 0
-                            || matches!(s.share_state, ShareState::Unavailable(_))
-                            || s.notice.is_some()
-                        {
-                            let mut rows = view().flex_col().gap(px(5.)).py(px(12.));
-                            if online_count == 0 {
-                                rows = rows.child(caption(if !discovering {
-                                    t.no_route
-                                } else {
-                                    t.troubleshoot
-                                }));
-                            }
-                            if let ShareState::Unavailable(msg) = &s.share_state {
-                                rows = rows.child(caption(t.input_issue(msg)));
-                            }
-                            if let Some(notice) = s.notice {
-                                rows = rows.child(caption((t.notice)(notice)));
-                            }
-                            Some(rows)
-                        } else {
-                            None
-                        };
-                        let mut card = group()
-                            .child(setting_row(
-                                t.cli_title,
-                                if s.notice == Some(rikka_session::SessionNotice::CliNotSaved) {
-                                    (t.notice)(rikka_session::SessionNotice::CliNotSaved)
-                                } else if cli_error.get() {
-                                    t.cli_error
-                                } else {
-                                    t.cli_hint
-                                },
-                                toggle_switch(t.cli_title, s.cli_enabled, move |on| {
-                                    cli_dispatch(Command::SetCliEnabled(on));
-                                }),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.gen_mdns_title,
-                                local_name,
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(dot(discovering))
-                                    .child(caption(if discovering {
-                                        t.gen_running
-                                    } else {
-                                        t.not_ready
-                                    })),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.gen_devices_title,
-                                format!("{} · {}", t.found_count, s.found),
-                                pill(format!("{online_count} / {trusted_count}")),
-                            ))
-                            .child(line())
-                            .child(setting_row(
-                                t.gen_perm_title,
-                                match &s.share_state {
-                                    ShareState::Active(_) => t.share_status_active,
-                                    ShareState::Paused => t.share_status_paused,
-                                    ShareState::Idle => t.share_status_idle,
-                                    ShareState::Unavailable(_) => t.gen_attention,
-                                },
-                                dot(!matches!(s.share_state, ShareState::Unavailable(_))),
-                            ));
-                        if let Some(note) = status_note {
-                            card = card.child(line()).child(note);
-                        }
-                        card.child(line())
-                            .child(setting_row(
-                                t.diag_verbose,
-                                t.diag_verbose_hint,
-                                toggle_switch(t.diag_verbose, s.verbose_input, move |on| {
-                                    verbose_dispatch(Command::SetVerboseInput(on));
-                                }),
-                            ))
-                            .child(line())
-                            .child(crate::diagnostics::row(t, state, export_status))
-                    }),
+                    .child(section_label(t.gen_section_diag))
+                    .child(card),
             );
+        }
+        if section.is_none() || section == Some(Section::Logs) {
+            let logs_card = group()
+                .child(setting_row(
+                    t.diag_verbose,
+                    t.diag_verbose_hint,
+                    toggle_switch(t.diag_verbose, s.verbose_input, move |on| {
+                        verbose_dispatch(Command::SetVerboseInput(on));
+                    }),
+                ))
+                .child(line())
+                .child(crate::diagnostics::row(t, state, export_status));
+            let mut logs_section = view().flex_col().gap(px(8.));
+            if section.is_none() {
+                logs_section = logs_section.child(section_label(t.directory[9]));
+            }
+            list = list.child(logs_section.child(logs_card));
         }
         if section.is_none() || section == Some(Section::Updates) {
             let community = community_hero_card(lang, t, qq_copied);
@@ -661,7 +637,6 @@ mod tests {
         app.wait_for("复制群号").unwrap();
         app.wait_for("加入群聊").unwrap();
         app.wait_for("外观模式").unwrap();
-        app.press("高级与诊断").unwrap();
         app.wait_for("命令行与自动化").unwrap();
         app.press("命令行与自动化").unwrap();
         app.press("命令行与自动化").unwrap();

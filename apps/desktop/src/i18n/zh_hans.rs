@@ -527,6 +527,7 @@ pub(super) const STRINGS: Strings = Strings {
         "音频",
         "安全与权限",
         "高级",
+        "日志",
     ],
     place_peer: "相对本机的位置",
     history_hint: "每台设备仅显示最近一次传输。清除记录不会删除文件。",
