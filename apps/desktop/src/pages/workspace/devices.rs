@@ -14,7 +14,6 @@ pub(super) fn relay_row(
     t: &'static i18n::Strings,
     dispatch: Dispatcher,
 ) -> impl IntoElement {
-    use nsh_core::element::desktop::MenuItem;
     let mut options = vec![(None, t.relay_off.to_owned())];
     options.extend(
         s.devices
@@ -23,27 +22,15 @@ pub(super) fn relay_row(
             .map(|d| (Some(d.id.clone()), d.name.clone())),
     );
     let selected = s.relay.clone();
-    let label = options
-        .iter()
-        .find(|(id, _)| id == &selected)
-        .map(|(_, name)| name.as_str())
-        .unwrap_or(t.relay_off);
-    let title = label.to_owned();
+    let items: Vec<(String, Option<String>, bool)> = options
+        .into_iter()
+        .map(|(id, name)| (name, id, false))
+        .collect();
     setting_row(
         t.relay_target,
         t.relay_hint,
-        crate::ui::menu_picker(t.relay_target, title, move || {
-            let menu = options
-                .iter()
-                .map(|(id, name)| {
-                    let target = id.clone();
-                    let send = dispatch.clone();
-                    MenuItem::new(name.clone())
-                        .checked(id == &selected)
-                        .on_select(move || send(Command::SetRelay(target.clone())))
-                })
-                .collect();
-            crate::ui::open_popup_menu(menu);
+        crate::ui::select_picker(t.relay_target, items, selected, move |target| {
+            dispatch(Command::SetRelay(target))
         }),
     )
 }

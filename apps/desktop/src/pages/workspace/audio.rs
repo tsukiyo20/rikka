@@ -8,9 +8,9 @@ use crate::{
     i18n::Strings,
     pages::devices::Dispatcher,
     theme,
-    ui::{Kind, action, caption, choice_menu, dot, line, menu_picker, volume_slider},
+    ui::{Kind, action, caption, choice_menu, dot, line, select_picker, volume_slider},
 };
-use nsh_core::{element::desktop::MenuItem, prelude::*};
+use nsh_core::prelude::*;
 use rikka_session::{AudioMode, Command, Snapshot, State};
 
 pub(super) fn card(
@@ -37,29 +37,6 @@ pub(super) fn card(
         t.audio_ws_this_device.to_owned()
     } else {
         s.name.clone()
-    };
-
-    // Helper to resolve a device ID to its display name in the target picker.
-    let target_label = |target: Option<&str>, source_id: &str| -> String {
-        match target {
-            None => {
-                if source_id == local_id {
-                    t.audio_ws_this_device.to_owned()
-                } else {
-                    online
-                        .iter()
-                        .find(|p| p.id == source_id)
-                        .map(|p| p.name.clone())
-                        .unwrap_or_else(|| t.audio_ws_this_device.to_owned())
-                }
-            }
-            Some(dst) if dst == local_id => t.audio_ws_this_device.to_owned(),
-            Some(dst) => online
-                .iter()
-                .find(|p| p.id == dst)
-                .map(|p| p.name.clone())
-                .unwrap_or_else(|| t.audio_ws_this_device.to_owned()),
-        }
     };
 
     let any_routing = s.options.audio_routes.iter().any(|(src, dst)| {
@@ -132,39 +109,29 @@ pub(super) fn card(
         .get(&local_id)
         .filter(|dst| online_ids.contains(dst))
         .cloned();
-    let local_current = target_label(local_target.as_deref(), &local_id);
     let local_picker = {
-        let choices = all_devices.clone();
         let src = local_id.clone();
-        let cur = local_target.clone();
         let tx = dispatch.clone();
-        menu_picker(
+        let items: Vec<(String, Option<String>, bool)> = all_devices
+            .iter()
+            .map(|(dst_id, dst_label)| {
+                let target = if *dst_id == src {
+                    None
+                } else {
+                    Some(dst_id.clone())
+                };
+                (dst_label.clone(), target, false)
+            })
+            .collect();
+        select_picker(
             format!("{}: {}", t.audio_hub_title, t.audio_ws_this_device),
-            local_current,
-            move || {
-                let menu = choices
-                    .iter()
-                    .map(|(dst_id, dst_label)| {
-                        let is_local = *dst_id == src;
-                        let selected = if is_local {
-                            cur.is_none()
-                        } else {
-                            cur.as_deref() == Some(dst_id.as_str())
-                        };
-                        let next_target = if is_local { None } else { Some(dst_id.clone()) };
-                        let source = src.clone();
-                        let send = tx.clone();
-                        MenuItem::new(dst_label.clone())
-                            .checked(selected)
-                            .on_select(move || {
-                                send(Command::SetAudioRoute {
-                                    source: source.clone(),
-                                    target: next_target.clone(),
-                                })
-                            })
-                    })
-                    .collect();
-                crate::ui::open_popup_menu(menu);
+            items,
+            local_target.clone(),
+            move |next_target| {
+                tx(Command::SetAudioRoute {
+                    source: src.clone(),
+                    target: next_target,
+                })
             },
         )
     };
@@ -220,40 +187,29 @@ pub(super) fn card(
             .filter(|dst| *dst == &local_id || online_ids.contains(dst))
             .cloned();
         let routed_to_local = peer_target.as_deref() == Some(local_id.as_str());
-        let peer_current = target_label(peer_target.as_deref(), &peer.id);
-
         let peer_picker = {
-            let choices = all_devices.clone();
             let src = peer.id.clone();
-            let cur = peer_target.clone();
             let tx = dispatch.clone();
-            menu_picker(
+            let items: Vec<(String, Option<String>, bool)> = all_devices
+                .iter()
+                .map(|(dst_id, dst_label)| {
+                    let target = if *dst_id == src {
+                        None
+                    } else {
+                        Some(dst_id.clone())
+                    };
+                    (dst_label.clone(), target, false)
+                })
+                .collect();
+            select_picker(
                 format!("{}: {}", t.audio_hub_title, peer.name),
-                peer_current,
-                move || {
-                    let menu = choices
-                        .iter()
-                        .map(|(dst_id, dst_label)| {
-                            let is_self = *dst_id == src;
-                            let selected = if is_self {
-                                cur.is_none()
-                            } else {
-                                cur.as_deref() == Some(dst_id.as_str())
-                            };
-                            let next_target = if is_self { None } else { Some(dst_id.clone()) };
-                            let source = src.clone();
-                            let send = tx.clone();
-                            MenuItem::new(dst_label.clone())
-                                .checked(selected)
-                                .on_select(move || {
-                                    send(Command::SetAudioRoute {
-                                        source: source.clone(),
-                                        target: next_target.clone(),
-                                    })
-                                })
-                        })
-                        .collect();
-                    crate::ui::open_popup_menu(menu);
+                items,
+                peer_target.clone(),
+                move |next_target| {
+                    tx(Command::SetAudioRoute {
+                        source: src.clone(),
+                        target: next_target,
+                    })
                 },
             )
         };
@@ -473,7 +429,7 @@ mod tests {
         // Mute GamePC (routed to local-mac), then route GamePC to WorkPC, then reset all.
         app.press("静音").unwrap();
         app.press("音频输出: GamePC").unwrap();
-        app.choose_menu_item("WorkPC").unwrap();
+        app.press("WorkPC").unwrap();
         app.press("全部恢复本机").unwrap();
 
         let commands = RECORDED.get().unwrap().lock().unwrap();

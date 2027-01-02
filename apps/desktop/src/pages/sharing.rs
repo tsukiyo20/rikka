@@ -154,21 +154,15 @@ fn body(
                 }
                 let mut selector = view().flex_row().items_center().gap(px(10.));
                 if options.len() > 1 {
-                    selector = selector.child(crate::ui::menu_picker(
+                    let items: Vec<(String, String, bool)> = options
+                        .into_iter()
+                        .map(|(id, name)| (name, id, false))
+                        .collect();
+                    selector = selector.child(crate::ui::select_picker(
                         t.ws_preferences,
-                        title,
-                        move || {
-                            crate::ui::open_popup_menu(
-                                options
-                                    .iter()
-                                    .map(|(id, name)| {
-                                        let target = id.clone();
-                                        MenuItem::new(name.clone())
-                                            .on_select(move || selected.set(Some(target.clone())))
-                                    })
-                                    .collect(),
-                            )
-                        },
+                        items,
+                        peer.id.clone(),
+                        move |target| selected.set(Some(target)),
                     ));
                 } else {
                     selector = selector.child(
@@ -1033,10 +1027,10 @@ mod tests {
         app.wait_for("Studio").unwrap();
         app.wait_for("控制对方电脑").unwrap();
         app.press("Studio").unwrap();
-        app.choose_menu_item("Office").unwrap();
+        app.press("Office").unwrap();
         app.wait_for("Office").unwrap();
         app.press("Office").unwrap();
-        app.choose_menu_item("Studio").unwrap();
+        app.press("Studio").unwrap();
         app.wait_for("Studio").unwrap();
         app.press("Remove Studio").unwrap();
         app.wait_for("选择一台已配对的电脑").unwrap();
@@ -1159,10 +1153,10 @@ mod tests {
         app.wait_for("左侧").unwrap();
         app.press("左侧").unwrap();
         app.press("500 Hz").unwrap();
-        app.choose_menu_item("1000 Hz").unwrap();
+        app.press("1000 Hz").unwrap();
 
         app.press("立即跨屏").unwrap();
-        app.choose_menu_item("双次碰边").unwrap();
+        app.press("双次碰边").unwrap();
         app.press("保护屏幕四角").unwrap();
         app.press("全屏时锁定鼠标").unwrap();
         app.press("自动同步锁屏").unwrap();
@@ -1177,7 +1171,7 @@ mod tests {
         app.press("共享剪贴板").unwrap();
         app.press("游戏模式（Beta）").unwrap();
         app.press("100%").unwrap();
-        app.choose_menu_item("125%").unwrap();
+        app.press("125%").unwrap();
         app.press("反转垂直滚轮方向").unwrap();
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(

@@ -176,7 +176,7 @@ fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
     app.press("添加规则").unwrap();
     app.choose_menu_item("Work > 回到当前屏幕排列").unwrap();
     app.press("本机无屏幕时自动切到").unwrap();
-    app.choose_menu_item("MacBook").unwrap();
+    app.press("MacBook").unwrap();
 
     let commands = RECORDED.get().unwrap().lock().unwrap();
     assert!(matches!(
@@ -465,7 +465,7 @@ fn linked_monitor_requires_confirmation_and_shows_noreply_hint() {
         texts.iter().any(|s| s.contains("无响应")),
         "expected NoReply explanation in modal: {texts:?}"
     );
-    for sel in ["对应的对端屏幕", "HDMI 1", "DP 1"] {
+    for sel in ["对应的对端屏幕", "本机 >> nth=1", "Tsuki >> nth=1"] {
         let lay = app.screen().layout(sel).unwrap();
         assert!(
             lay.as_ref().is_some_and(|l| !l.hidden && !l.clipped),
