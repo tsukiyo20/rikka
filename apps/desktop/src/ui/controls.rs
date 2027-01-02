@@ -439,14 +439,12 @@ pub fn ghost_button(
 }
 
 /// Prominent workspace/preset header dropdown trigger with chevron icon.
-pub fn header_menu_button(
-    title: impl Into<SharedString>,
-    press: impl Fn() + 'static,
-) -> impl IntoElement {
+/// Workspace header dropdown menu backed by `nsh_base::menu()`.
+pub fn header_menu(title: impl Into<SharedString>, entries: Vec<MenuEntry>) -> impl IntoElement {
     let title = title.into();
-    button()
-        .accessibility_label(title.clone())
-        .on_press(press)
+    let trigger = view()
+        .accessible(true)
+        .label(title.clone())
         .flex_row()
         .items_center()
         .gap(px(7.))
@@ -455,9 +453,7 @@ pub fn header_menu_button(
         .rounded(px(8.))
         .transition_colors()
         .duration(duration_fast())
-        .focus_visible(focus_ring)
         .hover(|s| s.bg(theme::quiet_bg()))
-        .active(|s| s.opacity(0.75))
         .child(
             text(title)
                 .max_w(px(200.))
@@ -466,7 +462,8 @@ pub fn header_menu_button(
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme::ink()),
         )
-        .child(glyph(CHEVRON_DOWN, 14., theme::muted()))
+        .child(glyph(CHEVRON_DOWN, 14., theme::muted()));
+    action_menu(trigger, Align::Start, entries)
 }
 
 pub fn pill(label: impl Into<SharedString>) -> View {
@@ -483,6 +480,22 @@ pub fn pill(label: impl Into<SharedString>) -> View {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme::muted()),
         )
+}
+
+/// Visual trigger pill for `action_menu` icon buttons (`•••`).
+pub fn menu_icon_trigger(label: &'static str, mark: &'static str) -> impl IntoElement {
+    view()
+        .accessible(true)
+        .label(label)
+        .w(px(30.))
+        .h(px(30.))
+        .rounded(px(15.))
+        .items_center()
+        .justify_center()
+        .transition_colors()
+        .duration(duration_fast())
+        .hover(|s| s.bg(theme::quiet_hover_bg()))
+        .child(glyph(mark, 16., theme::muted()))
 }
 
 /// Interactive dropdown trigger pill with primary ink contrast and a drawn
@@ -569,11 +582,255 @@ pub fn select_picker<T: Clone + PartialEq + 'static>(
             }
         });
     if !nsh_core::element::reduce_motion() {
-        s = s
-            .popup_starting_style(|st| st.opacity(0.0))
-            .popup_ending_style(|st| st.opacity(0.0));
+        s = s.popup_starting_style(|st| st.opacity(0.0));
     }
     s
+}
+
+/// Declarative item for cross-platform self-drawn `nsh_base::menu()` and `context_menu()`.
+#[derive(Clone)]
+pub enum MenuEntry {
+    Item {
+        label: String,
+        checked: Option<bool>,
+        disabled: bool,
+        destructive: bool,
+        on_select: std::rc::Rc<dyn Fn()>,
+    },
+    Submenu {
+        label: String,
+        disabled: bool,
+        items: Vec<MenuEntry>,
+    },
+    Separator,
+}
+
+impl MenuEntry {
+    pub fn item(label: impl Into<String>, on_select: impl Fn() + 'static) -> Self {
+        Self::Item {
+            label: label.into(),
+            checked: None,
+            disabled: false,
+            destructive: false,
+            on_select: std::rc::Rc::new(on_select),
+        }
+    }
+
+    pub fn label(text: impl Into<String>) -> Self {
+        Self::Item {
+            label: text.into(),
+            checked: None,
+            disabled: true,
+            destructive: false,
+            on_select: std::rc::Rc::new(|| {}),
+        }
+    }
+
+    pub fn submenu(label: impl Into<String>, items: Vec<MenuEntry>) -> Self {
+        Self::Submenu {
+            label: label.into(),
+            disabled: false,
+            items,
+        }
+    }
+
+    pub fn separator() -> Self {
+        Self::Separator
+    }
+
+    pub fn checked(mut self, value: bool) -> Self {
+        if let Self::Item { checked, .. } = &mut self {
+            *checked = Some(value);
+        }
+        self
+    }
+
+    pub fn disabled(mut self, value: bool) -> Self {
+        match &mut self {
+            Self::Item { disabled, .. } | Self::Submenu { disabled, .. } => *disabled = value,
+            Self::Separator => {}
+        }
+        self
+    }
+
+    pub fn destructive(mut self, value: bool) -> Self {
+        if let Self::Item { destructive, .. } = &mut self {
+            *destructive = value;
+        }
+        self
+    }
+}
+
+fn render_menu_entries(entries: Vec<MenuEntry>) -> Vec<AnyElement> {
+    entries
+        .into_iter()
+        .map(|entry| match entry {
+            MenuEntry::Separator => nsh_base::menu_separator()
+                .h(px(1.))
+                .my(px(4.))
+                .mx(px(6.))
+                .bg(theme::divider())
+                .into_element(),
+            MenuEntry::Item {
+                label,
+                checked,
+                disabled,
+                destructive,
+                on_select,
+            } => {
+                let fg = if destructive {
+                    theme::delete_fg()
+                } else if disabled {
+                    theme::muted()
+                } else {
+                    theme::ink()
+                };
+                let mut row = view()
+                    .w_full()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .rounded(px(7.));
+                if let Some(is_checked) = checked {
+                    row = row.child(view().w(px(14.)).items_center().justify_center().child(
+                        if is_checked {
+                            glyph(super::CHECK, 12., theme::accent()).into_element()
+                        } else {
+                            view().into_element()
+                        },
+                    ));
+                }
+                row = row.child(
+                    text(label)
+                        .flex_1()
+                        .truncate()
+                        .text_size(px(13.))
+                        .text_color(fg),
+                );
+                let mut item = nsh_base::menu_item()
+                    .disabled(disabled)
+                    .destructive(destructive)
+                    .rounded(px(7.))
+                    .hover(move |s| {
+                        if disabled {
+                            s
+                        } else if destructive {
+                            s.bg(theme::delete_bg())
+                        } else {
+                            s.bg(theme::accent_tint())
+                        }
+                    })
+                    .on_select(move || on_select())
+                    .child(row);
+                if let Some(is_checked) = checked {
+                    item = item.checked(is_checked);
+                }
+                item.into_element()
+            }
+            MenuEntry::Submenu {
+                label,
+                disabled,
+                items,
+            } => {
+                let trigger = view()
+                    .w_full()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(10.))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .rounded(px(7.))
+                    .hover(move |s| {
+                        if disabled {
+                            s
+                        } else {
+                            s.bg(theme::accent_tint())
+                        }
+                    })
+                    .child(
+                        text(label)
+                            .flex_1()
+                            .truncate()
+                            .text_size(px(13.))
+                            .text_color(if disabled {
+                                theme::muted()
+                            } else {
+                                theme::ink()
+                            }),
+                    )
+                    .child(glyph(super::ARROW_RIGHT, 12., theme::muted()));
+                nsh_base::submenu()
+                    .disabled(disabled)
+                    .offset(px(4.))
+                    .trigger(trigger)
+                    .children(render_menu_entries(items))
+                    .into_element()
+            }
+        })
+        .collect()
+}
+
+/// Cross-platform self-drawn popup menu anchored to `trigger`, powered by `nsh_base::menu()`.
+pub fn action_menu(
+    trigger: impl IntoElement + 'static,
+    align: Align,
+    entries: Vec<MenuEntry>,
+) -> impl IntoElement {
+    let mut m = nsh_base::menu()
+        .placement(Placement::Bottom)
+        .align(align)
+        .offset(px(4.))
+        .margin(px(10.))
+        .popup_style(|st| {
+            st.min_w(px(164.))
+                .max_w(px(280.))
+                .max_h(px(340.))
+                .rounded(px(10.))
+                .bg(theme::modal_bg())
+                .border_1()
+                .border_color(theme::card_border())
+                .shadow_lg()
+                .p(px(4.))
+                .transition_opacity()
+                .duration(duration_fast())
+        })
+        .trigger(trigger)
+        .children(render_menu_entries(entries));
+    if !nsh_core::element::reduce_motion() {
+        m = m.popup_starting_style(|st| st.opacity(0.0));
+    }
+    m
+}
+
+/// Cross-platform self-drawn right-click context menu powered by `nsh_base::context_menu()`.
+pub fn context_menu(
+    trigger: impl IntoElement + 'static,
+    entries: Vec<MenuEntry>,
+) -> impl IntoElement {
+    let mut m = nsh_base::context_menu()
+        .margin(px(10.))
+        .popup_style(|st| {
+            st.min_w(px(164.))
+                .max_w(px(280.))
+                .max_h(px(340.))
+                .rounded(px(10.))
+                .bg(theme::modal_bg())
+                .border_1()
+                .border_color(theme::card_border())
+                .shadow_lg()
+                .p(px(4.))
+                .transition_opacity()
+                .duration(duration_fast())
+        })
+        .trigger(trigger)
+        .children(render_menu_entries(entries));
+    if !nsh_core::element::reduce_motion() {
+        m = m.popup_starting_style(|st| st.opacity(0.0));
+    }
+    m
 }
 
 /// Focusable dropdown trigger button backed by `select_pill`.
@@ -739,29 +996,6 @@ pub fn icon_button(
             },
             theme::ink(),
         ))
-}
-
-/// Compact 24×24 icon button for dense card rows and canvas headers.
-pub fn compact_icon_button(
-    label: impl Into<SharedString>,
-    mark: &'static str,
-    press: impl Fn() + 'static,
-) -> impl IntoElement {
-    button()
-        .accessibility_label(label.into())
-        .on_press(press)
-        .w(px(24.))
-        .h(px(24.))
-        .rounded(px(12.))
-        .items_center()
-        .justify_center()
-        .transition_colors()
-        .duration(duration_fast())
-        .focus_visible(focus_ring)
-        .bg(theme::quiet_bg())
-        .hover(|s| s.opacity(0.84))
-        .active(|s| s.opacity(0.72))
-        .child(glyph(mark, 12., theme::muted()))
 }
 
 pub fn text_input(

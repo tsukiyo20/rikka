@@ -152,7 +152,7 @@ fn wake_and_pause_require_explicit_actions() {
     a.press("唤醒").unwrap();
     a.wait_for("Tsuki · 正在连接…").unwrap();
     a.press("快捷控制").unwrap();
-    a.choose_menu_item("暂停全部共享").unwrap();
+    a.press("暂停全部共享").unwrap();
     a.wait_for("取消").unwrap();
     a.press("取消").unwrap();
     assert!(!a.screen().texts().contains(&"全部共享已暂停"));

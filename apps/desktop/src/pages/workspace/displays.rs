@@ -11,7 +11,6 @@ use nsh_core::prelude::*;
 use rikka_session::{Command, InputStatus, Snapshot, State};
 
 use super::panels::{PanelEditor, input_label_for_display, trigger};
-use nsh_core::element::desktop::MenuItem;
 fn external_chip(
     dev: ExternalDevice,
     port_label: String,
@@ -227,60 +226,61 @@ pub(super) fn section(
                 disp.probe.vendor.as_deref(),
                 disp.probe.model.as_deref().or(Some(disp.name.as_str())),
             );
-            controls = controls.child(action(t.switch_input, Kind::Quiet, move || {
-                let mut items: Vec<MenuItem> = inputs
-                    .iter()
-                    .map(|(code, label)| {
-                        let code = *code;
-                        let screen_id = screen_id.clone();
-                        let display_label = match external::get(&screen_id, code) {
-                            Some(ext) => format!("{} · {label}", ext.label),
-                            None => label.clone(),
-                        };
-                        MenuItem::new(display_label)
-                            .checked(code == current_port)
-                            .disabled(code == current_port)
-                            .on_select(move || {
-                                crate::monitors::switch_input_async(
-                                    screen_id.clone(),
-                                    current_port,
-                                    code,
-                                );
-                            })
+            let mut items: Vec<crate::ui::MenuEntry> = inputs
+                .iter()
+                .map(|(code, label)| {
+                    let code = *code;
+                    let screen_id = screen_id.clone();
+                    let display_label = match external::get(&screen_id, code) {
+                        Some(ext) => format!("{} · {label}", ext.label),
+                        None => label.clone(),
+                    };
+                    crate::ui::MenuEntry::item(display_label, move || {
+                        crate::monitors::switch_input_async(screen_id.clone(), current_port, code);
                     })
-                    .collect();
-                items.push(MenuItem::separator());
-                let tag_submenus: Vec<MenuItem> = inputs
-                    .iter()
-                    .map(|(code, label)| {
-                        let code = *code;
-                        let existing = external::get(&screen_id, code);
-                        let mut presets: Vec<MenuItem> = DeviceIcon::ALL
-                            .iter()
-                            .map(|&icon| {
-                                let screen_id = screen_id.clone();
-                                MenuItem::new(icon.default_label())
-                                    .checked(existing.as_ref().is_some_and(|e| e.icon == icon))
-                                    .on_select(move || {
-                                        external::set(screen_id.clone(), code, icon, None);
-                                        ext_rev.update(|v| *v = v.wrapping_add(1));
-                                    })
-                            })
-                            .collect();
-                        if existing.is_some() {
+                    .checked(code == current_port)
+                    .disabled(code == current_port)
+                })
+                .collect();
+            items.push(crate::ui::MenuEntry::separator());
+            let tag_submenus: Vec<crate::ui::MenuEntry> = inputs
+                .iter()
+                .map(|(code, label)| {
+                    let code = *code;
+                    let existing = external::get(&screen_id, code);
+                    let mut presets: Vec<crate::ui::MenuEntry> = DeviceIcon::ALL
+                        .iter()
+                        .map(|&icon| {
                             let screen_id = screen_id.clone();
-                            presets.push(MenuItem::separator());
-                            presets.push(MenuItem::new(t.ext_clear_tag).on_select(move || {
+                            crate::ui::MenuEntry::item(icon.default_label(), move || {
+                                external::set(screen_id.clone(), code, icon, None);
+                                ext_rev.update(|v| *v = v.wrapping_add(1));
+                            })
+                            .checked(existing.as_ref().is_some_and(|e| e.icon == icon))
+                        })
+                        .collect();
+                    if existing.is_some() {
+                        let screen_id = screen_id.clone();
+                        presets.push(crate::ui::MenuEntry::separator());
+                        presets.push(
+                            crate::ui::MenuEntry::item(t.ext_clear_tag, move || {
                                 external::clear(&screen_id, code);
                                 ext_rev.update(|v| *v = v.wrapping_add(1));
-                            }));
-                        }
-                        MenuItem::submenu(label.clone(), presets)
-                    })
-                    .collect();
-                items.push(MenuItem::submenu(t.ext_tag_port, tag_submenus));
-                crate::ui::open_popup_menu(items);
-            }));
+                            })
+                            .destructive(true),
+                        );
+                    }
+                    crate::ui::MenuEntry::submenu(label.clone(), presets)
+                })
+                .collect();
+            items.push(crate::ui::MenuEntry::submenu(t.ext_tag_port, tag_submenus));
+            controls = controls.child(crate::ui::action_menu(
+                crate::ui::select_pill(t.switch_input)
+                    .accessible(true)
+                    .label(t.switch_input),
+                Align::End,
+                items,
+            ));
         }
         if let Some(btn) = trigger(s, disp, t, editor) {
             controls = controls.child(btn);

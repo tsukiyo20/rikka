@@ -190,35 +190,28 @@ impl CanvasState {
                 })
                 .hover(|v| v.border_color(theme::accent()))
                 .child(peer_label(label, dw, dh, is_online, wp.is_some()));
+                let mut ctx_items = Vec::new();
+                let target_file = id.clone();
+                let send_file = dispatch.clone();
+                if live.with_untracked(|s| transfers::available(s, &target_file)) {
+                    ctx_items.push(crate::ui::MenuEntry::item(t.file_pick, move || {
+                        transfers::choose(live, target_file.clone(), send_file.clone())
+                    }));
+                }
+                if let Some(prefs) = prefs {
+                    let peer = id.clone();
+                    ctx_items.push(crate::ui::MenuEntry::item(t.ws_preferences, move || {
+                        prefs.peer(peer.clone())
+                    }));
+                }
                 let hide = dispatch.clone();
-                let context_id = id.clone();
-                let context_send = dispatch.clone();
-                content = content.on_context_menu(move |_: &nsh_core::ContextMenuEvent| {
-                    use nsh_core::element::desktop::MenuItem;
-                    let mut items = vec![];
-                    let target = context_id.clone();
-                    let send = context_send.clone();
-                    if live.with_untracked(|s| transfers::available(s, &target)) {
-                        items.push(MenuItem::new(t.file_pick).on_select(move || {
-                            transfers::choose(live, target.clone(), send.clone())
-                        }));
-                    }
-                    if let Some(prefs) = prefs {
-                        let peer = context_id.clone();
-                        items.push(
-                            MenuItem::new(t.ws_preferences)
-                                .on_select(move || prefs.peer(peer.clone())),
-                        );
-                    }
-                    let hide = hide.clone();
-                    let target = context_id.clone();
-                    items.push(
-                        MenuItem::new(t.ws_hide)
-                            .on_select(move || hide(Command::SetPeerHidden(target.clone(), true))),
-                    );
-                    items.push(MenuItem::new(t.ws_details).on_select(move || details.set(true)));
-                    crate::ui::open_popup_menu(items)
-                });
+                let hide_id = id.clone();
+                ctx_items.push(crate::ui::MenuEntry::item(t.ws_hide, move || {
+                    hide(Command::SetPeerHidden(hide_id.clone(), true))
+                }));
+                ctx_items.push(crate::ui::MenuEntry::item(t.ws_details, move || {
+                    details.set(true)
+                }));
                 if is_online {
                     content = transfers::target(content, live, target, t, dispatch.clone());
                 }
@@ -230,9 +223,12 @@ impl CanvasState {
                         .top(px(dy))
                         .w(px(dw))
                         .h(px(dh))
-                        .child(crate::ui::peer_popover(content, move || {
-                            quick::sheet(live, id.clone(), send.clone(), details, prefs)
-                        })),
+                        .child(crate::ui::context_menu(
+                            crate::ui::peer_popover(content, move || {
+                                quick::sheet(live, id.clone(), send.clone(), details, prefs)
+                            }),
+                            ctx_items,
+                        )),
                 );
             }
             let (x, y, w, h) = tf.to_canvas(p.bounds.visual);
@@ -443,7 +439,7 @@ fn tile_menu(
     panel_editor: super::panels::PanelEditor,
     hide: Option<(Dispatcher, Command)>,
 ) -> View {
-    use nsh_core::element::desktop::MenuItem;
+    use crate::ui::MenuEntry;
     let label = format!("{} · {}", disp.name, t.ws_details);
     let title = format!(
         "{} · {}{}",
@@ -451,19 +447,18 @@ fn tile_menu(
         super::format_resolution(disp, os),
         super::dimensions(disp)
     );
-    let mut menu = vec![MenuItem::new(title).disabled(true)];
+    let mut menu = vec![MenuEntry::label(title)];
     let monitor_id = disp.id.clone();
-    menu.push(
-        MenuItem::new(t.shared_monitor_title)
-            .on_select(move || panel_editor.open(monitor_id.clone())),
-    );
+    menu.push(MenuEntry::item(t.shared_monitor_title, move || {
+        panel_editor.open(monitor_id.clone())
+    }));
     if let Some((send, cmd)) = hide {
         let label = t.ws_hide_display;
-        menu.push(MenuItem::new(label).on_select(move || send(cmd.clone())));
+        menu.push(MenuEntry::item(label, move || send(cmd.clone())));
     }
-    menu.push(MenuItem::new(t.ws_details).on_select(move || details.set(true)));
+    menu.push(MenuEntry::item(t.ws_details, move || details.set(true)));
     if let Some(width) = wallpaper_width {
-        use crate::ui::{DEVICES, MORE_HORIZONTAL, ghost_button, glyph};
+        use crate::ui::{DEVICES, MORE_HORIZONTAL, glyph};
         let mut row = view().w_full().flex_row().items_center().justify_between();
         if width >= 128. {
             let role = if disp.primary {
@@ -499,12 +494,18 @@ fn tile_menu(
         } else {
             row = row.justify_end();
         }
-        return row.child(ghost_button(
-            label,
-            glass_badge(view().p(px(6.)).rounded(px(15.)))
-                .hover(|s| s.border_color(theme::tile_badge_border_hover()))
-                .child(glyph(MORE_HORIZONTAL, 16., theme::tile_ink())),
-            move || crate::ui::open_popup_menu(menu.clone()),
+        return row.child(crate::ui::action_menu(
+            glass_badge(
+                view()
+                    .accessible(true)
+                    .label(label)
+                    .p(px(6.))
+                    .rounded(px(15.)),
+            )
+            .hover(|s| s.border_color(theme::tile_badge_border_hover()))
+            .child(glyph(MORE_HORIZONTAL, 16., theme::tile_ink())),
+            Align::End,
+            menu,
         ));
     }
     let row = view().flex_row().items_center().gap(px(8.)).child(
@@ -516,10 +517,23 @@ fn tile_menu(
         .text_color(theme::muted())
         .text_size(px(12.)),
     );
-    row.child(crate::ui::compact_icon_button(
-        label,
-        crate::ui::MORE_HORIZONTAL,
-        move || crate::ui::open_popup_menu(menu.clone()),
+    row.child(crate::ui::action_menu(
+        view()
+            .accessible(true)
+            .label(label)
+            .w(px(26.))
+            .h(px(26.))
+            .rounded(px(13.))
+            .items_center()
+            .justify_center()
+            .hover(|s| s.bg(theme::quiet_hover_bg()))
+            .child(crate::ui::glyph(
+                crate::ui::MORE_HORIZONTAL,
+                15.,
+                theme::muted(),
+            )),
+        Align::End,
+        menu,
     ))
 }
 

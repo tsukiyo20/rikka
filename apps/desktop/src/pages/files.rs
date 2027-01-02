@@ -14,11 +14,7 @@ pub use island::{
     IslandController, format_shortcut, install_island, shortcut_recorder_slot,
     shortcut_recorder_with,
 };
-use nsh_core::{
-    element::{desktop::MenuItem, reveal_path},
-    file_dialog::FileDialog,
-    prelude::*,
-};
+use nsh_core::{element::reveal_path, file_dialog::FileDialog, prelude::*};
 use rikka_session::{
     Command, DropDestination as Dest, FileAction as Act, FilePhase as Phase, Snapshot,
 };
@@ -253,41 +249,40 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
     };
     let id = id.to_owned();
     let tx = dispatch.clone();
-    let picker = crate::ui::menu_picker(t.file_destination, current_label, move || {
-        let select = |d: Dest| {
-            let tx = tx.clone();
-            let id = id.clone();
-            move || tx(Command::SetDropDestination(id.clone(), d.clone()))
-        };
-        let tx_folder = tx.clone();
-        let id_folder = id.clone();
-        let menu = vec![
-            MenuItem::new(t.file_downloads)
-                .checked(dest == Dest::Downloads)
-                .on_select(select(Dest::Downloads)),
-            MenuItem::new(t.file_desktop)
-                .checked(dest == Dest::Desktop)
-                .on_select(select(Dest::Desktop)),
-            MenuItem::new(t.file_choose)
-                .checked(matches!(dest, Dest::Folder(_)))
-                .on_select(move || {
-                    let tx = tx_folder.clone();
-                    let id = id_folder.clone();
-                    spawn(async move {
-                        if let Ok(Some(path)) = FileDialog::new().open_folder().await {
-                            tx(Command::SetDropDestination(id, Dest::Folder(path)));
-                        }
-                    });
-                }),
-            MenuItem::new(t.file_app)
-                .checked(dest == Dest::Application)
-                .on_select(select(Dest::Application)),
-            MenuItem::new(t.file_continuous)
-                .checked(dest == Dest::Continuous)
-                .on_select(select(Dest::Continuous)),
-        ];
-        crate::ui::open_popup_menu(menu);
-    });
+    let select = |d: Dest| {
+        let tx = tx.clone();
+        let id = id.clone();
+        move || tx(Command::SetDropDestination(id.clone(), d.clone()))
+    };
+    let tx_folder = tx.clone();
+    let id_folder = id.clone();
+    let menu = vec![
+        crate::ui::MenuEntry::item(t.file_downloads, select(Dest::Downloads))
+            .checked(dest == Dest::Downloads),
+        crate::ui::MenuEntry::item(t.file_desktop, select(Dest::Desktop))
+            .checked(dest == Dest::Desktop),
+        crate::ui::MenuEntry::item(t.file_choose, move || {
+            let tx = tx_folder.clone();
+            let id = id_folder.clone();
+            spawn(async move {
+                if let Ok(Some(path)) = FileDialog::new().open_folder().await {
+                    tx(Command::SetDropDestination(id, Dest::Folder(path)));
+                }
+            });
+        })
+        .checked(matches!(dest, Dest::Folder(_))),
+        crate::ui::MenuEntry::item(t.file_app, select(Dest::Application))
+            .checked(dest == Dest::Application),
+        crate::ui::MenuEntry::item(t.file_continuous, select(Dest::Continuous))
+            .checked(dest == Dest::Continuous),
+    ];
+    let picker = crate::ui::action_menu(
+        crate::ui::select_pill(current_label)
+            .accessible(true)
+            .label(t.file_destination),
+        Align::End,
+        menu,
+    );
 
     let mut left = view()
         .flex_1()
@@ -367,32 +362,33 @@ fn island_destination(s: &Snapshot, t: &'static Strings, dispatch: &Dispatcher) 
         _ => None,
     };
     let tx = dispatch.clone();
-    let picker = crate::ui::menu_picker(t.island_dest_title, current_label, move || {
-        let select = |d: Dest| {
-            let tx = tx.clone();
-            move || tx(Command::SetIslandDestination(d.clone()))
-        };
-        let tx_folder = tx.clone();
-        let menu = vec![
-            MenuItem::new(t.file_downloads)
-                .checked(dest == Dest::Downloads)
-                .on_select(select(Dest::Downloads)),
-            MenuItem::new(t.file_desktop)
-                .checked(dest == Dest::Desktop)
-                .on_select(select(Dest::Desktop)),
-            MenuItem::new(t.file_choose)
-                .checked(matches!(dest, Dest::Folder(_)))
-                .on_select(move || {
-                    let tx = tx_folder.clone();
-                    spawn(async move {
-                        if let Ok(Some(path)) = FileDialog::new().open_folder().await {
-                            tx(Command::SetIslandDestination(Dest::Folder(path)));
-                        }
-                    });
-                }),
-        ];
-        crate::ui::open_popup_menu(menu);
-    });
+    let select = |d: Dest| {
+        let tx = tx.clone();
+        move || tx(Command::SetIslandDestination(d.clone()))
+    };
+    let tx_folder = tx.clone();
+    let menu = vec![
+        crate::ui::MenuEntry::item(t.file_downloads, select(Dest::Downloads))
+            .checked(dest == Dest::Downloads),
+        crate::ui::MenuEntry::item(t.file_desktop, select(Dest::Desktop))
+            .checked(dest == Dest::Desktop),
+        crate::ui::MenuEntry::item(t.file_choose, move || {
+            let tx = tx_folder.clone();
+            spawn(async move {
+                if let Ok(Some(path)) = FileDialog::new().open_folder().await {
+                    tx(Command::SetIslandDestination(Dest::Folder(path)));
+                }
+            });
+        })
+        .checked(matches!(dest, Dest::Folder(_))),
+    ];
+    let picker = crate::ui::action_menu(
+        crate::ui::select_pill(current_label)
+            .accessible(true)
+            .label(t.island_dest_title),
+        Align::End,
+        menu,
+    );
 
     crate::ui::setting_row(t.island_dest_title, subtitle.unwrap_or_default(), picker)
 }
@@ -664,9 +660,9 @@ mod tests {
             .unwrap();
         app.press("发送剪贴板文件").unwrap();
         app.press("跨屏拖放方式 >> nth=1").unwrap();
-        app.choose_menu_item("保存到「桌面」").unwrap();
+        app.press("保存到「桌面」").unwrap();
         app.press("跨屏拖放方式 >> nth=1").unwrap();
-        app.choose_menu_item("连续跨屏拖放").unwrap();
+        app.press("连续跨屏拖放 >> nth=2").unwrap();
         app.press("接收").unwrap();
         app.press("接收文件前需要确认 >> nth=0").unwrap();
         assert!(

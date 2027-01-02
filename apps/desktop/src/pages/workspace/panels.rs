@@ -1094,37 +1094,43 @@ pub(super) fn modal_overlay(
                     .join(" · "),
             )
         };
-        let ext_picker = menu_picker(t.ext_tag_port, t.ext_tag_port.to_owned(), move || {
-            let tag_submenus: Vec<MenuItem> = inputs
-                .iter()
-                .map(|(code, label)| {
-                    let code = *code;
-                    let existing = external::get(&screen_id_ext, code);
-                    let mut presets: Vec<MenuItem> = DeviceIcon::ALL
-                        .iter()
-                        .map(|&icon| {
-                            let screen_id = screen_id_ext.clone();
-                            MenuItem::new(icon.default_label())
-                                .checked(existing.as_ref().is_some_and(|e| e.icon == icon))
-                                .on_select(move || {
-                                    external::set(screen_id.clone(), code, icon, None);
-                                    ext_rev.update(|v| *v = v.wrapping_add(1));
-                                })
-                        })
-                        .collect();
-                    if existing.is_some() {
+        let tag_submenus: Vec<crate::ui::MenuEntry> = inputs
+            .iter()
+            .map(|(code, label)| {
+                let code = *code;
+                let existing = external::get(&screen_id_ext, code);
+                let mut presets: Vec<crate::ui::MenuEntry> = DeviceIcon::ALL
+                    .iter()
+                    .map(|&icon| {
                         let screen_id = screen_id_ext.clone();
-                        presets.push(MenuItem::separator());
-                        presets.push(MenuItem::new(t.ext_clear_tag).on_select(move || {
+                        crate::ui::MenuEntry::item(icon.default_label(), move || {
+                            external::set(screen_id.clone(), code, icon, None);
+                            ext_rev.update(|v| *v = v.wrapping_add(1));
+                        })
+                        .checked(existing.as_ref().is_some_and(|e| e.icon == icon))
+                    })
+                    .collect();
+                if existing.is_some() {
+                    let screen_id = screen_id_ext.clone();
+                    presets.push(crate::ui::MenuEntry::separator());
+                    presets.push(
+                        crate::ui::MenuEntry::item(t.ext_clear_tag, move || {
                             external::clear(&screen_id, code);
                             ext_rev.update(|v| *v = v.wrapping_add(1));
-                        }));
-                    }
-                    MenuItem::submenu(label.clone(), presets)
-                })
-                .collect();
-            crate::ui::open_popup_menu(tag_submenus);
-        });
+                        })
+                        .destructive(true),
+                    );
+                }
+                crate::ui::MenuEntry::submenu(label.clone(), presets)
+            })
+            .collect();
+        let ext_picker = crate::ui::action_menu(
+            crate::ui::select_pill(t.ext_tag_port)
+                .accessible(true)
+                .label(t.ext_tag_port),
+            Align::End,
+            tag_submenus,
+        );
         body = body.child(group().child(compact_row(t.ext_devices_title, summary, ext_picker)));
     }
 

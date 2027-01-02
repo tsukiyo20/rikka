@@ -8,11 +8,12 @@ mod modal;
 mod motion;
 
 pub use controls::{
-    Kind, action, action_button, caption, choice_menu, compact_icon_button, ghost_button, group,
-    header_menu_button, heading, icon_button, info_tip, line, menu_picker, nav, nav_badged,
-    nav_frosted_pill, open_popup_menu, page_header, page_shell, page_title, pill, pin_code,
-    route_button, section_label, segmented, segmented_named, segmented_owned, select_picker,
-    setting_row, setting_row_tip, text_input, toggle_switch, volume_slider,
+    Kind, MenuEntry, action, action_button, action_menu, caption, choice_menu, context_menu,
+    ghost_button, group, header_menu, heading, icon_button, info_tip, line, menu_icon_trigger,
+    menu_picker, nav, nav_badged, nav_frosted_pill, open_popup_menu, page_header, page_shell,
+    page_title, pill, pin_code, route_button, section_label, segmented, segmented_named,
+    segmented_owned, select_picker, select_pill, setting_row, setting_row_tip, text_input,
+    toggle_switch, volume_slider,
 };
 pub use icons::{
     ACTIVITY, ARROW_RIGHT, BACK, BRAND, CHAT, CHECK, CLIPBOARD, CLOSE, DEVICES, EXT_HANDHELD,
