@@ -20,6 +20,7 @@ pub(super) fn focus(s: &Snapshot) -> Option<&Device> {
 
 pub(super) fn banner(
     s: &Snapshot,
+    waking: Signal<std::collections::BTreeSet<String>>,
     dispatch: Dispatcher,
     open_devices: impl Fn() + 'static,
 ) -> View {
@@ -164,7 +165,6 @@ pub(super) fn banner(
                 && s.options.wake_macs.contains_key(&d.id)
         }) {
             let (send, id) = (dispatch.clone(), peer.id.clone());
-            let waiting = signal(false);
             banner = banner.child(
                 view()
                     .flex_row()
@@ -172,16 +172,21 @@ pub(super) fn banner(
                     .gap(px(8.))
                     .child(caption(format!("{} · {}", peer.name, t.dev_status_offline)))
                     .child(dynamic(move || {
-                        if waiting.get() {
+                        if waking.with(|set| set.contains(&id)) {
                             return caption(t.ws_waking).into_element();
                         }
                         let (send, id) = (send.clone(), id.clone());
                         action(t.dev_wake, Kind::Quiet, move || {
-                            waiting.set(true);
-                            send(Command::WakePeer(id.clone()));
+                            let peer_id = id.clone();
+                            waking.update(|set| {
+                                set.insert(peer_id.clone());
+                            });
+                            send(Command::WakePeer(peer_id.clone()));
                             spawn(async move {
                                 timer(std::time::Duration::from_secs(10)).await;
-                                waiting.set(false)
+                                waking.update(|set| {
+                                    set.remove(&peer_id);
+                                });
                             });
                         })
                         .into_element()

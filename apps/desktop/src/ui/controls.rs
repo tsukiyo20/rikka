@@ -1,7 +1,7 @@
 //! Shared styled controls, layout primitives, and navigation components.
 use super::{
     icons::{CHEVRON_DOWN, INFO, glyph},
-    motion::{DURATION_FAST, DURATION_NORMAL},
+    motion::{duration_fast, duration_normal},
 };
 use crate::theme;
 use nsh_base::{button, switch};
@@ -209,7 +209,7 @@ pub fn toggle_switch(
         .justify_start()
         .style_when(checked, |s| s.justify_end())
         .transition_colors()
-        .duration(DURATION_NORMAL)
+        .duration(duration_normal())
         .focus_visible(focus_ring)
         .bg(if checked {
             theme::switch_on()
@@ -228,13 +228,12 @@ pub fn toggle_switch(
 
 pub fn volume_slider(
     label: &'static str,
-    value: u16,
+    value: impl Fn() -> u16 + 'static,
     on_change: impl Fn(u16) + 'static,
 ) -> impl IntoElement {
-    let clamped = f64::from(value.min(100));
     nsh_base::slider()
         .accessibility_label(label)
-        .value(nsh_base::SliderValue::Single(clamped))
+        .value(move || nsh_base::SliderValue::Single(f64::from(value().min(100))))
         .min(0.0)
         .max(100.0)
         .step(1.0)
@@ -306,7 +305,7 @@ pub fn segmented_named<T: Copy + PartialEq + 'static>(
             .items_center()
             .justify_center()
             .transition_colors()
-            .duration(DURATION_FAST)
+            .duration(duration_fast())
             .focus_visible(focus_ring)
             .active(|s| s.opacity(0.75));
         if is_active {
@@ -401,7 +400,7 @@ pub fn action_button(
         .items_center()
         .justify_center()
         .transition_colors()
-        .duration(DURATION_FAST)
+        .duration(duration_fast())
         .focus_visible(focus_ring)
         .bg(fill)
         .child(
@@ -455,7 +454,7 @@ pub fn header_menu_button(
         .px(px(6.))
         .rounded(px(8.))
         .transition_colors()
-        .duration(DURATION_FAST)
+        .duration(duration_fast())
         .focus_visible(focus_ring)
         .hover(|s| s.bg(theme::quiet_bg()))
         .active(|s| s.opacity(0.75))
@@ -581,7 +580,7 @@ fn nav_item(
         .items_center()
         .rounded(px(8.))
         .transition_colors()
-        .duration(DURATION_FAST)
+        .duration(duration_fast())
         .focus_visible(focus_ring)
         .bg(move || {
             if own_pill && selected() {
@@ -672,7 +671,7 @@ pub fn icon_button(
         .items_center()
         .justify_center()
         .transition_colors()
-        .duration(DURATION_FAST)
+        .duration(duration_fast())
         .focus_visible(focus_ring)
         .bg(theme::quiet_bg())
         .hover(|s| s.bg(theme::quiet_hover_bg()))
@@ -703,7 +702,7 @@ pub fn compact_icon_button(
         .items_center()
         .justify_center()
         .transition_colors()
-        .duration(DURATION_FAST)
+        .duration(duration_fast())
         .focus_visible(focus_ring)
         .bg(theme::quiet_bg())
         .hover(|s| s.opacity(0.84))

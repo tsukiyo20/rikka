@@ -23,7 +23,7 @@ pub use icons::{
 };
 #[allow(unused_imports)]
 pub use modal::{confirm_body, confirm_dialog, modal, modal_host};
-pub use motion::{spring_bounce, spring_to};
+pub use motion::{duration_normal, spring_bounce, spring_to};
 
 use nsh_core::prelude::*;
 pub fn peer_popover(trigger: View, body: impl Fn() -> View + 'static) -> impl IntoElement {

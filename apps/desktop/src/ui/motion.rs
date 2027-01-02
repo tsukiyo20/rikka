@@ -4,6 +4,22 @@ use nsh_core::prelude::*;
 pub const DURATION_FAST: f32 = 120.;
 pub const DURATION_NORMAL: f32 = 140.;
 
+pub fn duration_fast() -> f32 {
+    if nsh_core::element::reduce_motion() {
+        0.
+    } else {
+        DURATION_FAST
+    }
+}
+
+pub fn duration_normal() -> f32 {
+    if nsh_core::element::reduce_motion() {
+        0.
+    } else {
+        DURATION_NORMAL
+    }
+}
+
 /// Smoothly glides an `AnimatedValue` to `target` with a critically-damped spring
 /// on the GPU compositor thread, exiting cleanly once settled (0% idle CPU).
 /// Honors the system's Reduce Motion preference by snapping immediately.

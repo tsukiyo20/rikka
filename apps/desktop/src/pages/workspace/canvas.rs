@@ -422,7 +422,7 @@ fn glass_badge(v: View) -> View {
     v.macos_backdrop(material)
         .bg(theme::tile_badge())
         .border_1()
-        .border_color(rgba(0xffff_ff45))
+        .border_color(theme::tile_badge_border())
         .shadow_sm()
 }
 
@@ -488,7 +488,7 @@ fn tile_menu(
         return row.child(ghost_button(
             label,
             glass_badge(view().p(px(6.)).rounded(px(15.)))
-                .hover(|s| s.border_color(rgba(0xffff_ffaa)))
+                .hover(|s| s.border_color(theme::tile_badge_border_hover()))
                 .child(glyph(MORE_HORIZONTAL, 16., theme::tile_ink())),
             move || crate::ui::open_popup_menu(menu.clone()),
         ));
@@ -547,8 +547,8 @@ fn screen(
                     .w_full()
                     .h_full()
                     .bg_linear_to_b()
-                    .gradient_from(rgba(0x0000_0014))
-                    .gradient_to(rgba(0x0000_002e)),
+                    .gradient_from(theme::tile_vignette_top())
+                    .gradient_to(theme::tile_vignette_bottom()),
             );
     } else {
         panel = panel.child(
@@ -581,7 +581,7 @@ fn screen(
 fn tile_line(label: String, on_wallpaper: bool) -> impl IntoElement {
     let mut t = text(label).text_size(px(12.)).truncate();
     if on_wallpaper {
-        t = t.text_color(rgba(0xffff_ffdc));
+        t = t.text_color(theme::tile_sub_ink());
     } else {
         t = t.text_color(theme::muted());
     }
@@ -629,9 +629,9 @@ fn tile_content(
             .px(px(if width < 140. { 10. } else { 16. }))
             .py(px(if height < 90. { 5. } else { 10. }))
             .rounded(px(12.))
-            .bg(rgba(0x1012_1894))
+            .bg(theme::tile_glass_card())
             .border_1()
-            .border_color(rgba(0xffff_ff26))
+            .border_color(theme::tile_glass_border())
             .shadow_sm();
     }
     if height >= 40. || measurement.is_empty() {
@@ -640,7 +640,7 @@ fn tile_content(
             .text_size(px((width.min(height) / 6.5).clamp(13., 24.)))
             .font_weight(FontWeight::SEMIBOLD);
         if on_wallpaper {
-            title = title.text_color(rgba(0xffff_ffff));
+            title = title.text_color(theme::tile_ink());
         } else {
             title = title.text_color(ink);
         }

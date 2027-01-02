@@ -126,8 +126,9 @@ impl Preferences {
     }
     pub(crate) fn panels(self, state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
         let lang = computed(move || state.with(|s| i18n::current(s.language)));
+        let has_peer = computed(move || self.selected.with(Option::is_some));
         dynamic(move || {
-            let peer = self.selected.get().is_some();
+            let peer = has_peer.get();
             let managing = self.managing.get();
             if !peer && !managing {
                 return view().into_element();

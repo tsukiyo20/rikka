@@ -695,7 +695,6 @@ pub fn App() -> impl IntoElement {
                     perm_retry_timer.replace(Some(handle));
                 }
             });
-            let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
             let pill_y =
                 animated_value(active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 37.);
             let pill_pos = signal(active_tab.get_untracked().top_index().unwrap_or(0) as f32 * 37.);
@@ -722,8 +721,10 @@ pub fn App() -> impl IntoElement {
                             || {},
                         ));
                 }
+                let in_settings =
+                    computed(move || matches!(active_tab.get(), Tab::General | Tab::Sharing));
                 let sidebar = dynamic(move || {
-                    if matches!(active_tab.get(), Tab::General | Tab::Sharing) {
+                    if in_settings.get() {
                         return preferences.directory(state).into_element();
                     }
                     view()
@@ -769,7 +770,7 @@ pub fn App() -> impl IntoElement {
                                                 .top(px(0.))
                                                 .bind_translate_y(&pill_y)
                                                 .transition_opacity()
-                                                .duration(140.)
+                                                .duration(ui::duration_normal())
                                                 .opacity(move || {
                                                     if active_tab.get().top_index().is_some() {
                                                         1.0_f32

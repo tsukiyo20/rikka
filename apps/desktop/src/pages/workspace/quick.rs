@@ -173,6 +173,25 @@ pub(super) fn sheet(
     });
     let peer_id = id.clone();
     let files_ready = computed(move || live.with(|s| transfers::available(s, &peer_id)));
+    let opt_id = id.clone();
+    let peer_opts = computed(move || {
+        live.with(|s| {
+            (
+                s.options.all_paused,
+                s.options.clipboard.contains(&opt_id),
+                s.options.block_send.contains(&opt_id),
+                s.options.block_receive.contains(&opt_id),
+                s.options.invert_scroll.contains(&opt_id),
+                s.options.block_lock.contains(&opt_id),
+                s.options.game.contains(&opt_id),
+                s.options.speed.get(&opt_id).copied().unwrap_or(100),
+                s.options.audio_routes.get(&opt_id).cloned(),
+                s.diagnostics
+                    .get(&opt_id)
+                    .map(|d| (d.peer_audio_supported, d.peer_audio_allow)),
+            )
+        })
+    });
     view()
         .macos_backdrop(nsh_core::MacOsBackdrop::default())
         .windows_backdrop(nsh_core::WindowsBackdrop::default())
@@ -186,6 +205,7 @@ pub(super) fn sheet(
         .child(scroll().max_h(px(404.)).child(dynamic(move || {
             let sub = section.get();
             let ready = files_ready.get();
+            let _ = peer_opts.get();
             live.with_untracked(|s| {
                 let Some(d) = s.devices.iter().find(|d| d.trusted && d.id == id) else {
                     return view();
