@@ -327,6 +327,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_recommended: "建議配對",
     shared_monitor_banner_setup: "偵測到共享顯示器",
     shared_monitor_configure: "前往設定",
+    ws_monitor_setup_hint: "關聯多機共享螢幕，或為 Switch / PS5 等外接裝置綁定快速切源",
     sharing_kb_title: "鍵盤跟隨滑鼠",
     corners: "保護螢幕四角",
     file_items: "項",

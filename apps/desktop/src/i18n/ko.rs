@@ -343,6 +343,7 @@ pub(super) const STRINGS: Strings = Strings {
     shared_monitor_recommended: "추천",
     shared_monitor_banner_setup: "공유 모니터 감지됨",
     shared_monitor_configure: "설정하기",
+    ws_monitor_setup_hint: "공유 모니터를 연결하거나 Switch / PS5 등 외부 입력 포트를 등록해 빠르게 전환",
     sharing_kb_title: "마우스를 따라 키보드 전환",
     corners: "화면 모서리 보호",
     file_items: "개",
