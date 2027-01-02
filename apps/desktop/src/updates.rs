@@ -81,7 +81,7 @@ pub fn assets() -> Option<std::path::PathBuf> {
 }
 
 #[cfg(feature = "release-updates")]
-fn channels() -> bool {
+pub(crate) fn channels() -> bool {
     option_env!("RIKKA_UPDATE_REPO").is_some_and(|s| !s.is_empty())
 }
 
@@ -93,7 +93,7 @@ pub(crate) fn check(quiet: bool, beta: bool, lang: crate::i18n::Lang) {
 }
 
 #[cfg(feature = "release-updates")]
-fn available() -> bool {
+pub(crate) fn available() -> bool {
     #[cfg(windows)]
     if msi::installed() {
         return true;

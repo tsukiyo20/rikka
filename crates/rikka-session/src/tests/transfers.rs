@@ -724,6 +724,14 @@ async fn failed_manual_offer_retries_only_the_current_job_once() -> Result<()> {
     a.step().await?;
     let done = file_state(&b, &aid, FilePhase::Done).await?;
     assert_eq!(std::fs::read(&done.received[0])?, b"retry");
-    assert!(!a.hub.snapshot(&a.local).transfers[&bid].retryable);
+    let sent = file_state(&a, &bid, FilePhase::Done).await?;
+    assert!(a.hub.snapshot(&a.local).transfers[&bid].retryable);
+    assert!(!b.hub.snapshot(&b.local).transfers[&aid].retryable);
+    a.command(retry(sent.number));
+    b.step().await?;
+    a.step().await?;
+    let again = file_state(&b, &aid, FilePhase::Done).await?;
+    assert_ne!(again.number, done.number);
+    assert_eq!(std::fs::read(&again.received[0])?, b"retry");
     Ok(())
 }

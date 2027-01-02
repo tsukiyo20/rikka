@@ -396,26 +396,22 @@ pub fn guide(
                     ),
                     dot(!s.network_denied && s.lan_available != Some(false)),
                 ));
-            let skip_allowed = cfg!(not(target_os = "macos")) || allowed.get();
+
             let mut footer = view()
                 .flex_row()
                 .items_center()
                 .justify_between()
                 .gap(px(10.));
-            if skip_allowed {
-                footer = footer.child(action(
-                    if first { t.skip } else { t.nav_workspace },
-                    Kind::Quiet,
-                    move || {
-                        if first {
-                            dismiss(Command::SetupDone(true));
-                        }
-                        close();
-                    },
-                ));
-            } else {
-                footer = footer.child(caption(t.access_hint));
-            }
+            footer = footer.child(action(
+                if first { t.skip } else { t.nav_workspace },
+                Kind::Quiet,
+                move || {
+                    if first {
+                        dismiss(Command::SetupDone(true));
+                    }
+                    close();
+                },
+            ));
             footer = footer.child(action(t.setup_next, Kind::Primary, move || {
                 refresh_access(allowed, &access, false);
                 scan(Command::Scan);
@@ -622,6 +618,7 @@ mod tests {
         let mut app = Headless::start(EngineConfig::new(windowed_root::<SetupFixture>())).unwrap();
         app.wait_for("欢迎使用 rikka").unwrap();
         app.wait_for("允许键鼠控制").unwrap();
+        app.wait_for("使用默认设置开始").unwrap();
         app.press("下一步").unwrap();
         app.wait_for("登录时自动启动").unwrap();
         app.press("键盘跟随鼠标").unwrap();

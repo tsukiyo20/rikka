@@ -7,7 +7,7 @@ mod panels;
 mod presets;
 mod quick;
 mod status;
-mod transfers;
+pub(super) mod transfers;
 
 use crate::{
     i18n,
@@ -63,6 +63,17 @@ fn compact_height() -> bool {
     nsh_core::element::window().height.0 < 600.
 }
 
+fn control_mark(icon: &'static str) -> View {
+    view()
+        .w(px(32.))
+        .h(px(32.))
+        .rounded(px(10.))
+        .bg(theme::accent_tint())
+        .items_center()
+        .justify_center()
+        .child(crate::ui::glyph(icon, 19., theme::accent()))
+}
+
 fn section(label: &'static str, content: Option<View>) -> View {
     let Some(content) = content else {
         return view();
@@ -82,6 +93,40 @@ fn section(label: &'static str, content: Option<View>) -> View {
         .child(content)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tour {
+    Waiting,
+    Ready,
+    Done,
+}
+impl Tour {
+    fn advance(self, s: &Snapshot) -> Self {
+        if self == Self::Done {
+            return self;
+        }
+        if !s
+            .devices
+            .iter()
+            .any(|d| quick::can_control(s, d) && !d.hidden)
+        {
+            return Self::Waiting;
+        }
+        if !s.devices.iter().any(|d| d.controlling) {
+            return Self::Ready;
+        }
+        if self == Self::Ready
+            && !s.receiving_input
+            && s.devices
+                .iter()
+                .any(|d| d.controlling && !d.hidden && quick::can_control(s, d))
+        {
+            Self::Done
+        } else {
+            Self::Waiting
+        }
+    }
+}
+
 pub fn page(
     state: Signal<Snapshot>,
     dispatch: Dispatcher,
@@ -96,8 +141,38 @@ pub fn page(
     let audio_expanded = signal(false);
     let ext_rev = signal(0u64);
     let kvm_recording = signal(false);
-    let details = signal(false);
+    let details = signal(
+        use_context::<super::sharing::Preferences>().is_some_and(|prefs| {
+            let requested = prefs.display.get_untracked();
+            if requested {
+                prefs.display.set(false);
+            }
+            requested
+        }),
+    );
 
+    let requested_row =
+        use_context::<super::sharing::Preferences>().and_then(|prefs| prefs.take_display_target());
+    let requested_row = signal(requested_row);
+    let tour = use_context::<super::sharing::Preferences>().map(|prefs| prefs.tour);
+    let progress = signal(Tour::Waiting);
+    if let Some(tour) = tour {
+        effect(move || {
+            if !tour.get() {
+                progress.set(Tour::Waiting);
+                return;
+            }
+            let prev = progress.get_untracked();
+            if prev == Tour::Done {
+                return;
+            }
+            let next = state.with(|s| prev.advance(s));
+            if prev != next {
+                progress.set(next);
+            }
+        });
+    }
+    let place = dispatch.clone();
     let main_dispatch = dispatch.clone();
     let quick_dispatch = dispatch.clone();
     let audio_dispatch = dispatch.clone();
@@ -109,7 +184,16 @@ pub fn page(
 
     let transfer_dispatch = dispatch.clone();
     let header_send = dispatch.clone();
-    let add = open_devices.clone();
+    let manage = open_devices.clone();
+    let prefs = use_context::<super::sharing::Preferences>();
+    let add = move || {
+        if let Some(prefs) = prefs {
+            prefs.add()
+        } else {
+            manage()
+        }
+    };
+    let last_switch = signal(state.get_untracked().switch_status);
     let overview_body = view()
         .flex_col()
         .w_full()
@@ -131,6 +215,7 @@ pub fn page(
                     view()
                         .flex_row()
                         .items_center()
+                        .gap(px(8.))
                         .child(if s.devices.iter().any(|d| d.trusted) {
                             view().child(action(t.ws_add, Kind::Quiet, add.clone()))
                         } else {
@@ -141,7 +226,61 @@ pub fn page(
         }))
         .child(dynamic(move || {
             let s = state.get();
-            status::banner(&s, dispatch.clone(), open_devices.clone(), canvas)
+            let banner = status::banner(&s, dispatch.clone(), open_devices.clone());
+            let Some(tour) = tour.filter(|t| t.get()) else {
+                return banner;
+            };
+            let t = i18n::strings(i18n::current(s.language));
+            let ready = s.devices.iter().any(|d| quick::can_control(&s, d));
+            let crossed = progress.get() == Tour::Done;
+            let tip = if crossed {
+                t.guide_more
+            } else if ready {
+                t.guide_edge
+            } else {
+                t.share_status_idle
+            };
+            let mut banner = banner;
+            if !crossed && ready {
+                let lang = i18n::current(s.language);
+                for d in s
+                    .devices
+                    .iter()
+                    .filter(|d| quick::can_control(&s, d) && !d.hidden)
+                {
+                    use rikka_session::Edge::*;
+                    let id = d.id.clone();
+                    let send = place.clone();
+                    banner = banner.child(
+                        view()
+                            .w_full()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                text(format!("{} · {}", d.name, t.place_peer))
+                                    .flex_1()
+                                    .truncate()
+                                    .text_size(px(13.))
+                                    .text_color(theme::ink()),
+                            )
+                            .child(crate::ui::segmented(
+                                &[Left, Right, Top, Bottom].map(|e| (i18n::edge_short(lang, e), e)),
+                                d.edge,
+                                move |edge| send(Command::SetPeerEdge(id.clone(), edge)),
+                            )),
+                    );
+                }
+            }
+            banner.child(
+                view()
+                    .w_full()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(view().flex_1().child(caption(tip)))
+                    .child(action(t.ws_done, Kind::Quiet, move || tour.set(false))),
+            )
         }))
         .child(dynamic(move || {
             let s = state.get();
@@ -160,8 +299,15 @@ pub fn page(
                 .border_1()
                 .border_color(theme::card_border())
                 .child(
-                    view().flex_row().justify_end().px(px(8.)).pt(px(4.)).child(
-                        crate::ui::ghost_button(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.))
+                        .px(px(8.))
+                        .pt(px(4.))
+                        .child(canvas::shortcuts(&s, t, main_dispatch.clone()))
+                        .child(view().flex_1())
+                        .child(crate::ui::ghost_button(
                             t.ws_details,
                             view()
                                 .flex_row()
@@ -178,8 +324,7 @@ pub fn page(
                                         .text_color(theme::ink()),
                                 ),
                             move || details.set(true),
-                        ),
-                    ),
+                        )),
                 );
             if trusted.is_empty() {
                 return card.child(
@@ -212,7 +357,7 @@ pub fn page(
                 details,
                 has_quick,
             ))
-            .child(if compact_height() {
+            .child(if compact_height() || tour.is_some_and(|t| t.get()) {
                 view()
             } else {
                 view()
@@ -229,10 +374,21 @@ pub fn page(
             if !s.devices.iter().any(|d| d.trusted) {
                 return view();
             }
-            section(
+            let mut section = section(
                 t.ws_monitors,
                 panels::quick_bar(&s, t, quick_dispatch.clone(), panel_editor),
-            )
+            );
+            if last_switch.get_untracked() != s.switch_status {
+                last_switch.set(s.switch_status);
+                if s.switch_status != rikka_session::SwitchStatus::Idle
+                    && !nsh_core::element::reduce_motion()
+                {
+                    let lift = animated_value(2.);
+                    crate::ui::spring_bounce(lift, 2., 0., 0.05);
+                    section = section.bind_translate_y(&lift);
+                }
+            }
+            section
         }))
         .child(dynamic(move || {
             let s = state.get();
@@ -264,6 +420,9 @@ pub fn page(
             let lang = i18n::current(s.language);
             let t = i18n::strings(lang);
             let trusted: Vec<&Device> = s.devices.iter().filter(|d| d.trusted).collect();
+            let finder = requested_row
+                .get_untracked()
+                .map(|_| super::sharing::Finder::mounted(requested_row));
             let mut messages = view().flex_col().items_center().gap(px(3.));
             if let Some(message) = window_message(&s, t) {
                 messages = messages.child(caption(message));
@@ -289,7 +448,10 @@ pub fn page(
                         .items_center()
                         .justify_between()
                         .child(page_title(t.ws_details))
-                        .child(action(t.ws_done, Kind::Primary, move || details.set(false))),
+                        .child(action(t.ws_done, Kind::Primary, move || {
+                            requested_row.set(None);
+                            details.set(false)
+                        })),
                 )
                 .child(messages)
                 .child(canvas::toolbar(&s, t, details_dispatch.clone()))
@@ -325,16 +487,18 @@ pub fn page(
                     .child(section_label(t.ws_section_devices))
                     .child(placement_section),
             );
-            page_shell(
-                body.child(
-                    view()
-                        .flex_col()
-                        .gap(px(8.))
-                        .child(section_label(t.ws_section_quick))
-                        .child(group().child(relay_row(&s, t, details_dispatch.clone()))),
-                ),
-            )
-            .into_element()
+            let body = body.child(
+                view()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(section_label(t.ws_section_quick))
+                    .child(group().child(relay_row(&s, t, details_dispatch.clone()))),
+            );
+            if let Some(finder) = finder {
+                finder.display_page(body)
+            } else {
+                page_shell(body).into_element()
+            }
         }))
         .child(dynamic(move || {
             let s = state.get();

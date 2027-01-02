@@ -34,6 +34,16 @@ pub(super) fn size(n: u64) -> String {
         format!("{:.2} GB", n as f64 / 1073741824.)
     }
 }
+fn transfer_group(phase: Option<Phase>) -> u8 {
+    match phase {
+        Some(Phase::Incoming) => 0,
+        Some(Phase::Failed) => 2,
+        Some(Phase::Done | Phase::Copied) => 3,
+        None => 4,
+        _ => 1,
+    }
+}
+
 pub fn pending(s: &Snapshot) -> bool {
     s.transfers.values().any(|f| f.phase == Phase::Incoming)
 }
@@ -48,25 +58,19 @@ pub fn page(
     page_shell(view().child(dynamic(move || {
         let s = stable_state.get();
         let t = crate::i18n::strings(crate::i18n::current(s.language));
-        let edge_drag_dispatch = dispatch.clone();
-        let edge_drop_card = group()
-            .child(crate::ui::setting_row_tip(
-                t.file_edge_drop_title,
-                t.file_edge_drop_desc,
-                t.tip_edge_drag_drop,
-                crate::ui::toggle_switch(
-                    t.file_edge_drop_title,
-                    s.options.edge_drag_drop,
-                    move |on| edge_drag_dispatch(Command::SetEdgeDragDrop(on)),
-                ),
+        let mut header = view()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(crate::ui::page_title(t.file_files));
+        if let Some(prefs) = use_context::<super::sharing::Preferences>() {
+            header = header.child(crate::ui::route_button(
+                t.directory[5],
+                crate::ui::SLIDERS,
+                move || prefs.files(),
             ))
-            .child(crate::ui::line())
-            .child(island_destination(&s, t, &dispatch));
-        let mut content = view().flex_col().gap(px(16.)).child(crate::ui::page_header(
-            crate::ui::FILES,
-            t.file_files,
-            "",
-        ));
+        }
+        let mut content = view().flex_col().gap(px(16.)).child(header);
         let mut peers: Vec<_> = s
             .devices
             .iter()
@@ -76,16 +80,14 @@ pub fn page(
                         || s.transfers.contains_key(&d.id))
             })
             .collect();
-        peers.sort_by_key(|p| {
-            !s.transfers
-                .get(&p.id)
-                .is_some_and(|f| f.phase == Phase::Incoming)
-        });
+        let bucket = |id: &str| transfer_group(s.transfers.get(id).map(|f| f.phase));
+        peers.sort_by_key(|p| bucket(&p.id));
+        let mut previous = None;
         if peers.is_empty() {
             let (message, button) = if s.options.all_paused {
                 (
                     t.paused_all,
-                    action(t.nav_sharing, Kind::Quiet, open_sharing.clone()).into_element(),
+                    action(t.directory[7], Kind::Quiet, open_sharing.clone()).into_element(),
                 )
             } else {
                 let label = if s.devices.iter().any(|d| d.trusted) {
@@ -112,6 +114,20 @@ pub fn page(
             );
         }
         for peer in peers {
+            let current = bucket(&peer.id);
+            if previous != Some(current) {
+                let label = match current {
+                    0 => t.file_incoming,
+                    1 => t.file_active,
+                    2 => t.file_attention,
+                    3 => t.file_finished,
+                    _ => t.nav_devices,
+                };
+                if previous.is_some() || current != 4 {
+                    content = content.child(crate::ui::section_label(label));
+                }
+                previous = Some(current);
+            }
             let online = matches!(peer.state, rikka_session::State::Connected);
             let status_label = if online {
                 t.dev_status_connected
@@ -186,7 +202,13 @@ pub fn page(
             }
             content = content.child(card);
         }
-        content.child(edge_drop_card)
+        if s.transfers
+            .values()
+            .any(|f| matches!(f.phase, Phase::Failed | Phase::Done | Phase::Copied))
+        {
+            content = content.child(caption(t.history_hint));
+        }
+        content
     })))
 }
 
@@ -293,6 +315,38 @@ fn destination(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatche
         .child(picker)
 }
 
+pub(super) fn preferences(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
+    let data = computed(move || {
+        state.with(|s| {
+            (
+                s.options.edge_drag_drop,
+                s.options.island_destination.clone(),
+                s.language,
+            )
+        })
+    });
+    dynamic(move || {
+        data.get();
+        state.with_untracked(|s| {
+            let t = crate::i18n::strings(crate::i18n::current(s.language));
+            let dispatch = &dispatch;
+            let edge_drag_dispatch = dispatch.clone();
+            group()
+                .child(crate::ui::setting_row_tip(
+                    t.file_edge_drop_title,
+                    t.file_edge_drop_desc,
+                    t.tip_edge_drag_drop,
+                    crate::ui::toggle_switch(
+                        t.file_edge_drop_title,
+                        s.options.edge_drag_drop,
+                        move |on| edge_drag_dispatch(Command::SetEdgeDragDrop(on)),
+                    ),
+                ))
+                .child(crate::ui::line())
+                .child(island_destination(s, t, dispatch))
+        })
+    })
+}
 fn island_destination(s: &Snapshot, t: &'static Strings, dispatch: &Dispatcher) -> View {
     let dest = match &s.options.island_destination {
         Dest::Downloads | Dest::Desktop | Dest::Folder(_) => s.options.island_destination.clone(),
@@ -340,30 +394,7 @@ fn island_destination(s: &Snapshot, t: &'static Strings, dispatch: &Dispatcher) 
         crate::ui::open_popup_menu(menu);
     });
 
-    let mut left = view()
-        .flex_1()
-        .min_w(px(140.))
-        .flex_col()
-        .gap(px(2.))
-        .child(
-            text(t.island_dest_title)
-                .text_size(px(13.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme::ink()),
-        );
-    if let Some(sub) = subtitle {
-        left = left.child(caption(sub));
-    }
-    view()
-        .w_full()
-        .min_h(px(46.))
-        .py(px(10.))
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(16.))
-        .child(left)
-        .child(picker)
+    crate::ui::setting_row(t.island_dest_title, subtitle.unwrap_or_default(), picker)
 }
 
 pub(super) fn phase_label<'a>(f: &rikka_session::Transfer, t: &'a Strings) -> &'a str {
@@ -383,6 +414,7 @@ pub(super) fn phase_label<'a>(f: &rikka_session::Transfer, t: &'a Strings) -> &'
 }
 fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> View {
     let ready = s.diagnostics.get(id).is_some_and(|d| d.files);
+    let can_retry = super::workspace::transfers::available(s, id);
     let status = s.transfers.get(id);
     if !ready && status.is_none() {
         return view();
@@ -425,7 +457,7 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
                     "{} / {} · {}%",
                     size(f.done),
                     size(f.total),
-                    f.done * 100 / f.total.max(1)
+                    (u128::from(f.done) * 100 / u128::from(f.total.max(1))).min(100)
                 )
             } else {
                 size(f.total)
@@ -438,7 +470,7 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
             transfer_card = transfer_card.child(caption(phase));
         }
         if moving {
-            let ratio = f.done as f32 / f.total.max(1) as f32;
+            let ratio = (f.done as f32 / f.total.max(1) as f32).min(1.);
             transfer_card = transfer_card.child(
                 view()
                     .flex_row()
@@ -461,6 +493,18 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
                     drop(reveal_path(path.clone()));
                 }))
                 .child(action(t.file_copy, Kind::Quiet, move || copy(Act::Copy(n))));
+        }
+        if matches!(f.phase, Phase::Failed | Phase::Done) && f.retryable && can_retry {
+            let retry = send.clone();
+            buttons = buttons.child(action(
+                t.file_resend,
+                if f.phase == Phase::Done {
+                    Kind::Quiet
+                } else {
+                    Kind::Primary
+                },
+                move || retry(Act::Retry(n)),
+            ));
         }
         let cancel = send.clone();
         buttons = buttons.child(action(
@@ -569,6 +613,15 @@ mod tests {
                 ..Default::default()
             },
         );
+        s.transfers.insert(
+            "Studio".into(),
+            Transfer {
+                number: 41,
+                phase: Phase::Failed,
+                retryable: true,
+                ..Default::default()
+            },
+        );
         let state = signal(s);
         app_window().id("main").content(move || {
             page(
@@ -581,11 +634,32 @@ mod tests {
     }
 
     #[test]
+    fn active_tasks_precede_history_and_idle_devices() {
+        let order = [
+            Some(Phase::Incoming),
+            Some(Phase::Receiving),
+            Some(Phase::Failed),
+            Some(Phase::Done),
+            None,
+        ]
+        .map(transfer_group);
+        assert!(order.windows(2).all(|pair| pair[0] < pair[1]));
+        assert_eq!(
+            transfer_group(Some(Phase::Copied)),
+            transfer_group(Some(Phase::Done))
+        );
+    }
+
+    #[test]
     fn file_controls_bind_the_selected_peer_and_offer() {
         let mut config = EngineConfig::new(windowed_root::<FilesFixture>());
         config.environment.os = nsh_core::platform::Os::MacOs;
         let mut app = Headless::start(config).unwrap();
         app.wait_for("文件传输").unwrap();
+        app.press("重新发送").unwrap();
+        assert!(
+            matches!(LOG.lock().unwrap().pop(),Some(Command::File(id,Act::Retry(41))) if id=="Studio")
+        );
         app.drop_files("Desktop Studio", vec!["file:///tmp/hello.txt".into()])
             .unwrap();
         app.press("发送剪贴板文件").unwrap();

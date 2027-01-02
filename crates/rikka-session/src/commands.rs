@@ -58,6 +58,11 @@ pub enum Command {
     SetAutoClipboard(bool),
     SetSendInput(Id, bool),
     SetReceiveInput(Id, bool),
+    CopyPointer {
+        source: Id,
+        targets: Vec<Id>,
+        os: String,
+    },
     SetSpeed(Id, u16),
     SetInvertScroll(Id, bool),
     SetGame(Id, bool),
@@ -140,6 +145,7 @@ pub enum Command {
     SetVerboseInput(bool),
     SetLanguage(LanguagePref),
     ResetLayout,
+    UndoLayout(u64),
     ReleaseFocus,
     Scan,
     Shutdown,
@@ -179,6 +185,7 @@ impl Hub {
                     | Command::ConfigurePanel { .. }
                     | Command::EditPanel { .. }
                     | Command::ResetLayout
+                    | Command::UndoLayout(_)
             )
         {
             return;
@@ -194,6 +201,7 @@ impl Hub {
                 | Command::EditPanel { .. }
                 | Command::ConfigurePanel { .. }
                 | Command::ResetLayout
+                | Command::UndoLayout(_)
                 | Command::SetPeerPosition(..)
                 | Command::SetPeerEdge(..)
                 | Command::SetPeerHidden(..)
@@ -557,6 +565,7 @@ impl Hub {
             | Command::SetAutoClipboard(_)
             | Command::SetSendInput(..)
             | Command::SetReceiveInput(..)
+            | Command::CopyPointer { .. }
             | Command::SetSpeed(..)
             | Command::SetInvertScroll(..)
             | Command::SetGame(..)
@@ -808,6 +817,11 @@ impl Hub {
                 next.language = lang;
                 if self.persist(next).is_err() {
                     self.notice = Some(SessionNotice::LanguageNotSaved);
+                }
+            }
+            Command::UndoLayout(token) => {
+                if self.undo_arrangement(&local.id, token).is_err() {
+                    self.notice = Some(SessionNotice::ResetFailed)
                 }
             }
             Command::ResetLayout => {

@@ -87,28 +87,27 @@ pub(super) fn card(
                 .min(100);
             let (volume, mute) = (peer.id.clone(), peer.id.clone());
             let send = dispatch.clone();
+            let reset = dispatch.clone();
             let title = format!("{} → {}", peer.name, local_name);
             return Some(
                 theme::sheet()
                     .w_full()
-                    .px(px(10.))
+                    .px(px(14.))
                     .py(px(12.))
                     .flex_row()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(9.))
-                    .child(crate::ui::route_button(
+                    .child(crate::ui::audio_button(
                         if muted { t.audio_unmute } else { t.audio_mute },
-                        if muted {
-                            crate::ui::MUTED
-                        } else {
-                            crate::ui::VOLUME
-                        },
+                        muted,
                         move || dispatch(Command::SetAudioMuted(mute.clone(), !muted)),
                     ))
                     .child(
                         view()
                             .flex_col()
                             .flex_1()
+                            .min_w(px(96.))
                             .child(
                                 text(title)
                                     .truncate()
@@ -123,13 +122,24 @@ pub(super) fn card(
                                 t.ws_audio_idle
                             })),
                     )
-                    .child(volume_slider(t.audio_volume_title, vol, move |v| {
-                        send(Command::SetAudioVolume(volume.clone(), v))
-                    }))
-                    .child(caption(format!("{vol}%")))
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(volume_slider(t.audio_volume_title, vol, move |v| {
+                                send(Command::SetAudioVolume(volume.clone(), v))
+                            }))
+                            .child(view().w(px(36.)).child(caption(format!("{vol}%")))),
+                    )
+                    .child(crate::ui::route_button(
+                        t.audio_reset_all,
+                        crate::ui::RESET,
+                        move || reset(Command::SetAudioSink(None)),
+                    ))
                     .child(crate::ui::route_button(
                         t.audio_per_device,
-                        crate::ui::MORE_HORIZONTAL,
+                        crate::ui::SLIDERS,
                         move || expanded.set(true),
                     )),
             );
@@ -161,9 +171,15 @@ pub(super) fn card(
             .child(action(t.audio_all_here, Kind::Quiet, move || {
                 all_here_dispatch(Command::SetAudioSink(Some(sink_id.clone())));
             }))
-            .child(action(t.audio_per_device, Kind::Quiet, move || {
-                expanded.set(!expanded.get_untracked())
-            }));
+            .child(action(
+                if expanded.get() {
+                    t.ws_done
+                } else {
+                    t.audio_per_device
+                },
+                Kind::Quiet,
+                move || expanded.set(!expanded.get_untracked()),
+            ));
     }
 
     if any_routing && expanded.get() && online.len() == 1 {
@@ -176,25 +192,37 @@ pub(super) fn card(
         .items_center()
         .justify_between()
         .gap(px(12.))
+        .child(super::control_mark(crate::ui::VOLUME))
         .child(
             view()
-                .flex_row()
-                .items_center()
-                .gap(px(8.))
-                .child(dot(any_routing))
+                .flex_1()
+                .min_w(px(0.))
+                .flex_col()
+                .gap(px(2.))
                 .child(
-                    text(t.audio_hub_title)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme::ink())
-                        .text_size(px(13.5)),
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(5.))
+                        .child(
+                            text(t.audio_hub_title)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::ink())
+                                .text_size(px(13.5)),
+                        )
+                        .child(crate::ui::info_tip(t.tip_audio_hub)),
                 )
-                .child(crate::ui::info_tip(t.tip_audio_hub)),
+                .child(if !any_routing && !show_rows {
+                    view().child(caption(t.ws_speakers))
+                } else {
+                    view()
+                }),
         )
         .child(header_right);
 
     let mut card = theme::sheet()
         .w_full()
-        .px(px(16.))
+        .px(px(14.))
         .py(px(12.))
         .flex_col()
         .gap(px(10.))
@@ -293,6 +321,7 @@ pub(super) fn card(
             .justify_between()
             .gap(px(10.))
             .child(local_left)
+            .child(caption("→"))
             .child(local_picker),
     );
 
@@ -379,6 +408,7 @@ pub(super) fn card(
                 .justify_between()
                 .gap(px(10.))
                 .child(peer_left)
+                .child(caption("→"))
                 .child(peer_picker),
         );
 

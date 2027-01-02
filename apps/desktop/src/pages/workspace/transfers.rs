@@ -1,7 +1,7 @@
 //! Project progress independently so transfer ticks never rebuild screen gestures.
 use super::*;
 use rikka_session::{FileAction, FilePhase as Phase, State};
-pub(super) fn available(s: &Snapshot, id: &str) -> bool {
+pub(crate) fn available(s: &Snapshot, id: &str) -> bool {
     !s.options.all_paused
         && s.devices
             .iter()
