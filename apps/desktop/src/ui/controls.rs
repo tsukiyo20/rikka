@@ -509,6 +509,73 @@ pub fn select_pill(label: impl Into<SharedString>) -> View {
         .child(glyph(CHEVRON_DOWN, 12., theme::muted()))
 }
 
+/// Cross-platform self-drawn dropdown powered by `nsh_base::select()`.
+/// Looks and behaves identically on macOS and Windows with full keyboard navigation.
+pub fn select_picker<T: Clone + PartialEq + 'static>(
+    a11y_label: impl Into<SharedString>,
+    items: Vec<(String, T, bool)>,
+    selected: T,
+    on_select: impl Fn(T) + 'static,
+) -> impl IntoElement {
+    let selected_idx = items.iter().position(|(_, v, _)| v == &selected);
+    let current_label = selected_idx
+        .map(|i| items[i].0.clone())
+        .unwrap_or_else(|| "—".to_owned());
+    let select_items: Vec<nsh_base::SelectItem> = items
+        .iter()
+        .enumerate()
+        .map(|(i, (title, _, disabled))| {
+            nsh_base::SelectItem::new(i.to_string(), title.clone()).disabled(*disabled)
+        })
+        .collect();
+    let values: Vec<T> = items.into_iter().map(|(_, v, _)| v).collect();
+    let value = nsh_base::SelectValue::Controlled(selected_idx.map(|i| i.to_string().into()));
+    let mut s = nsh_base::select()
+        .accessibility_label(a11y_label.into())
+        .items(select_items)
+        .value(value)
+        .placement(Placement::Bottom)
+        .align(Align::End)
+        .offset(px(4.))
+        .margin(px(10.))
+        .cover(false)
+        .popup_style(|st| {
+            st.min_w(px(140.))
+                .max_h(px(280.))
+                .rounded(px(10.))
+                .bg(theme::modal_bg())
+                .border_1()
+                .border_color(theme::card_border())
+                .shadow_lg()
+                .p(px(4.))
+                .transition_opacity()
+                .duration(duration_fast())
+        })
+        .item_class("focus:bg-accent/15 selected:font-semibold disabled:opacity-45")
+        .item_style(|st| {
+            st.rounded(px(7.))
+                .px(px(10.))
+                .py(px(6.))
+                .text_size(px(13.))
+                .text_color(theme::ink())
+        })
+        .trigger(select_pill(current_label))
+        .on_change(move |chosen: &Option<SharedString>| {
+            if let Some(raw) = chosen
+                && let Ok(idx) = raw.parse::<usize>()
+                && let Some(val) = values.get(idx)
+            {
+                on_select(val.clone());
+            }
+        });
+    if !nsh_core::element::reduce_motion() {
+        s = s
+            .popup_starting_style(|st| st.opacity(0.0))
+            .popup_ending_style(|st| st.opacity(0.0));
+    }
+    s
+}
+
 /// Focusable dropdown trigger button backed by `select_pill`.
 pub fn menu_picker(
     a11y_label: impl Into<SharedString>,
@@ -637,24 +704,11 @@ pub fn choice_menu<T: Copy + PartialEq + 'static, const N: usize>(
     value: T,
     select: impl Fn(T) + 'static,
 ) -> impl IntoElement {
-    use nsh_core::element::desktop::MenuItem;
-    let label = choices
-        .iter()
-        .find(|(_, v)| *v == value)
-        .map_or("—", |(label, _)| *label);
-    let select = std::rc::Rc::new(select);
-    menu_picker(title, label, move || {
-        let menu = choices
-            .iter()
-            .map(|&(name, v)| {
-                let select = select.clone();
-                MenuItem::new(name)
-                    .checked(v == value)
-                    .on_select(move || select(v))
-            })
-            .collect();
-        open_popup_menu(menu)
-    })
+    let items: Vec<(String, T, bool)> = choices
+        .into_iter()
+        .map(|(name, v)| (name.to_owned(), v, false))
+        .collect();
+    select_picker(title, items, value, select)
 }
 
 pub fn icon_button(

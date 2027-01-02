@@ -6,7 +6,7 @@ use crate::{
     theme,
     ui::{
         Kind, action, action_button, caption, group, line, menu_picker, modal, segmented_owned,
-        toggle_switch,
+        select_picker, toggle_switch,
     },
 };
 use nsh_core::{element::desktop::MenuItem, prelude::*};
@@ -811,7 +811,6 @@ fn port_picker(
             |n| input_label(InputStatus::Source(n), t),
         )
     };
-    let current_label = port_name(current);
     let peer = linked.peer.id.clone();
     let plan = linked.plan.clone();
     let local_id = linked.link.local.clone();
@@ -844,19 +843,20 @@ fn port_picker(
         })
         .collect();
 
-    menu_picker(accessibility, current_label, move || {
-        let menu = choices
-            .iter()
-            .map(|(name, checked, disabled, cmd)| {
-                let dispatch = dispatch.clone();
-                let cmd = cmd.clone();
-                MenuItem::new(name.clone())
-                    .checked(*checked)
-                    .disabled(*disabled)
-                    .on_select(move || dispatch(cmd.clone()))
-            })
-            .collect();
-        crate::ui::open_popup_menu(menu);
+    let selected_idx = choices
+        .iter()
+        .position(|(_, checked, _, _)| *checked)
+        .unwrap_or(0);
+    let select_items: Vec<(String, usize, bool)> = choices
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _, disabled, _))| (name.clone(), i, *disabled))
+        .collect();
+    let cmds: Vec<Command> = choices.into_iter().map(|(_, _, _, cmd)| cmd).collect();
+    select_picker(accessibility, select_items, selected_idx, move |idx| {
+        if let Some(cmd) = cmds.get(idx) {
+            dispatch(cmd.clone());
+        }
     })
 }
 

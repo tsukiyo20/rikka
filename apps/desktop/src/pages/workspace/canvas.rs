@@ -708,12 +708,11 @@ fn peer_label(label: String, w: f32, h: f32, online: bool, wp: bool) -> View {
         .items_center()
         .justify_between()
         .gap(px(4.));
-    let more = w > 158.;
     let mut name = view()
         .flex_row()
         .items_center()
         .gap(px(5.))
-        .max_w(px((w - if more { 48. } else { 14. }).max(40.)))
+        .max_w(px((w - 14.).max(40.)))
         .px(px(9.))
         .py(px(5.))
         .rounded(px(16.));
@@ -724,23 +723,15 @@ fn peer_label(label: String, w: f32, h: f32, online: bool, wp: bool) -> View {
     if h > 40. && w > 62. {
         row = row.child(
             name.child(dot(online)).child(
-                text(compact_label(
-                    label,
-                    ((w - if more { 84. } else { 50. }) / 7.).max(6.) as usize,
-                ))
-                .flex_1()
-                .min_w(px(0.))
-                .truncate()
-                .text_size(px(12.))
-                .text_color(fg)
-                .font_weight(FontWeight::MEDIUM),
+                text(compact_label(label, ((w - 50.) / 7.).max(6.) as usize))
+                    .flex_1()
+                    .min_w(px(0.))
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(fg)
+                    .font_weight(FontWeight::MEDIUM),
             ),
         );
-        if more {
-            row = row.child(glass_badge(view().p(px(6.)).rounded(px(15.))).child(
-                crate::ui::glyph(crate::ui::MORE_HORIZONTAL, 16., theme::tile_ink()),
-            ));
-        }
     } else {
         row = row.child(dot(online))
     }
