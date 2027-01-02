@@ -196,7 +196,6 @@ pub(super) fn quick_bar(
     t: &'static i18n::Strings,
     dispatch: Dispatcher,
     editor: PanelEditor,
-    kvm_recording: Signal<bool>,
 ) -> Option<View> {
     let busy = s.switch_status == SwitchStatus::Pending;
 
@@ -234,10 +233,16 @@ pub(super) fn quick_bar(
         } else {
             String::new()
         };
-        let sub = format!(
-            "{} · {}{}",
-            t.shared_monitor_active, active_owner, shortcut_suffix
-        );
+        let sub = if linked.conflict {
+            t.ws_uncertain.to_owned()
+        } else if busy {
+            t.busy_ddc.to_owned()
+        } else {
+            format!(
+                "{} · {}{}",
+                t.shared_monitor_active, active_owner, shortcut_suffix
+            )
+        };
         let screen_id = screen.id.clone();
         let config_label = if linked.conflict {
             t.check_input
@@ -272,16 +277,98 @@ pub(super) fn quick_bar(
             if !added_target && linked.permission == Some(false) {
                 right = right.child(caption(t.wait_ddc));
             }
+        } else if !busy
+            && !linked.conflict
+            && linked.permission == Some(true)
+            && let (Some(generation), Some(here_port), Some(peer_port)) = (
+                linked.generation,
+                linked.link.wiring.here,
+                linked.link.wiring.there,
+            )
+        {
+            let here = t.panel_here;
+            let peer = short_peer_name(&linked.peer.name);
+            let label = |name: &str, port| {
+                format!(
+                    "{} {} · {}",
+                    t.switch_ddc,
+                    name,
+                    input_label(InputStatus::Source(port), t)
+                )
+            };
+            let selected = linked.link.on_peer;
+            let peer_short = peer.chars().take(13).collect::<String>();
+            let items = [
+                (here.into(), label(here, here_port).into(), false),
+                (peer_short.into(), label(peer, peer_port).into(), true),
+            ];
+            let cmd = Command::Monitor {
+                generation,
+                peer: linked.peer.id.clone(),
+                expected: linked.plan.clone(),
+                screen: linked.link.local.clone(),
+                grant: None,
+            };
+            let send = dispatch.clone();
+            let message = format!(
+                "{} · {}",
+                screen.name,
+                if selected {
+                    label(here, here_port)
+                } else {
+                    label(peer, peer_port)
+                }
+            );
+            right = right.child(crate::ui::segmented_named(
+                &items,
+                selected,
+                if nsh_core::element::window().width.0 < 850. {
+                    52.
+                } else {
+                    76.
+                },
+                move |want| {
+                    if want != selected {
+                        let (cmd, send, message) = (cmd.clone(), send.clone(), message.clone());
+                        spawn(async move {
+                            if crate::ui::confirm_dialog(
+                                t.ws_confirm.into(),
+                                format!("{message}\n{}", t.ws_source_note),
+                                t.ws_switch,
+                                Some(t.dev_cancel),
+                                Kind::Primary,
+                            )
+                            .await
+                            {
+                                send(cmd)
+                            }
+                        });
+                    }
+                },
+            ));
         } else if let Some(btn) = switch_button(&linked, t, busy, dispatch.clone()) {
             right = right.child(btn);
         } else if linked.permission == Some(false) {
             right = right.child(caption(t.wait_ddc));
         }
-        right = right.child(action(config_label, Kind::Quiet, move || {
-            editor.open(screen_id.clone());
-        }));
+        right = if linked.conflict {
+            right.child(action(config_label, Kind::Quiet, move || {
+                editor.open(screen_id.clone())
+            }))
+        } else {
+            right.child(crate::ui::route_button(
+                config_label,
+                crate::ui::SLIDERS,
+                move || editor.open(screen_id.clone()),
+            ))
+        };
         let header = view()
             .w_full()
+            .child(crate::ui::glyph(
+                crate::ui::MONITOR_SWITCH,
+                19.,
+                theme::muted(),
+            ))
             .flex_row()
             .items_center()
             .justify_between()
@@ -299,6 +386,7 @@ pub(super) fn quick_bar(
                             .gap(px(5.))
                             .child(
                                 text(screen.name.clone())
+                                    .truncate()
                                     .text_size(px(13.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::ink()),
@@ -311,41 +399,10 @@ pub(super) fn quick_bar(
         let mut card = theme::sheet()
             .w_full()
             .px(px(14.))
-            .py(px(10.))
+            .py(px(12.))
             .flex_col()
             .gap(px(10.))
             .child(header);
-        let kvm_shortcut_send = dispatch.clone();
-        card = card.child(line()).child(
-            view()
-                .w_full()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(12.))
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(120.))
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(
-                            text(t.kvm_shortcut_title)
-                                .text_size(px(12.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme::ink()),
-                        )
-                        .child(caption(t.kvm_shortcut_desc)),
-                )
-                .child(crate::pages::files::shortcut_recorder_with(
-                    kvm_recording,
-                    s.options.kvm_shortcut.clone(),
-                    s.os == "macos",
-                    t.kvm_shortcut_title,
-                    t,
-                    move |combo| kvm_shortcut_send(Command::SetKvmShortcut(combo)),
-                )),
-        );
         if let Some(k) = kvm.filter(|k| k.single_display) {
             let relay_send = dispatch.clone();
             card = card.child(line()).child(
@@ -434,56 +491,6 @@ pub(super) fn quick_bar(
                                 .child(crate::ui::info_tip(t.tip_shared_monitor)),
                         )
                         .child(caption(format!("{} ↔ {}", t.panel_here, peer.name))),
-                )
-                .child(action(t.shared_monitor_configure, Kind::Quiet, move || {
-                    editor.open(screen_id.clone());
-                })),
-        );
-    }
-
-    // Priority 3: always surface a compact one-click setup entry when peers are online
-    // and at least one local display is present, even when EDID auto-match did not fire.
-    let has_online_peer = s
-        .devices
-        .iter()
-        .any(|d| d.trusted && matches!(d.state, rikka_session::State::Connected));
-    if has_online_peer
-        && let Some(primary) = s
-            .local_displays
-            .iter()
-            .find(|d| d.primary)
-            .or_else(|| s.local_displays.first())
-    {
-        let screen_id = primary.id.clone();
-        return Some(
-            theme::sheet()
-                .w_full()
-                .px(px(14.))
-                .py(px(10.))
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(12.))
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(120.))
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(5.))
-                                .child(
-                                    text(t.shared_monitor_card_title)
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(theme::ink()),
-                                )
-                                .child(crate::ui::info_tip(t.tip_shared_monitor)),
-                        )
-                        .child(caption(t.shared_monitor_card_desc)),
                 )
                 .child(action(t.shared_monitor_configure, Kind::Quiet, move || {
                     editor.open(screen_id.clone());

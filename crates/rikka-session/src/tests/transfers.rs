@@ -688,3 +688,42 @@ async fn edge_folder_is_independent_of_legacy_copy_and_honors_confirmation() -> 
     assert!(!a.hub.files[&bid].running());
     Ok(())
 }
+
+#[tokio::test]
+async fn failed_manual_offer_retries_only_the_current_job_once() -> Result<()> {
+    let mut a = Node::new("A", Vault::new()?)?;
+    let mut b = Node::new("B", Vault::new()?)?;
+    let aid = a.local.id.clone();
+    let bid = b.local.id.clone();
+    let source = tempfile::tempdir()?;
+    let downloads = tempfile::tempdir()?;
+    b.hub.downloads = Some(downloads.path().into());
+    let file = source.path().join("retry.txt");
+    a.open(&mut b, true).await?;
+    a.command(Command::Allow(bid.clone(), a.confirm().0));
+    b.command(Command::Allow(aid.clone(), b.confirm().0));
+    for _ in 0..2 {
+        tokio::try_join!(a.step(), b.step())?;
+    }
+    a.command(Command::File(
+        bid.clone(),
+        FileAction::Send(vec![file.clone()]),
+    ));
+    let n = file_state(&a, &bid, FilePhase::Failed).await?.number;
+    assert!(a.hub.snapshot(&a.local).transfers[&bid].retryable);
+    std::fs::write(file, b"retry")?;
+    let retry = |n| Command::File(bid.clone(), FileAction::Retry(n));
+    a.command(retry(n + 1));
+    a.hub.vault.options.all_paused = true;
+    a.command(retry(n));
+    assert_eq!(a.hub.files[&bid].status.borrow().number, n);
+    a.hub.vault.options.all_paused = false;
+    a.command(retry(n));
+    a.command(retry(n));
+    b.step().await?;
+    a.step().await?;
+    let done = file_state(&b, &aid, FilePhase::Done).await?;
+    assert_eq!(std::fs::read(&done.received[0])?, b"retry");
+    assert!(!a.hub.snapshot(&a.local).transfers[&bid].retryable);
+    Ok(())
+}

@@ -1,11 +1,12 @@
 //! Topology rendering. Keep gesture signals alive across reactive redraws.
-use super::os_label;
+use super::{os_label, quick, transfers};
 use crate::{
     i18n,
     pages::devices::Dispatcher,
     theme,
     ui::{Kind, action, dot, group},
 };
+use nsh_core::element::Accessible;
 use nsh_core::{element::ImageSrc, prelude::*};
 use rikka_session::{Command, Device, DisplayInfo, Snapshot, State};
 
@@ -21,13 +22,17 @@ const CANVAS_PAD: f32 = 22.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct CanvasState {
+    live: Signal<Snapshot>,
+    pub(super) undo: Signal<Option<String>>,
     canvas_width: Signal<f32>,
     preview: Signal<Option<Rect>>,
     drag_token: Signal<u64>,
 }
 impl CanvasState {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(live: Signal<Snapshot>) -> Self {
         Self {
+            live,
+            undo: signal(None),
             canvas_width: signal(CANVAS_W),
             preview: signal(None),
             drag_token: signal(0),
@@ -55,8 +60,8 @@ impl CanvasState {
             .filter(|d| !d.hidden && (!s.hide_offline || matches!(d.state, State::Connected)))
             .collect();
 
-        let reserve = if has_quick_bar { 316. } else { 242. };
-        let height = (nsh_core::element::window().height.0 - reserve).max(196.);
+        let reserve = if has_quick_bar { 436. } else { 300. };
+        let height = (nsh_core::element::window().height.0 - reserve).max(136.);
         let (local_bounds, local_rects, placed_peers, tf) = compute_layout(
             &local_visible,
             &canvas_peers,
@@ -78,7 +83,17 @@ impl CanvasState {
             })
             .h(px(height))
             .flex_none()
-            .overflow_hidden();
+            .overflow_hidden()
+            .child(
+                svg(ImageSrc::svg_markup(include_str!("canvas/grid.svg")))
+                    .absolute()
+                    .left(px(0.))
+                    .top(px(0.))
+                    .w(px(1280.))
+                    .h(px(768.))
+                    .text_color(theme::muted())
+                    .opacity(0.34),
+            );
 
         canvas = local_tiles(
             canvas,
@@ -97,12 +112,7 @@ impl CanvasState {
                 drag::group(p, local_bounds, &placed_peers, tf, self, dispatch.clone());
             // Compare only with other computers, never with a sibling panel.
             let previous = reachable_tiles.len();
-            let can_send = dev.sharing
-                && !s.options.block_send.contains(&dev.id)
-                && !s
-                    .diagnostics
-                    .get(&dev.id)
-                    .is_some_and(|d| d.peer_blocks_input);
+            let can_send = quick::can_control(s, dev);
             let pairs = geometry::paired_tiles(&p.displays, &p.tiles, p.bounds);
             for ((disp, &rel), target) in p.displays.iter().zip(&p.tiles).zip(pairs) {
                 let dx = rel.x as f32 * tf.scale;
@@ -120,51 +130,85 @@ impl CanvasState {
                         }
                     }
                 }
-                let subtitle = if dev.displays.is_empty() {
-                    dev.name.clone()
-                } else {
-                    disp.name.clone()
-                };
                 let wp = s
                     .peer_wallpapers
                     .get(&dev.id)
                     .and_then(|m| m.get(&disp.id))
                     .map(std::path::PathBuf::as_path)
                     .filter(|p| p.is_file());
-                let ink = theme::ink();
+                let id = dev.id.clone();
+                let live = self.live;
+                let undo = self.undo;
+                let target = id.clone();
+                let label = if is_online && dev.displays.len() > 1 {
+                    format!("{} · {}", dev.name, disp.name)
+                } else if is_online {
+                    dev.name.clone()
+                } else {
+                    format!("{} · {}", dev.name, quick::status(dev, t))
+                };
+                let mut content = screen(&dev.os, Some(is_online), is_active, wp)
+                    .w(px(dw))
+                    .h(px(dh))
+                    .test_id(&format!("screen-{id}-{}", disp.id))
+                    .focusable(true)
+                    .role(nsh_core::AccessibilityRole::Button)
+                    .label(label.clone())
+                    .focus_visible(|v| v.border_2().border_color(theme::accent()))
+                    .hover(|v| v.border_2().border_color(theme::accent()))
+                    .child(peer_label(label, dw, dh, is_online, wp.is_some()));
+                let hide = dispatch.clone();
+                let context_id = id.clone();
+                let context_send = dispatch.clone();
+                content = content.on_context_menu(move |_: &nsh_core::ContextMenuEvent| {
+                    use nsh_core::element::desktop::MenuItem;
+                    let mut items = vec![];
+                    let target = context_id.clone();
+                    let send = context_send.clone();
+                    if live.with_untracked(|s| transfers::available(s, &target)) {
+                        items.push(MenuItem::new(t.file_pick).on_select(move || {
+                            transfers::choose(live, target.clone(), send.clone())
+                        }));
+                    }
+                    let hide = hide.clone();
+                    let target = context_id.clone();
+                    items.push(MenuItem::new(t.ws_hide).on_select(move || {
+                        undo.set(Some(target.clone()));
+                        hide(Command::SetPeerHidden(target.clone(), true))
+                    }));
+                    items.push(MenuItem::new(t.ws_details).on_select(move || details.set(true)));
+                    crate::ui::open_popup_menu(items)
+                });
+                if is_online {
+                    content = transfers::target(content, live, target, t, dispatch.clone());
+                }
+                let send = dispatch.clone();
                 peer_group = peer_group.child(
-                    screen(&dev.os, Some(is_online), is_active, wp)
+                    view()
                         .absolute()
                         .left(px(dx))
                         .top(px(dy))
                         .w(px(dw))
                         .h(px(dh))
-                        .child(tile_content(
-                            dw,
-                            dh,
-                            ink,
-                            wp.is_some(),
-                            tile_menu(
-                                t,
-                                disp,
-                                &dev.os,
-                                Some(is_online),
-                                wp.is_some(),
-                                details,
-                                Some((
-                                    dispatch.clone(),
-                                    Command::SetPeerHidden(dev.id.clone(), true),
-                                )),
-                            ),
-                            os_label(&dev.os).to_owned(),
-                            subtitle,
-                            if dev.displays.is_empty() {
-                                String::new()
-                            } else {
-                                sizes::label(disp, &dev.os)
-                            },
-                        )),
+                        .child(crate::ui::peer_popover(content, move || {
+                            quick::sheet(live, id.clone(), send.clone(), details, undo)
+                        })),
                 );
+            }
+            let (x, y, w, h) = tf.to_canvas(p.bounds.visual);
+            let room = y + h + 10. <= height
+                && !placed_peers
+                    .iter()
+                    .filter(|other| other.device.id != dev.id)
+                    .map(|other| other.bounds.visual)
+                    .chain([local_bounds.visual])
+                    .any(|rect| {
+                        let (l, t, width, height) = tf.to_canvas(rect);
+                        l < x + w && l + width > x && t < y + h + 10. && t + height > y + h
+                    });
+            if room && w >= 64. {
+                peer_group =
+                    peer_group.child(transfers::indicator(self.live, dev.id.clone(), w, h));
             }
             canvas = canvas.child(peer_group);
         }
@@ -276,8 +320,7 @@ fn local_tiles(
                         t,
                         disp,
                         &s.os,
-                        None,
-                        wp.is_some(),
+                        wp.is_some().then_some(cw),
                         details,
                         (local_visible.len() > 1 && s.panel(&disp.id).is_none()).then(|| {
                             (
@@ -300,88 +343,92 @@ fn local_tiles(
     canvas
 }
 
+fn glass_badge(v: View) -> View {
+    let mut material = nsh_core::MacOsBackdrop::default();
+    material.material = nsh_core::MacOsBackdropMaterial::HudWindow;
+    v.macos_backdrop(material)
+        .bg(theme::tile_badge())
+        .border_1()
+        .border_color(rgba(0xffff_ff45))
+        .shadow_sm()
+}
+
 fn tile_menu(
     t: &'static i18n::Strings,
     disp: &DisplayInfo,
     os: &str,
-    online: Option<bool>,
-    on_wallpaper: bool,
+    wallpaper_width: Option<f32>,
     details: Signal<bool>,
     hide: Option<(Dispatcher, Command)>,
 ) -> View {
     use nsh_core::element::desktop::MenuItem;
     let label = format!("{} · {}", disp.name, t.ws_details);
-    let title = format!("{} · {}", disp.name, super::format_resolution(disp, os));
+    let title = format!(
+        "{} · {}{}",
+        disp.name,
+        super::format_resolution(disp, os),
+        super::dimensions(disp)
+    );
     let mut menu = vec![MenuItem::new(title).disabled(true)];
     if let Some((send, cmd)) = hide {
-        let label = if online.is_some() {
-            // This action operates on the entire computer, including its other panels.
-            format!("{} · {}", t.ws_hide, t.nav_devices)
-        } else {
-            t.ws_hide_display.to_owned()
-        };
+        let label = t.ws_hide_display;
         menu.push(MenuItem::new(label).on_select(move || send(cmd.clone())));
     }
     menu.push(MenuItem::new(t.ws_details).on_select(move || details.set(true)));
-    if on_wallpaper {
-        let mut pill = view()
-            .flex_row()
-            .items_center()
-            .gap(px(6.))
-            .pl(px(9.))
-            .pr(px(4.))
-            .py(px(3.))
-            .rounded(px(999.))
-            .bg(rgba(0x1012_18a8))
-            .border_1()
-            .border_color(rgba(0xffff_ff2e))
-            .shadow_sm();
-        pill = if let Some(up) = online {
-            pill.child(dot(up))
-        } else {
-            pill.child(
-                text(if disp.primary {
-                    t.ws_primary_display
-                } else {
-                    t.ws_secondary_display
-                })
-                .text_color(rgba(0xffff_ffee))
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(px(11.)),
-            )
-        };
-        return pill.child(crate::ui::ghost_button(
-            label,
-            view()
-                .w(px(22.))
-                .h(px(22.))
-                .rounded(px(11.))
-                .items_center()
-                .justify_center()
-                .hover(|s| s.bg(rgba(0xffff_ff24)))
-                .child(
-                    svg(ImageSrc::svg_markup(crate::ui::MORE_HORIZONTAL))
-                        .w(px(14.))
-                        .h(px(14.))
-                        .text_color(rgba(0xffff_fff2)),
-                ),
-            move || crate::ui::open_popup_menu(menu.clone()),
-        ));
-    }
-    let mut row = view().flex_row().items_center().gap(px(8.));
-    row = if let Some(up) = online {
-        row.child(dot(up))
-    } else {
-        row.child(
-            text(if disp.primary {
+    if let Some(width) = wallpaper_width {
+        use crate::ui::{DEVICES, MORE_HORIZONTAL, ghost_button, glyph};
+        let mut row = view().w_full().flex_row().items_center().justify_between();
+        if width >= 128. {
+            let role = if disp.primary {
                 t.ws_primary_display
             } else {
                 t.ws_secondary_display
-            })
-            .text_color(theme::muted())
-            .text_size(px(11.)),
-        )
-    };
+            };
+            let title = if width >= 196. {
+                format!("{} · {role}", os_label(os))
+            } else {
+                role.to_owned()
+            };
+            row = row.child(
+                glass_badge(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(5.))
+                        .max_w(px(width - 56.))
+                        .px(px(9.))
+                        .h(px(30.))
+                        .rounded(px(15.)),
+                )
+                .child(glyph(DEVICES, 14., theme::tile_ink()))
+                .child(
+                    text(title)
+                        .truncate()
+                        .text_color(theme::tile_ink())
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(12.)),
+                ),
+            );
+        } else {
+            row = row.justify_end();
+        }
+        return row.child(ghost_button(
+            label,
+            glass_badge(view().p(px(6.)).rounded(px(15.)))
+                .hover(|s| s.border_color(rgba(0xffff_ffaa)))
+                .child(glyph(MORE_HORIZONTAL, 16., theme::tile_ink())),
+            move || crate::ui::open_popup_menu(menu.clone()),
+        ));
+    }
+    let row = view().flex_row().items_center().gap(px(8.)).child(
+        text(if disp.primary {
+            t.ws_primary_display
+        } else {
+            t.ws_secondary_display
+        })
+        .text_color(theme::muted())
+        .text_size(px(12.)),
+    );
     row.child(crate::ui::compact_icon_button(
         label,
         crate::ui::MORE_HORIZONTAL,
@@ -479,6 +526,16 @@ fn tile_content(
     model: String,
     measurement: String,
 ) -> View {
+    if on_wallpaper && width >= 64. && height >= 48. {
+        return view()
+            .w_full()
+            .h_full()
+            .flex_col()
+            .justify_end()
+            .items_start()
+            .p(px(8.))
+            .child(header);
+    }
     let mut content = view()
         .flex_col()
         .w_full()
@@ -532,4 +589,63 @@ fn tile_content(
         lines = lines.child(tile_line(label, on_wallpaper));
     }
     content.child(lines)
+}
+
+fn peer_label(label: String, w: f32, h: f32, online: bool, wp: bool) -> View {
+    if !online && w >= 116. && h >= 60. {
+        return view()
+            .w_full()
+            .h_full()
+            .items_center()
+            .justify_center()
+            .bg(theme::tile_badge())
+            .child(
+                view().max_w(px(w - 16.)).child(
+                    text(label)
+                        .text_color(theme::tile_ink())
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(13.)),
+                ),
+            );
+    }
+    let mut row = view()
+        .absolute()
+        .bottom(px(7.))
+        .left(px(7.))
+        .right(px(7.))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(4.));
+    let mut name = view()
+        .flex_row()
+        .items_center()
+        .gap(px(5.))
+        .max_w(px((w - 44.).max(40.)))
+        .px(px(9.))
+        .py(px(5.))
+        .rounded(px(16.));
+    if wp {
+        name = glass_badge(name);
+    }
+    let fg = if wp { theme::tile_ink() } else { theme::ink() };
+    if h > 40. && w > 62. {
+        row = row.child(
+            name.child(dot(online)).child(
+                text(label)
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(fg)
+                    .font_weight(FontWeight::MEDIUM),
+            ),
+        );
+        if w > 112. {
+            row = row.child(glass_badge(view().p(px(6.)).rounded(px(15.))).child(
+                crate::ui::glyph(crate::ui::MORE_HORIZONTAL, 16., theme::tile_ink()),
+            ));
+        }
+    } else {
+        row = row.child(dot(online))
+    }
+    row
 }

@@ -206,7 +206,13 @@ impl Picker {
         }
     }
 
-    pub(super) fn header(self, s: &Snapshot, t: &'static i18n::Strings, send: Dispatcher) -> View {
+    pub(super) fn header(
+        self,
+        s: &Snapshot,
+        t: &'static i18n::Strings,
+        send: Dispatcher,
+        details: Signal<bool>,
+    ) -> View {
         let title = s.current_preset.as_deref().unwrap_or(t.ws_default);
         let mut menu = vec![];
         for name in &s.presets {
@@ -258,6 +264,8 @@ impl Picker {
             menu.push(MenuItem::separator());
             menu.push(MenuItem::submenu(t.preset_delete, entries(Menu::Delete)));
         }
+        menu.push(MenuItem::separator());
+        menu.push(MenuItem::new(t.auto_title).on_select(move || details.set(true)));
         view().child(crate::ui::header_menu_button(title.to_owned(), move || {
             crate::ui::open_popup_menu(menu.clone())
         }))

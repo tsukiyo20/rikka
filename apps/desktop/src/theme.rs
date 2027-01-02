@@ -19,9 +19,9 @@ pub fn window_bg() -> AdaptiveColor {
     adaptive(0xf5f5f7, 0x1e1e1e)
 }
 
-/// Let macOS native `Backdrop::Sidebar` vibrancy shine through unobstructed.
+/// Cool wash over the system sidebar backdrop for consistent text contrast.
 pub fn sidebar_bg() -> AdaptiveColor {
-    adaptive_alpha(0xffffff, 0.0, 0x000000, 0.0)
+    adaptive_alpha(0xf3f5ff, 0.40, 0x10131e, 0.54)
 }
 
 /// Clean native SplitView content surface with subtle translucency.
@@ -270,6 +270,16 @@ pub fn sheet() -> View {
         .bg(surface())
         .border_1()
         .border_color(card_border())
+}
+
+pub fn peer_sheet() -> AdaptiveColor {
+    adaptive_alpha(0xfafaff, 0.45, 0x24252c, 0.54)
+}
+pub fn tile_badge() -> AdaptiveColor {
+    adaptive_alpha(0x101218, 0.68, 0x101218, 0.72)
+}
+pub fn tile_ink() -> AdaptiveColor {
+    adaptive(0xffffff, 0xffffff)
 }
 
 #[cfg(test)]

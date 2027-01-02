@@ -5,6 +5,9 @@ mod devices;
 mod displays;
 mod panels;
 mod presets;
+mod quick;
+mod status;
+mod transfers;
 
 use crate::{
     i18n,
@@ -56,14 +59,38 @@ fn dimensions(d: &DisplayInfo) -> String {
     detail
 }
 
+fn compact_height() -> bool {
+    nsh_core::element::window().height.0 < 600.
+}
+
+fn section(label: &'static str, content: Option<View>) -> View {
+    let Some(content) = content else {
+        return view();
+    };
+    view()
+        .w_full()
+        .flex_col()
+        .gap(px(if compact_height() { 4. } else { 8. }))
+        .child(
+            view().pl(px(3.)).child(
+                text(label)
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::ink()),
+            ),
+        )
+        .child(content)
+}
+
 pub fn page(
     state: Signal<Snapshot>,
     dispatch: Dispatcher,
     open_devices: impl Fn() + Clone + 'static,
 ) -> impl IntoElement {
     // Link telemetry ticks must not tear down native buttons or pan recognizers.
+    let live = state;
     let state = computed(move || state.with(super::selectors::workspace));
-    let canvas = canvas::CanvasState::new();
+    let canvas = canvas::CanvasState::new(live);
     let picker = presets::Picker::new();
     let panel_editor = panels::PanelEditor::new();
     let audio_expanded = signal(false);
@@ -80,51 +107,132 @@ pub fn page(
     let open_devices_main = open_devices.clone();
     let open_devices_details = open_devices.clone();
 
+    let transfer_dispatch = dispatch.clone();
+    let header_send = dispatch.clone();
+    let add = open_devices.clone();
     let overview_body = view()
         .flex_col()
         .w_full()
         .px(px(24.))
         .pt(px(6.))
         .pb(px(16.))
-        .gap(px(12.))
+        .gap(|| px(if compact_height() { 6. } else { 12. }))
         .items_center()
+        .child(dynamic(move || {
+            let s = state.get();
+            let t = i18n::strings(i18n::current(s.language));
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .child(picker.header(&s, t, header_send.clone(), details))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .child(if s.devices.iter().any(|d| d.trusted) {
+                            view().child(action(t.ws_add, Kind::Quiet, add.clone()))
+                        } else {
+                            view()
+                        })
+                        .child(quick::menu(&s, t, header_send.clone())),
+                )
+        }))
+        .child(dynamic(move || {
+            let s = state.get();
+            status::banner(&s, dispatch.clone(), open_devices.clone(), canvas)
+        }))
         .child(dynamic(move || {
             let s = state.get();
             let lang = i18n::current(s.language);
             let t = i18n::strings(lang);
             let trusted: Vec<&Device> = s.devices.iter().filter(|d| d.trusted).collect();
-            let header = view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .w_full()
-                .child(picker.header(&s, t, main_dispatch.clone()))
-                .child(action(t.ws_details, Kind::Quiet, move || details.set(true)));
-            let has_quick = !trusted.is_empty();
-            let mut top = view()
+            let has_quick = !s.panels.is_empty()
+                || trusted
+                    .iter()
+                    .any(|d| d.state == rikka_session::State::Connected);
+            let card = view()
                 .flex_col()
                 .w_full()
-                .gap(px(12.))
-                .items_center()
-                .child(header)
-                .child(canvas.card(
-                    &s,
-                    &trusted,
-                    lang,
-                    main_dispatch.clone(),
-                    details,
-                    has_quick,
-                ));
+                .bg(theme::surface())
+                .rounded(px(14.))
+                .border_1()
+                .border_color(theme::card_border())
+                .child(
+                    view().flex_row().justify_end().px(px(8.)).pt(px(4.)).child(
+                        crate::ui::ghost_button(
+                            t.ws_details,
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.))
+                                .rounded(px(8.))
+                                .px(px(9.))
+                                .h(px(30.))
+                                .hover(|v| v.bg(theme::quiet_hover_bg()))
+                                .child(crate::ui::glyph(crate::ui::SLIDERS, 14., theme::muted()))
+                                .child(
+                                    text(t.ws_details)
+                                        .text_size(px(12.))
+                                        .text_color(theme::ink()),
+                                ),
+                            move || details.set(true),
+                        ),
+                    ),
+                );
             if trusted.is_empty() {
-                top = top.child(action(
-                    t.ws_go_pair,
-                    Kind::Primary,
-                    open_devices_main.clone(),
-                ));
+                return card.child(
+                    view()
+                        .h(px(260.))
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(14.))
+                        .child(crate::ui::glyph(crate::ui::RADIO, 34., theme::accent()))
+                        .child(
+                            text(t.ws_no_peers_title)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme::ink())
+                                .text_size(px(16.)),
+                        )
+                        .child(caption(t.dev_searching_line1))
+                        .child(action(
+                            t.ws_go_pair,
+                            Kind::Primary,
+                            open_devices_main.clone(),
+                        )),
+                );
+            }
+            card.child(canvas.card(
+                &s,
+                &trusted,
+                lang,
+                main_dispatch.clone(),
+                details,
+                has_quick,
+            ))
+            .child(if compact_height() {
+                view()
             } else {
-                top = top.child(caption(t.ws_subtitle));
+                view()
+                    .items_center()
+                    .pb(px(12.))
+                    .px(px(12.))
+                    .child(caption(t.ws_subtitle))
+            })
+        }))
+        .child(transfers::strip(live, transfer_dispatch))
+        .child(dynamic(move || {
+            let s = state.get();
+            let t = i18n::strings(i18n::current(s.language));
+            if !s.devices.iter().any(|d| d.trusted) {
+                return view();
             }
-            top
+            section(
+                t.ws_monitors,
+                panels::quick_bar(&s, t, quick_dispatch.clone(), panel_editor),
+            )
         }))
         .child(dynamic(move || {
             let s = state.get();
@@ -132,136 +240,15 @@ pub fn page(
             if !s.devices.iter().any(|d| d.trusted) {
                 return view();
             }
-            panels::quick_bar(&s, t, quick_dispatch.clone(), panel_editor, kvm_recording)
-                .unwrap_or_else(view)
-        }))
-        .child(dynamic(move || {
-            let s = state.get();
-            let t = i18n::strings(i18n::current(s.language));
-            if !s.devices.iter().any(|d| d.trusted) {
-                return view();
-            }
-            audio::card(&s, t, audio_expanded, audio_dispatch.clone()).unwrap_or_else(view)
+            section(
+                t.ws_audio,
+                audio::card(&s, t, audio_expanded, audio_dispatch.clone()),
+            )
         }))
         .child(dynamic(move || {
             let s = state.get();
             let t = i18n::strings(i18n::current(s.language));
             displays::external_bar(&s, t, ext_rev).unwrap_or_else(view)
-        }))
-        .child(dynamic(move || {
-            let s = state.get();
-            let lang = i18n::current(s.language);
-            let t = i18n::strings(lang);
-            let trusted: Vec<&Device> = s.devices.iter().filter(|d| d.trusted).collect();
-            let count = trusted
-                .iter()
-                .filter(|d| matches!(d.state, rikka_session::State::Connected))
-                .count();
-            let send = dispatch.clone();
-            let open = open_devices.clone();
-            let status = view()
-                .w_full()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .px(px(14.))
-                .py(px(8.))
-                .rounded(px(10.))
-                .bg(theme::surface())
-                .border_1()
-                .border_color(theme::card_border())
-                .child(crate::ui::ghost_button(
-                    t.nav_devices,
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(dot(count > 0))
-                        .child(
-                            text(if trusted.is_empty() {
-                                t.ws_no_peers_title.to_owned()
-                            } else {
-                                format!("{} {count} / {}", t.dev_status_connected, trusted.len())
-                            })
-                            .text_color(theme::ink())
-                            .text_size(px(13.)),
-                        ),
-                    open,
-                ))
-                .child(if s.options.all_paused {
-                    let resume = dispatch.clone();
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(caption(t.paused_all))
-                        .child(action(t.resume_all, Kind::Quiet, move || {
-                            resume(Command::SetAllPaused(false))
-                        }))
-                } else {
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(text(t.ws_share).text_color(theme::ink()).text_size(px(13.)))
-                        .child(toggle_switch(t.ws_share, s.share_enabled, move |enabled| {
-                            send(Command::SetShareEnabled(enabled))
-                        }))
-                });
-            let mut footer = view()
-                .flex_col()
-                .w_full()
-                .gap(px(8.))
-                .items_center()
-                .child(status);
-            if let ShareState::Unavailable(stage) = &s.share_state {
-                #[cfg(target_os = "macos")]
-                let needs_settings = matches!(stage, rikka_session::InputFailure::Permission);
-                #[cfg(not(target_os = "macos"))]
-                let needs_settings = false;
-                if needs_settings {
-                    footer = footer.child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(caption(t.input_issue(stage)))
-                            .child(action(
-                                t.settings,
-                                Kind::Quiet,
-                                super::setup::open_access_settings,
-                            )),
-                    );
-                } else {
-                    footer = footer.child(caption(t.input_issue(stage)));
-                }
-            }
-            let mut messages = view().flex_col().items_center().gap(px(3.));
-            if let Some(message) = window_message(&s, t) {
-                messages = messages.child(caption(message));
-            }
-            if let Some(message) = switch_message(&s, t) {
-                messages = messages.child(caption(message));
-            }
-            if let Some(notice) = s.notice {
-                messages = messages.child(caption((t.notice)(notice)));
-            }
-            let connected_trusted: Vec<_> = trusted
-                .iter()
-                .filter(|d| matches!(d.state, rikka_session::State::Connected))
-                .collect();
-            if s.share_enabled
-                && !s.options.all_paused
-                && !connected_trusted.is_empty()
-                && connected_trusted.iter().all(|d| {
-                    s.diagnostics
-                        .get(&d.id)
-                        .is_some_and(|diag| !diag.peer_willing)
-                })
-            {
-                messages = messages.child(caption(t.peer_share_paused));
-            }
-            footer.child(messages)
         }));
 
     let overview_scroll = scroll().flex_1().child(overview_body);
@@ -316,6 +303,21 @@ pub fn page(
                     ext_rev,
                 ));
             }
+            if !s.panels.is_empty() {
+                let send = details_dispatch.clone();
+                body = body.child(group().child(crate::ui::setting_row(
+                    t.kvm_shortcut_title,
+                    t.kvm_shortcut_desc,
+                    crate::pages::files::shortcut_recorder_with(
+                        kvm_recording,
+                        s.options.kvm_shortcut.clone(),
+                        s.os == "macos",
+                        t.kvm_shortcut_title,
+                        t,
+                        move |v| send(Command::SetKvmShortcut(v)),
+                    ),
+                )));
+            }
             body = body.child(
                 view()
                     .flex_col()
@@ -349,5 +351,7 @@ pub fn page(
         }))
 }
 
+#[cfg(test)]
+mod interaction_tests;
 #[cfg(test)]
 mod tests;

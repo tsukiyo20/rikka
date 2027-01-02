@@ -368,6 +368,8 @@ impl Hub {
                 .iter()
                 .map(|(id, j)| {
                     let mut status = j.status.borrow().clone();
+                    status.retryable = status.phase == FilePhase::Failed
+                        && self.live.get(id).is_some_and(|a| j.can_retry(a.generation));
                     status.native_drop |= j.rejected.load(std::sync::atomic::Ordering::Acquire);
                     (id.clone(), status)
                 })

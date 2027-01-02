@@ -55,6 +55,7 @@ pub enum FilePhase {
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Transfer {
     pub number: u64,
+    pub retryable: bool,
     pub incoming_copy: bool,
     pub phase: FilePhase,
     pub disk_full: bool,
@@ -69,6 +70,8 @@ pub struct Transfer {
 }
 #[derive(Clone, Debug)]
 pub enum FileAction {
+    Retry(u64),
+    WorkspaceDrop(Vec<String>),
     Send(Vec<PathBuf>),
     Drop(Vec<String>),
     EdgeDrop(u64, Vec<String>),
@@ -80,7 +83,21 @@ pub enum FileAction {
     Copy(u64),
 }
 type Partial = Arc<Mutex<Option<([u8; 32], std::fs::File)>>>;
+// Only manual offers may be repeated. Never replay clipboard or edge gestures.
+fn manual_source(start: &Start) -> Option<FileAction> {
+    match start {
+        Start::Send(FileAction::Send(paths)) if !paths.is_empty() => {
+            Some(FileAction::Send(paths.clone()))
+        }
+        Start::Send(FileAction::WorkspaceDrop(uris)) if !uris.is_empty() => {
+            Some(FileAction::WorkspaceDrop(uris.clone()))
+        }
+        _ => None,
+    }
+}
+
 pub(super) struct Job {
+    retry: Option<FileAction>,
     pub rejected: Arc<AtomicBool>,
     generation: u64,
     sending: bool,
@@ -96,6 +113,9 @@ pub(super) struct Job {
     finished_at: Option<Instant>,
 }
 impl Job {
+    pub(super) fn can_retry(&self, generation: u64) -> bool {
+        self.retry.is_some() && self.generation == generation && !self.running()
+    }
     pub fn running(&self) -> bool {
         !self.task.is_finished()
     }
@@ -104,10 +124,14 @@ impl Job {
             self.finished_at = None;
             return false;
         }
+        if self.retry.is_some() && self.status.borrow().phase != FilePhase::Failed {
+            self.retry = None;
+        }
         let since = *self.finished_at.get_or_insert(now);
         if now.saturating_duration_since(since) < ttl {
             return false;
         }
+        self.retry = None;
         self.partial
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -222,6 +246,11 @@ impl Hub {
             Start::Receive(token, ..) => *token,
             _ => self.seq,
         };
+        let retry = manual_source(&start);
+        let start = match start {
+            Start::Send(FileAction::WorkspaceDrop(uris)) => Start::Send(FileAction::Drop(uris)),
+            other => other,
+        };
         let (status, _view) = watch::channel(Transfer {
             number: self.seq,
             incoming_copy: matches!(start, Start::Receive(_, _, COPY)),
@@ -319,6 +348,7 @@ impl Hub {
         self.files.insert(
             id,
             Job {
+                retry,
                 rejected,
                 generation: a.generation,
                 sending,
@@ -407,7 +437,10 @@ impl Hub {
     }
     pub(super) fn file_action(&mut self, id: Id, action: FileAction) {
         let number = match action {
-            FileAction::Accept(n) | FileAction::Cancel(n) | FileAction::Copy(n) => n,
+            FileAction::Retry(n)
+            | FileAction::Accept(n)
+            | FileAction::Cancel(n)
+            | FileAction::Copy(n) => n,
             _ => {
                 self.start_file(id, Start::Send(action));
                 return;
@@ -421,6 +454,18 @@ impl Hub {
             return;
         }
         match action {
+            FileAction::Retry(_) => {
+                if status.phase == FilePhase::Failed
+                    && !self.vault.options.all_paused
+                    && self
+                        .live
+                        .get(&id)
+                        .is_some_and(|a| job.can_retry(a.generation))
+                    && let Some(source) = job.retry.clone()
+                {
+                    self.start_file(id, Start::Send(source));
+                }
+            }
             FileAction::Cancel(_) => {
                 self.files.remove(&id);
             }
@@ -570,6 +615,7 @@ async fn stale_partial_file_is_pruned_after_ttl_while_active_job_is_kept() -> Re
     let make_job = |task: tokio::task::JoinHandle<()>| -> Result<Job> {
         let partial = Arc::new(Mutex::new(Some(([7u8; 32], tempfile::tempfile()?))));
         Ok(Job {
+            retry: None,
             rejected: Arc::default(),
             generation: 1,
             sending: false,
@@ -609,4 +655,18 @@ async fn stale_partial_file_is_pruned_after_ttl_while_active_job_is_kept() -> Re
     assert!(finished.prune_partial(now + ttl, ttl));
     assert!(finished.partial.lock().unwrap().is_none());
     Ok(())
+}
+
+#[test]
+fn only_explicit_offers_are_repeatable() {
+    let urls = vec!["file:///tmp/source".to_string()];
+    assert!(manual_source(&Start::Send(FileAction::WorkspaceDrop(urls.clone()))).is_some());
+    for a in [
+        FileAction::Drop(urls.clone()),
+        FileAction::EdgeDrop(1, urls),
+        FileAction::Paste,
+        FileAction::Retry(1),
+    ] {
+        assert!(manual_source(&Start::Send(a)).is_none());
+    }
 }

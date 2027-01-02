@@ -23,7 +23,7 @@ use rikka_session::{
     Command, DropDestination as Dest, FileAction as Act, FilePhase as Phase, Snapshot,
 };
 
-fn size(n: u64) -> String {
+pub(super) fn size(n: u64) -> String {
     if n < 1024 {
         format!("{n} B")
     } else if n < 1024 * 1024 {
@@ -366,6 +366,21 @@ fn island_destination(s: &Snapshot, t: &'static Strings, dispatch: &Dispatcher) 
         .child(picker)
 }
 
+pub(super) fn phase_label<'a>(f: &rikka_session::Transfer, t: &'a Strings) -> &'a str {
+    match f.phase {
+        Phase::Preparing => t.file_preparing,
+        Phase::Waiting => t.file_waiting,
+        Phase::Deferred => t.file_deferred,
+        Phase::Incoming => t.file_incoming,
+        Phase::Sending => t.file_sending,
+        Phase::Receiving => t.file_receiving,
+        Phase::Verifying => t.file_verifying,
+        Phase::Done => t.file_done,
+        Phase::Failed if f.disk_full => t.disk_full,
+        Phase::Failed => t.file_failed,
+        Phase::Copied => t.file_copied,
+    }
+}
 fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> View {
     let ready = s.diagnostics.get(id).is_some_and(|d| d.files);
     let status = s.transfers.get(id);
@@ -378,19 +393,7 @@ fn panel(s: &Snapshot, id: &str, t: &'static Strings, dispatch: &Dispatcher) -> 
     let mut box_view = view().flex_col().gap(px(10.)).pb(px(14.));
     if let Some(f) = status {
         let n = f.number;
-        let phase = match f.phase {
-            Phase::Preparing => t.file_preparing,
-            Phase::Waiting => t.file_waiting,
-            Phase::Deferred => t.file_deferred,
-            Phase::Incoming => t.file_incoming,
-            Phase::Sending => t.file_sending,
-            Phase::Receiving => t.file_receiving,
-            Phase::Verifying => t.file_verifying,
-            Phase::Done => t.file_done,
-            Phase::Failed if f.disk_full => t.disk_full,
-            Phase::Failed => t.file_failed,
-            Phase::Copied => t.file_copied,
-        };
+        let phase = phase_label(f, t);
         let mut transfer_card = view()
             .w_full()
             .flex_col()

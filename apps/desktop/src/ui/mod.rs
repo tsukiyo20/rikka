@@ -11,16 +11,51 @@ pub use controls::{
     Kind, action, action_button, caption, choice_menu, compact_icon_button, ghost_button, group,
     header_menu_button, heading, icon_button, info_tip, line, menu_picker, nav, nav_badged,
     nav_frosted_pill, open_popup_menu, page_header, page_shell, page_title, pill, pin_code,
-    section_label, segmented, segmented_owned, setting_row, setting_row_tip, text_input,
-    toggle_switch, volume_slider,
+    route_button, section_label, segmented, segmented_named, segmented_owned, setting_row,
+    setting_row_tip, text_input, toggle_switch, volume_slider,
 };
 pub use icons::{
     ACTIVITY, ARROW_RIGHT, BRAND, CHAT, CHECK, CHEVRON_DOWN, CHEVRON_UP, CLIPBOARD, CLOSE, DEVICES,
     EXT_HANDHELD, EXT_HDMI, EXT_LAPTOP, EXT_PLAYSTATION, EXT_SWITCH, EXT_SWITCH2, EXT_TV, EXT_XBOX,
     FILE_ARCHIVE, FILE_DOC, FILE_FOLDER, FILE_IMAGE, FILE_MEDIA, FILES, GITHUB, GLOBE, ISLAND,
-    ISSUE, LAYOUT, LOCK, MONITOR_SWITCH, MORE_HORIZONTAL, PAUSE, PLAY, RADIO, SEND, SHARING, SHELF,
-    SLIDERS, STAR, VOLUME, dot, glyph,
+    ISSUE, LAYOUT, LOCK, MONITOR_SWITCH, MORE_HORIZONTAL, MUTED, PAUSE, PLAY, RADIO, SEND, SHARING,
+    SHELF, SLIDERS, STAR, VOLUME, dot, glyph,
 };
 #[allow(unused_imports)]
 pub use modal::{confirm_body, confirm_dialog, modal, modal_host};
 pub use motion::{spring_bounce, spring_to};
+
+use nsh_core::prelude::*;
+pub fn peer_popover(trigger: View, body: impl Fn() -> View + 'static) -> impl IntoElement {
+    let selected = signal(false);
+    let trigger = trigger.child(dynamic(move || {
+        let ring = view().absolute();
+        if !selected.get() {
+            return ring;
+        }
+        ring.left(px(0.))
+            .top(px(0.))
+            .w_full()
+            .h_full()
+            .rounded(px(10.))
+            .border_2()
+            .border_color(crate::theme::accent())
+    }));
+    let popup = nsh_base::popover();
+    let popup = if nsh_core::element::reduce_motion() {
+        popup
+    } else {
+        popup
+            .popup_style(|s| s.transition_opacity().duration(motion::DURATION_FAST))
+            .popup_starting_style(|s| s.opacity(0.0))
+            .popup_ending_style(|s| s.opacity(0.0))
+    };
+    popup
+        .on_open(move || selected.set(true))
+        .on_close(move || selected.set(false))
+        .placement(Placement::Left)
+        .offset(px(10.))
+        .margin(px(12.))
+        .trigger(trigger)
+        .child(dynamic(body))
+}

@@ -364,9 +364,12 @@ fn SharedMonitorLinkedFixture() -> impl IntoElement {
             log.lock().unwrap().push(cmd);
         }
     });
-    app_window()
-        .id("shared-linked")
-        .content(move || page(state, dispatch.clone(), || {}))
+    app_window().id("shared-linked").content(move || {
+        view()
+            .flex_1()
+            .child(page(state, dispatch.clone(), || {}))
+            .child(crate::ui::modal_host())
+    })
 }
 
 #[test]
@@ -419,15 +422,28 @@ fn unlinked_shared_monitor_banner_opens_modal_and_links_recommended_peer() {
 }
 
 #[test]
-fn linked_shared_monitor_surfaces_one_click_ddc_switch_and_noreply_hint() {
+fn linked_monitor_requires_confirmation_and_shows_noreply_hint() {
     let mut app = Headless::start({
         let mut config = EngineConfig::new(windowed_root::<SharedMonitorLinkedFixture>());
         config.environment.os = nsh_core::platform::Os::MacOs;
         config
     })
     .unwrap();
+    app.wait_for("共享显示器").unwrap();
     app.wait_for("切换输入源至 Tsuki · DP 1").unwrap();
     app.press("切换输入源至 Tsuki · DP 1").unwrap();
+    app.wait_for("切换显示器输入源？").unwrap();
+    app.press("取消").unwrap();
+    assert!(
+        SHARED_LINKED_RECORDED
+            .get()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .is_empty()
+    );
+    app.press("切换输入源至 Tsuki · DP 1").unwrap();
+    app.press("切换").unwrap();
     app.press("输入源设置").unwrap();
     app.wait_for("共享显示器设置").unwrap();
     let texts = app.screen().texts();

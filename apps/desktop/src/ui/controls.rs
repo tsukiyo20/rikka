@@ -78,7 +78,7 @@ pub fn heading(label: &'static str) -> impl IntoElement {
 /// Subtle muted `ⓘ` icon that opens a native top-layer hover tooltip overlay
 /// above all sibling cards and scroll regions without requiring a click.
 pub fn info_tip(tip: &'static str) -> impl IntoElement {
-    view()
+    let icon = view()
         .w(px(18.))
         .h(px(18.))
         .flex_row()
@@ -86,26 +86,50 @@ pub fn info_tip(tip: &'static str) -> impl IntoElement {
         .justify_center()
         .rounded(px(999.))
         .cursor(Cursor::Help)
-        .tooltip(
-            nsh_base::tooltip()
-                .placement(Placement::Top)
-                .delay(140.0)
-                .offset(px(6.))
-                .max_w(px(280.))
-                .px(px(10.))
-                .py(px(7.))
-                .rounded(px(9.))
-                .bg(theme::island_bg())
-                .border_1()
-                .border_color(theme::island_border())
-                .shadow_md()
-                .child(
-                    text(tip)
-                        .text_size(px(11.5))
-                        .text_color(theme::island_ink()),
-                ),
-        )
-        .child(glyph(INFO, 13.5, theme::muted()))
+        .child(glyph(INFO, 13.5, theme::muted()));
+    with_hint(icon, tip)
+}
+
+pub fn route_button(label: &'static str, icon: &'static str, press: impl Fn() + 'static) -> View {
+    with_hint(
+        view().child(
+            button()
+                .accessibility_label(label)
+                .w(px(30.))
+                .h(px(30.))
+                .rounded(px(8.))
+                .items_center()
+                .justify_center()
+                .focus_visible(focus_ring)
+                .hover(|v| v.bg(theme::quiet_hover_bg()))
+                .active(|v| v.opacity(0.65))
+                .on_press(press)
+                .child(glyph(icon, 18., theme::muted())),
+        ),
+        label,
+    )
+}
+
+fn with_hint(anchor: View, tip: &'static str) -> View {
+    anchor.tooltip(
+        nsh_base::tooltip()
+            .placement(Placement::Top)
+            .delay(140.0)
+            .offset(px(6.))
+            .max_w(px(280.))
+            .px(px(10.))
+            .py(px(7.))
+            .rounded(px(9.))
+            .bg(theme::island_bg())
+            .border_1()
+            .border_color(theme::island_border())
+            .shadow_md()
+            .child(
+                text(tip)
+                    .text_size(px(11.5))
+                    .text_color(theme::island_ink()),
+            ),
+    )
 }
 
 pub fn setting_row(
@@ -247,12 +271,13 @@ pub fn segmented_owned<T: Copy + PartialEq + 'static>(
         .iter()
         .map(|(l, v)| (l.clone(), l.clone(), *v))
         .collect();
-    segmented_named(&named, selected, on_select)
+    segmented_named(&named, selected, 0., on_select)
 }
 
 pub fn segmented_named<T: Copy + PartialEq + 'static>(
     items: &[(SharedString, SharedString, T)],
     selected: T,
+    min_width: f32,
     on_select: impl Fn(T) + Clone + 'static,
 ) -> View {
     let mut track = view()
@@ -268,6 +293,7 @@ pub fn segmented_named<T: Copy + PartialEq + 'static>(
         let on_select = on_select.clone();
         let mut item = button()
             .accessibility_label(a11y.clone())
+            .min_w(px(min_width))
             .on_press(move || on_select(value))
             .h(px(26.))
             .px(px(11.))
