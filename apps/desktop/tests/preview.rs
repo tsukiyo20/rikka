@@ -76,14 +76,14 @@ fn file_preferences_return_to_transfers_and_device_sheet_preserves_origin() {
 }
 
 #[test]
-fn search_reopens_collapsed_diagnostics_without_toggling_a_setting() {
+fn settings_logs_and_diagnostics_are_expanded_and_searchable() {
     let mut app = Headless::start(EngineConfig::new(windowed_root::<App>())).unwrap();
     app.wait_for("Settings").unwrap();
     app.press("Settings").unwrap();
-    app.wait_for("Advanced & Diagnostics").unwrap();
-    app.press("Advanced & Diagnostics").unwrap();
+    app.wait_for("Logs").unwrap();
+    app.wait_for("Local network discovery").unwrap();
+    app.wait_for("Verbose debug logs").unwrap();
     app.type_text("text:Search settings", "verbose").unwrap();
     app.press("Verbose debug logs >> nth=0").unwrap();
-    app.wait_for("Local network discovery").unwrap();
     app.wait_for("Verbose debug logs").unwrap();
 }

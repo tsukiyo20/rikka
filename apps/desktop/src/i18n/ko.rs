@@ -547,6 +547,7 @@ pub(super) const STRINGS: Strings = Strings {
         "오디오",
         "보안 및 권한",
         "고급",
+        "로그",
     ],
     place_peer: "이 기기 기준 위치",
     history_hint: "기기별 최신 전송만 표시합니다. 기록을 지워도 파일은 유지됩니다.",

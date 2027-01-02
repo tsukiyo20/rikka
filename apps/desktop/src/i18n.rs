@@ -534,7 +534,7 @@ pub struct Strings {
     pub copy_pointer: &'static str,
     pub more_peer_actions: &'static str,
     pub peer_groups: [&'static str; 3],
-    pub directory: [&'static str; 9],
+    pub directory: [&'static str; 10],
     pub place_peer: &'static str,
     pub history_hint: &'static str,
     pub scope_all: &'static str,

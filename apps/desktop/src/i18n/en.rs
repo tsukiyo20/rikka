@@ -549,6 +549,7 @@ pub(super) const STRINGS: Strings = Strings {
         "Audio",
         "Security",
         "Advanced",
+        "Logs",
     ],
     place_peer: "Place relative to this Mac or PC",
     history_hint: "Only the latest transfer per device is shown. Dismissing it keeps your files.",

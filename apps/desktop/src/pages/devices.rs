@@ -348,7 +348,6 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
     let forget: Signal<Option<(String, String)>> = signal(None);
     let chart_peer: Signal<Option<(String, String)>> = signal(None);
     let manual_ip = signal(String::new());
-    let manual_open = signal(false);
     let list_dispatch = dispatch.clone();
     let auto_scanned = signal(false);
     let scan_dispatch = dispatch.clone();
@@ -409,27 +408,8 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             .w_full()
             .flex_col()
             .gap(px(8.))
-            .child(crate::ui::ghost_button(
-                t.dev_connect_ip_title,
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(section_label(t.dev_connect_ip_title))
-                    .child(crate::ui::glyph(
-                        if manual_open.get() {
-                            crate::ui::CHEVRON_UP
-                        } else {
-                            crate::ui::CHEVRON_DOWN
-                        },
-                        13.,
-                        crate::theme::muted(),
-                    )),
-                move || manual_open.set(!manual_open.get_untracked()),
-            ))
-            .child(if !manual_open.get() {
-                view()
-            } else {
+            .child(section_label(t.dev_connect_ip_title))
+            .child(
                 group().child(
                     view()
                         .flex_col()
@@ -455,8 +435,8 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
                                     }),
                                 )),
                         ),
-                )
-            })
+                ),
+            )
     });
 
     let lists = dynamic(move || {
