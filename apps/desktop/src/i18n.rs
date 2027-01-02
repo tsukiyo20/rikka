@@ -227,7 +227,6 @@ pub struct Strings {
     pub ws_lock_scope: &'static str,
     pub ws_listen: &'static str,
     pub ws_direction: [&'static str; 2],
-    pub ws_speakers: &'static str,
     pub ws_pin_cursor: [&'static str; 2],
     pub ws_subtitle: &'static str,
     pub ws_section_devices: &'static str,
@@ -587,8 +586,6 @@ pub struct Strings {
     pub ws_muted: &'static str,
     pub ws_audio_idle: &'static str,
     pub audio_hub_title: &'static str,
-    pub audio_all_here: &'static str,
-    pub audio_per_device: &'static str,
     pub audio_reset_all: &'static str,
     pub sharing_kb_title: &'static str,
 
@@ -842,8 +839,6 @@ mod tests {
                     t.kvm_auto_relay_desc,
                 ),
                 ("audio_hub_title", en.audio_hub_title, t.audio_hub_title),
-                ("audio_all_here", en.audio_all_here, t.audio_all_here),
-                ("audio_per_device", en.audio_per_device, t.audio_per_device),
                 ("audio_reset_all", en.audio_reset_all, t.audio_reset_all),
                 (
                     "setup_permissions",

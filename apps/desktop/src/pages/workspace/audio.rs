@@ -13,12 +13,7 @@ use crate::{
 use nsh_core::{element::desktop::MenuItem, prelude::*};
 use rikka_session::{AudioMode, Command, Snapshot, State};
 
-pub(super) fn card(
-    s: &Snapshot,
-    t: &'static Strings,
-    expanded: Signal<bool>,
-    dispatch: Dispatcher,
-) -> Option<View> {
+pub(super) fn card(s: &Snapshot, t: &'static Strings, dispatch: Dispatcher) -> Option<View> {
     if s.options.all_paused {
         return None;
     }
@@ -66,86 +61,6 @@ pub(super) fn card(
         (src == &local_id || online_ids.contains(src))
             && (dst == &local_id || online_ids.contains(dst))
     });
-    if !expanded.get()
-        && s.audio_error.is_none()
-        && online.len() == 1
-        && s.options.audio_routes.len() == 1
-    {
-        let peer = online[0];
-        if s.options.audio_routes.get(&peer.id) == Some(&local_id)
-            && let Some(diag) = s.diagnostics.get(&peer.id)
-            && diag.peer_audio_supported
-            && diag.peer_audio_allow
-        {
-            let muted = s.options.audio_muted.contains(&peer.id);
-            let vol = s
-                .options
-                .audio_volume
-                .get(&peer.id)
-                .copied()
-                .unwrap_or(100)
-                .min(100);
-            let (volume, mute) = (peer.id.clone(), peer.id.clone());
-            let send = dispatch.clone();
-            let reset = dispatch.clone();
-            let title = format!("{} → {}", peer.name, local_name);
-            return Some(
-                theme::sheet()
-                    .w_full()
-                    .px(px(14.))
-                    .py(px(12.))
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(9.))
-                    .child(crate::ui::audio_button(
-                        if muted { t.audio_unmute } else { t.audio_mute },
-                        muted,
-                        move || dispatch(Command::SetAudioMuted(mute.clone(), !muted)),
-                    ))
-                    .child(
-                        view()
-                            .flex_col()
-                            .flex_1()
-                            .min_w(px(96.))
-                            .child(
-                                text(title)
-                                    .truncate()
-                                    .text_size(px(13.))
-                                    .text_color(theme::ink()),
-                            )
-                            .child(caption(if muted {
-                                t.ws_muted
-                            } else if diag.audio_receiving {
-                                t.ws_playing
-                            } else {
-                                t.ws_audio_idle
-                            })),
-                    )
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(volume_slider(t.audio_volume_title, vol, move |v| {
-                                send(Command::SetAudioVolume(volume.clone(), v))
-                            }))
-                            .child(view().w(px(36.)).child(caption(format!("{vol}%")))),
-                    )
-                    .child(crate::ui::route_button(
-                        t.audio_reset_all,
-                        crate::ui::RESET,
-                        move || reset(Command::SetAudioSink(None)),
-                    ))
-                    .child(crate::ui::route_button(
-                        t.audio_per_device,
-                        crate::ui::SLIDERS,
-                        move || expanded.set(true),
-                    )),
-            );
-        }
-    }
-    let show_rows = any_routing || expanded.get();
 
     let mut header_right = view().flex_row().items_center().gap(px(8.));
     if any_routing {
@@ -164,28 +79,8 @@ pub(super) fn card(
             .child(action(t.audio_reset_all, Kind::Quiet, move || {
                 reset_dispatch(Command::SetAudioSink(None));
             }));
-    } else {
-        let all_here_dispatch = dispatch.clone();
-        let sink_id = local_id.clone();
-        header_right = header_right
-            .child(action(t.audio_all_here, Kind::Quiet, move || {
-                all_here_dispatch(Command::SetAudioSink(Some(sink_id.clone())));
-            }))
-            .child(action(
-                if expanded.get() {
-                    t.ws_done
-                } else {
-                    t.audio_per_device
-                },
-                Kind::Quiet,
-                move || expanded.set(!expanded.get_untracked()),
-            ));
     }
 
-    if any_routing && expanded.get() && online.len() == 1 {
-        header_right =
-            header_right.child(action(t.ws_done, Kind::Quiet, move || expanded.set(false)));
-    }
     let header = view()
         .w_full()
         .flex_row()
@@ -197,26 +92,16 @@ pub(super) fn card(
             view()
                 .flex_1()
                 .min_w(px(0.))
-                .flex_col()
-                .gap(px(2.))
+                .flex_row()
+                .items_center()
+                .gap(px(5.))
                 .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(5.))
-                        .child(
-                            text(t.audio_hub_title)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::ink())
-                                .text_size(px(13.5)),
-                        )
-                        .child(crate::ui::info_tip(t.tip_audio_hub)),
+                    text(t.audio_hub_title)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::ink())
+                        .text_size(px(13.5)),
                 )
-                .child(if !any_routing && !show_rows {
-                    view().child(caption(t.ws_speakers))
-                } else {
-                    view()
-                }),
+                .child(crate::ui::info_tip(t.tip_audio_hub)),
         )
         .child(header_right);
 
@@ -227,15 +112,6 @@ pub(super) fn card(
         .flex_col()
         .gap(px(10.))
         .child(header);
-
-    if !show_rows {
-        if let Some(err) = &s.audio_error {
-            card = card
-                .child(line())
-                .child(caption(format!("{}: {err}", t.audio_error_prefix)));
-        }
-        return Some(card);
-    }
 
     // Collect all online target choices: (id, label).
     let mut all_devices: Vec<(String, String)> = Vec::with_capacity(online.len() + 1);
@@ -321,7 +197,11 @@ pub(super) fn card(
             .justify_between()
             .gap(px(10.))
             .child(local_left)
-            .child(caption("→"))
+            .child(crate::ui::glyph(
+                crate::ui::ARROW_RIGHT,
+                13.,
+                theme::muted(),
+            ))
             .child(local_picker),
     );
 
@@ -393,10 +273,17 @@ pub(super) fn card(
                     ),
             );
         if routed_to_local {
+            let muted = s.options.audio_muted.contains(&peer.id);
             if !diag.peer_audio_supported {
                 peer_left = peer_left.child(caption(t.audio_peer_unsupported));
             } else if !diag.peer_audio_allow {
                 peer_left = peer_left.child(caption(t.audio_wait_peer));
+            } else if muted {
+                peer_left = peer_left.child(caption(t.ws_muted));
+            } else if diag.audio_receiving {
+                peer_left = peer_left.child(caption(t.ws_playing));
+            } else {
+                peer_left = peer_left.child(caption(t.ws_audio_idle));
             }
         }
 
@@ -408,7 +295,11 @@ pub(super) fn card(
                 .justify_between()
                 .gap(px(10.))
                 .child(peer_left)
-                .child(caption("→"))
+                .child(crate::ui::glyph(
+                    crate::ui::ARROW_RIGHT,
+                    13.,
+                    theme::muted(),
+                ))
                 .child(peer_picker),
         );
 
@@ -552,11 +443,10 @@ mod tests {
             let dispatch: Dispatcher = Arc::new(|cmd| {
                 RECORDED.get().unwrap().lock().unwrap().push(cmd);
             });
-            let expanded = signal(false);
             let t = i18n::strings(i18n::Lang::ZhHans);
             nsh_core::element::desktop::window()
                 .id("main")
-                .content(move || page_shell(card(&snap, t, expanded, dispatch.clone()).unwrap()))
+                .content(move || page_shell(card(&snap, t, dispatch.clone()).unwrap()))
         }
 
         let mut app = Headless::start({

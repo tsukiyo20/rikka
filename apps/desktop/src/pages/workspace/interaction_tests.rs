@@ -106,7 +106,6 @@ fn all_languages_name_the_new_actions_and_distinguish_versions() {
             t.ws_pin_cursor[0],
             t.ws_direction[0],
             t.ws_direction[1],
-            t.ws_speakers,
             t.ws_pin_cursor[1],
         ] {
             assert!(!label.trim().is_empty());
@@ -408,28 +407,25 @@ fn SingleRoute() -> impl IntoElement {
 }
 
 #[test]
-fn compact_audio_keeps_route_and_volume_when_muted_and_expands_on_demand() {
+fn audio_card_always_shows_connected_devices_and_inline_controls() {
     let mut config = EngineConfig::new(windowed_root::<SingleRoute>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     let mut a = Headless::start(config).unwrap();
     a.wait_for("音频").unwrap();
     assert!(!a.screen().texts().contains(&"共享显示器"));
-    a.wait_for("Tsuki → Mac").unwrap();
+    a.wait_for("Mac (本机)").unwrap();
+    a.wait_for("Tsuki").unwrap();
     a.wait_for("正在本机播放").unwrap();
     a.press("静音").unwrap();
     a.wait_for("已静音").unwrap();
     a.wait_for("72%").unwrap();
     a.press("取消静音").unwrap();
     a.wait_for("等待音频").unwrap();
-    a.press("按设备设置").unwrap();
-    a.wait_for("全部恢复本机").unwrap();
-    a.press("完成").unwrap();
-    a.wait_for("Tsuki → Mac").unwrap();
     a.press("全部恢复本机").unwrap();
-    a.wait_for("各设备独立播放").unwrap();
-    a.press("按设备设置").unwrap();
-    a.press("完成").unwrap();
-    a.wait_for("各设备独立播放").unwrap();
+    a.wait_for("Mac (本机)").unwrap();
+    a.wait_for("Tsuki").unwrap();
+    assert!(!a.screen().texts().contains(&"全部汇到本机"));
+    assert!(!a.screen().texts().contains(&"按设备设置"));
 }
 
 #[test]

@@ -227,7 +227,6 @@ pub(super) const STRINGS: Strings = Strings {
     ws_lock_scope: "이 기기와 잠금을 허용한 모든 연결된 컴퓨터를 잠글까요?",
     ws_listen: "이 컴퓨터에서 듣기",
     ws_direction: ["제어 중", "이 기기를 제어하는 기기"],
-    ws_speakers: "각 기기에서 재생",
     ws_pin_cursor: ["커서 고정", "고정 해제"],
     ws_subtitle: "다른 컴퓨터를 클릭해 제어하거나 드래그해 배치하세요. 파란 선에서 화면을 넘나들 수 있습니다.",
     ws_section_devices: "기기 배치 및 표시",
@@ -600,8 +599,6 @@ pub(super) const STRINGS: Strings = Strings {
     ws_muted: "음소거됨",
     ws_audio_idle: "오디오 대기 중",
     audio_hub_title: "오디오 출력",
-    audio_all_here: "모두 이 기기에서 재생",
-    audio_per_device: "기기별 설정",
     audio_reset_all: "모두 초기화",
 
     gen_subtitle: "외관, 언어, 시작 설정 및 링크 진단",

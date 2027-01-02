@@ -227,7 +227,6 @@ pub(super) const STRINGS: Strings = Strings {
     ws_lock_scope: "この端末とロックを許可した接続中の端末をロックしますか？",
     ws_listen: "この端末で聴く",
     ws_direction: ["操作中の端末", "この端末の操作元"],
-    ws_speakers: "各端末で再生",
     ws_pin_cursor: ["カーソルを固定", "固定を解除"],
     ws_subtitle: "他のパソコンをクリックで操作、ドラッグで配置。青い線で画面を移動できます。",
     ws_section_devices: "デバイス配置と表示",
@@ -600,8 +599,6 @@ pub(super) const STRINGS: Strings = Strings {
     ws_muted: "ミュート中",
     ws_audio_idle: "音声を待機中",
     audio_hub_title: "オーディオ出力",
-    audio_all_here: "すべて本機で再生",
-    audio_per_device: "端末ごとに設定",
     audio_reset_all: "すべて戻す",
 
     gen_subtitle: "外観・言語・起動設定とリンク診断",

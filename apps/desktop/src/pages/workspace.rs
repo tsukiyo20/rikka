@@ -138,7 +138,6 @@ pub fn page(
     let canvas = canvas::CanvasState::new(live);
     let picker = presets::Picker::new();
     let panel_editor = panels::PanelEditor::new();
-    let audio_expanded = signal(false);
     let ext_rev = signal(0u64);
     let kvm_recording = signal(false);
     let details = signal(
@@ -396,10 +395,7 @@ pub fn page(
             if !s.devices.iter().any(|d| d.trusted) {
                 return view();
             }
-            section(
-                t.ws_audio,
-                audio::card(&s, t, audio_expanded, audio_dispatch.clone()),
-            )
+            section(t.ws_audio, audio::card(&s, t, audio_dispatch.clone()))
         }))
         .child(dynamic(move || {
             let s = state.get();

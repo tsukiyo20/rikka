@@ -229,7 +229,6 @@ pub(super) const STRINGS: Strings = Strings {
     ws_lock_scope: "Lock this computer and all connected computers that allow locking?",
     ws_listen: "Play on this computer",
     ws_direction: ["Controlling", "Controlled by"],
-    ws_speakers: "Each device plays locally",
     ws_pin_cursor: ["Lock cursor", "Unlock cursor"],
     ws_subtitle: "Click another computer for controls or drag to arrange. Cross at blue edges.",
     ws_section_devices: "Devices & Visibility",
@@ -602,8 +601,6 @@ pub(super) const STRINGS: Strings = Strings {
     ws_muted: "Muted",
     ws_audio_idle: "Waiting for audio",
     audio_hub_title: "Audio output",
-    audio_all_here: "Play all here",
-    audio_per_device: "Per device",
     audio_reset_all: "Reset all",
 
     gen_subtitle: "Appearance, language, startup & diagnostics",
