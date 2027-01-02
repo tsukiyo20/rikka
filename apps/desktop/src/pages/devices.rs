@@ -151,18 +151,15 @@ fn device_row(
         ));
         let trigger_id = id;
         let trigger_name = name;
-        row = row.child(crate::ui::icon_button(
-            t.dev_unpair,
-            crate::ui::MORE_HORIZONTAL,
-            move || {
-                use nsh_core::element::desktop::MenuItem;
-                let id = trigger_id.clone();
-                let dev_name = trigger_name.clone();
-                crate::ui::open_popup_menu(vec![
-                    MenuItem::new(t.dev_unpair)
-                        .on_select(move || forget.set(Some((id.clone(), dev_name.clone())))),
-                ]);
-            },
+        row = row.child(crate::ui::action_menu(
+            crate::ui::menu_icon_trigger(t.ws_section_quick, crate::ui::MORE_HORIZONTAL),
+            Align::End,
+            vec![
+                crate::ui::MenuEntry::item(t.dev_unpair, move || {
+                    forget.set(Some((trigger_id.clone(), trigger_name.clone())))
+                })
+                .destructive(true),
+            ],
         ));
     }
 
@@ -644,11 +641,12 @@ mod tests {
             assert!(texts.contains(&digit));
         }
         app.press("验证码一致").unwrap();
+        app.press("快捷控制").unwrap();
+        app.wait_for("解除配对").unwrap();
         app.press("解除配对").unwrap();
-        app.choose_menu_item("解除配对").unwrap();
         app.wait_for("确认解除").unwrap();
         app.press("确认解除").unwrap();
-        app.wait_for("解除配对").unwrap();
+        app.wait_for("快捷控制").unwrap();
 
         let commands = RECORDED.get().unwrap().lock().unwrap();
         assert!(matches!(

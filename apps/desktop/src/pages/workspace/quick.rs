@@ -1,7 +1,6 @@
 //! Commands stay scoped to the authenticated peer, never to a tile index.
 use super::*;
-use crate::ui::{self, ghost_button, glyph, line};
-use nsh_core::element::desktop::MenuItem;
+use crate::ui::{self, MenuEntry, ghost_button, glyph, line};
 use rikka_session::State;
 
 pub(super) fn menu(s: &Snapshot, t: &'static i18n::Strings, send: Dispatcher) -> impl IntoElement {
@@ -14,68 +13,74 @@ pub(super) fn menu(s: &Snapshot, t: &'static i18n::Strings, send: Dispatcher) ->
         .filter(|d| d.trusted && d.state == State::Connected)
         .count();
     let ready = s.ready && !s.service_stopped;
-    ui::icon_button(t.ws_section_quick, ui::MORE_HORIZONTAL, move || {
-        let cursor = send.clone();
-        let share = send.clone();
-        let all = send.clone();
-        let mut items = Vec::new();
-        if !paused {
-            items.push(
-                MenuItem::new(t.tray_lock_cursor)
-                    .checked(lock)
-                    .disabled(!ready || !enabled)
-                    .on_select(move || cursor(Command::SetCursorLock(!lock))),
-            );
-            items.push(
-                MenuItem::new(if enabled { t.tray_pause } else { t.tray_resume })
-                    .disabled(!ready)
-                    .on_select(move || share(Command::SetShareEnabled(!enabled))),
-            );
-        }
+    let cursor = send.clone();
+    let share = send.clone();
+    let all = send.clone();
+    let mut items = Vec::new();
+    if !paused {
         items.push(
-            MenuItem::new(if paused { t.resume_all } else { t.pause_all }).on_select(move || {
-                if paused {
-                    all(Command::SetAllPaused(false));
-                    return;
-                }
-                let all = all.clone();
-                spawn(async move {
-                    if ui::confirm_dialog(
-                        t.pause_all.into(),
-                        t.paused_hint.into(),
-                        t.pause_all,
-                        Some(t.dev_cancel),
-                        Kind::Primary,
-                    )
-                    .await
-                    {
-                        all(Command::SetAllPaused(true))
-                    }
-                });
-            }),
+            MenuEntry::item(t.tray_lock_cursor, move || {
+                cursor(Command::SetCursorLock(!lock))
+            })
+            .checked(lock)
+            .disabled(!ready || !enabled),
         );
-        if online > 0 && ready && !paused {
+        items.push(
+            MenuEntry::item(
+                if enabled { t.tray_pause } else { t.tray_resume },
+                move || share(Command::SetShareEnabled(!enabled)),
+            )
+            .disabled(!ready),
+        );
+    }
+    items.push(MenuEntry::item(
+        if paused { t.resume_all } else { t.pause_all },
+        move || {
+            if paused {
+                all(Command::SetAllPaused(false));
+                return;
+            }
+            let all = all.clone();
+            spawn(async move {
+                if ui::confirm_dialog(
+                    t.pause_all.into(),
+                    t.paused_hint.into(),
+                    t.pause_all,
+                    Some(t.dev_cancel),
+                    Kind::Primary,
+                )
+                .await
+                {
+                    all(Command::SetAllPaused(true))
+                }
+            });
+        },
+    ));
+    if online > 0 && ready && !paused {
+        let send = send.clone();
+        items.push(MenuEntry::separator());
+        items.push(MenuEntry::item(t.tray_lock_all, move || {
             let send = send.clone();
-            items.push(MenuItem::separator());
-            items.push(MenuItem::new(t.tray_lock_all).on_select(move || {
-                let send = send.clone();
-                spawn(async move {
-                    if ui::confirm_dialog(
-                        t.tray_lock_all.into(),
-                        t.ws_lock_scope.into(),
-                        t.tray_lock_all,
-                        Some(t.dev_cancel),
-                        Kind::Primary,
-                    )
-                    .await
-                    {
-                        send(Command::LockAllPeers)
-                    }
-                });
-            }));
-        }
-        ui::open_popup_menu(items)
-    })
+            spawn(async move {
+                if ui::confirm_dialog(
+                    t.tray_lock_all.into(),
+                    t.ws_lock_scope.into(),
+                    t.tray_lock_all,
+                    Some(t.dev_cancel),
+                    Kind::Primary,
+                )
+                .await
+                {
+                    send(Command::LockAllPeers)
+                }
+            });
+        }));
+    }
+    ui::action_menu(
+        ui::menu_icon_trigger(t.ws_section_quick, ui::MORE_HORIZONTAL),
+        Align::End,
+        items,
+    )
 }
 
 pub(super) fn can_control(s: &Snapshot, d: &Device) -> bool {

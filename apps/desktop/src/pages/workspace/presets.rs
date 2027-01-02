@@ -64,12 +64,50 @@ pub(crate) fn window_message(s: &Snapshot, t: &i18n::Strings) -> Option<String> 
         Restored { matched, total } => format!("{} · {matched}/{total}", t.window_matched),
     })
 }
-fn shortcut_items(
+fn window_entries(
     s: &Snapshot,
     t: &i18n::Strings,
     dispatch: Dispatcher,
-) -> Vec<nsh_core::element::desktop::MenuItem> {
-    use nsh_core::element::desktop::MenuItem;
+) -> Vec<crate::ui::MenuEntry> {
+    use crate::ui::MenuEntry;
+    use rikka_session::WindowAction::*;
+    let busy = s.switch_status == rikka_session::SwitchStatus::Pending
+        || s.window_status == rikka_session::WindowStatus::Busy;
+    s.presets
+        .iter()
+        .map(|name| {
+            let count = s.remembered.get(name).copied().unwrap_or_default();
+            let item = |label: &str, action| {
+                let cmd = Command::Windows(name.clone(), action);
+                let send = dispatch.clone();
+                MenuEntry::item(label, move || send(cmd.clone()))
+            };
+            let mut children = vec![item(
+                if count == 0 {
+                    t.window_remember
+                } else {
+                    t.window_replace
+                },
+                Remember,
+            )];
+            let mut label = name.clone();
+            if count > 0 {
+                label = format!("{name} · {count}");
+                children.push(item(t.window_restore, Restore));
+                children.push(MenuEntry::separator());
+                children.push(item(t.window_forget, Forget));
+            }
+            MenuEntry::submenu(label, children).disabled(busy)
+        })
+        .collect()
+}
+
+fn shortcut_entries(
+    s: &Snapshot,
+    t: &i18n::Strings,
+    dispatch: Dispatcher,
+) -> Vec<crate::ui::MenuEntry> {
+    use crate::ui::MenuEntry;
     s.presets
         .iter()
         .map(|name| {
@@ -79,23 +117,25 @@ fn shortcut_items(
             } else {
                 format!("{}  {}", name, key_label(selected))
             };
-            MenuItem::submenu(
+            MenuEntry::submenu(
                 label,
-                (0..=9).map(|slot| {
-                    let used =
-                        slot != 0 && slot != selected && s.shortcuts.values().any(|v| *v == slot);
-                    let label = if slot == 0 {
-                        t.relay_off.to_string()
-                    } else {
-                        key_label(slot)
-                    };
-                    let cmd = Command::BindPreset(name.clone(), slot);
-                    let send = dispatch.clone();
-                    MenuItem::new(label)
-                        .checked(slot == selected)
-                        .disabled(used)
-                        .on_select(move || send(cmd.clone()))
-                }),
+                (0..=9)
+                    .map(|slot| {
+                        let used = slot != 0
+                            && slot != selected
+                            && s.shortcuts.values().any(|v| *v == slot);
+                        let label = if slot == 0 {
+                            t.relay_off.to_string()
+                        } else {
+                            key_label(slot)
+                        };
+                        let cmd = Command::BindPreset(name.clone(), slot);
+                        let send = dispatch.clone();
+                        MenuEntry::item(label, move || send(cmd.clone()))
+                            .checked(slot == selected)
+                            .disabled(used)
+                    })
+                    .collect(),
             )
         })
         .collect()
@@ -156,7 +196,7 @@ pub(crate) fn switch_message(s: &Snapshot, t: &i18n::Strings) -> Option<String> 
     )
 }
 
-use nsh_core::element::desktop::MenuItem;
+use crate::ui::MenuEntry;
 
 #[derive(Clone, PartialEq)]
 pub(super) enum Dialog {
@@ -217,15 +257,14 @@ impl Picker {
         let mut menu = vec![];
         for name in &s.presets {
             menu.push(
-                MenuItem::new(name.clone())
-                    .checked(s.current_preset.as_ref() == Some(name))
-                    .on_select(self.select(name.clone(), s, send.clone())),
+                MenuEntry::item(name.clone(), self.select(name.clone(), s, send.clone()))
+                    .checked(s.current_preset.as_ref() == Some(name)),
             );
         }
         if !menu.is_empty() {
-            menu.push(MenuItem::separator());
+            menu.push(MenuEntry::separator());
         }
-        menu.push(MenuItem::new(t.ws_new).on_select(move || self.edit(None)));
+        menu.push(MenuEntry::item(t.ws_new, move || self.edit(None)));
         if !s.presets.is_empty() {
             enum Menu {
                 Rename,
@@ -238,37 +277,38 @@ impl Picker {
                     .map(|n| {
                         let name = n.clone();
                         let dispatch = send.clone();
-                        let item = MenuItem::new(name.clone());
                         match kind {
-                            Menu::Rename => item.on_select(move || self.edit(Some(name.clone()))),
-                            Menu::Manual => {
-                                item.on_select(move || dispatch(Command::ApplyPreset(name.clone())))
+                            Menu::Rename => {
+                                MenuEntry::item(name.clone(), move || self.edit(Some(name.clone())))
                             }
-                            Menu::Delete => item
-                                .on_select(move || self.dialog.set(Dialog::Remove(name.clone()))),
+                            Menu::Manual => MenuEntry::item(name.clone(), move || {
+                                dispatch(Command::ApplyPreset(name.clone()))
+                            }),
+                            Menu::Delete => MenuEntry::item(name.clone(), move || {
+                                self.dialog.set(Dialog::Remove(name.clone()))
+                            })
+                            .destructive(true),
                         }
                     })
                     .collect::<Vec<_>>()
             };
-            menu.push(MenuItem::submenu(t.ws_rename, entries(Menu::Rename)));
-            menu.push(MenuItem::separator());
-            menu.push(MenuItem::submenu(t.ws_manual, entries(Menu::Manual)));
-            menu.push(MenuItem::submenu(
+            menu.push(MenuEntry::submenu(t.ws_rename, entries(Menu::Rename)));
+            menu.push(MenuEntry::separator());
+            menu.push(MenuEntry::submenu(t.ws_manual, entries(Menu::Manual)));
+            menu.push(MenuEntry::submenu(
                 t.scene_keys,
-                shortcut_items(s, t, send.clone()),
+                shortcut_entries(s, t, send.clone()),
             ));
-            menu.push(MenuItem::submenu(
+            menu.push(MenuEntry::submenu(
                 t.window_positions,
-                window_items(s, t, send.clone()),
+                window_entries(s, t, send.clone()),
             ));
-            menu.push(MenuItem::separator());
-            menu.push(MenuItem::submenu(t.preset_delete, entries(Menu::Delete)));
+            menu.push(MenuEntry::separator());
+            menu.push(MenuEntry::submenu(t.preset_delete, entries(Menu::Delete)));
         }
-        menu.push(MenuItem::separator());
-        menu.push(MenuItem::new(t.auto_title).on_select(move || details.set(true)));
-        view().child(crate::ui::header_menu_button(title.to_owned(), move || {
-            crate::ui::open_popup_menu(menu.clone())
-        }))
+        menu.push(MenuEntry::separator());
+        menu.push(MenuEntry::item(t.auto_title, move || details.set(true)));
+        view().child(crate::ui::header_menu(title.to_owned(), menu))
     }
 
     pub(super) fn prompt(

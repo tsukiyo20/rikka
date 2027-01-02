@@ -5,7 +5,7 @@ use crate::ui::{
     Kind, action, caption, choice_menu, group, line, page_header, page_shell, setting_row,
     setting_row_tip,
 };
-use nsh_core::{element::desktop::MenuItem, prelude::*};
+use nsh_core::prelude::*;
 use rikka_session::{Command, DEFAULT_ISLAND_SHORTCUT, Snapshot};
 
 pub fn page(
@@ -74,24 +74,31 @@ pub fn page(
                             t,
                             move |v| shortcut_send(Command::SetIslandShortcut(v)),
                         ))
-                        .child(crate::ui::icon_button(
-                            t.island_shortcut_label,
-                            crate::ui::MORE_HORIZONTAL,
-                            move || {
-                                let reset = menu_send.clone();
-                                let clear = menu_send.clone();
-                                crate::ui::open_popup_menu(vec![
-                                    MenuItem::new(t.island_shortcut_reset).on_select(move || {
-                                        reset(Command::SetIslandShortcut(
-                                            DEFAULT_ISLAND_SHORTCUT.to_owned(),
-                                        ))
-                                    }),
-                                    MenuItem::new(t.island_shortcut_clear).on_select(move || {
-                                        clear(Command::SetIslandShortcut(String::new()))
-                                    }),
-                                ]);
-                            },
-                        )),
+                        .child({
+                            let reset = menu_send.clone();
+                            let clear = menu_send.clone();
+                            crate::ui::action_menu(
+                                crate::ui::menu_icon_trigger(
+                                    t.island_shortcut_label,
+                                    crate::ui::MORE_HORIZONTAL,
+                                ),
+                                Align::End,
+                                vec![
+                                    crate::ui::MenuEntry::item(
+                                        t.island_shortcut_reset,
+                                        move || {
+                                            reset(Command::SetIslandShortcut(
+                                                DEFAULT_ISLAND_SHORTCUT.to_owned(),
+                                            ))
+                                        },
+                                    ),
+                                    crate::ui::MenuEntry::item(
+                                        t.island_shortcut_clear,
+                                        move || clear(Command::SetIslandShortcut(String::new())),
+                                    ),
+                                ],
+                            )
+                        }),
                 ))
                 .child(line())
                 .child(setting_row(

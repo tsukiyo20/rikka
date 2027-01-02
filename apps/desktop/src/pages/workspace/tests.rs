@@ -132,7 +132,7 @@ fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
     assert!(texts.contains(&"macOS"), "{texts:?}");
     assert!(!texts.iter().any(|s| s.starts_with("31.6″")), "{texts:?}");
     app.press("当前布局").unwrap();
-    app.choose_menu_item("Work").unwrap();
+    app.press("Work").unwrap();
     app.press("屏幕设置").unwrap();
     app.wait_for("Studio Display").unwrap();
     let texts = app.screen().texts();
@@ -159,17 +159,19 @@ fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
     app.press("重置排列").unwrap();
     app.press("完成").unwrap();
     app.press("当前布局").unwrap();
-    app.choose_menu_item("另存为新工作空间…").unwrap();
+    app.press("另存为新工作空间…").unwrap();
     app.type_text("text:工作空间名称", "桌面").unwrap();
     app.press("保存工作空间").unwrap();
     app.press("当前布局").unwrap();
-    app.choose_menu_item("Work").unwrap();
+    app.press("Work").unwrap();
     app.press("当前布局").unwrap();
-    app.choose_menu_item(&format!("切源快捷键 > Work > {}", key_label(3)))
-        .unwrap();
+    app.press("切源快捷键").unwrap();
+    app.press("Work >> nth=1").unwrap();
+    app.press(&key_label(3)).unwrap();
     app.press("当前布局").unwrap();
-    app.choose_menu_item("本机窗口位置 > Work > 记住当前窗口并随布局恢复")
-        .unwrap();
+    app.press("本机窗口位置").unwrap();
+    app.press("Work >> nth=1").unwrap();
+    app.press("记住当前窗口并随布局恢复").unwrap();
     app.press("屏幕设置").unwrap();
     app.press("添加规则").unwrap();
     app.choose_menu_item("Work > 设备连接 > MacBook").unwrap();

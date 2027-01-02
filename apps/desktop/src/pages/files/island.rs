@@ -1614,10 +1614,15 @@ fn shelf_strip(
                                 let tx = send.clone();
                                 let peer_id = pid.clone();
                                 let payload = send_uris.clone();
-                                MenuItem::new(pname.clone()).on_select(move || {
-                                    tx(Command::File(peer_id.clone(), Act::Drop(payload.clone())));
-                                    controller.flash_feedback(sent_feedback.to_owned());
-                                })
+                                nsh_core::element::desktop::MenuItem::new(pname.clone()).on_select(
+                                    move || {
+                                        tx(Command::File(
+                                            peer_id.clone(),
+                                            Act::Drop(payload.clone()),
+                                        ));
+                                        controller.flash_feedback(sent_feedback.to_owned());
+                                    },
+                                )
                             })
                             .collect();
                         crate::ui::open_popup_menu(menu_items);
