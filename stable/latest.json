@@ -2,48 +2,48 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "612af59c9e8e60834174a20949fb5f76b2bc382c6c9acaa75173899af48ed793",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/notes.ja.md"
+      "sha256": "3b593da6cdcf1089a12dd9ece86fa188eade4a1b2d902cffcd0ebe428d214700",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/notes.ja.md"
     },
     "ko": {
-      "sha256": "ad7f8bc25efcd4983242cabc77571090949b361d28b50b3cb313901700ec1d03",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/notes.ko.md"
+      "sha256": "dbf3944238f88fb74f3d7d8292023c3b4cc1b6949920b62466bc131e40dfb27f",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "6869823cba7714cfee0d37867b2ade27211b2b36b76faa9fceb04776fbb15fa4",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/notes.zh-Hans.md"
+      "sha256": "065bb7df75cddccb8dd54ca08b3aa7556e82dc9f7fcd02698cde984f40474ab8",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "04282cf8c9e4c63c626a9c7b9d80904d5cb88bf9e32048210168dca07c9b1b3f",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/notes.zh-Hant.md"
+      "sha256": "3814383f996e815907570365032d58f523fa86cfc924ad404e4b60126faf7c0b",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/notes.zh-Hant.md"
     }
   },
-  "notes": "## What's Fixed in v1.4.1\n\n- **Fixed unexpected macOS crash during clipboard sync**: serialized concurrent `NSPasteboard` access on macOS and wrapped clipboard operations in Objective-C exception isolation to prevent `NSFastEnumerationMutationHandler` crashes.\n- **Auto-detected manual monitor input switches**: periodically checks live DDC/CI input sources (every 6 seconds when shared monitors are configured and idle) so switching a shared monitor via its physical buttons automatically updates screen ownership and keeps edge crossing working.\n",
+  "notes": "### Redesigned Workspace & Live Wallpaper Previews\n- **Real desktop wallpaper previews**: Workspace monitor tiles now sync and display each computer's real desktop wallpaper (no Screen Recording permission required).\n- **Everyday controls at your fingertips**: Click any computer tile to send files, switch control, toggle clipboard/input permissions, or invert vertical scroll directly. Added one-click **Lock all computers**, layout undo, alignment guides, and directional focus status.\n\n### Visual Keyboard Mapper & Scroll Direction Control\n- **Interactive keyboard remapper**: Remap any key or left/right modifier visually, with Cross-OS-only or All-peers scope and automatic syncing across paired computers of the same OS. Mac / Windows shortcut auto-swap is now enabled by default on fresh installs.\n- **Per-device vertical scroll inversion**: Independently invert vertical scrolling per target computer for seamless compatibility with macOS scroll-reverser utilities.\n\n### Audio Routing & One-Stop Display / External Source Setup\n- **Direct audio routing**: Workspace now lists every connected computer and its audio output target directly, with inline volume, mute, and live playback status.\n- **Unified monitor & external device setup**: Configure shared monitors, KVM switch shortcuts, and external device port bindings (Switch 2, PS5, Xbox, Apple TV, etc.) in one place—accessible straight from your local monitor tile menu, with confirmation on every input switch.\n\n### Streamlined Settings & Polish\n- **Searchable Settings & dedicated Logs tab**: Consolidated global preferences into a searchable, scrolling Settings view with all sections expanded and a dedicated **Logs** tab for one-click log export.\n- **Unified cross-platform UI & reliability**: Upgraded dropdown pickers to cross-platform self-drawn controls, reduced unnecessary UI rebuilds for smoother low-CPU interaction, and hardened cross-version protocol compatibility.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "b2b614fcfdfafc7f88dd47735f0b42f6d8f08abb7ea019bd96371badfc81a080",
-      "size": 18924671,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/Rikka-1.4.1-macos-aarch64.tar.gz"
+      "sha256": "ea7c99c8e482c4ea264ec72f6c12cab5b40618c6a0c90b43d6b117a66e5541e9",
+      "size": 19636723,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/Rikka-1.5.0-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "90776ffff87d90ca7272d9e4ad98572b13419dd4333fbeb7e67c468b315abfee",
-      "size": 20565631,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/Rikka-1.4.1-macos-x86_64.tar.gz"
+      "sha256": "3becc02234957f0054ce35ad05fc2d0a82fcad2ee9f0236c6b2c2564b80baa12",
+      "size": 21356084,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/Rikka-1.5.0-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "f292bb84aeaddd2f0caed523b51e974a5fc8f027f537114a6a8565b095fb36fa",
-      "size": 36944481,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/Rikka-1.4.1-windows-x86_64.zip"
+      "sha256": "5e272cf74568a74ab2d415acca4d5302d1562f055c0b41135d5e4d84af0883e4",
+      "size": 37990182,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/Rikka-1.5.0-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "717864a12a4b04c7abef464c9fa929a2b2f096c06906baeeaeee9cab4eaae61e",
-      "size": 42319360,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.4.1/Rikka-1.4.1-windows-x86_64.msi"
+      "sha256": "50958b15e0129984c6b3f431dfeaff968c8a49d27b8064bba20660a7d920477c",
+      "size": 43487232,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/Rikka-1.5.0-windows-x86_64.msi"
     }
   },
   "returnToStable": {
     "protocol": 1,
     "schema": 2
   },
-  "version": "1.4.1"
+  "version": "1.5.0"
 }

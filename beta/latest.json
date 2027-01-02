@@ -2,44 +2,48 @@
   "id": "com.rikka.app",
   "localizedNotes": {
     "ja": {
-      "sha256": "f2fe0a2c6a1638c65c57d64fac8cb13b3d6c0fec4481fb5e6fde3a12a8197de7",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.5/notes.ja.md"
+      "sha256": "3b593da6cdcf1089a12dd9ece86fa188eade4a1b2d902cffcd0ebe428d214700",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/notes.ja.md"
     },
     "ko": {
-      "sha256": "d24a43ab893d33b08625202cf42783685a1edb8b6df7b341507a57e2087763aa",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.5/notes.ko.md"
+      "sha256": "dbf3944238f88fb74f3d7d8292023c3b4cc1b6949920b62466bc131e40dfb27f",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/notes.ko.md"
     },
     "zh-Hans": {
-      "sha256": "09b7c218a18eccb4cc61fbbcc076252677d70f9de4896af7989c2a165ff3c11a",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.5/notes.zh-Hans.md"
+      "sha256": "065bb7df75cddccb8dd54ca08b3aa7556e82dc9f7fcd02698cde984f40474ab8",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/notes.zh-Hans.md"
     },
     "zh-Hant": {
-      "sha256": "59d76cd2a7eaa6f315391de6b1a0c8b84cadcbbb5d71f4936eb9470b42711753",
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.5/notes.zh-Hant.md"
+      "sha256": "3814383f996e815907570365032d58f523fa86cfc924ad404e4b60126faf7c0b",
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/notes.zh-Hant.md"
     }
   },
-  "notes": "### Workspace & Controls\n- Redesigned Workspace around everyday device controls: click any computer tile to send files, switch control, toggle clipboard/input permissions, or invert vertical scroll directly at the top level.\n- Added translucent dark glass pills behind Workspace wallpaper tile labels and badges for crisp legibility on bright wallpapers.\n- Added one-click **Lock all computers** button to the Workspace header bar (with confirmation) and one-step layout undo with alignment guides and directional focus status.\n- Simplified **Audio Output** in Workspace to always show every connected computer and its target output picker directly, with inline volume slider, mute toggle, and live playback status.\n- Upgraded **Shared Monitor & External Ports** setup: added a Workspace setup entry even before auto-matching, integrated the KVM switch shortcut and external device port tagging (Switch 2, PS5, Xbox, Handheld, Apple TV, etc.) inside one modal, and unified switch confirmation dialogs across all input changes.\n\n### Settings & Performance\n- Consolidated global preferences into a searchable, scrolling Settings page with a dedicated **Logs** tab for one-click diagnostic log export, and removed all collapsed/hidden folds across Settings and Devices.\n- Eliminated unnecessary NSH view rebuilds when toggling Workspace popover switches, dragging audio volume sliders, switching tabs, or changing peers in Preferences, keeping UI interaction smooth with low CPU/memory overhead.\n",
+  "notes": "### Redesigned Workspace & Live Wallpaper Previews\n- **Real desktop wallpaper previews**: Workspace monitor tiles now sync and display each computer's real desktop wallpaper (no Screen Recording permission required).\n- **Everyday controls at your fingertips**: Click any computer tile to send files, switch control, toggle clipboard/input permissions, or invert vertical scroll directly. Added one-click **Lock all computers**, layout undo, alignment guides, and directional focus status.\n\n### Visual Keyboard Mapper & Scroll Direction Control\n- **Interactive keyboard remapper**: Remap any key or left/right modifier visually, with Cross-OS-only or All-peers scope and automatic syncing across paired computers of the same OS. Mac / Windows shortcut auto-swap is now enabled by default on fresh installs.\n- **Per-device vertical scroll inversion**: Independently invert vertical scrolling per target computer for seamless compatibility with macOS scroll-reverser utilities.\n\n### Audio Routing & One-Stop Display / External Source Setup\n- **Direct audio routing**: Workspace now lists every connected computer and its audio output target directly, with inline volume, mute, and live playback status.\n- **Unified monitor & external device setup**: Configure shared monitors, KVM switch shortcuts, and external device port bindings (Switch 2, PS5, Xbox, Apple TV, etc.) in one place—accessible straight from your local monitor tile menu, with confirmation on every input switch.\n\n### Streamlined Settings & Polish\n- **Searchable Settings & dedicated Logs tab**: Consolidated global preferences into a searchable, scrolling Settings view with all sections expanded and a dedicated **Logs** tab for one-click log export.\n- **Unified cross-platform UI & reliability**: Upgraded dropdown pickers to cross-platform self-drawn controls, reduced unnecessary UI rebuilds for smoother low-CPU interaction, and hardened cross-version protocol compatibility.\n",
   "platforms": {
     "macos-aarch64": {
-      "sha256": "6da4e7be8f01ae433314d466cbc3a4f4a7d0741d2b85513d73aa890e7ae225d9",
-      "size": 19496371,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.5/Rikka-1.5.0-beta.5-macos-aarch64.tar.gz"
+      "sha256": "ea7c99c8e482c4ea264ec72f6c12cab5b40618c6a0c90b43d6b117a66e5541e9",
+      "size": 19636723,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/Rikka-1.5.0-macos-aarch64.tar.gz"
     },
     "macos-x86_64": {
-      "sha256": "c8238d50a4a0fc78ed89e477857bd60b0010d8c899c0992a1223da48e7c89f72",
-      "size": 21204669,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.5/Rikka-1.5.0-beta.5-macos-x86_64.tar.gz"
+      "sha256": "3becc02234957f0054ce35ad05fc2d0a82fcad2ee9f0236c6b2c2564b80baa12",
+      "size": 21356084,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/Rikka-1.5.0-macos-x86_64.tar.gz"
     },
     "windows-x86_64": {
-      "sha256": "6e073a4b07160da1bd6b4eacfa645e5c8f7249384c38b3800edb7cf0e2ec541f",
-      "size": 37985321,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.5/Rikka-1.5.0-beta.5-windows-x86_64.zip"
+      "sha256": "5e272cf74568a74ab2d415acca4d5302d1562f055c0b41135d5e4d84af0883e4",
+      "size": 37990182,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/Rikka-1.5.0-windows-x86_64.zip"
     },
     "windows-x86_64-msi": {
-      "sha256": "3a8233b73185bd9a46ab92443a92b415fb051411fc26e417301c259bf4c79073",
-      "size": 43484160,
-      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0-beta.5/Rikka-1.5.0-beta.5-windows-x86_64.msi"
+      "sha256": "50958b15e0129984c6b3f431dfeaff968c8a49d27b8064bba20660a7d920477c",
+      "size": 43487232,
+      "url": "https://dl-rikka.tsukiyooo.com/v1.5.0/Rikka-1.5.0-windows-x86_64.msi"
     }
   },
-  "version": "1.5.0-beta.5"
+  "returnToStable": {
+    "protocol": 1,
+    "schema": 2
+  },
+  "version": "1.5.0"
 }
