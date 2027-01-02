@@ -2475,6 +2475,7 @@ mod tests {
         s.transfers.insert(
             "peer-1".into(),
             Transfer {
+                retryable: false,
                 number: 7,
                 incoming_copy: false,
                 name: "demo.mp4".into(),
