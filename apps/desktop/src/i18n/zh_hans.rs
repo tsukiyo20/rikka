@@ -211,7 +211,6 @@ pub(super) const STRINGS: Strings = Strings {
     ws_lock_scope: "锁定本机和所有已连接且允许锁屏的电脑？",
     ws_listen: "在本机收听",
     ws_direction: ["正在控制", "控制本机的设备"],
-    ws_speakers: "各设备独立播放",
     ws_pin_cursor: ["锁定鼠标", "解除锁定"],
     ws_subtitle: "点按其他电脑查看操作，拖动调整位置。蓝线处可穿屏。",
     ws_section_devices: "电脑位置与显示",
@@ -580,8 +579,6 @@ pub(super) const STRINGS: Strings = Strings {
     ws_muted: "已静音",
     ws_audio_idle: "等待音频",
     audio_hub_title: "音频输出",
-    audio_all_here: "全部汇到本机",
-    audio_per_device: "按设备设置",
     audio_reset_all: "全部恢复本机",
 
     gen_subtitle: "外观、语言、启动项与局域网诊断",

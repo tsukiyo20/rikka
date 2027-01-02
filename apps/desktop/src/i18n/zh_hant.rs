@@ -211,7 +211,6 @@ pub(super) const STRINGS: Strings = Strings {
     ws_lock_scope: "鎖定本機與所有已連線且允許鎖定的電腦？",
     ws_listen: "在本機聆聽",
     ws_direction: ["正在控制", "控制本機的裝置"],
-    ws_speakers: "各裝置獨立播放",
     ws_pin_cursor: ["鎖定游標", "解除鎖定"],
     ws_subtitle: "點按其他電腦查看操作，拖曳調整位置。藍線處可跨螢幕。",
     ws_section_devices: "裝置排布與可見性",
@@ -580,8 +579,6 @@ pub(super) const STRINGS: Strings = Strings {
     ws_muted: "已靜音",
     ws_audio_idle: "等待音訊",
     audio_hub_title: "音訊輸出",
-    audio_all_here: "全部匯至本機",
-    audio_per_device: "依裝置設定",
     audio_reset_all: "全部恢復本機",
 
     gen_subtitle: "外觀、語言、啟動項目與區域網路診斷",

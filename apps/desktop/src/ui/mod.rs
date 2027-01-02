@@ -8,18 +8,18 @@ mod modal;
 mod motion;
 
 pub use controls::{
-    Kind, action, action_button, audio_button, caption, choice_menu, compact_icon_button,
-    ghost_button, group, header_menu_button, heading, icon_button, info_tip, line, menu_picker,
-    nav, nav_badged, nav_frosted_pill, open_popup_menu, page_header, page_shell, page_title, pill,
-    pin_code, route_button, section_label, segmented, segmented_named, segmented_owned,
-    setting_row, setting_row_tip, text_input, toggle_switch, volume_slider,
+    Kind, action, action_button, caption, choice_menu, compact_icon_button, ghost_button, group,
+    header_menu_button, heading, icon_button, info_tip, line, menu_picker, nav, nav_badged,
+    nav_frosted_pill, open_popup_menu, page_header, page_shell, page_title, pill, pin_code,
+    route_button, section_label, segmented, segmented_named, segmented_owned, setting_row,
+    setting_row_tip, text_input, toggle_switch, volume_slider,
 };
 pub use icons::{
     ACTIVITY, ARROW_RIGHT, BACK, BRAND, CHAT, CHECK, CLIPBOARD, CLOSE, DEVICES, EXT_HANDHELD,
     EXT_HDMI, EXT_LAPTOP, EXT_PLAYSTATION, EXT_SWITCH, EXT_SWITCH2, EXT_TV, EXT_XBOX, FILE_ARCHIVE,
     FILE_DOC, FILE_FOLDER, FILE_IMAGE, FILE_MEDIA, FILES, GITHUB, GLOBE, INFO, ISLAND, ISSUE,
-    LAYOUT, LOCK, MONITOR_SWITCH, MORE_HORIZONTAL, MUTED, PAUSE, PLAY, RADIO, RESET, SEND, SHARING,
-    SHELF, SLIDERS, STAR, VOLUME, dot, glyph,
+    LAYOUT, LOCK, MONITOR_SWITCH, MORE_HORIZONTAL, PAUSE, PLAY, RADIO, SEND, SHARING, SHELF,
+    SLIDERS, STAR, VOLUME, dot, glyph,
 };
 #[allow(unused_imports)]
 pub use modal::{confirm_body, confirm_dialog, modal, modal_host};

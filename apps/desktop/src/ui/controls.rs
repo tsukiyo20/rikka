@@ -90,37 +90,6 @@ pub fn info_tip(tip: &'static str) -> impl IntoElement {
     with_hint(icon, tip)
 }
 
-pub fn audio_button(label: &'static str, muted: bool, press: impl Fn() + 'static) -> View {
-    with_hint(
-        view().child(
-            button()
-                .accessibility_label(label)
-                .on_press(press)
-                .w(px(32.))
-                .h(px(32.))
-                .items_center()
-                .justify_center()
-                .rounded(px(10.))
-                .bg(theme::accent_tint())
-                .focus_visible(focus_ring)
-                .transition_colors()
-                .duration(if nsh_core::element::reduce_motion() {
-                    0.
-                } else {
-                    DURATION_FAST
-                })
-                .hover(|s| s.bg(theme::quiet_hover_bg()))
-                .active(|s| s.opacity(0.7))
-                .child(glyph(
-                    if muted { super::MUTED } else { super::VOLUME },
-                    19.,
-                    theme::accent(),
-                )),
-        ),
-        label,
-    )
-}
-
 pub fn route_button(label: &'static str, icon: &'static str, press: impl Fn() + 'static) -> View {
     with_hint(
         view().child(
