@@ -15,7 +15,7 @@ pub fn page(
 ) -> impl IntoElement {
     let recording = signal(false);
     let stable_state = computed(move || state.with(super::selectors::island));
-    page_shell(view().child(dynamic(move || {
+    let content = view().child(dynamic(move || {
         let s = stable_state.get();
         let t = crate::i18n::strings(crate::i18n::current(s.language));
         let shortcut_sub = if island.as_ref().is_some_and(|i| i.has_conflict()) {
@@ -177,7 +177,12 @@ pub fn page(
             page_col = page_col.child(live);
         }
         page_col.child(shelf_card)
-    })))
+    }));
+    if use_context::<super::sharing::Preferences>().is_some() {
+        content.into_element()
+    } else {
+        page_shell(content).into_element()
+    }
 }
 
 #[cfg(test)]

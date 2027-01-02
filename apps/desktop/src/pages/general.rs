@@ -1,3 +1,4 @@
+use super::sharing::Section;
 use crate::{
     i18n,
     pages::devices::Dispatcher,
@@ -15,10 +16,23 @@ pub fn page(
     cli_error: Signal<bool>,
     dispatch: Dispatcher,
     guide: impl Fn() + Copy + 'static,
+    section: Option<Section>,
 ) -> impl IntoElement {
-    let login = super::setup::Login::new();
-    let input_service = super::setup::InputServiceToggle::new();
-    let diag_open = signal(false);
+    let login =
+        (section.is_none() || section == Some(Section::Appearance)).then(super::setup::Login::new);
+    let input_service = (section.is_none() || section == Some(Section::Sync))
+        .then(super::setup::InputServiceToggle::new);
+    let diag_open = signal(matches!(section, Some(Section::Diagnostics)));
+    if section == Some(Section::Diagnostics)
+        && let Some(finder) = use_context::<super::sharing::Finder>()
+    {
+        let lang = computed(move || state.with(|s| i18n::current(s.language)));
+        effect(move || {
+            if finder.watch_diagnostics(i18n::strings(lang.get())) {
+                diag_open.set(true)
+            }
+        })
+    }
     let beta_confirm = signal(false);
     let qq_copied = signal(false);
     let export_status = crate::diagnostics::export_state();
@@ -28,257 +42,273 @@ pub fn page(
     // so buttons (Check for Updates, Export Logs, toggles) are never torn down mid-click.
     let stable_state = computed(move || state.with(super::selectors::general));
     let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
-    view()
-        .relative()
-        .flex_1()
-        .child(page_shell(view().child(dynamic(move || {
-            let s = stable_state.get();
-            let lang = i18n::current(s.language);
-            let t = i18n::strings(lang);
-            let cli_dispatch = dispatch.clone();
-            let theme_dispatch = dispatch.clone();
-            let verbose_dispatch = dispatch.clone();
-            let lang_dispatch = dispatch.clone();
+    let content = view().child(dynamic(move || {
+        let s = stable_state.get();
+        let lang = i18n::current(s.language);
+        let t = i18n::strings(lang);
+        let cli_dispatch = dispatch.clone();
+        let theme_dispatch = dispatch.clone();
+        let verbose_dispatch = dispatch.clone();
+        let lang_dispatch = dispatch.clone();
 
-            let trusted_count = s.trusted;
-            let online_count = s.online;
-            let discovering = s.discovering;
-            let local_name = if s.name.is_empty() {
-                "rikka".to_owned()
-            } else {
-                s.name.clone()
-            };
+        let trusted_count = s.trusted;
+        let online_count = s.online;
+        let discovering = s.discovering;
+        let local_name = if s.name.is_empty() {
+            "rikka".to_owned()
+        } else {
+            s.name.clone()
+        };
 
-            view()
-                .flex_col()
-                .gap(px(20.))
-                .child(crate::ui::page_header(
-                    crate::ui::SLIDERS,
-                    t.nav_general,
-                    t.gen_subtitle,
-                ))
-                .child(community_hero_card(lang, t, qq_copied))
-                .child(
-                    view()
-                        .flex_col()
-                        .gap(px(8.))
-                        .child(section_label(t.gen_section_updates))
-                        .child(group().child(crate::updates::version_row(
-                            lang,
-                            s.beta_updates,
-                            dispatch.clone(),
-                            move || beta_confirm.set(true),
-                        ))),
-                )
-                .child(
-                    view()
-                        .flex_col()
-                        .gap(px(8.))
-                        .child(section_label(t.gen_section_appearance))
-                        .child(
-                            group()
-                                .child(setting_row(
-                                    t.gen_theme_title,
-                                    t.gen_theme_desc,
-                                    segmented(
-                                        &[
-                                            (t.gen_theme_system, ThemeMode::System),
-                                            (t.gen_theme_light, ThemeMode::Light),
-                                            (t.gen_theme_dark, ThemeMode::Dark),
-                                        ],
-                                        s.theme_mode,
-                                        move |mode| theme_dispatch(Command::SetThemeMode(mode)),
-                                    ),
-                                ))
-                                .child(line())
-                                .child(setting_row(t.gen_lang_title, t.gen_lang_desc, {
-                                    let choices = [
-                                        (t.gen_lang_auto, LanguagePref::System),
-                                        ("简体中文", LanguagePref::ZhHans),
-                                        ("繁體中文", LanguagePref::ZhHant),
-                                        ("English", LanguagePref::En),
-                                        ("日本語", LanguagePref::Ja),
-                                        ("한국어", LanguagePref::Ko),
-                                    ];
-                                    crate::ui::choice_menu(
-                                        t.gen_lang_title,
-                                        choices,
-                                        s.language,
-                                        move |v| lang_dispatch(Command::SetLanguage(v)),
-                                    )
-                                })),
-                        ),
-                )
-                .child(
-                    view()
-                        .flex_col()
-                        .gap(px(8.))
-                        .child(section_label(t.gen_section_startup))
-                        .child({
-                            let mut startup = group().child(login.row(t));
-                            if let Some(svc_row) = input_service.row(t) {
-                                startup = startup.child(line()).child(svc_row);
-                            }
-                            startup.child(line()).child(super::setup::permission(
-                                t,
-                                allowed,
-                                dispatch.clone(),
-                            ))
-                        })
-                        .child(caption(t.gen_tray_desc)),
-                )
-                .child(
-                    group()
-                        .child(super::backup::row(t, s.backup_status, dispatch.clone()))
-                        .child(line())
-                        .child(setting_row(
-                            t.guide,
-                            t.intro,
-                            crate::ui::action(t.guide, crate::ui::Kind::Quiet, guide),
-                        )),
-                )
-                .child(
-                    view()
-                        .flex_col()
-                        .gap(px(8.))
-                        .child(crate::ui::ghost_button(
-                            t.gen_section_diag,
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(6.))
-                                .child(section_label(t.gen_section_diag))
-                                .child(crate::ui::glyph(
-                                    if diag_open.get() {
-                                        crate::ui::CHEVRON_UP
-                                    } else {
-                                        crate::ui::CHEVRON_DOWN
-                                    },
-                                    13.,
-                                    crate::theme::muted(),
-                                )),
-                            move || diag_open.set(!diag_open.get_untracked()),
-                        ))
-                        .child(if !diag_open.get() {
-                            view()
-                        } else {
-                            let status_note = if online_count == 0
-                                || matches!(s.share_state, ShareState::Unavailable(_))
-                                || s.notice.is_some()
-                            {
-                                let mut rows = view().flex_col().gap(px(5.)).py(px(12.));
-                                if online_count == 0 {
-                                    rows = rows.child(caption(if !discovering {
-                                        t.no_route
-                                    } else {
-                                        t.troubleshoot
-                                    }));
-                                }
-                                if let ShareState::Unavailable(msg) = &s.share_state {
-                                    rows = rows.child(caption(t.input_issue(msg)));
-                                }
-                                if let Some(notice) = s.notice {
-                                    rows = rows.child(caption((t.notice)(notice)));
-                                }
-                                Some(rows)
-                            } else {
-                                None
-                            };
-                            let mut card = group()
-                                .child(setting_row(
-                                    t.cli_title,
-                                    if s.notice == Some(rikka_session::SessionNotice::CliNotSaved) {
-                                        (t.notice)(rikka_session::SessionNotice::CliNotSaved)
-                                    } else if cli_error.get() {
-                                        t.cli_error
-                                    } else {
-                                        t.cli_hint
-                                    },
-                                    toggle_switch(t.cli_title, s.cli_enabled, move |on| {
-                                        cli_dispatch(Command::SetCliEnabled(on));
-                                    }),
-                                ))
-                                .child(line())
-                                .child(setting_row(
-                                    t.gen_mdns_title,
-                                    local_name,
-                                    view()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap(px(6.))
-                                        .child(dot(discovering))
-                                        .child(caption(if discovering {
-                                            t.gen_running
-                                        } else {
-                                            t.not_ready
-                                        })),
-                                ))
-                                .child(line())
-                                .child(setting_row(
-                                    t.gen_devices_title,
-                                    format!("{} · {}", t.found_count, s.found),
-                                    pill(format!("{online_count} / {trusted_count}")),
-                                ))
-                                .child(line())
-                                .child(setting_row(
-                                    t.gen_perm_title,
-                                    match &s.share_state {
-                                        ShareState::Active(_) => t.share_status_active,
-                                        ShareState::Paused => t.share_status_paused,
-                                        ShareState::Idle => t.share_status_idle,
-                                        ShareState::Unavailable(_) => t.gen_attention,
-                                    },
-                                    dot(!matches!(s.share_state, ShareState::Unavailable(_))),
-                                ));
-                            if let Some(note) = status_note {
-                                card = card.child(line()).child(note);
-                            }
-                            card.child(line())
-                                .child(setting_row(
-                                    t.diag_verbose,
-                                    t.diag_verbose_hint,
-                                    toggle_switch(t.diag_verbose, s.verbose_input, move |on| {
-                                        verbose_dispatch(Command::SetVerboseInput(on));
-                                    }),
-                                ))
-                                .child(line())
-                                .child(crate::diagnostics::row(t, state, export_status))
-                        }),
-                )
-        }))))
-        .child(dynamic(move || {
-            let s = stable_state.get();
-            let t = i18n::strings(i18n::current(s.language));
-            super::backup::confirm_modal(t, s.backup_status, modal_dispatch.clone())
-                .unwrap_or_else(|| view().into_element())
-        }))
-        .child(dynamic(move || {
-            if !beta_confirm.get() {
-                return view().into_element();
-            }
-            let t = i18n::strings(lang_key.get());
-            let (title, body, cancel, confirm) = t.beta_switch_confirm;
-            let confirm_dispatch = beta_dispatch.clone();
-            crate::ui::modal(
-                title,
-                view().child(caption(body)),
+        let mut list = view().flex_col().gap(px(20.));
+        if section.is_none() || section == Some(Section::Updates) {
+            list = list.child(
                 view()
-                    .child(crate::ui::action(
-                        cancel,
-                        crate::ui::Kind::Quiet,
-                        move || beta_confirm.set(false),
-                    ))
-                    .child(crate::ui::action(
-                        confirm,
-                        crate::ui::Kind::Delete,
-                        move || {
-                            beta_confirm.set(false);
-                            confirm_dispatch(Command::SetBetaUpdates(true));
-                        },
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(section_label(t.gen_section_updates))
+                    .child(group().child(crate::updates::version_row(
+                        lang,
+                        s.beta_updates,
+                        dispatch.clone(),
+                        move || beta_confirm.set(true),
+                    ))),
+            );
+        }
+        if section.is_none() || section == Some(Section::Appearance) {
+            list = list.child(
+                view()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(section_label(t.gen_section_appearance))
+                    .child(
+                        group()
+                            .child(setting_row(
+                                t.gen_theme_title,
+                                t.gen_theme_desc,
+                                segmented(
+                                    &[
+                                        (t.gen_theme_system, ThemeMode::System),
+                                        (t.gen_theme_light, ThemeMode::Light),
+                                        (t.gen_theme_dark, ThemeMode::Dark),
+                                    ],
+                                    s.theme_mode,
+                                    move |mode| theme_dispatch(Command::SetThemeMode(mode)),
+                                ),
+                            ))
+                            .child(line())
+                            .child(setting_row(t.gen_lang_title, t.gen_lang_desc, {
+                                let choices = [
+                                    (t.gen_lang_auto, LanguagePref::System),
+                                    ("简体中文", LanguagePref::ZhHans),
+                                    ("繁體中文", LanguagePref::ZhHant),
+                                    ("English", LanguagePref::En),
+                                    ("日本語", LanguagePref::Ja),
+                                    ("한국어", LanguagePref::Ko),
+                                ];
+                                crate::ui::choice_menu(
+                                    t.gen_lang_title,
+                                    choices,
+                                    s.language,
+                                    move |v| lang_dispatch(Command::SetLanguage(v)),
+                                )
+                            })),
+                    ),
+            );
+        }
+        if let Some(login) = &login {
+            list = list.child(
+                view()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(section_label(t.gen_section_startup))
+                    .child(group().child(login.row(t)))
+                    .child(caption(t.gen_tray_desc)),
+            );
+        }
+        if let Some(service) = &input_service {
+            let mut permissions =
+                group().child(super::setup::permission(t, allowed, dispatch.clone()));
+            if let Some(row) = service.row(t) {
+                permissions = permissions.child(line()).child(row);
+            }
+            list = list.child(permissions);
+        }
+        if section.is_none() || section == Some(Section::Diagnostics) {
+            list = list.child(
+                group()
+                    .child(super::backup::row(t, s.backup_status, dispatch.clone()))
+                    .child(line())
+                    .child(setting_row(
+                        t.guide,
+                        t.intro,
+                        crate::ui::action(t.guide, crate::ui::Kind::Quiet, guide),
                     )),
-                move || beta_confirm.set(false),
-            )
-        }))
+            );
+        }
+        if section.is_none() || section == Some(Section::Diagnostics) {
+            list = list.child(
+                view()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(crate::ui::ghost_button(
+                        t.gen_section_diag,
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(section_label(t.gen_section_diag))
+                            .child(crate::ui::glyph(
+                                if diag_open.get() {
+                                    crate::ui::CHEVRON_UP
+                                } else {
+                                    crate::ui::CHEVRON_DOWN
+                                },
+                                13.,
+                                crate::theme::muted(),
+                            )),
+                        move || diag_open.set(!diag_open.get_untracked()),
+                    ))
+                    .child(if !diag_open.get() {
+                        view()
+                    } else {
+                        let status_note = if online_count == 0
+                            || matches!(s.share_state, ShareState::Unavailable(_))
+                            || s.notice.is_some()
+                        {
+                            let mut rows = view().flex_col().gap(px(5.)).py(px(12.));
+                            if online_count == 0 {
+                                rows = rows.child(caption(if !discovering {
+                                    t.no_route
+                                } else {
+                                    t.troubleshoot
+                                }));
+                            }
+                            if let ShareState::Unavailable(msg) = &s.share_state {
+                                rows = rows.child(caption(t.input_issue(msg)));
+                            }
+                            if let Some(notice) = s.notice {
+                                rows = rows.child(caption((t.notice)(notice)));
+                            }
+                            Some(rows)
+                        } else {
+                            None
+                        };
+                        let mut card = group()
+                            .child(setting_row(
+                                t.cli_title,
+                                if s.notice == Some(rikka_session::SessionNotice::CliNotSaved) {
+                                    (t.notice)(rikka_session::SessionNotice::CliNotSaved)
+                                } else if cli_error.get() {
+                                    t.cli_error
+                                } else {
+                                    t.cli_hint
+                                },
+                                toggle_switch(t.cli_title, s.cli_enabled, move |on| {
+                                    cli_dispatch(Command::SetCliEnabled(on));
+                                }),
+                            ))
+                            .child(line())
+                            .child(setting_row(
+                                t.gen_mdns_title,
+                                local_name,
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(dot(discovering))
+                                    .child(caption(if discovering {
+                                        t.gen_running
+                                    } else {
+                                        t.not_ready
+                                    })),
+                            ))
+                            .child(line())
+                            .child(setting_row(
+                                t.gen_devices_title,
+                                format!("{} · {}", t.found_count, s.found),
+                                pill(format!("{online_count} / {trusted_count}")),
+                            ))
+                            .child(line())
+                            .child(setting_row(
+                                t.gen_perm_title,
+                                match &s.share_state {
+                                    ShareState::Active(_) => t.share_status_active,
+                                    ShareState::Paused => t.share_status_paused,
+                                    ShareState::Idle => t.share_status_idle,
+                                    ShareState::Unavailable(_) => t.gen_attention,
+                                },
+                                dot(!matches!(s.share_state, ShareState::Unavailable(_))),
+                            ));
+                        if let Some(note) = status_note {
+                            card = card.child(line()).child(note);
+                        }
+                        card.child(line())
+                            .child(setting_row(
+                                t.diag_verbose,
+                                t.diag_verbose_hint,
+                                toggle_switch(t.diag_verbose, s.verbose_input, move |on| {
+                                    verbose_dispatch(Command::SetVerboseInput(on));
+                                }),
+                            ))
+                            .child(line())
+                            .child(crate::diagnostics::row(t, state, export_status))
+                    }),
+            );
+        }
+        if section.is_none() || section == Some(Section::Updates) {
+            let community = community_hero_card(lang, t, qq_copied);
+            list = list.child(
+                if let Some(finder) = use_context::<super::sharing::Finder>() {
+                    finder.row(t.gen_github_title, view().child(community))
+                } else {
+                    community
+                },
+            );
+        }
+        list
+    }));
+    let root = if section.is_none() {
+        view().flex_1().child(page_shell(content))
+    } else {
+        content
+    };
+    root.child(dynamic(move || {
+        if section.is_some() && section != Some(Section::Diagnostics) {
+            return view().into_element();
+        }
+        let s = stable_state.get();
+        let t = i18n::strings(i18n::current(s.language));
+        super::backup::confirm_modal(t, s.backup_status, modal_dispatch.clone())
+            .unwrap_or_else(|| view().into_element())
+    }))
+    .child(dynamic(move || {
+        if !beta_confirm.get() {
+            return view().into_element();
+        }
+        let t = i18n::strings(lang_key.get());
+        let (title, body, cancel, confirm) = t.beta_switch_confirm;
+        let confirm_dispatch = beta_dispatch.clone();
+        crate::ui::modal(
+            title,
+            view().child(caption(body)),
+            view()
+                .child(crate::ui::action(
+                    cancel,
+                    crate::ui::Kind::Quiet,
+                    move || beta_confirm.set(false),
+                ))
+                .child(crate::ui::action(
+                    confirm,
+                    crate::ui::Kind::Delete,
+                    move || {
+                        beta_confirm.set(false);
+                        confirm_dispatch(Command::SetBetaUpdates(true));
+                    },
+                )),
+            move || beta_confirm.set(false),
+        )
+    }))
 }
 
 const QQ_GROUP_ID: &str = "1138524679";
@@ -603,9 +633,16 @@ mod tests {
             }
         });
         let cli_error = signal(false);
-        app_window()
-            .id("main")
-            .content(move || page(state, signal(true), cli_error, dispatch.clone(), || {}))
+        app_window().id("main").content(move || {
+            page(
+                state,
+                signal(true),
+                cli_error,
+                dispatch.clone(),
+                || {},
+                None,
+            )
+        })
     }
 
     #[test]
@@ -670,9 +707,16 @@ mod tests {
         });
         let dispatch: Dispatcher = Arc::new(|_| {});
         let cli_error = signal(false);
-        app_window()
-            .id("main")
-            .content(move || page(state, signal(true), cli_error, dispatch.clone(), || {}))
+        app_window().id("main").content(move || {
+            page(
+                state,
+                signal(true),
+                cli_error,
+                dispatch.clone(),
+                || {},
+                None,
+            )
+        })
     }
 
     #[test]

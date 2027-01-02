@@ -189,6 +189,41 @@ fn switch_button(
     }))
 }
 
+// Session status has no display ID. Do not attribute it to every screen.
+pub(super) fn inline_feedback(s: &Snapshot) -> bool {
+    s.switch_status != SwitchStatus::Idle
+        && s.progress.is_none()
+        && s.local_displays
+            .iter()
+            .filter(|d| find_linked(s, d).is_some())
+            .take(2)
+            .count()
+            == 1
+}
+pub(super) fn feedback(s: &Snapshot, t: &i18n::Strings) -> Option<View> {
+    let msg = super::switch_message(s, t)?;
+    let (icon, color) = match s.switch_status {
+        _ if s.progress.is_some() => (crate::ui::ACTIVITY, theme::accent()),
+        SwitchStatus::Verified => (crate::ui::CHECK, theme::status_online()),
+        SwitchStatus::Failed | SwitchStatus::CheckMonitor => (crate::ui::INFO, theme::delete_fg()),
+        SwitchStatus::Restored => (crate::ui::BACK, theme::muted()),
+        _ => (crate::ui::ACTIVITY, theme::accent()),
+    };
+    Some(
+        view()
+            .test_id("monitor-feedback")
+            .flex_row()
+            .items_center()
+            .gap(px(5.))
+            .child(crate::ui::glyph(icon, 14., color))
+            .child(
+                text(msg)
+                    .flex_1()
+                    .text_size(px(12.))
+                    .text_color(theme::ink()),
+            ),
+    )
+}
 /// Compact quick-action bar shown on the main Workspace canvas view when a shared monitor
 /// is linked, automatically detected, or ready to be configured.
 pub(super) fn quick_bar(
@@ -199,6 +234,7 @@ pub(super) fn quick_bar(
 ) -> Option<View> {
     let busy = s.switch_status == SwitchStatus::Pending;
 
+    let inline = inline_feedback(s);
     // Priority 1: all linked shared monitors -> surface one-click DDC switch or setup shortcut.
     let mut linked_bars: Vec<View> = Vec::new();
     for screen in &s.local_displays {
@@ -235,8 +271,6 @@ pub(super) fn quick_bar(
         };
         let sub = if linked.conflict {
             t.ws_uncertain.to_owned()
-        } else if busy {
-            t.busy_ddc.to_owned()
         } else {
             format!(
                 "{} · {}{}",
@@ -277,8 +311,7 @@ pub(super) fn quick_bar(
             if !added_target && linked.permission == Some(false) {
                 right = right.child(caption(t.wait_ddc));
             }
-        } else if !busy
-            && !linked.conflict
+        } else if !linked.conflict
             && linked.permission == Some(true)
             && let (Some(generation), Some(here_port), Some(peer_port)) = (
                 linked.generation,
@@ -319,15 +352,39 @@ pub(super) fn quick_bar(
                     label(peer, peer_port)
                 }
             );
-            right = right.child(crate::ui::segmented_named(
-                &items,
-                selected,
-                if nsh_core::element::window().width.0 < 850. {
-                    52.
-                } else {
-                    76.
-                },
-                move |want| {
+            let width = if nsh_core::element::window().width.0 < 850. {
+                52.
+            } else {
+                76.
+            };
+            right = right.child(if busy {
+                // Preserve geometry without leaving actionable controls in the accessibility tree.
+                let mut pending = view()
+                    .flex_row()
+                    .items_center()
+                    .rounded(px(8.))
+                    .bg(theme::segment_track())
+                    .p(px(2.))
+                    .gap(px(2.));
+                for (label, _, _) in items {
+                    pending = pending.child(
+                        view()
+                            .min_w(px(width))
+                            .px(px(11.))
+                            .h(px(26.))
+                            .justify_center()
+                            .items_center()
+                            .child(
+                                text(label)
+                                    .text_size(px(12.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::muted()),
+                            ),
+                    );
+                }
+                pending
+            } else {
+                crate::ui::segmented_named(&items, selected, width, move |want| {
                     if want != selected {
                         let (cmd, send, message) = (cmd.clone(), send.clone(), message.clone());
                         spawn(async move {
@@ -344,8 +401,8 @@ pub(super) fn quick_bar(
                             }
                         });
                     }
-                },
-            ));
+                })
+            });
         } else if let Some(btn) = switch_button(&linked, t, busy, dispatch.clone()) {
             right = right.child(btn);
         } else if linked.permission == Some(false) {
@@ -364,11 +421,7 @@ pub(super) fn quick_bar(
         };
         let header = view()
             .w_full()
-            .child(crate::ui::glyph(
-                crate::ui::MONITOR_SWITCH,
-                19.,
-                theme::muted(),
-            ))
+            .child(super::control_mark(crate::ui::MONITOR_SWITCH))
             .flex_row()
             .items_center()
             .justify_between()
@@ -393,7 +446,17 @@ pub(super) fn quick_bar(
                             )
                             .child(crate::ui::info_tip(t.tip_shared_monitor)),
                     )
-                    .child(caption(sub)),
+                    .child(
+                        if inline
+                            && busy
+                            && !linked.conflict
+                            && let Some(status) = feedback(s, t)
+                        {
+                            status
+                        } else {
+                            view().child(caption(sub))
+                        },
+                    ),
             )
             .child(right);
         let mut card = theme::sheet()
@@ -403,6 +466,12 @@ pub(super) fn quick_bar(
             .flex_col()
             .gap(px(10.))
             .child(header);
+        if inline
+            && (linked.conflict || !busy)
+            && let Some(status) = feedback(s, t)
+        {
+            card = card.child(status);
+        }
         if let Some(k) = kvm.filter(|k| k.single_display) {
             let relay_send = dispatch.clone();
             card = card.child(line()).child(
@@ -467,6 +536,7 @@ pub(super) fn quick_bar(
                 .flex_row()
                 .items_center()
                 .justify_between()
+                .child(super::control_mark(crate::ui::MONITOR_SWITCH))
                 .gap(px(12.))
                 .child(
                     view()

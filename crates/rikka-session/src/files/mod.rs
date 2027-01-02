@@ -124,7 +124,12 @@ impl Job {
             self.finished_at = None;
             return false;
         }
-        if self.retry.is_some() && self.status.borrow().phase != FilePhase::Failed {
+        if self.retry.is_some()
+            && !matches!(
+                self.status.borrow().phase,
+                FilePhase::Failed | FilePhase::Done
+            )
+        {
             self.retry = None;
         }
         let since = *self.finished_at.get_or_insert(now);
@@ -455,7 +460,8 @@ impl Hub {
         }
         match action {
             FileAction::Retry(_) => {
-                if status.phase == FilePhase::Failed
+                if matches!(status.phase, FilePhase::Failed | FilePhase::Done)
+                    && self.vault.trusted.contains_key(&id)
                     && !self.vault.options.all_paused
                     && self
                         .live

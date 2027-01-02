@@ -148,9 +148,7 @@ fn main_window_attributes() -> WindowAttributes {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Workspace,
-    Devices,
     Sharing,
-    Island,
     Files,
     General,
 }
@@ -159,11 +157,8 @@ impl Tab {
     fn top_index(self) -> Option<usize> {
         match self {
             Self::Workspace => Some(0),
-            Self::Devices => Some(1),
-            Self::Sharing => Some(2),
-            Self::Island => Some(3),
-            Self::Files => Some(4),
-            Self::General => None,
+            Self::Files => Some(1),
+            Self::General | Self::Sharing => None,
         }
     }
 }
@@ -176,6 +171,8 @@ fn native(registry: &mut Registry) {
 #[component]
 pub fn App() -> impl IntoElement {
     let active_tab = signal(Tab::Workspace);
+    let preferences = pages::sharing::Preferences::new(active_tab);
+    provide_context(preferences);
     let guide_open = signal(false);
     let onboarding = signal(CLIENT.get().is_some());
     let recovery = signal(false);
@@ -220,7 +217,7 @@ pub fn App() -> impl IntoElement {
     let show_devices = {
         let reopen_window = reopen_window.clone();
         move || {
-            active_tab.set(Tab::Devices);
+            preferences.devices();
             reopen_window();
         }
     };
@@ -313,7 +310,7 @@ pub fn App() -> impl IntoElement {
         {
             let reopen = reopen_window.clone();
             move || {
-                active_tab.set(Tab::General);
+                preferences.general();
                 reopen();
             }
         },
@@ -442,12 +439,13 @@ pub fn App() -> impl IntoElement {
                     monitors::refresh();
                 }
                 switching = pending;
-                if value
-                    .devices
-                    .iter()
-                    .any(|d| matches!(d.state, State::Confirm(..)))
+                if !preferences.managing.get_untracked()
+                    && value
+                        .devices
+                        .iter()
+                        .any(|d| matches!(d.state, State::Confirm(..)))
                 {
-                    active_tab.set(Tab::Devices);
+                    preferences.devices();
                     reopen_window();
                 }
                 let mut open_confirm = false;
@@ -594,7 +592,7 @@ pub fn App() -> impl IntoElement {
                     MenuItem::new(t.nav_general)
                         .shortcut("cmd+,")
                         .on_select(move || {
-                            active_tab.set(Tab::General);
+                            preferences.general();
                             desktop::current_window().show();
                             desktop::current_window().focus();
                         }),
@@ -630,16 +628,16 @@ pub fn App() -> impl IntoElement {
                                 .on_select(move || active_tab.set(Tab::Workspace)),
                             MenuItem::new(t.nav_devices)
                                 .shortcut("cmd+2")
-                                .on_select(move || active_tab.set(Tab::Devices)),
+                                .on_select(move || preferences.devices()),
                             MenuItem::new(t.nav_sharing)
                                 .shortcut("cmd+3")
-                                .on_select(move || active_tab.set(Tab::Sharing)),
+                                .on_select(move || preferences.global()),
                             MenuItem::new(t.file_files)
                                 .shortcut("cmd+4")
                                 .on_select(move || active_tab.set(Tab::Files)),
                             MenuItem::new(t.nav_general)
                                 .shortcut("cmd+5")
-                                .on_select(move || active_tab.set(Tab::General)),
+                                .on_select(move || preferences.general()),
                         ],
                     ),
                     MenuItem::submenu(
@@ -720,119 +718,107 @@ pub fn App() -> impl IntoElement {
                             state,
                             access_ok,
                             dispatch,
-                            move || active_tab.set(Tab::Devices),
+                            move || preferences.devices(),
                             || {},
                         ));
                 }
-                let sidebar = view()
-                    .w(px(192.))
-                    .flex_none()
-                    .flex_col()
-                    .bg(theme::sidebar_bg())
-                    .child(title_bar().h(px(38.)))
-                    .child(
-                        view()
-                            .flex_1()
-                            .flex_col()
-                            .px(px(12.))
-                            .pb(px(14.))
-                            .gap(px(5.))
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(9.))
-                                    .px(px(10.))
-                                    .py(px(8.))
-                                    .accessible(true)
-                                    .label("rikka")
-                                    .child(glyph(BRAND, 20., theme::ink()))
-                                    .child(
-                                        svg(nsh_core::element::ImageSrc::svg_markup(include_str!(
-                                            "../rikka-wordmark.svg"
-                                        )))
-                                        .w(px(62.))
-                                        .h(px(20.))
-                                        .text_color(theme::ink()),
-                                    ),
-                            )
-                            .child(
-                                view()
-                                    .relative()
-                                    .flex_col()
-                                    .child(
-                                        ui::nav_frosted_pill()
-                                            .absolute()
-                                            .left(px(0.))
-                                            .top(px(0.))
-                                            .bind_translate_y(&pill_y)
-                                            .transition_opacity()
-                                            .duration(140.)
-                                            .opacity(move || {
-                                                if active_tab.get().top_index().is_some() {
-                                                    1.0_f32
-                                                } else {
-                                                    0.0_f32
-                                                }
-                                            }),
-                                    )
-                                    .child(dynamic(move || {
-                                        let (lang, pending_files) = nav_key.get();
-                                        let t = i18n::strings(lang);
-                                        view()
-                                            .flex_col()
-                                            .gap(px(3.))
-                                            .child(nav_badged(
-                                                t.nav_workspace,
-                                                LAYOUT,
-                                                false,
-                                                move || active_tab.get() == Tab::Workspace,
-                                                move || active_tab.set(Tab::Workspace),
+                let sidebar = dynamic(move || {
+                    if matches!(active_tab.get(), Tab::General | Tab::Sharing) {
+                        return preferences.directory(state).into_element();
+                    }
+                    view()
+                        .w(px(192.))
+                        .flex_none()
+                        .flex_col()
+                        .bg(theme::sidebar_bg())
+                        .child(title_bar().h(px(38.)))
+                        .child(
+                            view()
+                                .flex_1()
+                                .flex_col()
+                                .px(px(12.))
+                                .pb(px(14.))
+                                .gap(px(5.))
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(9.))
+                                        .px(px(10.))
+                                        .py(px(8.))
+                                        .accessible(true)
+                                        .label("rikka")
+                                        .child(glyph(BRAND, 20., theme::ink()))
+                                        .child(
+                                            svg(nsh_core::element::ImageSrc::svg_markup(
+                                                include_str!("../rikka-wordmark.svg"),
                                             ))
-                                            .child(nav_badged(
-                                                t.nav_devices,
-                                                DEVICES,
-                                                false,
-                                                move || active_tab.get() == Tab::Devices,
-                                                move || active_tab.set(Tab::Devices),
-                                            ))
-                                            .child(nav_badged(
-                                                t.nav_sharing,
-                                                SHARING,
-                                                false,
-                                                move || active_tab.get() == Tab::Sharing,
-                                                move || active_tab.set(Tab::Sharing),
-                                            ))
-                                            .child(nav_badged(
-                                                t.island_title,
-                                                ISLAND,
-                                                false,
-                                                move || active_tab.get() == Tab::Island,
-                                                move || active_tab.set(Tab::Island),
-                                            ))
-                                            .child(nav_badged(
-                                                t.file_files,
-                                                FILES,
-                                                pending_files,
-                                                move || active_tab.get() == Tab::Files,
-                                                move || active_tab.set(Tab::Files),
-                                            ))
-                                    })),
-                            )
-                            .child(view().flex_1())
-                            .child(dynamic(move || {
-                                let t = i18n::strings(lang_key.get());
-                                nav(
-                                    t.nav_general,
-                                    SLIDERS,
-                                    updates::notice().is_some(),
-                                    move || active_tab.get() == Tab::General,
-                                    move || active_tab.set(Tab::General),
+                                            .w(px(62.))
+                                            .h(px(20.))
+                                            .text_color(theme::ink()),
+                                        ),
                                 )
-                            })),
-                    );
+                                .child(
+                                    view()
+                                        .relative()
+                                        .flex_col()
+                                        .child(
+                                            ui::nav_frosted_pill()
+                                                .absolute()
+                                                .left(px(0.))
+                                                .top(px(0.))
+                                                .bind_translate_y(&pill_y)
+                                                .transition_opacity()
+                                                .duration(140.)
+                                                .opacity(move || {
+                                                    if active_tab.get().top_index().is_some() {
+                                                        1.0_f32
+                                                    } else {
+                                                        0.0_f32
+                                                    }
+                                                }),
+                                        )
+                                        .child(dynamic(move || {
+                                            let (lang, pending_files) = nav_key.get();
+                                            let t = i18n::strings(lang);
+                                            view()
+                                                .flex_col()
+                                                .gap(px(3.))
+                                                .child(nav_badged(
+                                                    t.nav_workspace,
+                                                    LAYOUT,
+                                                    false,
+                                                    move || active_tab.get() == Tab::Workspace,
+                                                    move || active_tab.set(Tab::Workspace),
+                                                ))
+                                                .child(nav_badged(
+                                                    t.file_files,
+                                                    FILES,
+                                                    pending_files,
+                                                    move || active_tab.get() == Tab::Files,
+                                                    move || active_tab.set(Tab::Files),
+                                                ))
+                                        })),
+                                )
+                                .child(view().flex_1())
+                                .child(dynamic(move || {
+                                    let t = i18n::strings(lang_key.get());
+                                    nav(
+                                        t.nav_general,
+                                        SLIDERS,
+                                        updates::notice().is_some(),
+                                        move || {
+                                            matches!(active_tab.get(), Tab::General | Tab::Sharing)
+                                        },
+                                        move || preferences.general(),
+                                    )
+                                })),
+                        )
+                        .into_element()
+                });
 
-                let open_devices = move || active_tab.set(Tab::Devices);
+                let panels = preferences.panels(state, dispatch.clone());
+                let open_devices = move || preferences.devices();
                 let main_pane = view()
                     .flex_1()
                     .flex_col()
@@ -865,39 +851,35 @@ pub fn App() -> impl IntoElement {
                                 pages::workspace::page(state, dispatch.clone(), open_devices)
                                     .into_element()
                             }
-                            Tab::Devices => {
-                                pages::devices::page(state, dispatch.clone()).into_element()
-                            }
-                            Tab::Sharing => {
-                                pages::sharing::page(state, dispatch.clone(), open_devices)
-                                    .into_element()
-                            }
-                            Tab::Island => {
-                                pages::island::page(state, dispatch.clone(), Some(island))
-                                    .into_element()
-                            }
+                            Tab::General | Tab::Sharing => pages::sharing::settings(
+                                state,
+                                dispatch.clone(),
+                                open_devices,
+                                preferences,
+                                island,
+                                pages::sharing::General {
+                                    allowed: access_ok,
+                                    cli_error,
+                                    guide_open,
+                                },
+                            )
+                            .into_element(),
                             Tab::Files => pages::files::page(
                                 state,
                                 dispatch.clone(),
                                 open_devices,
-                                move || active_tab.set(Tab::Sharing),
-                            )
-                            .into_element(),
-                            Tab::General => pages::general::page(
-                                state,
-                                access_ok,
-                                cli_error,
-                                dispatch.clone(),
-                                move || {
-                                    guide_open.set(true);
-                                    active_tab.set(Tab::Workspace)
-                                },
+                                move || preferences.security(),
                             )
                             .into_element(),
                         }
                     }));
 
-                view().flex_1().flex_row().child(sidebar).child(main_pane)
+                view()
+                    .flex_1()
+                    .flex_row()
+                    .child(sidebar)
+                    .child(main_pane)
+                    .child(panels)
             });
             #[cfg(feature = "release-updates")]
             let content = view()

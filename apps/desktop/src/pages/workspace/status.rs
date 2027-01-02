@@ -1,10 +1,27 @@
 //! Keep connection health and recovery actions above the canvas.
 use super::*;
+pub(super) fn focus(s: &Snapshot) -> Option<&Device> {
+    if !s.ready
+        || s.service_stopped
+        || !s.share_enabled
+        || s.options.all_paused
+        || matches!(s.share_state, ShareState::Unavailable(_))
+    {
+        return None;
+    }
+    let mut peers = s
+        .devices
+        .iter()
+        .filter(|d| d.trusted && d.state == rikka_session::State::Connected && d.controlling);
+    let first = peers.next()?;
+    // During handoff the snapshot may briefly contain two engaged sessions.
+    peers.next().is_none().then_some(first)
+}
+
 pub(super) fn banner(
     s: &Snapshot,
     dispatch: Dispatcher,
     open_devices: impl Fn() + 'static,
-    canvas: canvas::CanvasState,
 ) -> View {
     let lang = i18n::current(s.language);
     let t = i18n::strings(lang);
@@ -39,6 +56,26 @@ pub(super) fn banner(
                 ),
             open,
         ))
+        .child(if let Some(peer) = focus(s) {
+            view()
+                .flex_1()
+                .min_w(px(0.))
+                .px(px(8.))
+                .items_center()
+                .child(
+                    text(format!(
+                        "{} · {}",
+                        t.ws_direction[usize::from(s.receiving_input)],
+                        peer.name
+                    ))
+                    .truncate()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::accent()),
+                )
+        } else {
+            view()
+        })
         .child(if s.options.all_paused {
             let resume = dispatch.clone();
             view()
@@ -73,21 +110,6 @@ pub(super) fn banner(
         .gap(px(8.))
         .items_center()
         .child(status);
-    if let Some(id) = canvas.undo.get()
-        && let Some(d) = trusted.iter().find(|d| d.id == id && d.hidden)
-    {
-        let restore = dispatch.clone();
-        banner = banner.child(
-            view()
-                .flex_row()
-                .items_center()
-                .child(caption(format!("{} · {}", d.name, t.ws_hide)))
-                .child(action(t.ws_undo, Kind::Quiet, move || {
-                    canvas.undo.set(None);
-                    restore(Command::SetPeerHidden(id.clone(), false))
-                })),
-        );
-    }
     if !s.share_enabled && !s.options.all_paused {
         banner = banner.child(caption(t.share_status_paused));
     }
@@ -102,18 +124,6 @@ pub(super) fn banner(
                 crate::pages::setup::open_network_settings,
             ),
         ));
-    }
-    if s.options.cursor_locked && !s.options.all_paused {
-        let unlock = dispatch.clone();
-        banner = banner.child(
-            view()
-                .flex_row()
-                .items_center()
-                .child(caption(t.tray_lock_cursor))
-                .child(action(t.ws_undo, Kind::Quiet, move || {
-                    unlock(Command::SetCursorLock(false))
-                })),
-        );
     }
     if let ShareState::Unavailable(stage) = &s.share_state {
         #[cfg(target_os = "macos")]
@@ -201,8 +211,10 @@ pub(super) fn banner(
     if let Some(message) = window_message(s, t) {
         messages = messages.child(caption(message));
     }
-    if let Some(message) = switch_message(s, t) {
-        messages = messages.child(caption(message));
+    if !panels::inline_feedback(s)
+        && let Some(feedback) = panels::feedback(s, t)
+    {
+        messages = messages.child(feedback);
     }
     if let Some(notice) = s.notice {
         messages = messages.child(caption((t.notice)(notice)));

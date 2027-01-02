@@ -12,7 +12,36 @@ use rikka_session::Command;
 fn snapped(start: Rect, dx: i32, dy: i32, targets: &[Rect], tf: CanvasTransform) -> Rect {
     let moved = start.translated(start.x + dx, start.y + dy);
     let (x, y) = topology::snap_position(moved, targets, (10. / tf.scale) as i32);
-    moved.translated(x, y)
+    let initial = moved.translated(x, y);
+    // Prefer the nearest alignment when similar-sized screens put several
+    // magnets inside the same 10-point radius. Never overlap another peer.
+    let mut best = None;
+    for &a in targets {
+        let Some(seam) = topology::shared_seam(a, initial, 0) else {
+            continue;
+        };
+        let vertical = matches!(seam.side, topology::Side::Left | topology::Side::Right);
+        let (origin, delta, raw) = if vertical {
+            (a.y, a.height - moved.height, moved.y)
+        } else {
+            (a.x, a.width - moved.width, moved.x)
+        };
+        for pos in [origin, origin + delta / 2, origin + delta] {
+            let distance = raw.abs_diff(pos);
+            if distance as f32 * tf.scale > 10. || best.is_some_and(|(d, _)| distance >= d) {
+                continue;
+            }
+            let rect = if vertical {
+                initial.translated(x, pos)
+            } else {
+                initial.translated(pos, y)
+            };
+            if !targets.iter().any(|t| rect.intersects(*t)) {
+                best = Some((distance, rect));
+            }
+        }
+    }
+    best.map_or(initial, |(_, r)| r)
 }
 pub(super) fn group(
     p: &PlacedPeer<'_>,
@@ -63,13 +92,19 @@ pub(super) fn group(
                 drag_token.set(token);
                 let (x, y, targets) = (drag_x, drag_y, targets.clone());
                 spawn(async move {
+                    let mut last = None;
                     while drag_token.get_untracked() == token {
                         next_frame().await;
                         let (dx, dy) = tf.delta_to_world(x.value().await, y.value().await);
                         if drag_token.get_untracked() != token {
                             break;
                         }
-                        let hint = Some(snapped(start_bounds, dx, dy, &targets, tf));
+                        if last == Some((dx, dy)) {
+                            continue;
+                        }
+                        last = Some((dx, dy));
+                        let hint =
+                            Some((start_bounds, snapped(start_bounds, dx, dy, &targets, tf)));
                         if preview.get_untracked() != hint {
                             preview.set(hint);
                         }
@@ -118,4 +153,23 @@ fn snap_uses_the_dragged_origin_and_canvas_scale() {
     );
     tf.scale = 0.2;
     assert_eq!(snapped(start, 3205, 65, &[local], tf).y, 65);
+}
+
+#[test]
+fn nearest_magnet_wins_even_when_all_three_fit() {
+    let a = Rect::new(0, 0, 100, 100);
+    let r = Rect::new(100, 0, 92, 92);
+    let tf = CanvasTransform {
+        scale: 1.,
+        offset_x: 0.,
+        offset_y: 0.,
+    };
+    for (raw, expected) in [(1, 0), (4, 4), (7, 8), (19, 19)] {
+        assert_eq!(snapped(r, 0, raw, &[a], tf).y, expected);
+        assert_eq!(snapped(r.translated(0, 100), raw, 0, &[a], tf).x, expected);
+    }
+    let other = Rect::new(100, 95, 100, 100);
+    let placed = snapped(r, 0, 7, &[a, other], tf);
+    assert!(!placed.intersects(other));
+    assert!(!placed.intersects(a));
 }

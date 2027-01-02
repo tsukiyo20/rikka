@@ -56,6 +56,7 @@ pub struct Snapshot {
     pub options: Options,
     pub diagnostics: BTreeMap<Id, Diagnostics>,
     pub presets: Vec<String>,
+    pub layout_undo: Option<u64>,
     pub current_preset: Option<String>,
     pub pinned: Vec<String>,
     pub layout_only: std::collections::BTreeSet<String>,
@@ -83,6 +84,7 @@ pub struct Snapshot {
     pub mac_shortcuts: bool,
     pub share_enabled: bool,
     pub share_config: ShareConfig,
+    pub receiving_input: bool,
     pub share_state: ShareState,
     pub incidents: Vec<(u64, SessionIncident)>,
     pub hide_offline: bool,
@@ -151,6 +153,7 @@ impl Default for Snapshot {
             options: Default::default(),
             diagnostics: Default::default(),
             presets: vec![],
+            layout_undo: None,
             current_preset: None,
             pinned: vec![],
             layout_only: Default::default(),
@@ -176,6 +179,7 @@ impl Default for Snapshot {
             mac_shortcuts: true,
             share_enabled: true,
             share_config: ShareConfig::default(),
+            receiving_input: false,
             share_state: ShareState::Idle,
             incidents: vec![],
             hide_offline: false,
@@ -368,7 +372,7 @@ impl Hub {
                 .iter()
                 .map(|(id, j)| {
                     let mut status = j.status.borrow().clone();
-                    status.retryable = status.phase == FilePhase::Failed
+                    status.retryable = matches!(status.phase, FilePhase::Failed | FilePhase::Done)
                         && self.live.get(id).is_some_and(|a| j.can_retry(a.generation));
                     status.native_drop |= j.rejected.load(std::sync::atomic::Ordering::Acquire);
                     (id.clone(), status)
@@ -463,6 +467,7 @@ impl Hub {
                     )
                 })
                 .collect(),
+            layout_undo: self.undo.as_ref().map(|u| u.token),
             current_preset: self.current_preset(),
             pinned: self
                 .vault
@@ -512,6 +517,7 @@ impl Hub {
             mac_shortcuts: self.vault.mac_shortcuts,
             share_enabled: self.vault.share_enabled,
             share_config: self.vault.share_config,
+            receiving_input: self.shares.values().any(|s| s.stop.receiving_input()),
             share_state: self.share_state(),
             incidents: self.incidents.recent.iter().copied().collect(),
             hide_offline: self.vault.hide_offline,

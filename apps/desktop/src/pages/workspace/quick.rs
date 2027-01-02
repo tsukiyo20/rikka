@@ -14,7 +14,7 @@ pub(super) fn menu(s: &Snapshot, t: &'static i18n::Strings, send: Dispatcher) ->
         .filter(|d| d.trusted && d.state == State::Connected)
         .count();
     let ready = s.ready && !s.service_stopped;
-    ui::compact_icon_button(t.ws_section_quick, ui::MORE_HORIZONTAL, move || {
+    ui::icon_button(t.ws_section_quick, ui::MORE_HORIZONTAL, move || {
         let cursor = send.clone();
         let share = send.clone();
         let all = send.clone();
@@ -103,6 +103,12 @@ fn command(label: &'static str, icon: &'static str, f: impl Fn() + 'static) -> i
             .px(px(8.))
             .min_h(px(31.))
             .rounded(px(7.))
+            .transition_colors()
+            .duration(if nsh_core::element::reduce_motion() {
+                0.
+            } else {
+                110.
+            })
             .hover(|s| s.bg(theme::quiet_hover_bg()))
             .child(glyph(icon, 16., theme::muted()))
             .child(text(label).text_color(theme::ink()).text_size(px(13.))),
@@ -148,9 +154,23 @@ pub(super) fn sheet(
     id: String,
     send: Dispatcher,
     details: Signal<bool>,
-    undo: Signal<Option<String>>,
+    prefs: Option<crate::pages::sharing::Preferences>,
 ) -> View {
     let section = signal(0);
+    let slide = animated_value(0.);
+    let previous = signal(0);
+    let token = signal(0u64);
+    let position = signal(0.);
+    effect(move || {
+        let next = section.get();
+        let old = previous.get_untracked();
+        if next != old {
+            previous.set(next);
+            position.set(if next == 0 { -8. } else { 8. });
+            slide.set(position.get_untracked());
+            ui::spring_to(slide, token, position, 0.)
+        }
+    });
     let peer_id = id.clone();
     let files_ready = computed(move || live.with(|s| transfers::available(s, &peer_id)));
     view()
@@ -176,6 +196,7 @@ pub(super) fn sheet(
                     info.push_str(&format!(" · {rtt} ms"))
                 }
                 let mut body = view()
+                    .bind_translate_x(&slide)
                     .w_full()
                     .flex_col()
                     .gap(px(3.))
@@ -232,12 +253,28 @@ pub(super) fn sheet(
                         )))
                         .child(command(t.ws_details, ui::LAYOUT, move || details.set(true)))
                         .child(command(t.ws_hide, ui::DEVICES, move || {
-                            undo.set(Some(peer.clone()));
                             hide(Command::SetPeerHidden(peer.clone(), true))
                         }))
                         .child(action(t.setup_back, Kind::Quiet, move || section.set(0)));
                 }
                 if sub == 2 {
+                    if d.state == State::Connected
+                        && let Some(diag) = s.diagnostics.get(&id)
+                    {
+                        if !diag.path.is_empty() {
+                            body = body.child(caption(diag.path.clone()));
+                        }
+                        if diag.peer_blocks_input {
+                            body = body.child(caption(t.peer_blocked));
+                        } else if !diag.peer_willing {
+                            body = body.child(caption(t.peer_share_paused));
+                        }
+                        if !diag.peer_keyboard {
+                            body = body.child(caption(
+                                t.sharing_kb_title.to_owned() + " · " + t.input_paused,
+                            ));
+                        }
+                    }
                     if let Some(v) = &d.app_version {
                         body = body.child(caption(format!("rikka {v}")))
                     }
@@ -340,13 +377,19 @@ pub(super) fn sheet(
                     }
                     body = body.child(command(t.dev_scan, ui::ACTIVITY, dispatch(Command::Scan)));
                 }
-                body.child(line())
-                    .child(command(t.ws_preferences, ui::SLIDERS, move || {
-                        section.set(1)
-                    }))
-                    .child(command(t.ws_connection, ui::ACTIVITY, move || {
-                        section.set(2)
-                    }))
+                body = body.child(line());
+                if let Some(prefs) = prefs {
+                    let preferred = id.clone();
+                    body = body.child(command(t.ws_preferences, ui::SLIDERS, move || {
+                        prefs.peer(preferred.clone())
+                    }));
+                }
+                body.child(command(t.more_peer_actions, ui::LAYOUT, move || {
+                    section.set(1)
+                }))
+                .child(command(t.ws_connection, ui::ACTIVITY, move || {
+                    section.set(2)
+                }))
             })
         })))
 }

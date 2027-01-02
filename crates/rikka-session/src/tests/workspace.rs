@@ -268,7 +268,18 @@ async fn ordinary_peers_share_positions_edges_and_offline_edits() -> Result<()> 
     b.until(|h| h.vault.trusted[&aid].pos == Some((-20, -1080)))
         .await?;
     b.command(Command::ResetLayout);
+    let token = b.hub.snapshot(&b.local).layout_undo.unwrap();
     a.until(|h| h.vault.trusted[&bid].pos.is_none()).await?;
+    b.command(Command::UndoLayout(token));
+    a.until(|h| h.vault.trusted[&bid].pos == Some((20, 1080)))
+        .await?;
+    assert!(b.hub.snapshot(&b.local).layout_undo.is_none());
+    b.command(Command::SetPeerHidden(aid.clone(), true));
+    b.command(Command::UndoLayout(token));
+    assert!(b.hub.vault.trusted[&aid].hidden);
+    let latest = b.hub.snapshot(&b.local).layout_undo.unwrap();
+    b.command(Command::UndoLayout(latest));
+    assert!(!b.hub.vault.trusted[&aid].hidden);
     Ok(())
 }
 

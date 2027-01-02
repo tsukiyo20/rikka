@@ -282,6 +282,10 @@ pub fn tile_ink() -> AdaptiveColor {
     adaptive(0xffffff, 0xffffff)
 }
 
+pub fn clear() -> AdaptiveColor {
+    adaptive_alpha(0, 0., 0, 0.)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
