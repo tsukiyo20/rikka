@@ -278,8 +278,44 @@ pub fn peer_sheet() -> AdaptiveColor {
 pub fn tile_badge() -> AdaptiveColor {
     adaptive_alpha(0x101218, 0.68, 0x101218, 0.72)
 }
+pub fn tile_badge_border() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.27, 0xffffff, 0.27)
+}
+pub fn tile_badge_border_hover() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.67, 0xffffff, 0.67)
+}
+pub fn tile_glass_card() -> AdaptiveColor {
+    adaptive_alpha(0x101218, 0.58, 0x101218, 0.58)
+}
+pub fn tile_glass_border() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.15, 0xffffff, 0.15)
+}
+pub fn tile_vignette_top() -> AdaptiveColor {
+    adaptive_alpha(0x000000, 0.08, 0x000000, 0.08)
+}
+pub fn tile_vignette_bottom() -> AdaptiveColor {
+    adaptive_alpha(0x000000, 0.18, 0x000000, 0.18)
+}
 pub fn tile_ink() -> AdaptiveColor {
     adaptive(0xffffff, 0xffffff)
+}
+pub fn tile_sub_ink() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.86, 0xffffff, 0.86)
+}
+pub fn hud_pill_bg() -> AdaptiveColor {
+    adaptive_alpha(0x121216, 0.73, 0x121216, 0.73)
+}
+pub fn hud_pill_border() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.14, 0xffffff, 0.14)
+}
+pub fn hud_icon() -> AdaptiveColor {
+    adaptive_alpha(0xf5f5f7, 0.84, 0xf5f5f7, 0.84)
+}
+pub fn hud_ink() -> AdaptiveColor {
+    adaptive_alpha(0xf5f5f7, 0.92, 0xf5f5f7, 0.92)
+}
+pub fn hud_track() -> AdaptiveColor {
+    adaptive_alpha(0xffffff, 0.16, 0xffffff, 0.16)
 }
 
 pub fn clear() -> AdaptiveColor {

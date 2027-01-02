@@ -13,7 +13,12 @@ use crate::{
 use nsh_core::{element::desktop::MenuItem, prelude::*};
 use rikka_session::{AudioMode, Command, Snapshot, State};
 
-pub(super) fn card(s: &Snapshot, t: &'static Strings, dispatch: Dispatcher) -> Option<View> {
+pub(super) fn card(
+    s: &Snapshot,
+    live: Signal<Snapshot>,
+    t: &'static Strings,
+    dispatch: Dispatcher,
+) -> Option<View> {
     if s.options.all_paused {
         return None;
     }
@@ -305,13 +310,17 @@ pub(super) fn card(s: &Snapshot, t: &'static Strings, dispatch: Dispatcher) -> O
 
         if routed_to_local && diag.peer_audio_supported && diag.peer_audio_allow {
             let muted = s.options.audio_muted.contains(&peer.id);
-            let vol = s
-                .options
-                .audio_volume
-                .get(&peer.id)
-                .copied()
-                .unwrap_or(100)
-                .min(100);
+            let vol_peer_id = peer.id.clone();
+            let vol_pct = computed(move || {
+                live.with(|snap| {
+                    snap.options
+                        .audio_volume
+                        .get(&vol_peer_id)
+                        .copied()
+                        .unwrap_or(100)
+                        .min(100)
+                })
+            });
             let vol_dispatch = dispatch.clone();
             let vol_id = peer.id.clone();
             let mute_dispatch = dispatch.clone();
@@ -329,11 +338,13 @@ pub(super) fn card(s: &Snapshot, t: &'static Strings, dispatch: Dispatcher) -> O
                             .flex_row()
                             .items_center()
                             .gap(px(10.))
-                            .child(volume_slider(t.audio_volume_title, vol, move |v| {
-                                vol_dispatch(Command::SetAudioVolume(vol_id.clone(), v))
-                            }))
+                            .child(volume_slider(
+                                t.audio_volume_title,
+                                move || vol_pct.get(),
+                                move |v| vol_dispatch(Command::SetAudioVolume(vol_id.clone(), v)),
+                            ))
                             .child(
-                                text(format!("{vol}%"))
+                                text(move || format!("{}%", vol_pct.get()))
                                     .text_size(px(12.))
                                     .text_color(theme::muted()),
                             )
@@ -443,10 +454,11 @@ mod tests {
             let dispatch: Dispatcher = Arc::new(|cmd| {
                 RECORDED.get().unwrap().lock().unwrap().push(cmd);
             });
+            let live = signal(snap.clone());
             let t = i18n::strings(i18n::Lang::ZhHans);
             nsh_core::element::desktop::window()
                 .id("main")
-                .content(move || page_shell(card(&snap, t, dispatch.clone()).unwrap()))
+                .content(move || page_shell(card(&snap, live, t, dispatch.clone()).unwrap()))
         }
 
         let mut app = Headless::start({

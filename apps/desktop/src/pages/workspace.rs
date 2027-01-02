@@ -134,12 +134,15 @@ pub fn page(
 ) -> impl IntoElement {
     // Link telemetry ticks must not tear down native buttons or pan recognizers.
     let live = state;
-    let state = computed(move || state.with(super::selectors::workspace));
+    let state = computed(move || live.with(super::selectors::workspace));
+    let canvas_state = computed(move || live.with(super::selectors::workspace_canvas));
+    let audio_state = computed(move || live.with(super::selectors::workspace_audio));
     let canvas = canvas::CanvasState::new(live);
     let picker = presets::Picker::new();
     let panel_editor = panels::PanelEditor::new();
     let ext_rev = signal(0u64);
     let kvm_recording = signal(false);
+    let waking: Signal<std::collections::BTreeSet<String>> = signal(Default::default());
     let details = signal(
         use_context::<super::sharing::Preferences>().is_some_and(|prefs| {
             let requested = prefs.display.get_untracked();
@@ -220,12 +223,45 @@ pub fn page(
                         } else {
                             view()
                         })
+                        .child(
+                            if s.ready
+                                && !s.service_stopped
+                                && !s.options.all_paused
+                                && s.devices.iter().any(|d| {
+                                    d.trusted && d.state == rikka_session::State::Connected
+                                })
+                            {
+                                let lock_send = header_send.clone();
+                                view().child(crate::ui::route_button(
+                                    t.tray_lock_all,
+                                    crate::ui::LOCK,
+                                    move || {
+                                        let lock_send = lock_send.clone();
+                                        spawn(async move {
+                                            if crate::ui::confirm_dialog(
+                                                t.tray_lock_all.into(),
+                                                t.ws_lock_scope.into(),
+                                                t.tray_lock_all,
+                                                Some(t.dev_cancel),
+                                                Kind::Primary,
+                                            )
+                                            .await
+                                            {
+                                                lock_send(Command::LockAllPeers)
+                                            }
+                                        });
+                                    },
+                                ))
+                            } else {
+                                view()
+                            },
+                        )
                         .child(quick::menu(&s, t, header_send.clone())),
                 )
         }))
         .child(dynamic(move || {
             let s = state.get();
-            let banner = status::banner(&s, dispatch.clone(), open_devices.clone());
+            let banner = status::banner(&s, waking, dispatch.clone(), open_devices.clone());
             let Some(tour) = tour.filter(|t| t.get()) else {
                 return banner;
             };
@@ -282,7 +318,7 @@ pub fn page(
             )
         }))
         .child(dynamic(move || {
-            let s = state.get();
+            let s = canvas_state.get();
             let lang = i18n::current(s.language);
             let t = i18n::strings(lang);
             let trusted: Vec<&Device> = s.devices.iter().filter(|d| d.trusted).collect();
@@ -390,12 +426,12 @@ pub fn page(
             section
         }))
         .child(dynamic(move || {
-            let s = state.get();
+            let s = audio_state.get();
             let t = i18n::strings(i18n::current(s.language));
             if !s.devices.iter().any(|d| d.trusted) {
                 return view();
             }
-            section(t.ws_audio, audio::card(&s, t, audio_dispatch.clone()))
+            section(t.ws_audio, audio::card(&s, live, t, audio_dispatch.clone()))
         }))
         .child(dynamic(move || {
             let s = state.get();

@@ -204,6 +204,40 @@ pub(super) fn workspace(s: &Snapshot) -> std::rc::Rc<Snapshot> {
     std::rc::Rc::new(model)
 }
 
+/// Narrower projection for the 2D Workspace canvas so toggling switches inside
+/// an open peer popover or dragging an audio volume slider never tears down the
+/// canvas or closes the popover mid-interaction.
+pub(super) fn workspace_canvas(s: &Snapshot) -> std::rc::Rc<Snapshot> {
+    let mut model = s.without_live_telemetry();
+    model.transfers.clear();
+    model.incidents = Vec::new();
+    model.switch_status = Default::default();
+    model.notice = None;
+    model.audio_error = None;
+    model.options.audio_routes.clear();
+    model.options.audio_volume.clear();
+    model.options.audio_muted.clear();
+    model.options.clipboard.clear();
+    model.options.invert_scroll.clear();
+    model.options.block_send.clear();
+    model.options.block_receive.clear();
+    model.options.block_lock.clear();
+    model.options.game.clear();
+    model.options.speed.clear();
+    model.options.kvm_shortcut.clear();
+    std::rc::Rc::new(model)
+}
+
+/// Narrower projection for the Workspace Audio Output card that strips
+/// `audio_volume` so dragging a peer's volume slider never recreates the card.
+pub(super) fn workspace_audio(s: &Snapshot) -> std::rc::Rc<Snapshot> {
+    let mut model = s.without_live_telemetry();
+    model.transfers.clear();
+    model.incidents = Vec::new();
+    model.options.audio_volume.clear();
+    std::rc::Rc::new(model)
+}
+
 #[derive(Clone, PartialEq)]
 pub(super) struct Island {
     pub language: LanguagePref,
@@ -314,5 +348,19 @@ mod tests {
         let prev = devices(&s);
         s.devices[0].app_version = Some("1.3.0".into());
         assert!(prev != devices(&s));
+    }
+
+    #[test]
+    fn workspace_canvas_and_audio_projections_isolate_gesture_updates() {
+        let base = Snapshot::default();
+        let mut toggled = base.clone();
+        toggled.options.invert_scroll.insert("peer".into());
+        toggled.options.clipboard.insert("peer".into());
+        toggled.options.audio_volume.insert("peer".into(), 65);
+        assert_eq!(workspace_canvas(&base), workspace_canvas(&toggled));
+
+        let mut volume_only = base.clone();
+        volume_only.options.audio_volume.insert("peer".into(), 42);
+        assert_eq!(workspace_audio(&base), workspace_audio(&volume_only));
     }
 }

@@ -247,9 +247,9 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                         .px(px(10.))
                         .py(px(5.))
                         .rounded(px(999.))
-                        .bg(nsh_core::Color::rgba(18, 18, 22, 186))
+                        .bg(theme::hud_pill_bg())
                         .border_1()
-                        .border_color(nsh_core::Color::rgba(255, 255, 255, 36))
+                        .border_color(theme::hud_pill_border())
                         .child(dynamic(move || {
                             let transfer = state.with(|s| {
                                 s.transfers
@@ -295,16 +295,14 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                                         .child(crate::ui::glyph(
                                             crate::ui::FILES,
                                             11.,
-                                            nsh_core::Color::rgba(245, 245, 247, 215).into(),
+                                            theme::hud_icon(),
                                         ))
                                         .child(
                                             text(label)
                                                 .flex_1()
                                                 .truncate()
                                                 .text_size(px(11.))
-                                                .text_color(nsh_core::Color::rgba(
-                                                    245, 245, 247, 235,
-                                                ))
+                                                .text_color(theme::hud_ink())
                                                 .font_weight(FontWeight::MEDIUM),
                                         ),
                                 )
@@ -316,7 +314,7 @@ pub fn install_edges(state: Signal<Snapshot>, dispatch: Dispatcher) {
                                             s.h(px(2.))
                                                 .rounded_full()
                                                 .overflow_hidden()
-                                                .bg(nsh_core::Color::rgba(255, 255, 255, 42))
+                                                .bg(theme::hud_track())
                                         })
                                         .indicator_style(|s| {
                                             s.h_full().rounded_full().bg(theme::accent())
@@ -564,7 +562,7 @@ fn cursor_hud_point(
     #[cfg(target_os = "macos")]
     let cursor = {
         let _ = local_displays;
-        let loc = objc2_app_kit::NSEvent::mouseLocation();
+        let loc = objc2::rc::autoreleasepool(|_| objc2_app_kit::NSEvent::mouseLocation());
         let primary_h = displays
             .iter()
             .find(|d| d.bounds.origin.x.0.abs() < 1.0 && d.bounds.origin.y.0.abs() < 1.0)
