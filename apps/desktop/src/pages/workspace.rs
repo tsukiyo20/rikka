@@ -390,6 +390,7 @@ pub fn page(
                 lang,
                 main_dispatch.clone(),
                 details,
+                panel_editor,
                 has_quick,
             ))
             .child(if compact_height() || tour.is_some_and(|t| t.get()) {
