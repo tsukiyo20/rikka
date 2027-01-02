@@ -21,17 +21,6 @@ pub(super) fn size(d: &DisplayInfo) -> (i32, i32) {
     )
 }
 
-pub(super) fn label(d: &DisplayInfo, os: &str) -> String {
-    if let Some((w, h)) = d.oriented_mm() {
-        format!(
-            "{:.1}″ · {w}×{h} mm",
-            f64::from(w).hypot(f64::from(h)) / 25.4
-        )
-    } else {
-        super::super::format_resolution(d, os)
-    }
-}
-
 // An offset toward the far end consumes the anchor's span. In the other
 // direction it consumes the moving screen's span. Swapping endpoints negates it.
 fn offset(delta: i32, a: i32, b: i32, to_a: i32, to_b: i32) -> i32 {

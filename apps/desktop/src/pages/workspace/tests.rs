@@ -129,13 +129,15 @@ fn renders_2d_displays_hide_offline_and_display_visibility_controls() {
     app.wait_for("当前布局").unwrap();
     assert!(!app.screen().texts().contains(&"工作空间名称"));
     let texts = app.screen().texts();
-    assert!(texts.iter().any(|s| s.starts_with("31.6″")), "{texts:?}");
-    assert!(texts.iter().any(|s| s.starts_with("14.9″")), "{texts:?}");
+    assert!(texts.contains(&"macOS"), "{texts:?}");
+    assert!(!texts.iter().any(|s| s.starts_with("31.6″")), "{texts:?}");
     app.press("当前布局").unwrap();
     app.choose_menu_item("Work").unwrap();
     app.press("屏幕设置").unwrap();
     app.wait_for("Studio Display").unwrap();
     let texts = app.screen().texts();
+    assert!(texts.iter().any(|s| s.contains("31.6″")), "{texts:?}");
+    assert!(texts.iter().any(|s| s.contains("14.9″")), "{texts:?}");
     assert!(texts.contains(&"参与本机布局"));
     assert!(texts.contains(&"Built-in Retina"));
     assert!(!texts.contains(&"尺寸对比"));

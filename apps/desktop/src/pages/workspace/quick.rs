@@ -178,6 +178,11 @@ pub(super) fn sheet(
         live.with(|s| {
             (
                 s.options.all_paused,
+                s.receiving_input,
+                s.devices
+                    .iter()
+                    .find(|d| d.id == opt_id)
+                    .is_some_and(|d| d.controlling),
                 s.options.clipboard.contains(&opt_id),
                 s.options.block_send.contains(&opt_id),
                 s.options.block_receive.contains(&opt_id),

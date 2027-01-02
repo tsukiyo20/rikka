@@ -39,6 +39,7 @@ impl CanvasState {
             drag_token: signal(0),
         }
     }
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn card(
         self,
         s: &Snapshot,
@@ -46,6 +47,7 @@ impl CanvasState {
         lang: i18n::Lang,
         dispatch: Dispatcher,
         details: Signal<bool>,
+        panel_editor: super::panels::PanelEditor,
         has_quick_bar: bool,
     ) -> View {
         let Self {
@@ -73,7 +75,6 @@ impl CanvasState {
         let mut seams = Vec::new();
         let mut reachable_tiles =
             geometry::paired_tiles(&local_visible, &local_rects, local_bounds);
-        let focus = status::focus(s);
         let mut canvas = view()
             .relative()
             .w_full()
@@ -100,16 +101,16 @@ impl CanvasState {
         canvas = local_tiles(
             canvas,
             s,
+            self.live,
             t,
             &local_visible,
             &local_rects,
             tf,
-            (details, &dispatch),
+            (details, panel_editor, &dispatch),
         );
         let prefs = use_context::<crate::pages::sharing::Preferences>();
         for p in &placed_peers {
             let dev = p.device;
-            let is_active = focus.is_some_and(|peer| peer.id == dev.id) && !s.receiving_input;
             let is_online = matches!(dev.state, State::Connected);
             let mut peer_group =
                 drag::group(p, local_bounds, &placed_peers, tf, self, dispatch.clone());
@@ -154,30 +155,41 @@ impl CanvasState {
                 } else {
                     format!("{} · {}", dev.name, quick::status(dev, t))
                 };
-                let mut content = screen(&dev.os, Some(is_online), is_active, wp)
-                    .w(px(dw))
-                    .h(px(dh))
-                    .test_id(&format!("screen-{id}-{}", disp.id))
-                    .focusable(true)
-                    .role(nsh_core::AccessibilityRole::Button)
-                    .label(label.clone())
-                    .on_key_down(move |ev: &KeyEvent| {
-                        if !ev.repeat
-                            && ev.modifiers == Default::default()
-                            && let Some(edge) = direction(&ev.key)
-                        {
-                            keys(Command::SetPeerEdge(key_id.clone(), edge))
-                        }
-                    })
-                    .focus_visible(|v| v.border_2().border_color(theme::accent()))
-                    .transition_colors()
-                    .duration(if nsh_core::element::reduce_motion() {
-                        0.
-                    } else {
-                        120.
-                    })
-                    .hover(|v| v.border_color(theme::accent()))
-                    .child(peer_label(label, dw, dh, is_online, wp.is_some()));
+                let active_id = id.clone();
+                let mut content = screen(
+                    &dev.os,
+                    Some(is_online),
+                    move || {
+                        live.with(|snap| {
+                            !snap.receiving_input
+                                && status::focus(snap).is_some_and(|peer| peer.id == active_id)
+                        })
+                    },
+                    wp,
+                )
+                .w(px(dw))
+                .h(px(dh))
+                .test_id(&format!("screen-{id}-{}", disp.id))
+                .focusable(true)
+                .role(nsh_core::AccessibilityRole::Button)
+                .label(label.clone())
+                .on_key_down(move |ev: &KeyEvent| {
+                    if !ev.repeat
+                        && ev.modifiers == Default::default()
+                        && let Some(edge) = direction(&ev.key)
+                    {
+                        keys(Command::SetPeerEdge(key_id.clone(), edge))
+                    }
+                })
+                .focus_visible(|v| v.border_2().border_color(theme::accent()))
+                .transition_colors()
+                .duration(if nsh_core::element::reduce_motion() {
+                    0.
+                } else {
+                    120.
+                })
+                .hover(|v| v.border_color(theme::accent()))
+                .child(peer_label(label, dw, dh, is_online, wp.is_some()));
                 let hide = dispatch.clone();
                 let context_id = id.clone();
                 let context_send = dispatch.clone();
@@ -348,24 +360,21 @@ pub(super) fn toolbar(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatc
 
     group().child(toolbar)
 }
+#[allow(clippy::too_many_arguments)]
 fn local_tiles(
     mut canvas: View,
     s: &Snapshot,
+    live: Signal<Snapshot>,
     t: &'static i18n::Strings,
     local_visible: &[DisplayInfo],
     local_rects: &[Rect],
     tf: CanvasTransform,
-    (details, dispatch): (Signal<bool>, &Dispatcher),
+    (details, panel_editor, dispatch): (Signal<bool>, super::panels::PanelEditor, &Dispatcher),
 ) -> View {
     let title = os_label(&s.os).to_owned();
 
     for (disp, rect) in local_visible.iter().zip(local_rects.iter()) {
         let (cx, cy, cw, ch) = tf.to_canvas(*rect);
-        let res = if s.local_displays.is_empty() {
-            String::new()
-        } else {
-            sizes::label(disp, &s.os)
-        };
         let wp = s
             .local_wallpapers
             .get(&disp.id)
@@ -376,7 +385,7 @@ fn local_tiles(
             screen(
                 &s.os,
                 None,
-                s.receiving_input && status::focus(s).is_some(),
+                move || live.with(|snap| snap.receiving_input && status::focus(snap).is_some()),
                 wp,
             )
             .absolute()
@@ -395,6 +404,7 @@ fn local_tiles(
                     &s.os,
                     wp.is_some().then_some(cw),
                     details,
+                    panel_editor,
                     (local_visible.len() > 1 && s.panel(&disp.id).is_none()).then(|| {
                         (
                             dispatch.clone(),
@@ -407,8 +417,6 @@ fn local_tiles(
                     }),
                 ),
                 title.clone(),
-                disp.name.clone(),
-                res,
             )),
         );
     }
@@ -432,6 +440,7 @@ fn tile_menu(
     os: &str,
     wallpaper_width: Option<f32>,
     details: Signal<bool>,
+    panel_editor: super::panels::PanelEditor,
     hide: Option<(Dispatcher, Command)>,
 ) -> View {
     use nsh_core::element::desktop::MenuItem;
@@ -443,6 +452,11 @@ fn tile_menu(
         super::dimensions(disp)
     );
     let mut menu = vec![MenuItem::new(title).disabled(true)];
+    let monitor_id = disp.id.clone();
+    menu.push(
+        MenuItem::new(t.shared_monitor_title)
+            .on_select(move || panel_editor.open(monitor_id.clone())),
+    );
     if let Some((send, cmd)) = hide {
         let label = t.ws_hide_display;
         menu.push(MenuItem::new(label).on_select(move || send(cmd.clone())));
@@ -512,7 +526,7 @@ fn tile_menu(
 fn screen(
     os: &str,
     online: Option<bool>,
-    active: bool,
+    active: impl Fn() -> bool + 'static,
     wallpaper: Option<&std::path::Path>,
 ) -> View {
     let p = artwork::palette(os);
@@ -572,23 +586,26 @@ fn screen(
     if online == Some(false) {
         panel = panel.opacity(0.55);
     }
-    if active {
-        panel = panel.border_2().border_color(theme::accent());
-    }
-    panel
+    panel.child(
+        view()
+            .absolute()
+            .left(px(0.))
+            .top(px(0.))
+            .w_full()
+            .h_full()
+            .rounded(px(11.))
+            .pointer_events(nsh_core::PointerEvents::None)
+            .border_2()
+            .border_color(move || {
+                if active() {
+                    theme::accent()
+                } else {
+                    theme::clear()
+                }
+            }),
+    )
 }
 
-fn tile_line(label: String, on_wallpaper: bool) -> impl IntoElement {
-    let mut t = text(label).text_size(px(12.)).truncate();
-    if on_wallpaper {
-        t = t.text_color(theme::tile_sub_ink());
-    } else {
-        t = t.text_color(theme::muted());
-    }
-    t
-}
-
-#[allow(clippy::too_many_arguments)]
 fn tile_content(
     width: f32,
     height: f32,
@@ -596,8 +613,6 @@ fn tile_content(
     on_wallpaper: bool,
     header: View,
     owner: String,
-    model: String,
-    measurement: String,
 ) -> View {
     if on_wallpaper && width >= 64. && height >= 48. {
         return view()
@@ -616,8 +631,8 @@ fn tile_content(
         .p(px(if height < 60. { 3. } else { 7. }))
         .justify_center()
         .items_center();
-    if height >= 100. && width >= 96. {
-        content = content.child(header.absolute().top(px(10.)).right(px(12.)));
+    if height >= 48. && width >= 52. {
+        content = content.child(header.absolute().top(px(8.)).right(px(8.)));
     }
     let mut lines = view()
         .max_w(px((width - 20.).max(1.)))
@@ -634,33 +649,16 @@ fn tile_content(
             .border_color(theme::tile_glass_border())
             .shadow_sm();
     }
-    if height >= 40. || measurement.is_empty() {
-        let mut title = text(owner)
-            .truncate()
-            .text_size(px((width.min(height) / 6.5).clamp(13., 24.)))
-            .font_weight(FontWeight::SEMIBOLD);
-        if on_wallpaper {
-            title = title.text_color(theme::tile_ink());
-        } else {
-            title = title.text_color(ink);
-        }
-        lines = lines.child(title);
+    let mut title = text(owner)
+        .truncate()
+        .text_size(px((width.min(height) / 6.5).clamp(13., 24.)))
+        .font_weight(FontWeight::SEMIBOLD);
+    if on_wallpaper {
+        title = title.text_color(theme::tile_ink());
+    } else {
+        title = title.text_color(ink);
     }
-    if height >= 62. || measurement.is_empty() && height >= 40. {
-        lines = lines.child(tile_line(model, on_wallpaper));
-    }
-    if !measurement.is_empty() {
-        let label = if width < 126. {
-            measurement
-                .split(" · ")
-                .next()
-                .unwrap_or_default()
-                .to_owned()
-        } else {
-            measurement
-        };
-        lines = lines.child(tile_line(label, on_wallpaper));
-    }
+    lines = lines.child(title);
     content.child(lines)
 }
 

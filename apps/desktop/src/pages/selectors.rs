@@ -214,6 +214,13 @@ pub(super) fn workspace_canvas(s: &Snapshot) -> std::rc::Rc<Snapshot> {
     model.switch_status = Default::default();
     model.notice = None;
     model.audio_error = None;
+    model.receiving_input = false;
+    if !matches!(model.share_state, rikka_session::ShareState::Unavailable(_)) {
+        model.share_state = rikka_session::ShareState::Idle;
+    }
+    for dev in &mut model.devices {
+        dev.controlling = false;
+    }
     model.options.audio_routes.clear();
     model.options.audio_volume.clear();
     model.options.audio_muted.clear();
@@ -357,6 +364,8 @@ mod tests {
         toggled.options.invert_scroll.insert("peer".into());
         toggled.options.clipboard.insert("peer".into());
         toggled.options.audio_volume.insert("peer".into(), 65);
+        toggled.receiving_input = true;
+        toggled.share_state = rikka_session::ShareState::Active("peer".into());
         assert_eq!(workspace_canvas(&base), workspace_canvas(&toggled));
 
         let mut volume_only = base.clone();

@@ -299,9 +299,6 @@ pub fn tile_vignette_bottom() -> AdaptiveColor {
 pub fn tile_ink() -> AdaptiveColor {
     adaptive(0xffffff, 0xffffff)
 }
-pub fn tile_sub_ink() -> AdaptiveColor {
-    adaptive_alpha(0xffffff, 0.86, 0xffffff, 0.86)
-}
 pub fn hud_pill_bg() -> AdaptiveColor {
     adaptive_alpha(0x121216, 0.73, 0x121216, 0.73)
 }
