@@ -67,8 +67,9 @@ fn open_peer_drop_and_control_are_bound_to_the_target() {
         .unwrap();
     a.press(tile).unwrap();
     a.wait_for("发送文件").unwrap();
+    a.wait_for("id:peer-selection").unwrap();
     a.press("切换控制到这台电脑").unwrap();
-    a.press("设备偏好").unwrap();
+    a.press("更多设备操作").unwrap();
     a.wait_for("反转垂直滚轮方向").unwrap();
     a.press_key("escape").unwrap();
     let cmds = LOG.lock().unwrap();
@@ -100,6 +101,11 @@ fn all_languages_name_the_new_actions_and_distinguish_versions() {
             t.ws_lock_scope,
             t.ws_listen,
             t.ws_subtitle,
+            t.ws_pin_cursor[0],
+            t.ws_direction[0],
+            t.ws_direction[1],
+            t.ws_speakers,
+            t.ws_pin_cursor[1],
         ] {
             assert!(!label.trim().is_empty());
         }
@@ -377,6 +383,10 @@ fn SingleRoute() -> impl IntoElement {
         page(
             state,
             Arc::new(move |cmd| {
+                if matches!(cmd, Command::SetAudioSink(None)) {
+                    state.update(|s| s.options.audio_routes.clear());
+                    return;
+                }
                 let Command::SetAudioMuted(peer, muted) = cmd else {
                     panic!("unexpected audio command")
                 };
@@ -413,4 +423,124 @@ fn compact_audio_keeps_route_and_volume_when_muted_and_expands_on_demand() {
     a.wait_for("全部恢复本机").unwrap();
     a.press("完成").unwrap();
     a.wait_for("Tsuki → Mac").unwrap();
+    a.press("全部恢复本机").unwrap();
+    a.wait_for("各设备独立播放").unwrap();
+    a.press("按设备设置").unwrap();
+    a.press("完成").unwrap();
+    a.wait_for("各设备独立播放").unwrap();
+}
+
+#[test]
+fn tour_needs_a_new_control_transition_and_ignores_paused_or_hidden_peers() {
+    let mut s = connected();
+    s.devices[0].controlling = true;
+    assert_eq!(Tour::Waiting.advance(&s), Tour::Waiting);
+    s.devices[0].controlling = false;
+    assert_eq!(Tour::Waiting.advance(&s), Tour::Ready);
+    s.devices[0].controlling = true;
+    assert_eq!(Tour::Ready.advance(&s), Tour::Done);
+    s.receiving_input = true;
+    assert_ne!(Tour::Ready.advance(&s), Tour::Done);
+    s.receiving_input = false;
+    s.options.all_paused = true;
+    assert_eq!(Tour::Ready.advance(&s), Tour::Waiting);
+    s.options.all_paused = false;
+    s.devices[0].hidden = true;
+    assert_eq!(Tour::Ready.advance(&s), Tour::Waiting);
+}
+
+#[component]
+fn CanvasShortcuts() -> impl IntoElement {
+    let mut s = connected();
+    s.local_displays = vec![DisplayInfo {
+        probe: Default::default(),
+        id: "main".into(),
+        name: "Built-in".into(),
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+        scale: 1.,
+        primary: true,
+        hidden: false,
+    }];
+    s.devices[0].pos = Some((1920, 0));
+    s.layout_undo = Some(29);
+    let state = signal(s);
+    app_window().id("canvas-shortcuts").content(move || {
+        page(
+            state,
+            Arc::new(move |c| match c {
+                Command::SetCursorLock(locked) => {
+                    state.update(|s| s.options.cursor_locked = locked)
+                }
+                Command::UndoLayout(29) => state.update(|s| s.layout_undo = None),
+                _ => panic!("unexpected command {c:?}"),
+            }),
+            || {},
+        )
+    })
+}
+#[test]
+fn lock_hides_crossing_zone_until_unlocked_and_undo_uses_current_token() {
+    let mut config = EngineConfig::new(windowed_root::<CanvasShortcuts>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    let mut a = Headless::start(config).unwrap();
+    a.wait_for("id:crossing-seam").unwrap();
+    a.press("锁定鼠标").unwrap();
+    a.wait_for("解除锁定").unwrap();
+    a.wait_for_gone("id:crossing-seam", std::time::Duration::from_secs(1))
+        .unwrap();
+    assert!(!a.screen().texts().contains(&"→"));
+    a.press("撤销").unwrap();
+    assert!(!a.screen().texts().contains(&"撤销"));
+    a.press("解除锁定").unwrap();
+    a.wait_for("id:crossing-seam").unwrap();
+}
+
+#[test]
+fn switch_status_text_covers_every_outcome_in_all_languages() {
+    use rikka_session::SwitchStatus::*;
+    for lang in [
+        i18n::Lang::ZhHans,
+        i18n::Lang::ZhHant,
+        i18n::Lang::En,
+        i18n::Lang::Ja,
+        i18n::Lang::Ko,
+    ] {
+        let t = i18n::strings(lang);
+        let mut s = connected();
+        assert!(switch_message(&s, t).is_none());
+        for (status, label) in [
+            (Pending, t.busy_ddc),
+            (Verified, t.verified_ddc),
+            (Failed, t.failed_ddc),
+            (Restored, t.restored_ddc),
+            (CheckMonitor, t.manual_ddc),
+        ] {
+            s.switch_status = status;
+            assert_eq!(switch_message(&s, t).as_deref(), Some(label));
+            assert!(!label.trim().is_empty());
+            assert!(!panels::inline_feedback(&s));
+        }
+    }
+}
+
+#[test]
+fn focus_tracks_the_engaged_peer_not_first_connection() {
+    let mut s = connected();
+    let mut other = s.devices[0].clone();
+    other.id = "studio".into();
+    s.devices.push(other);
+    assert!(status::focus(&s).is_none());
+    s.devices[1].controlling = true;
+    assert_eq!(status::focus(&s).unwrap().id, "studio");
+    s.devices[0].controlling = true;
+    assert!(status::focus(&s).is_none());
+    s.devices[0].controlling = false;
+    s.options.all_paused = true;
+    assert!(status::focus(&s).is_none());
+    s.options.all_paused = false;
+    s.devices[1].state = State::Offline;
+    assert!(status::focus(&s).is_none());
 }

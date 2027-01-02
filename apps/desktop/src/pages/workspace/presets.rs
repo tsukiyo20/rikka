@@ -331,7 +331,22 @@ impl Picker {
                 }))
             }
             Dialog::Remove(name) => {
-                let body = view().child(crate::ui::caption(format!("{} · {name}", t.ws_remove)));
+                let affected = s
+                    .options
+                    .rules
+                    .iter()
+                    .filter(|r| r.action == rikka_session::RuleAction::Preset && r.preset == name)
+                    .count();
+                let mut body = view()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(crate::ui::caption(format!("{} · {name}", t.ws_remove)));
+                if affected > 0 {
+                    body = body.child(crate::ui::caption(format!(
+                        "{} · {affected}",
+                        t.remove_rules
+                    )));
+                }
                 let actions =
                     view()
                         .child(cancel)

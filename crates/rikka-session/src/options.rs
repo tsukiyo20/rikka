@@ -407,6 +407,32 @@ impl Hub {
                     next.options.block_receive.insert(id);
                 }
             }
+            Command::CopyPointer {
+                source,
+                targets,
+                os,
+            } => {
+                // Validate the exact confirmed recipients together. Never copy consent or shortcuts.
+                if !matches!(os.as_str(), "macos" | "windows" | "linux")
+                    || targets.is_empty()
+                    || targets
+                        .iter()
+                        .chain([&source])
+                        .any(|id| next.trusted.get(id).is_none_or(|d| d.os != os))
+                {
+                    return false;
+                }
+                let speed = next.options.speed.get(&source).copied().unwrap_or(100);
+                let inverted = next.options.invert_scroll.contains(&source);
+                for id in targets {
+                    next.options.speed.insert(id.clone(), speed);
+                    if inverted {
+                        next.options.invert_scroll.insert(id);
+                    } else {
+                        next.options.invert_scroll.remove(&id);
+                    }
+                }
+            }
             Command::SetSpeed(id, v)
                 if next.trusted.contains_key(&id) && (50..=200).contains(&v) =>
             {
@@ -681,6 +707,40 @@ impl Hub {
 mod tests {
     use super::*;
 
+    #[test]
+    fn copy_pointer_is_atomic_and_does_not_grant_access() {
+        let mut v = Vault::new().unwrap();
+        for (id, os) in [("a", "windows"), ("b", "windows"), ("c", "macos")] {
+            v.trusted.insert(
+                id.into(),
+                TrustedDevice {
+                    name: id.into(),
+                    os: os.into(),
+                    edge: Edge::Right,
+                    pos: None,
+                    hidden: false,
+                    displays: vec![],
+                },
+            );
+        }
+        v.options.block_send.insert("b".into());
+        v.options.invert_scroll.insert("a".into());
+        v.options.speed.insert("a".into(), 125);
+        let mut h = Hub::new(v, |_| Ok(()));
+        let cmd = |targets: Vec<&str>| Command::CopyPointer {
+            source: "a".into(),
+            os: "windows".into(),
+            targets: targets.into_iter().map(String::from).collect(),
+        };
+        for bad in ["c", "removed"] {
+            assert!(!h.update_options(cmd(vec!["b", bad]), "local"));
+            assert!(!h.vault.options.speed.contains_key("b"));
+        }
+        assert!(h.update_options(cmd(vec!["b"]), "local"));
+        assert_eq!(h.vault.options.speed["b"], 125);
+        assert!(h.vault.options.invert_scroll.contains("b"));
+        assert!(h.vault.options.block_send.contains("b"));
+    }
     #[test]
     fn key_remap_profiles_fallback_and_keep_os_groups_separate() {
         let legacy_rule = KeyRemap {

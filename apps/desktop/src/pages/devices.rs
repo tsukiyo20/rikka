@@ -134,6 +134,14 @@ fn device_row(
                 wake_dispatch(Command::WakePeer(wake_id.clone()))
             }));
         }
+        if let Some(prefs) = use_context::<super::sharing::Preferences>() {
+            let peer = id.clone();
+            row = row.child(crate::ui::route_button(
+                t.ws_preferences,
+                crate::ui::SLIDERS,
+                move || prefs.peer(peer.clone()),
+            ));
+        }
         let chart_id = id.clone();
         let chart_name = name.clone();
         row = row.child(crate::ui::icon_button(
@@ -191,12 +199,13 @@ fn device_lists(
             ),
         )));
     }
+    let adding = use_context::<super::sharing::Preferences>().is_some_and(|p| p.adding.get());
     // Offer to connect every pair of online trusted computers that this one has
     // not yet introduced to each other. N computers need N-1 pairings, not N(N-1)/2.
     let online: Vec<&super::selectors::Peer> = s
         .devices
         .iter()
-        .filter(|d| d.trusted && d.state == State::Connected)
+        .filter(|d| !adding && d.trusted && d.state == State::Connected)
         .collect();
     let mut links = group();
     let mut offered = 0;
@@ -286,14 +295,16 @@ fn device_lists(
             ));
         }
     }
-    if known > 0 {
-        content = content.child(
-            view()
-                .flex_col()
-                .gap(px(8.))
-                .child(section_label(t.dev_paired))
-                .child(paired),
-        );
+    let paired_section = view()
+        .flex_col()
+        .gap(px(8.))
+        .child(section_label(t.dev_paired))
+        .child(paired);
+    let mut paired_section = (known > 0).then_some(paired_section);
+    if (!adding || s.network_denied)
+        && let Some(v) = paired_section.take()
+    {
+        content = content.child(v)
     }
     if found == 0 && !s.network_denied {
         nearby = nearby.child(
@@ -320,15 +331,17 @@ fn device_lists(
     if found == 0 && s.network_denied {
         return content;
     }
-    content
-        .child(
-            view()
-                .flex_col()
-                .gap(px(8.))
-                .child(section_label(t.dev_nearby))
-                .child(nearby),
-        )
-        .child(caption(t.dev_footer))
+    content = content.child(
+        view()
+            .flex_col()
+            .gap(px(8.))
+            .child(section_label(t.dev_nearby))
+            .child(nearby),
+    );
+    if let Some(v) = paired_section {
+        content = content.child(v)
+    }
+    content.child(caption(t.dev_footer))
 }
 
 pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
@@ -348,19 +361,36 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
 
     let stable_state = computed(move || state.with(super::selectors::devices));
     let lang_key = computed(move || state.with(|s| i18n::current(s.language)));
+    let prefs = use_context::<super::sharing::Preferences>();
+    let can_try = computed(move || {
+        stable_state.with(|s| {
+            !s.all_paused
+                && s.devices
+                    .iter()
+                    .any(|d| d.trusted && d.state == State::Connected)
+        })
+    });
     let header_dispatch = dispatch.clone();
     let header = dynamic(move || {
         let t = i18n::strings(lang_key.get());
         let rescan = header_dispatch.clone();
+        let mut actions = view().flex_row().items_center().gap(px(8.));
+        if let Some(prefs) = prefs
+            && can_try.get()
+        {
+            actions = actions.child(action(t.guide_try, Kind::Quiet, move || {
+                prefs.try_crossing()
+            }));
+        }
         view()
             .w_full()
             .flex_row()
             .items_center()
             .justify_between()
-            .child(crate::ui::page_header(DEVICES, t.nav_devices, ""))
-            .child(action(t.dev_scan, Kind::Quiet, move || {
+            .child(view().flex_1())
+            .child(actions.child(action(t.dev_scan, Kind::Quiet, move || {
                 rescan(Command::Scan)
-            }))
+            })))
     });
 
     let connect_dispatch = dispatch.clone();
@@ -429,19 +459,21 @@ pub fn page(state: Signal<Snapshot>, dispatch: Dispatcher) -> impl IntoElement {
             })
     });
 
+    let lists = dynamic(move || {
+        let s = stable_state.get();
+        let t = i18n::strings(i18n::current(s.language));
+        device_lists(s, t, forget, chart_peer, list_dispatch.clone())
+    });
+    let inner = view().child(header);
+    let inner = if prefs.is_some_and(|p| p.adding.get_untracked()) {
+        inner.child(manual_connect_card).child(lists)
+    } else {
+        inner.child(lists).child(manual_connect_card)
+    };
     view()
         .relative()
         .flex_1()
-        .child(page_shell(
-            view()
-                .child(header)
-                .child(dynamic(move || {
-                    let s = stable_state.get();
-                    let t = i18n::strings(i18n::current(s.language));
-                    device_lists(s, t, forget, chart_peer, list_dispatch.clone())
-                }))
-                .child(manual_connect_card),
-        ))
+        .child(page_shell(inner))
         .child(dynamic({
             let chart_dispatch = dispatch.clone();
             move || {
@@ -625,7 +657,7 @@ mod tests {
         })
         .unwrap();
         app.wait_for("验证码一致").unwrap();
-        app.wait_for("配对后会自动重连。默认允许双方控制键鼠，可在「协同」中调整。")
+        app.wait_for("配对后会自动重连。默认允许双方控制键鼠，可在「设备偏好」中调整。")
             .unwrap();
         let texts = app.screen().texts();
         for digit in ["1", "5", "6", "3", "8", "2"] {
@@ -682,11 +714,16 @@ mod tests {
                 .unwrap()
                 .push(cmd);
         });
-        app_window()
-            .id("main")
-            .content(move || page(state, dispatch.clone()))
+        let prefs = crate::pages::sharing::Preferences::new(signal(crate::Tab::Workspace));
+        provide_context(prefs);
+        app_window().id("main").content(move || {
+            view()
+                .flex_1()
+                .flex_col()
+                .child(action("Add device", Kind::Quiet, move || prefs.add()))
+                .child(page(state, dispatch.clone()))
+        })
     }
-
     static INTRODUCED: OnceLock<Mutex<Vec<Command>>> = OnceLock::new();
 
     #[test]
@@ -696,6 +733,14 @@ mod tests {
         app.wait_for("让你的电脑互相连接").unwrap();
         app.wait_for("Laptop ↔ Windows").unwrap();
         app.press("互相连接").unwrap();
+        app.press("Add device").unwrap();
+        app.wait_for("附近设备").unwrap();
+        let texts = app.screen().texts();
+        assert!(!texts.contains(&"Laptop ↔ Windows"));
+        assert!(
+            texts.iter().position(|t| *t == "附近设备").unwrap()
+                < texts.iter().position(|t| *t == "已配对").unwrap()
+        );
         let commands = INTRODUCED.get().unwrap().lock().unwrap();
         assert!(matches!(
             commands.last(),

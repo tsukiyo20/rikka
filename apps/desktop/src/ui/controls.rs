@@ -90,6 +90,37 @@ pub fn info_tip(tip: &'static str) -> impl IntoElement {
     with_hint(icon, tip)
 }
 
+pub fn audio_button(label: &'static str, muted: bool, press: impl Fn() + 'static) -> View {
+    with_hint(
+        view().child(
+            button()
+                .accessibility_label(label)
+                .on_press(press)
+                .w(px(32.))
+                .h(px(32.))
+                .items_center()
+                .justify_center()
+                .rounded(px(10.))
+                .bg(theme::accent_tint())
+                .focus_visible(focus_ring)
+                .transition_colors()
+                .duration(if nsh_core::element::reduce_motion() {
+                    0.
+                } else {
+                    DURATION_FAST
+                })
+                .hover(|s| s.bg(theme::quiet_hover_bg()))
+                .active(|s| s.opacity(0.7))
+                .child(glyph(
+                    if muted { super::MUTED } else { super::VOLUME },
+                    19.,
+                    theme::accent(),
+                )),
+        ),
+        label,
+    )
+}
+
 pub fn route_button(label: &'static str, icon: &'static str, press: impl Fn() + 'static) -> View {
     with_hint(
         view().child(
@@ -174,7 +205,7 @@ fn setting_row_inner(
     if !sub.is_empty() {
         left = left.child(caption(sub));
     }
-    view()
+    let row = view()
         .w_full()
         .min_h(px(48.))
         .py(px(10.))
@@ -183,7 +214,12 @@ fn setting_row_inner(
         .justify_between()
         .gap(px(16.))
         .child(left)
-        .child(control)
+        .child(control);
+    if let Some(finder) = use_context::<crate::pages::sharing::Finder>() {
+        finder.row(title, row)
+    } else {
+        row
+    }
 }
 
 pub fn toggle_switch(
@@ -672,7 +708,15 @@ pub fn icon_button(
         .bg(theme::quiet_bg())
         .hover(|s| s.bg(theme::quiet_hover_bg()))
         .active(|s| s.opacity(0.74))
-        .child(glyph(mark, 14., theme::ink()))
+        .child(glyph(
+            mark,
+            if mark == super::MORE_HORIZONTAL {
+                22.
+            } else {
+                14.
+            },
+            theme::ink(),
+        ))
 }
 
 /// Compact 24×24 icon button for dense card rows and canvas headers.

@@ -359,7 +359,10 @@ fn SharedMonitorLinkedFixture() -> impl IntoElement {
         diagnostics,
         ..Snapshot::default()
     });
-    let dispatch: Dispatcher = Arc::new(|cmd| {
+    let dispatch: Dispatcher = Arc::new(move |cmd| {
+        if matches!(cmd, Command::Monitor { grant: None, .. }) {
+            state.update(|s| s.switch_status = rikka_session::SwitchStatus::Pending);
+        }
         if let Some(log) = SHARED_LINKED_RECORDED.get() {
             log.lock().unwrap().push(cmd);
         }
@@ -444,6 +447,15 @@ fn linked_monitor_requires_confirmation_and_shows_noreply_hint() {
     );
     app.press("切换输入源至 Tsuki · DP 1").unwrap();
     app.press("切换").unwrap();
+    app.wait_for("id:monitor-feedback").unwrap();
+    assert_eq!(
+        app.screen()
+            .texts()
+            .iter()
+            .filter(|v| **v == i18n::strings(i18n::Lang::ZhHans).busy_ddc)
+            .count(),
+        1
+    );
     app.press("输入源设置").unwrap();
     app.wait_for("共享显示器设置").unwrap();
     let texts = app.screen().texts();

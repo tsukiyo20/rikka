@@ -13,6 +13,7 @@ mod kvm;
 mod network_policy;
 pub use identity::application_id;
 mod layout;
+mod layout_undo;
 mod lock;
 mod media;
 pub use media::PeerMedia;
@@ -227,6 +228,7 @@ struct Hub {
     kvm_delegate: Option<kvm::DelegateJob>,
     kvm_trigger: Option<Arc<dyn Fn() + Send + Sync>>,
     peer_switch_trigger: Option<Arc<dyn Fn(String) + Send + Sync>>,
+    undo: Option<layout_undo::Checkpoint>,
     vault: Vault,
     local_displays: Vec<DisplayInfo>,
     found: BTreeMap<Id, Peer>,
@@ -284,6 +286,7 @@ impl Hub {
             kvm_delegate: None,
             kvm_trigger: None,
             peer_switch_trigger: None,
+            undo: None,
             vault,
             local_displays: Vec::new(),
             found: BTreeMap::new(),
@@ -345,6 +348,8 @@ impl Hub {
         {
             self.automation.reset();
         }
+        // A concurrent remote edit or a preset switch invalidates the previous target.
+        self.undo = None;
         self.vault = next;
         saved
     }

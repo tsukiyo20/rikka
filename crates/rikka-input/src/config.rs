@@ -251,6 +251,11 @@ impl StopHandle {
         Ok(())
     }
 
+    /// Snapshot-only direction hint. Never used to authorize input.
+    pub fn receiving_input(&self) -> bool {
+        self.incoming.load(Ordering::Acquire) != 0
+    }
+
     /// True while this computer is sending or receiving remote input.
     pub fn remote_focus(&self) -> bool {
         self.engaged.load(Ordering::Acquire) || self.incoming.load(Ordering::Acquire) != 0
@@ -414,11 +419,14 @@ async fn incoming_peer_preempts_existing_incoming_focus_holder() {
     assert!(holder.replies.set(holder_tx.downgrade()).is_ok());
     assert!(newcomer.replies.set(newcomer_tx.downgrade()).is_ok());
 
+    assert!(!holder.receiving_input());
     let holder_lease = holder.admit(10).await.unwrap().unwrap();
+    assert!(holder.receiving_input());
     let release_task = tokio::spawn(async move {
         let frame = holder_rx.recv().await.unwrap();
         assert_eq!(frame, crate::Frame::reclaim(10));
         holder.incoming.store(0, Ordering::Release);
+        assert!(!holder.receiving_input());
         holder.engaged.store(false, Ordering::Release);
         drop(holder_lease);
     });

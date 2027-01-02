@@ -1,5 +1,5 @@
 //! Topology rendering. Keep gesture signals alive across reactive redraws.
-use super::{os_label, quick, transfers};
+use super::{os_label, quick, status, transfers};
 use crate::{
     i18n,
     pages::devices::Dispatcher,
@@ -13,9 +13,10 @@ use rikka_session::{Command, Device, DisplayInfo, Snapshot, State};
 mod artwork;
 mod drag;
 mod geometry;
+mod guides;
 mod sizes;
 use geometry::{compute_layout, visible_displays};
-use rikka_core::topology::{self, CanvasTransform, Rect, Side};
+use rikka_core::topology::{self, CanvasTransform, Rect};
 const CANVAS_W: f32 = 552.0;
 
 const CANVAS_PAD: f32 = 22.0;
@@ -23,16 +24,16 @@ const CANVAS_PAD: f32 = 22.0;
 #[derive(Clone, Copy)]
 pub(super) struct CanvasState {
     live: Signal<Snapshot>,
-    pub(super) undo: Signal<Option<String>>,
+
     canvas_width: Signal<f32>,
-    preview: Signal<Option<Rect>>,
+    preview: Signal<Option<(Rect, Rect)>>,
     drag_token: Signal<u64>,
 }
 impl CanvasState {
     pub(super) fn new(live: Signal<Snapshot>) -> Self {
         Self {
             live,
-            undo: signal(None),
+
             canvas_width: signal(CANVAS_W),
             preview: signal(None),
             drag_token: signal(0),
@@ -72,6 +73,7 @@ impl CanvasState {
         let mut seams = Vec::new();
         let mut reachable_tiles =
             geometry::paired_tiles(&local_visible, &local_rects, local_bounds);
+        let focus = status::focus(s);
         let mut canvas = view()
             .relative()
             .w_full()
@@ -104,15 +106,19 @@ impl CanvasState {
             tf,
             (details, &dispatch),
         );
+        let prefs = use_context::<crate::pages::sharing::Preferences>();
         for p in &placed_peers {
             let dev = p.device;
-            let is_active = dev.controlling;
+            let is_active = focus.is_some_and(|peer| peer.id == dev.id) && !s.receiving_input;
             let is_online = matches!(dev.state, State::Connected);
             let mut peer_group =
                 drag::group(p, local_bounds, &placed_peers, tf, self, dispatch.clone());
             // Compare only with other computers, never with a sibling panel.
             let previous = reachable_tiles.len();
-            let can_send = quick::can_control(s, dev);
+            let can_send = s.ready
+                && !s.service_stopped
+                && !matches!(s.share_state, rikka_session::ShareState::Unavailable(_))
+                && quick::can_control(s, dev);
             let pairs = geometry::paired_tiles(&p.displays, &p.tiles, p.bounds);
             for ((disp, &rel), target) in p.displays.iter().zip(&p.tiles).zip(pairs) {
                 let dx = rel.x as f32 * tf.scale;
@@ -121,7 +127,7 @@ impl CanvasState {
                 let dh = (rel.height as f32 * tf.scale).max(18.0);
                 if can_send && !disp.hidden {
                     reachable_tiles.push(target);
-                    for &lr in &reachable_tiles[..previous] {
+                    for lr in &reachable_tiles[..previous] {
                         if let Some(seam) = topology::shared_seam(lr.visual, target.visual, 0)
                             && topology::shared_seam(lr.logical, target.logical, 0)
                                 .is_some_and(|s| s.side == seam.side)
@@ -138,7 +144,8 @@ impl CanvasState {
                     .filter(|p| p.is_file());
                 let id = dev.id.clone();
                 let live = self.live;
-                let undo = self.undo;
+                let keys = dispatch.clone();
+                let key_id = id.clone();
                 let target = id.clone();
                 let label = if is_online && dev.displays.len() > 1 {
                     format!("{} · {}", dev.name, disp.name)
@@ -154,8 +161,22 @@ impl CanvasState {
                     .focusable(true)
                     .role(nsh_core::AccessibilityRole::Button)
                     .label(label.clone())
+                    .on_key_down(move |ev: &KeyEvent| {
+                        if !ev.repeat
+                            && ev.modifiers == Default::default()
+                            && let Some(edge) = direction(&ev.key)
+                        {
+                            keys(Command::SetPeerEdge(key_id.clone(), edge))
+                        }
+                    })
                     .focus_visible(|v| v.border_2().border_color(theme::accent()))
-                    .hover(|v| v.border_2().border_color(theme::accent()))
+                    .transition_colors()
+                    .duration(if nsh_core::element::reduce_motion() {
+                        0.
+                    } else {
+                        120.
+                    })
+                    .hover(|v| v.border_color(theme::accent()))
                     .child(peer_label(label, dw, dh, is_online, wp.is_some()));
                 let hide = dispatch.clone();
                 let context_id = id.clone();
@@ -170,12 +191,19 @@ impl CanvasState {
                             transfers::choose(live, target.clone(), send.clone())
                         }));
                     }
+                    if let Some(prefs) = prefs {
+                        let peer = context_id.clone();
+                        items.push(
+                            MenuItem::new(t.ws_preferences)
+                                .on_select(move || prefs.peer(peer.clone())),
+                        );
+                    }
                     let hide = hide.clone();
                     let target = context_id.clone();
-                    items.push(MenuItem::new(t.ws_hide).on_select(move || {
-                        undo.set(Some(target.clone()));
-                        hide(Command::SetPeerHidden(target.clone(), true))
-                    }));
+                    items.push(
+                        MenuItem::new(t.ws_hide)
+                            .on_select(move || hide(Command::SetPeerHidden(target.clone(), true))),
+                    );
                     items.push(MenuItem::new(t.ws_details).on_select(move || details.set(true)));
                     crate::ui::open_popup_menu(items)
                 });
@@ -191,7 +219,7 @@ impl CanvasState {
                         .w(px(dw))
                         .h(px(dh))
                         .child(crate::ui::peer_popover(content, move || {
-                            quick::sheet(live, id.clone(), send.clone(), details, undo)
+                            quick::sheet(live, id.clone(), send.clone(), details, prefs)
                         })),
                 );
             }
@@ -213,53 +241,93 @@ impl CanvasState {
             canvas = canvas.child(peer_group);
         }
 
-        for (r, seam) in seams {
-            let len = (seam.end - seam.start) as f32 * tf.scale;
-            let (x, y, w, h) = match seam.side {
-                Side::Left => (r.x, seam.start, 3., len),
-                Side::Right => (r.right(), seam.start, 3., len),
-                Side::Top => (seam.start, r.y, len, 3.),
-                Side::Bottom => (seam.start, r.bottom(), len, 3.),
-            };
-            let (cx, cy, _, _) = tf.to_canvas(Rect::new(x, y, 1, 1));
-            canvas = canvas.child(
-                view()
-                    .absolute()
-                    .left(px(cx - if w == 3. { 1.5 } else { 0. }))
-                    .top(px(cy - if h == 3. { 1.5 } else { 0. }))
-                    .w(px(w))
-                    .h(px(h))
-                    .rounded(px(2.))
-                    .bg(theme::seam_glow()),
-            );
-        }
+        let anchors: Vec<_> = std::iter::once(local_bounds.visual)
+            .chain(placed_peers.iter().map(|p| p.bounds.visual))
+            .collect();
         canvas = canvas.child(dynamic(move || {
-            let Some(rect) = preview.get() else {
-                return view();
-            };
-            let (x, y, w, h) = tf.to_canvas(rect);
-            view()
+            if let Some((start, r)) = preview.get() {
+                return guides::landing(r, start, &anchors, tf);
+            }
+            let mut layer = view()
                 .absolute()
-                .left(px(x))
-                .top(px(y))
-                .w(px(w))
-                .h(px(h))
-                .rounded(px(8.))
-                .border_2()
-                .border_color(theme::accent())
+                .left(px(0.))
+                .top(px(0.))
+                .w_full()
+                .h_full()
+                .pointer_events(nsh_core::PointerEvents::None);
+            for &(r, seam) in &seams {
+                layer = layer.child(guides::seam_view(r, seam, tf).test_id("crossing-seam"));
+            }
+            layer
         }));
         canvas
     }
+}
+pub(super) fn shortcuts(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatcher) -> View {
+    let mut row = view().flex_row().items_center().gap(px(6.));
+    let locked = s.options.cursor_locked;
+    if !s.options.all_paused
+        && (locked
+            || (s.ready
+                && !s.service_stopped
+                && s.share_enabled
+                && s.devices
+                    .iter()
+                    .any(|d| d.trusted && d.state == State::Connected)))
+    {
+        let send = dispatch.clone();
+        let label = t.ws_pin_cursor[usize::from(locked)];
+        row = row.child(crate::ui::ghost_button(
+            label,
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(8.))
+                .px(px(9.))
+                .h(px(30.))
+                .bg(if locked {
+                    theme::accent_tint()
+                } else {
+                    theme::surface()
+                })
+                .hover(|v| v.bg(theme::quiet_hover_bg()))
+                .child(crate::ui::glyph(
+                    crate::ui::LOCK,
+                    14.,
+                    if locked {
+                        theme::accent()
+                    } else {
+                        theme::muted()
+                    },
+                ))
+                .child(text(label).text_size(px(12.)).text_color(if locked {
+                    theme::accent()
+                } else {
+                    theme::ink()
+                })),
+            move || send(Command::SetCursorLock(!locked)),
+        ));
+    }
+    if let Some(token) = s.layout_undo {
+        row = row.child(action(t.ws_undo, Kind::Quiet, move || {
+            dispatch(Command::UndoLayout(token))
+        }));
+    }
+    row
 }
 pub(super) fn toolbar(s: &Snapshot, t: &'static i18n::Strings, dispatch: Dispatcher) -> View {
     let hide_offline = s.hide_offline;
     let hide_offline_dispatch = dispatch.clone();
     let reset_dispatch = dispatch.clone();
-    let toolbar = view()
-        .flex_row()
-        .items_center()
-        .justify_end()
-        .gap(px(10.))
+    let mut toolbar = view().flex_row().items_center().justify_end().gap(px(10.));
+    if let Some(token) = s.layout_undo {
+        let restore = dispatch.clone();
+        toolbar = toolbar.child(action(t.ws_undo, Kind::Quiet, move || {
+            restore(Command::UndoLayout(token))
+        }));
+    }
+    let toolbar = toolbar
         .py(px(10.))
         .child(action(
             if hide_offline {
@@ -305,38 +373,43 @@ fn local_tiles(
             .filter(|p| p.is_file());
         let ink = theme::ink();
         canvas = canvas.child(
-            screen(&s.os, None, false, wp)
-                .absolute()
-                .left(px(cx))
-                .top(px(cy))
-                .w(px(cw))
-                .h(px(ch))
-                .child(tile_content(
-                    cw,
-                    ch,
-                    ink,
-                    wp.is_some(),
-                    tile_menu(
-                        t,
-                        disp,
-                        &s.os,
-                        wp.is_some().then_some(cw),
-                        details,
-                        (local_visible.len() > 1 && s.panel(&disp.id).is_none()).then(|| {
-                            (
-                                dispatch.clone(),
-                                Command::SetDisplayHidden {
-                                    peer_id: None,
-                                    display_id: disp.id.clone(),
-                                    hidden: true,
-                                },
-                            )
-                        }),
-                    ),
-                    title.clone(),
-                    disp.name.clone(),
-                    res,
-                )),
+            screen(
+                &s.os,
+                None,
+                s.receiving_input && status::focus(s).is_some(),
+                wp,
+            )
+            .absolute()
+            .left(px(cx))
+            .top(px(cy))
+            .w(px(cw))
+            .h(px(ch))
+            .child(tile_content(
+                cw,
+                ch,
+                ink,
+                wp.is_some(),
+                tile_menu(
+                    t,
+                    disp,
+                    &s.os,
+                    wp.is_some().then_some(cw),
+                    details,
+                    (local_visible.len() > 1 && s.panel(&disp.id).is_none()).then(|| {
+                        (
+                            dispatch.clone(),
+                            Command::SetDisplayHidden {
+                                peer_id: None,
+                                display_id: disp.id.clone(),
+                                hidden: true,
+                            },
+                        )
+                    }),
+                ),
+                title.clone(),
+                disp.name.clone(),
+                res,
+            )),
         );
     }
 
@@ -591,6 +664,26 @@ fn tile_content(
     content.child(lines)
 }
 
+fn compact_label(label: String, capacity: usize) -> String {
+    if label.chars().count() <= capacity {
+        return label;
+    }
+    let prefix = label
+        .chars()
+        .take(capacity.saturating_sub(5))
+        .collect::<String>();
+    let suffix = label.chars().rev().take(4).collect::<Vec<_>>();
+    format!("{prefix}…{}", suffix.into_iter().rev().collect::<String>())
+}
+
+#[test]
+fn small_tiles_keep_distinguishing_suffixes() {
+    assert_eq!(compact_label("Studio 2".into(), 9), "Studio 2");
+    assert_eq!(
+        compact_label("Studio upstairs #3".into(), 11),
+        "Studio…s #3"
+    );
+}
 fn peer_label(label: String, w: f32, h: f32, online: bool, wp: bool) -> View {
     if !online && w >= 116. && h >= 60. {
         return view()
@@ -617,11 +710,12 @@ fn peer_label(label: String, w: f32, h: f32, online: bool, wp: bool) -> View {
         .items_center()
         .justify_between()
         .gap(px(4.));
+    let more = w > 158.;
     let mut name = view()
         .flex_row()
         .items_center()
         .gap(px(5.))
-        .max_w(px((w - 44.).max(40.)))
+        .max_w(px((w - if more { 48. } else { 14. }).max(40.)))
         .px(px(9.))
         .py(px(5.))
         .rounded(px(16.));
@@ -632,14 +726,19 @@ fn peer_label(label: String, w: f32, h: f32, online: bool, wp: bool) -> View {
     if h > 40. && w > 62. {
         row = row.child(
             name.child(dot(online)).child(
-                text(label)
-                    .truncate()
-                    .text_size(px(12.))
-                    .text_color(fg)
-                    .font_weight(FontWeight::MEDIUM),
+                text(compact_label(
+                    label,
+                    ((w - if more { 84. } else { 50. }) / 7.).max(6.) as usize,
+                ))
+                .flex_1()
+                .min_w(px(0.))
+                .truncate()
+                .text_size(px(12.))
+                .text_color(fg)
+                .font_weight(FontWeight::MEDIUM),
             ),
         );
-        if w > 112. {
+        if more {
             row = row.child(glass_badge(view().p(px(6.)).rounded(px(15.))).child(
                 crate::ui::glyph(crate::ui::MORE_HORIZONTAL, 16., theme::tile_ink()),
             ));
@@ -648,4 +747,30 @@ fn peer_label(label: String, w: f32, h: f32, online: bool, wp: bool) -> View {
         row = row.child(dot(online))
     }
     row
+}
+
+fn direction(key: &str) -> Option<rikka_session::Edge> {
+    use rikka_session::Edge::*;
+    match key {
+        "ArrowLeft" => Some(Left),
+        "ArrowRight" => Some(Right),
+        "ArrowUp" => Some(Top),
+        "ArrowDown" => Some(Bottom),
+        _ => None,
+    }
+}
+#[test]
+fn only_arrow_keys_rearrange_screens() {
+    use rikka_session::Edge::*;
+    for (key, edge) in [
+        ("ArrowLeft", Left),
+        ("ArrowRight", Right),
+        ("ArrowUp", Top),
+        ("ArrowDown", Bottom),
+    ] {
+        assert_eq!(direction(key), Some(edge));
+    }
+    for key in ["Escape", " ", "Enter", "Tab"] {
+        assert_eq!(direction(key), None);
+    }
 }

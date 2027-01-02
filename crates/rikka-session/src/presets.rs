@@ -328,7 +328,7 @@ impl Hub {
 
     // Only deliberate local edits update a named layout. Discovery, remote
     // sync, and transient changes during DDC recovery must not rewrite it.
-    pub(super) fn save_arrangement(&mut self, mut next: Vault) -> Result<()> {
+    pub(super) fn persist_arrangement(&mut self, mut next: Vault) -> Result<()> {
         if let Some(name) = self.current_preset()
             && let Some(p) = next.presets.get_mut(&name)
         {
